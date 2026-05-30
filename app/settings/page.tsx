@@ -118,7 +118,8 @@ export default function SettingsPage() {
   const rCliTheme = fModelUi || show("theme (cli rendering)");
   const rOutputStyle = fModelUi || show("output style");
   const rStatusLine = fModelUi || show("status line script");
-  const sModelUi = rModel || rCliTheme || rOutputStyle || rStatusLine;
+  const rModelOverrides = fModelUi || show("modeloverrides model overrides id provider bedrock vertex proxy gateway remap");
+  const sModelUi = rModel || rCliTheme || rOutputStyle || rStatusLine || rModelOverrides;
 
   const fMemory = show("memory");
   const rAutoMemory = fMemory || show("automemoryenabled auto-memory");
@@ -401,6 +402,19 @@ export default function SettingsPage() {
                     />
                   </Field>
                   )}
+                  {rModelOverrides && (
+                  <Field label="Model overrides">
+                    <p className="mb-2 text-[11px] leading-4 text-[var(--muted)]">
+                      Remap Anthropic model IDs to provider-specific IDs for Bedrock/Vertex/proxy deployments. Key = Anthropic model ID (e.g. claude-opus-4-6); value = the provider model ID / inference-profile ARN.
+                    </p>
+                    <EnvEditor
+                      value={(draft.modelOverrides as Record<string, string> | undefined) ?? {}}
+                      onChange={(m) =>
+                        update({ modelOverrides: Object.keys(m).length ? (m as ClaudeSettings["modelOverrides"]) : undefined })
+                      }
+                    />
+                  </Field>
+                  )}
                 </Section>
                 )}
 
@@ -650,6 +664,7 @@ const KNOWN_KEYS = new Set([
   "autoMemoryDirectory",
   "promptSuggestionEnabled",
   "claudeMdExcludes",
+  "modelOverrides",
   "enabledPlugins",
   "env",
   "disableAllHooks",

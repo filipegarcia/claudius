@@ -27,6 +27,9 @@ export type ClaudeSettings = {
   // true, prompt suggestions are enabled." Read at session start in
   // `session.ts` and forwarded to the SDK's `Options.promptSuggestions`.
   promptSuggestionEnabled?: boolean;
+  // Remap Anthropic model IDs to provider-specific IDs (Bedrock/Vertex/proxy).
+  // Key = Anthropic model ID, value = provider model ID / inference-profile ARN.
+  modelOverrides?: Record<string, string>;
   // Catch-all for keys we don't yet know about — we never strip them.
   [key: string]: unknown;
 };

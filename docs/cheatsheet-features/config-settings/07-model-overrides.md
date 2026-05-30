@@ -1,7 +1,8 @@
 # modelOverrides
 
 **Source:** Claude Code cheat sheet — Config & Env — Config Files & Key Settings
-**Status:** UI_WORTHY
+**Status:** IMPLEMENTED
+**Implemented:** "Model overrides" sub-section in the "Model & UI" card of `app/settings/page.tsx` (reuses `EnvEditor` for a key→value map; empty-map stripping removes the key), with a typed `modelOverrides?: Record<string, string>` field in `lib/server/settings.ts` and `modelOverrides` added to `KNOWN_KEYS` so it no longer double-renders in the generic "Other" editor.
 
 ## What it is
 A `modelOverrides` map in settings.json that remaps the entries shown in the
