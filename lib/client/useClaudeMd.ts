@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-export type Scope = "user" | "project" | "project-claude" | "local";
+export type Scope = "managed" | "user" | "project" | "project-claude" | "local";
 
 export type ScopeFile = {
   scope: Scope;

@@ -3,7 +3,14 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { assertWithin } from "./safe-path";
 
-export type ClaudeMdScope = "user" | "project" | "project-claude" | "local";
+export type ClaudeMdScope = "managed" | "user" | "project" | "project-claude" | "local";
+
+/**
+ * Org-wide, highest-precedence policy file installed by IT/MDM. Read-only to the
+ * end user. The path is the source of truth from the spec — do NOT reconstruct a
+ * platform-specific path.
+ */
+const MANAGED_POLICY_PATH = "/etc/claude-code/CLAUDE.md";
 
 export type ScopeFile = {
   scope: ClaudeMdScope;
@@ -23,6 +30,10 @@ export type ResolvedSegment = {
 const MAX_IMPORT_HOPS = 5;
 
 export function pathFor(scope: ClaudeMdScope, projectCwd: string): string {
+  // Managed policy lives at a fixed absolute path outside the workspace; return
+  // the literal constant directly (assertWithin would reject it, and no tainted
+  // input flows into it).
+  if (scope === "managed") return MANAGED_POLICY_PATH;
   // assertWithin acts as the path-injection barrier on the projectCwd →
   // fs.* flow. The relative segment is always a constant string, so the
   // check is effectively a "this is inside the workspace" guard.
@@ -49,6 +60,7 @@ export async function writeScope(
   projectCwd: string,
   content: string,
 ): Promise<void> {
+  if (scope === "managed") throw new Error("managed policy CLAUDE.md is read-only");
   const path = pathFor(scope, projectCwd);
   await fs.mkdir(dirname(path), { recursive: true });
   await fs.writeFile(path, content, "utf8");
@@ -133,11 +145,13 @@ export type ResolvedHierarchy = {
 };
 
 export async function resolveHierarchy(projectCwd: string): Promise<ResolvedHierarchy> {
-  const order: ClaudeMdScope[] = ["user", "project", "project-claude", "local"];
+  const order: ClaudeMdScope[] = ["managed", "user", "project", "project-claude", "local"];
   const scopes: ResolvedHierarchy["scopes"] = [];
   let totalChars = 0;
   for (const scope of order) {
     const file = await readScope(scope, projectCwd);
+    // An absent managed policy file is skipped entirely (no placeholder row).
+    if (scope === "managed" && !file.exists) continue;
     if (!file.exists) {
       scopes.push({ scope, path: file.path, exists: false, segments: [] });
       continue;

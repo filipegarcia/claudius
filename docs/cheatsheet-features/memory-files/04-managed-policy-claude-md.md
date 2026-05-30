@@ -1,7 +1,9 @@
 # Managed policy CLAUDE.md
 
 **Source:** Claude Code cheat sheet — Memory & Files
-**Status:** UI_WORTHY
+**Status:** IMPLEMENTED
+
+> Implemented: read-only managed scope (`/etc/claude-code/CLAUDE.md`) added to `lib/server/claudemd.ts` (`pathFor` + `resolveHierarchy` top row, skipped when absent; `writeScope` read-only guard), `app/api/claudemd/route.ts` (GET allows `?scope=managed`, PUT returns 403), `lib/client/useClaudeMd.ts` (`Scope` union), and the Resolved view in `app/[workspaceId]/memory/page.tsx` (top row with a "read-only · managed by org" badge; absent from the editor tabs).
 
 ## What it is
 An org-wide, highest-precedence memory file installed by IT/MDM at `/etc/claude-code/CLAUDE.md` (macOS/Linux). It sits above the user/project/local layers in the CLAUDE.md resolution order and is typically read-only to the end user.

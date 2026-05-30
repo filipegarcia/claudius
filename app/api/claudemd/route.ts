@@ -10,7 +10,8 @@ import {
 
 export const runtime = "nodejs";
 
-const SCOPES: ClaudeMdScope[] = ["user", "project", "project-claude", "local"];
+const WRITABLE_SCOPES: ClaudeMdScope[] = ["user", "project", "project-claude", "local"];
+const READABLE_SCOPES: ClaudeMdScope[] = ["managed", "user", "project", "project-claude", "local"];
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
     return NextResponse.json(data);
   }
   if (scope) {
-    if (!SCOPES.includes(scope)) return NextResponse.json({ error: "invalid scope" }, { status: 400 });
+    if (!READABLE_SCOPES.includes(scope)) return NextResponse.json({ error: "invalid scope" }, { status: 400 });
     const file = await readScope(scope, cwd);
     return NextResponse.json(file);
   }
@@ -39,7 +40,10 @@ type PutBody = {
 
 export async function PUT(req: Request) {
   const body = (await req.json()) as PutBody;
-  if (!body?.scope || !SCOPES.includes(body.scope)) {
+  if (body?.scope === "managed") {
+    return NextResponse.json({ error: "managed policy is read-only" }, { status: 403 });
+  }
+  if (!body?.scope || !WRITABLE_SCOPES.includes(body.scope)) {
     return NextResponse.json({ error: "invalid scope" }, { status: 400 });
   }
   if (typeof body.content !== "string") {
