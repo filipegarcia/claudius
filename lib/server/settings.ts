@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import type { WorktreeSettings } from "@/lib/shared/worktree-settings";
+
 import { assertWithin } from "./safe-path";
 
 export type SettingsScope = "user" | "project" | "local";
@@ -30,6 +32,9 @@ export type ClaudeSettings = {
   // Remap Anthropic model IDs to provider-specific IDs (Bedrock/Vertex/proxy).
   // Key = Anthropic model ID, value = provider model ID / inference-profile ARN.
   modelOverrides?: Record<string, string>;
+  // Git worktree creation options (the --worktree flag / EnterWorktree).
+  // Mirrors the SDK's `Settings.worktree` shape.
+  worktree?: WorktreeSettings;
   // Catch-all for keys we don't yet know about — we never strip them.
   [key: string]: unknown;
 };
