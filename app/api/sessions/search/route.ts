@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import RE2 from "re2";
 import { projectRoot } from "@/lib/server/db";
 import { PathInjectionError } from "@/lib/server/safe-path";
 
@@ -55,15 +56,18 @@ export async function GET(req: Request) {
 
   // Build a case-insensitive matcher. `/…/` is treated as a regex (same
   // syntax as the per-session message search); anything else is a literal
-  // substring. The pattern length is capped as ReDoS defence-in-depth.
-  let re: RegExp;
+  // substring. The user-supplied pattern is compiled with RE2 — a
+  // linear-time engine with no catastrophic backtracking — so an opt-in
+  // regex search can never wedge the Node event loop (ReDoS). The length
+  // cap stays as cheap defence-in-depth.
+  let re: RE2;
   if (q.length >= 2 && q.startsWith("/") && q.endsWith("/")) {
     const pattern = q.slice(1, -1);
     if (pattern.length > 200) {
       return NextResponse.json({ error: "regex pattern too long (max 200 chars)" }, { status: 400 });
     }
     try {
-      re = new RegExp(pattern, "gi");
+      re = new RE2(pattern, "gi");
     } catch (err) {
       return NextResponse.json(
         { error: `invalid regex: ${err instanceof Error ? err.message : String(err)}` },
@@ -73,7 +77,7 @@ export async function GET(req: Request) {
   } else {
     // Escape regex metacharacters so a literal search stays literal.
     const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    re = new RegExp(escaped, "gi");
+    re = new RE2(escaped, "gi");
   }
 
   // `projectRoot` runs `assertWithin` on the cwd→path flow and returns the

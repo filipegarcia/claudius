@@ -59,6 +59,11 @@ const nextConfig: NextConfig = {
   // `--dist-dir` flag for `next dev`, so the only way to override is
   // here. Default stays `.next` for every other invocation.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // `re2` is a native addon (used by app/api/sessions/search for ReDoS-safe
+  // user regex). Like better-sqlite3 it must NOT be bundled — webpack can't
+  // pack a `.node` binary. better-sqlite3 is externalized by Next's built-in
+  // default list, but re2 isn't, so opt it out of bundling explicitly.
+  serverExternalPackages: ["re2"],
   // Next 16 blocks cross-origin requests to dev-only assets and endpoints
   // (HMR socket, SSE streams under /api/*) unless the requesting origin is
   // explicitly allow-listed. Localhost works out of the box, but the moment

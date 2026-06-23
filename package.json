@@ -59,6 +59,7 @@
     "image-size": "^2.0.2",
     "lucide-react": "^1.14.0",
     "next": "16.2.6",
+    "re2": "^1.25.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-markdown": "^10.1.0",
@@ -97,6 +98,7 @@
   },
   "trustedDependencies": [
     "better-sqlite3",
-    "electron"
+    "electron",
+    "re2"
   ]
 }
