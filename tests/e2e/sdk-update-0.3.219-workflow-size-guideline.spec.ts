@@ -71,8 +71,20 @@ test.describe("workflowSizeGuideline settings catalog row (SDK 0.3.219)", () => 
     await expect(field).toBeVisible({ timeout: 15_000 });
     await expect(field).toContainText("Dynamic Workflows");
 
-    await field.locator("select").selectOption("large");
-    await page.getByRole("button", { name: /^Save$/ }).click();
+    // The Save button only enables once the page's `draft` is marked dirty
+    // (see the "re-seed draft" effect in app/settings/page.tsx, keyed off
+    // `scope:JSON(active.settings)`). Under the shared dev fixture used by
+    // this suite, an unrelated settings write/refetch elsewhere can land
+    // between our `selectOption` and the click, re-seeding the draft and
+    // silently reverting our edit — Save stays disabled and the click times
+    // out. Re-apply the selection until it actually sticks (Save enables),
+    // same defensive spirit as the GET-poll below.
+    const saveButton = page.getByRole("button", { name: /^Save$/ });
+    await expect(async () => {
+      await field.locator("select").selectOption("large");
+      await expect(saveButton).toBeEnabled({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+    await saveButton.click();
 
     await expect
       .poll(

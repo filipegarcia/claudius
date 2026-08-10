@@ -201,6 +201,10 @@ test.describe("Notifications: multi-tab + workspace switching", () => {
     request,
     baseURL,
   }) => {
+    // Above the 60s project default: the seed→reload→verify sequence below
+    // now retries (`toPass`) up to 45s on its own under full-suite load, and
+    // that needs to fit alongside the rest of this test's assertions.
+    test.setTimeout(90_000);
     await page.goto("/");
     await waitForBoundSession(page);
     const { workspaces, activeId } = await listWorkspaces(request, baseURL);
@@ -230,28 +234,43 @@ test.describe("Notifications: multi-tab + workspace switching", () => {
     // session (the bound id auto-reads). These IDs aren't in sessionManager,
     // so the dot will paint "background" (gray) — that's fine; this test
     // doesn't assert dot state, it asserts the unread badge.
-    await request.put(`${baseURL}/api/sessions/open-tabs`, {
-      data: { tabs: [SYNTHETIC_TAB_A, SYNTHETIC_TAB_B] },
-    });
-    await page.reload();
-    await waitForBoundSession(page);
-    // Wait for the client's hydration→render→persist cycle to complete.
-    // After page.reload() the useEffect hydration fetch can be slow when
-    // the dev server is under load from the rest of the suite.  The persist
-    // effect only fires after the hydration fetch resolves AND the strip
-    // re-renders, so the server tabs advancing from [A,B] to [A,B,bound]
-    // (length > 2) is the earliest safe signal that the DOM has updated.
-    await expect
-      .poll(
-        async () => {
-          const r = await page.request.get(`${baseURL}/api/sessions/open-tabs`);
-          const body = (await r.json()) as { tabs?: string[] };
-          const tabs = body.tabs ?? [];
-          return tabs.includes(SYNTHETIC_TAB_A) && tabs.length > 2;
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
+    //
+    // The whole seed→reload→verify sequence is wrapped in a retry (`toPass`)
+    // rather than a single attempt. Root-caused under full-suite load: the
+    // page that's still mounted at the moment of the raw `request.put` below
+    // can have its OWN `openTabs` persist effect (components/chat/ChatSurface.tsx)
+    // fire — from ambient SSE/session-list activity, nothing this test does —
+    // between our seed PUT and `page.reload()` actually tearing the old
+    // document down. That effect PUTs the OLD (pre-seed) tab list, and under
+    // the elevated request latency this suite sees at full scale, that stale
+    // write can arrive at the server AFTER our seed PUT and silently revert
+    // it — no error, no signal, just a strip that never contains the
+    // synthetic ids we asked for. A single request.put has no way to detect
+    // that; retrying the seed (and the reload) until it actually sticks does.
+    await expect(async () => {
+      await request.put(`${baseURL}/api/sessions/open-tabs`, {
+        data: { tabs: [SYNTHETIC_TAB_A, SYNTHETIC_TAB_B] },
+      });
+      await page.reload();
+      await waitForBoundSession(page);
+      // Wait for the client's hydration→render→persist cycle to complete.
+      // After page.reload() the useEffect hydration fetch can be slow when
+      // the dev server is under load from the rest of the suite. The persist
+      // effect only fires after the hydration fetch resolves AND the strip
+      // re-renders, so the server tabs advancing from [A,B] to [A,B,bound]
+      // (length > 2) is the earliest safe signal that the DOM has updated.
+      await expect
+        .poll(
+          async () => {
+            const r = await page.request.get(`${baseURL}/api/sessions/open-tabs`);
+            const body = (await r.json()) as { tabs?: string[] };
+            const tabs = body.tabs ?? [];
+            return tabs.includes(SYNTHETIC_TAB_A) && tabs.length > 2;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(true);
+    }).toPass({ timeout: 45_000 });
     // The reload re-adds the bound session id to openTabs via the auto-add
     // effect; we expect three tabs total. The synthetic ones must be present.
     await expect(page.locator(`[data-tab-id="${SYNTHETIC_TAB_A}"]`)).toBeAttached({

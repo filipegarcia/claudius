@@ -624,6 +624,18 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   //      falls out of the merge and would otherwise show its id prefix
   //      until the user clicks it (and SSE delivers `session_title`).
   const [openTabTitles, setOpenTabTitles] = useState<Record<string, string>>({});
+  // In-flight persist PUT for the effect below. `session.sessions` (one of
+  // this effect's deps) can update several times in quick succession right
+  // after a reload while the session list hydrates, firing one PUT per
+  // render with a different filtered `persistTabs`. Under normal latency
+  // these always resolve in issue order, so "last issued" and "last
+  // arrived" are the same request and there's no observable bug. Under
+  // elevated latency (seen under heavy concurrent load) an earlier request
+  // can arrive AFTER a later one and silently win the last-write-wins PUT,
+  // reverting the strip to a stale value. Aborting the previous in-flight
+  // request before firing the next guarantees only the most recently
+  // *issued* PUT can ever land.
+  const openTabsPersistAbortRef = useRef<AbortController | null>(null);
   // Hydrate once on mount.
   useEffect(() => {
     let cancelled = false;
@@ -724,13 +736,21 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     // foreign-session filter, so a pin can never reference a tab that isn't
     // in the saved strip.
     const persistPinned = pinnedTabs.filter((id) => persistTabs.includes(id));
+    // Cancel any still-in-flight PUT from a previous run of this effect so
+    // an earlier, slower request can't arrive after this one and clobber it
+    // with stale data (see the ref's comment above).
+    openTabsPersistAbortRef.current?.abort();
+    const controller = new AbortController();
+    openTabsPersistAbortRef.current = controller;
     void fetch("/api/sessions/open-tabs", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tabs: persistTabs, activeId, pinned: persistPinned }),
+      signal: controller.signal,
     }).catch(() => {
-      // Best-effort — a failed save just means the next reload sees the
-      // last successfully persisted strip.
+      // Best-effort — a failed/aborted save just means the next reload sees
+      // the last successfully persisted strip (or the next effect run's PUT
+      // supersedes it).
     });
   }, [
     openTabs,
