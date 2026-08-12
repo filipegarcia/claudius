@@ -318,3 +318,82 @@ export function mergeSuggestions(
 
   return out;
 }
+
+/**
+ * Fuzzy match score for the slash-command picker: a leading substring scores
+ * highest, any other substring scores by how early it starts, and a
+ * subsequence match (each `needle` character found in order, not
+ * necessarily contiguous) scores lowest but still positive. Returns -1 for
+ * no match. Both inputs are expected pre-lowercased by the caller.
+ *
+ * Shared with {@link matchedIndices} so the picker's ranking and its
+ * bolded-match highlight (CC 2.1.227 parity: "matched characters are bolded
+ * instead of recolored") always agree on what counted as a match.
+ */
+export function fuzzyScore(needle: string, hay: string): number {
+  if (!needle) return 0;
+  const i = hay.indexOf(needle);
+  if (i === 0) return 100;
+  if (i > 0) return 60 - i;
+  // subsequence match
+  let h = 0;
+  let n = 0;
+  let score = 0;
+  while (h < hay.length && n < needle.length) {
+    if (hay[h] === needle[n]) {
+      score += 1;
+      n += 1;
+    }
+    h += 1;
+  }
+  return n === needle.length ? score : -1;
+}
+
+/**
+ * Index of the first occurrence of `needle` as a contiguous run within
+ * `hay`, both given as Unicode-codepoint arrays (see {@link matchedIndices}
+ * for why plain UTF-16 indexing isn't safe here). Mirrors `Array#indexOf`
+ * for a subsequence rather than a single element.
+ */
+function indexOfSequence(hay: string[], needle: string[]): number {
+  if (needle.length === 0) return 0;
+  outer: for (let i = 0; i <= hay.length - needle.length; i++) {
+    for (let j = 0; j < needle.length; j++) {
+      if (hay[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+/**
+ * Codepoint indices in `hay` matched by `needle`, using the same substring-
+ * then-subsequence algorithm as {@link fuzzyScore}. Returns an empty array
+ * when there's no match (mirrors `fuzzyScore` returning -1). Both inputs are
+ * expected pre-lowercased by the caller.
+ *
+ * Indices are into `Array.from(hay)` (Unicode codepoints), not `hay[i]`
+ * (UTF-16 code units) — a `.split("")`/`hay[i]` walk would cut a surrogate
+ * pair (e.g. an astral emoji) in half, which is exactly the glyph corruption
+ * CC 2.1.227's "emoji or accented names keep their glyphs" was guarding
+ * against. Callers that render highlighted spans must split `hay` the same
+ * way (`Array.from`), not with `.split("")` or string indexing.
+ */
+export function matchedIndices(needle: string, hay: string): number[] {
+  if (!needle) return [];
+  const hayChars = Array.from(hay);
+  const needleChars = Array.from(needle);
+  const i = indexOfSequence(hayChars, needleChars);
+  if (i >= 0) {
+    return Array.from({ length: needleChars.length }, (_, k) => i + k);
+  }
+  const idx: number[] = [];
+  let n = 0;
+  for (let h = 0; h < hayChars.length && n < needleChars.length; h++) {
+    if (hayChars[h] === needleChars[n]) {
+      idx.push(h);
+      n += 1;
+    }
+  }
+  return n === needleChars.length ? idx : [];
+}

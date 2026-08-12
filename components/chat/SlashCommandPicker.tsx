@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Wrench, Cpu, Zap, ExternalLink } from "lucide-react";
 import {
   CATEGORY_LABELS,
+  fuzzyScore,
+  matchedIndices,
   mergeSuggestions,
   type SdkSlashCommandInfo,
   type SlashSuggestion,
@@ -26,23 +28,55 @@ const HANDLER_BADGE: Record<SlashSuggestion["handler"], { label: string; tone: s
   external: { label: "external", tone: "text-[var(--muted)] bg-[var(--panel-2)]", icon: ExternalLink },
 };
 
-function fuzzyScore(needle: string, hay: string): number {
-  if (!needle) return 0;
-  const i = hay.indexOf(needle);
-  if (i === 0) return 100;
-  if (i > 0) return 60 - i;
-  // subsequence match
-  let h = 0;
-  let n = 0;
-  let score = 0;
-  while (h < hay.length && n < needle.length) {
-    if (hay[h] === needle[n]) {
-      score += 1;
-      n += 1;
+/** Collapses sorted, unique indices into `[start, end)` runs of consecutive values. */
+function toRuns(indices: number[]): Array<[number, number]> {
+  const runs: Array<[number, number]> = [];
+  let start = -1;
+  let prev = -2;
+  for (const i of indices) {
+    if (i !== prev + 1) {
+      if (start >= 0) runs.push([start, prev + 1]);
+      start = i;
     }
-    h += 1;
+    prev = i;
   }
-  return n === needle.length ? score : -1;
+  if (start >= 0) runs.push([start, prev + 1]);
+  return runs;
+}
+
+/**
+ * Renders `name` with the substrings {@link matchedIndices} attributes to
+ * `filter` wrapped in `<mark>` styled as bold with no background/color
+ * change (CC 2.1.227 parity: "matched characters are bolded instead of
+ * recolored" — `<mark>` reuses the same element `FindInFolder.tsx`'s
+ * `MatchedLine` uses for its match highlight, just without the accent tint).
+ *
+ * Matching is case-insensitive (mirrors the picker's own ranking) but the
+ * original-case glyphs are what's rendered. Indices are collapsed into
+ * contiguous runs rather than split character-by-character: fewer DOM nodes,
+ * and — critically — splitting per Unicode *codepoint* (via `Array.from`,
+ * not `.split("")`) keeps a surrogate-pair emoji or precomposed accented
+ * character intact instead of cutting it in half.
+ */
+function HighlightedName({ name, filter }: { name: string; filter: string }) {
+  if (!filter) return <>{name}</>;
+  const chars = Array.from(name);
+  const indices = matchedIndices(filter, name.toLowerCase());
+  if (indices.length === 0) return <>{name}</>;
+  const runs = toRuns(indices);
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  runs.forEach(([start, end], i) => {
+    if (start > cursor) nodes.push(chars.slice(cursor, start).join(""));
+    nodes.push(
+      <mark key={i} className="bg-transparent font-bold text-inherit">
+        {chars.slice(start, end).join("")}
+      </mark>,
+    );
+    cursor = end;
+  });
+  if (cursor < chars.length) nodes.push(chars.slice(cursor).join(""));
+  return <>{nodes}</>;
 }
 
 export function SlashCommandPicker({ value, sdkSlashCommands, sdkSkills, sdkRichCommands, onSelect, onClose }: Props) {
@@ -55,10 +89,17 @@ export function SlashCommandPicker({ value, sdkSlashCommands, sdkSkills, sdkRich
     if (!filter) return all;
     const scored: Array<{ cmd: SlashSuggestion; score: number }> = [];
     for (const cmd of all) {
-      const haystack = [cmd.name, ...(cmd.aliases ?? []), cmd.description.toLowerCase()].join(" ");
+      // Registry entries are authored lowercase, but SDK/plugin-provided
+      // names (mergeSuggestions' "sdk"/"skill" sources) aren't guaranteed
+      // to be — lowercase defensively so an uppercase SDK command name
+      // still ranks (and highlights) correctly against the already-
+      // lowercased `filter`.
+      const name = cmd.name.toLowerCase();
+      const aliases = (cmd.aliases ?? []).map((a) => a.toLowerCase());
+      const haystack = [name, ...aliases, cmd.description.toLowerCase()].join(" ");
       const score = Math.max(
-        fuzzyScore(filter, cmd.name),
-        ...((cmd.aliases ?? []).map((a) => fuzzyScore(filter, a))),
+        fuzzyScore(filter, name),
+        ...aliases.map((a) => fuzzyScore(filter, a)),
         fuzzyScore(filter, haystack) * 0.3,
       );
       if (score > 0) scored.push({ cmd, score });
@@ -164,9 +205,9 @@ export function SlashCommandPicker({ value, sdkSlashCommands, sdkSkills, sdkRich
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-sm">
+                  <span className="font-mono text-sm" data-testid="slash-command-name">
                     <span className="text-[var(--accent)]">/</span>
-                    {c.name}
+                    <HighlightedName name={c.name} filter={filter} />
                   </span>
                   {c.argsHint && (
                     <span className="font-mono text-[10px] text-[var(--muted)]">{c.argsHint}</span>
