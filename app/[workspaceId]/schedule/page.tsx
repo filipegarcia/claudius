@@ -25,6 +25,7 @@ import { isScheduleFormDirty } from "@/lib/shared/schedule-form";
 import { isScheduleDue } from "@/lib/shared/schedule-due";
 import type { Job, Run, RunStatus } from "@/lib/server/scheduler-store";
 import {
+  cronNextFireInSec,
   isStaleWakeup,
   type SessionLoopListItem,
   type SessionLoopListResponse,
@@ -905,6 +906,19 @@ function SessionLoopsGroup({
                       recurring
                     </span>
                   )}
+                  {/* SDK 0.3.299 `nextFireAt` — see ScheduledLoops.tsx. */}
+                  {(() => {
+                    const nextInSec = cronNextFireInSec(loop, now);
+                    return nextInSec === null ? null : (
+                      <span
+                        data-testid="loop-next-fire"
+                        className="rounded bg-[var(--panel-2)] px-1 py-px text-[9px] tracking-wide opacity-70"
+                        title={`Next run ${new Date(loop.nextFireAt as number).toLocaleString()}`}
+                      >
+                        next in {fmtElapsedSec(nextInSec)}
+                      </span>
+                    );
+                  })()}
                   {/* Quiet hold (SDK 0.3.245 `noop`) — see ScheduledLoops.tsx. */}
                   {loop.noop && (
                     <span

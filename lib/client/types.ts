@@ -701,6 +701,12 @@ export type ScheduledLoop = {
   /** ms since epoch when the schedule was armed. */
   startedAt: number;
   /**
+   * Epoch ms of the cron job's next run, from the structured CronCreate /
+   * CronList output (SDK 0.3.299 `nextFireAt`). Cron kind only; a snapshot
+   * from when the tool ran.
+   */
+  nextFireAt?: number;
+  /**
    * `noop` from the ScheduleWakeup call (SDK 0.3.245): the agent reporting
    * that this tick changed nothing — it checked and had nothing to report.
    * `false`/absent means the tick did something worth keeping (edited a

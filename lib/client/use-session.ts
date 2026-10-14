@@ -86,6 +86,11 @@ import { appendCoalescedSystemEntry } from "./system-entries";
 import { trailingBubbleUuid } from "@/lib/shared/forkable-uuid";
 import { isScheduleWakeupStop, markWakeupsStopped } from "@/lib/shared/stop-self-paced-loop";
 import {
+  applyCronListNextFireAt,
+  readCronCreateNextFireAt,
+  readCronListNextFireAt,
+} from "@/lib/shared/session-loops";
+import {
   STREAM_BADGE_AFTER_MS,
   shouldRebuildTranscript,
   streamRecoveryDelayMs,
@@ -3597,17 +3602,31 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             const cronId = idMatch?.[1] ?? pending.toolUseId;
             const humanSchedule = idMatch?.[2] ?? null;
             const durable = !/session[- ]only/i.test(result.text);
+            const nextFireAt = readCronCreateNextFireAt(
+              (msg as { tool_use_result?: unknown }).tool_use_result,
+            );
             const promoted: ScheduledLoop = {
               ...pending,
               id: cronId,
               humanSchedule,
               durable,
+              ...(nextFireAt !== undefined ? { nextFireAt } : {}),
             };
             const copy = { ...prev };
             delete copy[result.tool_use_id];
             copy[cronId] = promoted;
             return copy;
           });
+          // CronList result (SDK 0.3.299) — refresh `nextFireAt` on the loops we
+          // already track, from the structured `tool_use_result.jobs[]`.
+          if (taskToolBlock?.name === "CronList" && !result.isError) {
+            const fresh = readCronListNextFireAt(
+              (msg as { tool_use_result?: unknown }).tool_use_result,
+            );
+            if (fresh.size > 0) {
+              setScheduledLoops((prev) => applyCronListNextFireAt(prev, fresh));
+            }
+          }
           // TaskCreate result — re-key the pending entry (stored under tool_use_id)
           // to the real task id returned in the result payload `{ task: { id } }`.
           // On error, remove the pending entry so a stale placeholder isn't shown.

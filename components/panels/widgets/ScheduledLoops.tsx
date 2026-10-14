@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CalendarClock, Repeat, Timer, X } from "lucide-react";
 import type { ScheduledLoop } from "@/lib/client/types";
+import { cronNextFireInSec } from "@/lib/shared/session-loops";
 import { fmtElapsedSec } from "./format";
 
 /**
@@ -70,6 +71,9 @@ export function ScheduledLoops({
           }
           return loop.humanSchedule ?? loop.cron ?? "scheduled";
         })();
+
+        // SDK 0.3.299 `nextFireAt` — when the cron's next run is due.
+        const nextInSec = cronNextFireInSec(loop, now);
 
         const promptPreview = loop.prompt.trim().split("\n")[0] ?? "";
 
@@ -168,6 +172,15 @@ export function ScheduledLoops({
             )}
             <div className="mt-0.5 flex gap-2 text-[9px] opacity-60">
               <span>armed {fmtElapsedSec(elapsed)} ago</span>
+              {nextInSec !== null && (
+                <span
+                  data-testid="loop-next-fire"
+                  className="whitespace-nowrap font-medium opacity-100"
+                  title={`Next run ${new Date(loop.nextFireAt as number).toLocaleString()}`}
+                >
+                  next in {fmtElapsedSec(nextInSec)}
+                </span>
+              )}
               {loop.kind === "cron" && loop.cron && loop.humanSchedule && (
                 <span className="font-mono">{loop.cron}</span>
               )}

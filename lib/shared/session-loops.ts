@@ -37,6 +37,14 @@ export type SessionLoop = {
   /** Epoch ms when the loop was armed. */
   startedAt: number;
   /**
+   * Epoch ms of the cron job's next run (scheduler per-job offset included),
+   * from the structured `CronCreate` / `CronList` tool output (SDK 0.3.299
+   * `nextFireAt`). Absent for wake-ups and for older CLIs. A snapshot taken
+   * when the tool ran — a recurring job fires again after this moment, so
+   * display code must treat a past value as "stale", not "due".
+   */
+  nextFireAt?: number;
+  /**
    * `noop` from the ScheduleWakeup call (SDK 0.3.245): the agent reporting
    * that this tick changed nothing — it checked and had nothing to report.
    * `false`/absent means the tick did something worth keeping (edited a
@@ -113,4 +121,70 @@ export function isStaleWakeup(
   if (loop.delaySeconds == null) return false;
   const fireAt = loop.startedAt + loop.delaySeconds * 1000;
   return now > fireAt + WAKEUP_STALE_GRACE_MS;
+}
+
+function finiteMs(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
+}
+
+/**
+ * `nextFireAt` (epoch ms) from a `CronCreate` result's structured
+ * `tool_use_result` (`CronCreateOutput`, SDK 0.3.299). Undefined when the
+ * field is absent or not a positive finite number.
+ */
+export function readCronCreateNextFireAt(toolUseResult: unknown): number | undefined {
+  if (!toolUseResult || typeof toolUseResult !== "object") return undefined;
+  return finiteMs((toolUseResult as { nextFireAt?: unknown }).nextFireAt);
+}
+
+/**
+ * Job id → `nextFireAt` from a `CronList` result's structured
+ * `tool_use_result` (`CronListOutput`, SDK 0.3.299). Jobs without a usable
+ * `nextFireAt` are omitted.
+ */
+export function readCronListNextFireAt(toolUseResult: unknown): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!toolUseResult || typeof toolUseResult !== "object") return out;
+  const jobs = (toolUseResult as { jobs?: unknown }).jobs;
+  if (!Array.isArray(jobs)) return out;
+  for (const j of jobs) {
+    if (!j || typeof j !== "object") continue;
+    const { id, nextFireAt } = j as { id?: unknown; nextFireAt?: unknown };
+    const ms = finiteMs(nextFireAt);
+    if (typeof id === "string" && id && ms !== undefined) out.set(id, ms);
+  }
+  return out;
+}
+
+/**
+ * Overlay `CronList` `nextFireAt` values onto an id-keyed loop map. Returns
+ * the same map instance when nothing changed (cheap for React state setters).
+ */
+export function applyCronListNextFireAt<T extends { nextFireAt?: number }>(
+  loops: Record<string, T>,
+  fresh: Map<string, number>,
+): Record<string, T> {
+  let next: Record<string, T> | null = null;
+  for (const [id, ms] of fresh) {
+    const cur = loops[id];
+    if (!cur || cur.nextFireAt === ms) continue;
+    next ??= { ...loops };
+    next[id] = { ...cur, nextFireAt: ms };
+  }
+  return next ?? loops;
+}
+
+/**
+ * Seconds until a cron loop's next run, from its `nextFireAt` snapshot.
+ * Null when there is no snapshot, the loop is cancelled / not a cron, or the
+ * snapshot is already in the past (a recurring job has fired since — the
+ * value is stale and showing "due now" would be a guess).
+ */
+export function cronNextFireInSec(
+  loop: Pick<SessionLoop, "kind" | "nextFireAt"> & { cancelled?: boolean },
+  now: number,
+): number | null {
+  if (loop.kind !== "cron" || loop.cancelled || loop.nextFireAt === undefined) return null;
+  const sec = (loop.nextFireAt - now) / 1000;
+  return sec > 0 ? sec : null;
 }

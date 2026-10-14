@@ -130,7 +130,11 @@ import { extractWeeklyUsedSkills } from "@/lib/shared/skill-usage";
 import { extractUsageBehaviors, type UsageBehaviors } from "@/lib/shared/usage-behaviors";
 import { buildEffortFlagSettings, parseAppliedEffort, type EffortTier } from "@/lib/shared/effort-flags";
 import { normalizeExtraUsage, type ExtraUsage } from "@/lib/shared/plan-usage";
-import type { SessionLoop } from "@/lib/shared/session-loops";
+import {
+  readCronCreateNextFireAt,
+  readCronListNextFireAt,
+  type SessionLoop,
+} from "@/lib/shared/session-loops";
 import { isScheduleWakeupStop } from "@/lib/shared/stop-self-paced-loop";
 import { matchesUsageLimitPrefix } from "@/lib/shared/rate-limit-prefixes";
 import { findModelInfo, shouldLeaveAutoForModel } from "@/lib/shared/permission-modes";
@@ -1981,6 +1985,8 @@ export class Session {
    */
   private scheduledLoops = new Map<string, SessionLoop>();
   private pendingScheduledLoops = new Map<string, SessionLoop>();
+  /** tool_use ids of in-flight `CronList` calls — their result refreshes `nextFireAt`. */
+  private pendingCronListIds = new Set<string>();
   /** `ScheduleWakeup { stop: true }` tool_use ids already applied (replay dedup). */
   private appliedWakeupStops = new Set<string>();
   /**
@@ -5349,6 +5355,11 @@ export class Session {
           continue;
         }
 
+        if (tu.name === "CronList") {
+          this.pendingCronListIds.add(tu.id);
+          continue;
+        }
+
         if (tu.name === "CronDelete") {
           const idRaw = (tu.input as { id?: unknown }).id;
           const id = typeof idRaw === "string" ? idRaw : null;
@@ -5443,6 +5454,17 @@ export class Session {
         const b = raw as { type?: string };
         if (b.type !== "tool_result") continue;
         const tr = raw as ToolResultBlock;
+        const toolUseResult = (m as { tool_use_result?: unknown }).tool_use_result;
+        if (this.pendingCronListIds.delete(tr.tool_use_id)) {
+          // CronList (SDK 0.3.299): refresh each known job's `nextFireAt`.
+          if (!tr.is_error) {
+            for (const [id, ms] of readCronListNextFireAt(toolUseResult)) {
+              const entry = this.scheduledLoops.get(id);
+              if (entry) entry.nextFireAt = ms;
+            }
+          }
+          continue;
+        }
         const pending = this.pendingScheduledLoops.get(tr.tool_use_id);
         if (!pending) continue;
         this.pendingScheduledLoops.delete(tr.tool_use_id);
@@ -5467,11 +5489,13 @@ export class Session {
         const humanSchedule = idMatch?.[2] ?? null;
         const durable = !/session[- ]only/i.test(text);
 
+        const nextFireAt = readCronCreateNextFireAt(toolUseResult);
         this.scheduledLoops.set(cronId, {
           ...pending,
           id: cronId,
           humanSchedule,
           durable,
+          ...(nextFireAt !== undefined ? { nextFireAt } : {}),
         });
       }
     }
@@ -7114,6 +7138,7 @@ export class Session {
     // loops or pending entries that will never resolve.
     this.scheduledLoops.clear();
     this.pendingScheduledLoops.clear();
+    this.pendingCronListIds.clear();
     this.appliedWakeupStops.clear();
     this.pendingLoopTickAttribution = [];
     // `!` bash-mode: kill the persistent shell + group so a long-running
