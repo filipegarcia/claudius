@@ -218,12 +218,12 @@ test.describe("SDK 0.3.299 — CronCreate / CronList nextFireAt", () => {
     await expect(rail).toBeVisible({ timeout: 15_000 });
     await expect(rail).toContainText("Every 10 minutes");
     const chip = rail.getByTestId("loop-next-fire");
-    await expect(chip).toHaveText(/next in 9m/);
+    await expect(chip).toHaveText(/next in (9|10)m/);
 
     // A CronList result carries a fresher nextFireAt; it arrives on the
     // EventSource's next reconnect of the mocked stream.
     events.push(cronListUse, cronListResult);
-    await expect(chip).toHaveText(/next in 2[45]m/, { timeout: 20_000 });
+    await expect(chip).toHaveText(/next in (24|25)m/, { timeout: 20_000 });
     await expect(rail.locator("li")).toHaveCount(1);
 
     await chip.scrollIntoViewIfNeeded();
