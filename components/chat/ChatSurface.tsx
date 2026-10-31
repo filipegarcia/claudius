@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useNavIntentRouter } from "@/lib/client/nav-intent";
 import { SideNav } from "@/components/nav/SideNav";
 import { StatusLine } from "@/components/chat/StatusLine";
 import { LoadingBar } from "@/components/chat/LoadingBar";
@@ -332,7 +333,9 @@ export default function ChatSurface({
   // handlers: with the split open, only the pane the user is working in acts
   // on Cmd+F, Shift+Tab, etc.
   const paneActiveRef = useRef(true);
-  const router = useRouter();
+  // Pushes record a navigation intent so use-session's `?session=` writer
+  // doesn't clobber them (native slash commands push right after a bind).
+  const router = useNavIntentRouter();
   const [rewindingUuid, setRewindingUuid] = useState<string | null>(null);
   // Tracks the session this one was cleared from (set by /clear or the header
   // Clear button). Drives the ClearedFromBanner so the user can undo a /clear
