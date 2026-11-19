@@ -243,8 +243,9 @@ type Status =
    */
   | { kind: "up-to-date"; version: string }
   /**
-   * The check couldn't reach GitHub (wifi flip, VPN, DNS, captive portal).
-   * Transient and retryable — NOT a release-pipeline failure, and not worth a
+   * The check couldn't reach GitHub (wifi flip, VPN, DNS, captive portal), or
+   * GitHub answered 5xx/429 (edge timeout, outage, rate limit). Transient and
+   * retryable — NOT a release-pipeline failure, and not worth a
    * red banner. `message` is the raw error for diagnostics.
    */
   | { kind: "offline"; message: string }
@@ -665,22 +666,10 @@ export function registerUpdaterHandlers(): void {
     bootstrap();
     loadAutoUpdater()
       .checkForUpdates()
-      .catch((err) => {
-        const msg = errorMessage(err);
-        // A release whose manifest is missing is a pipeline failure the user
-        // should SEE (feed-unavailable). Only a genuinely absent local feed
-        // config settles to idle — a red banner / raw stack trace for a
-        // build that simply can't self-update is noise the user can't act on.
-        if (isMissingReleaseManifest(msg)) {
-          broadcast({ kind: "feed-unavailable", message: msg });
-          return;
-        }
-        if (isBenignNoFeedError(msg)) {
-          broadcast({ kind: "idle" });
-          return;
-        }
-        broadcast(classifyUpdaterError(msg));
-      });
+      // Network/GitHub blips → offline (silent in the banner); a release
+      // missing its manifest → feed-unavailable (the user should SEE that);
+      // no local feed config → idle. See `classifyCheckFailure`.
+      .catch((err) => broadcast(classifyCheckFailure(errorMessage(err))));
   });
 
   // User consented to the download from the update modal. Two paths:
@@ -867,21 +856,9 @@ function bootstrap(): void {
     });
     broadcast({ kind: "downloaded", version: releaseLabel({ version: info.version, tag }) });
   });
-  u.on("error", (err) => {
-    const msg = errorMessage(err);
-    // The autoUpdater's scheduled/event-path errors bypass the
-    // checkForUpdates().catch above, so apply the same classification here:
-    // missing release manifest → feed-unavailable, absent local feed → idle.
-    if (isMissingReleaseManifest(msg)) {
-      broadcast({ kind: "feed-unavailable", message: msg });
-      return;
-    }
-    if (isBenignNoFeedError(msg)) {
-      broadcast({ kind: "idle" });
-      return;
-    }
-    broadcast(classifyUpdaterError(msg));
-  });
+  // The autoUpdater's scheduled/event-path errors bypass the
+  // checkForUpdates().catch above, so apply the same classification here.
+  u.on("error", (err) => broadcast(classifyCheckFailure(errorMessage(err))));
 }
 
 /**
@@ -1072,12 +1049,43 @@ function applyCustomStaged(): void {
 }
 
 /**
- * True for "nothing to update from / the feed manifest isn't there" states that
- * are NOT user-actionable and must never paint an error. Covers: local `--dir`
- * builds with no app-update.yml; and a release that hasn't attached
- * latest-{linux,mac,win}.yml — electron-updater reports the latter as
- * "Cannot find latest-linux.yml in the latest release artifacts ... 404".
+ * Classify a failed update CHECK (both the `checkForUpdates()` rejection and
+ * the autoUpdater `error` event route through here so they can't drift).
+ *
+ * Order matters:
+ *   1. Transient (network / GitHub 5xx / 429) → `offline`. FIRST, because a 5xx
+ *      on the manifest fetch is rethrown raw by electron-updater with the
+ *      manifest URL (`…/latest-mac.yml`) in its text — checked later, that
+ *      would be misread as a missing manifest and blame the release pipeline.
+ *   2. Missing remote manifest → `feed-unavailable` (a real pipeline failure).
+ *   3. Absent local feed config → `idle`.
+ *   4. Everything else → `classifyUpdaterError`.
+ *
+ * Classification runs on the message with electron-updater's embedded
+ * `releases.atom` dump stripped (see `stripEmbeddedFeed`), and that stripped
+ * text is what the status carries. Exported for unit tests.
  */
+export function classifyCheckFailure(raw: string): Status {
+  const msg = stripEmbeddedFeed(raw);
+  if (isTransientNetworkError(msg)) return { kind: "offline", message: msg };
+  if (isMissingReleaseManifest(msg)) return { kind: "feed-unavailable", message: msg };
+  if (isBenignNoFeedError(msg)) return { kind: "idle" };
+  return classifyUpdaterError(msg);
+}
+
+/**
+ * electron-updater's GitHub provider wraps any failure while resolving the
+ * latest tag as `Cannot parse releases feed: <inner>,\nXML:\n<whole feed>`. The
+ * feed carries the last ~10 release titles (= commit subjects), so free text
+ * like "fix(release): stop clobbering latest-mac.yml" would otherwise steer the
+ * regex classifiers below — and it's ~5 KB of noise in the diagnostic tooltip.
+ * Exported for unit tests.
+ */
+export function stripEmbeddedFeed(msg: string): string {
+  const at = msg.search(/,\s*XML:\s*</);
+  return at === -1 ? msg : msg.slice(0, at);
+}
+
 /**
  * A published release exists but its update manifest (`latest-mac.yml` /
  * `latest-linux.yml` / `latest-win.yml`) is missing: electron-updater's GitHub
@@ -1096,20 +1104,19 @@ export function isMissingReleaseManifest(msg: string): boolean {
 }
 
 /**
- * Genuinely "nothing to update from": no LOCAL feed config at all
- * (`app-update.yml` absent / ENOENT on a resource). Settles to `idle`. Must be
- * consulted AFTER `isMissingReleaseManifest` — a remote 404 is never benign.
- * Exported for unit tests.
- */
-/**
- * Transient connectivity failures, as reported by Chromium's net stack (the
- * `net::ERR_*` family, since electron-updater fetches through `electron.net`)
- * and by Node's socket layer.
+ * Transient failures that say nothing about whether a release exists:
+ *   - connectivity, as reported by Chromium's net stack (the `net::ERR_*`
+ *     family, since electron-updater fetches through `electron.net`) and by
+ *     Node's socket layer;
+ *   - GitHub itself having a bad moment — a 5xx from its edge (`504 Gateway
+ *     Time-out` on `/releases/latest` is the one seen in the wild) or a 429.
+ *     These arrive as `HttpError: 5xx …` (wrapped by electron-updater, or a raw
+ *     HttpError normalized to that prefix by `errorMessage`), or as the
+ *     downloader's `Cannot download "…", status 503: …`.
  *
- * These say nothing about whether a release exists — electron-updater wraps
- * them in its own "please ensure a production release exists" text, which sent
- * users hunting for a broken release pipeline when their wifi had simply
- * changed networks mid-check.
+ * electron-updater wraps all of these in its own "please ensure a production
+ * release exists" text, which sent users hunting for a broken release pipeline
+ * when their wifi had changed networks mid-check, or GitHub had hiccupped.
  */
 export function isTransientNetworkError(msg: string): boolean {
   return (
@@ -1119,15 +1126,29 @@ export function isTransientNetworkError(msg: string): boolean {
     /\b(?:ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH)\b/i.test(
       msg,
     ) ||
-    /getaddrinfo|socket hang up|network timeout|request timed out/i.test(msg)
+    /getaddrinfo|socket hang up|network timeout|request timed out/i.test(msg) ||
+    /\bHttpError: (?:5\d\d|429)\b|\bstatus (?:5\d\d|429):/i.test(msg)
   );
 }
 
+/**
+ * Genuinely "nothing to update from": no LOCAL feed config at all
+ * (`app-update.yml` absent / ENOENT on a resource). Settles to `idle`. Must be
+ * consulted AFTER `isMissingReleaseManifest` — a remote 404 is never benign.
+ * Exported for unit tests.
+ */
 export function isBenignNoFeedError(msg: string): boolean {
   return /app-update\.yml|ENOENT/i.test(msg);
 }
 
 function errorMessage(err: unknown): string {
+  // A raw builder-util-runtime HttpError's `.message` is just `504 "method: …"`
+  // — the `HttpError:` prefix only appears when electron-updater wraps it (it
+  // interpolates `e.stack`). Normalize so `isTransientNetworkError` /
+  // `isMissingReleaseManifest` see one shape either way.
+  if (err instanceof Error && err.name === "HttpError" && !err.message.startsWith("HttpError")) {
+    return `HttpError: ${err.message}`;
+  }
   if (err instanceof Error) return err.message;
   if (typeof err === "string") return err;
   try {
