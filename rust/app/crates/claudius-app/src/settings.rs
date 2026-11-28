@@ -1,16 +1,18 @@
 //! The Settings page (U13): the user, project and local settings that
 //! `app/settings/page.tsx` reads and writes, over claudius-settings'
-//! `SettingsData`. Boolean settings toggle in place (slice 2); text and
-//! object editors come in later slices.
+//! `SettingsData`. Boolean settings toggle in place; string settings edit
+//! in place and save on Enter. Object editors come in later slices.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::{Scope, SettingsData};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    Styled as _, Subscription, Window, div, px,
 };
 use serde_json::Value;
 
@@ -19,11 +21,18 @@ use crate::ui::Colors;
 /// One scope's answer: its settings, or the message the page shows.
 type Loaded = (Scope, Result<Value, String>);
 
+/// A string setting's editor, and the subscription that keeps it alive.
+struct TextEditor {
+    input: Entity<InputState>,
+    _subscription: Subscription,
+}
+
 pub struct SettingsScreen {
     data: Arc<dyn SettingsData>,
     cwd: String,
     theme: ThemeName,
     loaded: Vec<Loaded>,
+    editors: HashMap<(Scope, String), TextEditor>,
     /// The last save's failure, shown above the cards until the next save.
     notice: Option<String>,
 }
@@ -36,6 +45,7 @@ impl SettingsScreen {
             cwd,
             theme: ThemeName::Dark,
             loaded: Vec::new(),
+            editors: HashMap::new(),
             notice: None,
         };
         screen.reload(cx);
@@ -69,15 +79,9 @@ impl SettingsScreen {
         .detach();
     }
 
-    /// Flips the boolean `key` of `scope` and saves the file. The row flips
-    /// at once; a failed save puts the file back as the route has it.
-    fn toggle(&mut self, scope: Scope, key: String, cx: &mut Context<Self>) {
-        let Some(current) = self.settings_of(scope) else {
-            return;
-        };
-        let Some(next) = flip_bool(&current, &key) else {
-            return;
-        };
+    /// Saves `next` as `scope`'s whole file. The page shows it at once; a
+    /// failed save reads the file back and says why.
+    fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         self.notice = None;
         self.apply(scope, Ok(next.clone()));
         let fut = self.data.save(scope, &self.cwd, next);
@@ -96,6 +100,23 @@ impl SettingsScreen {
         cx.notify();
     }
 
+    /// Flips the boolean `key` of `scope` and saves the file.
+    fn toggle(&mut self, scope: Scope, key: String, cx: &mut Context<Self>) {
+        if let Some(next) = self.settings_of(scope).and_then(|s| flip_bool(&s, &key)) {
+            self.save(scope, next, cx);
+        }
+    }
+
+    /// Sets the string `key` of `scope` to `text` and saves the file.
+    fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
+        if let Some(next) = self
+            .settings_of(scope)
+            .and_then(|s| set_string(&s, key, text))
+        {
+            self.save(scope, next, cx);
+        }
+    }
+
     fn settings_of(&self, scope: Scope) -> Option<Value> {
         self.loaded
             .iter()
@@ -110,6 +131,40 @@ impl SettingsScreen {
         self.loaded
             .sort_by_key(|(s, _)| Scope::ALL.iter().position(|x| x == s));
     }
+
+    /// The editor of a string setting, made the first time the page shows it.
+    fn editor_for(
+        &mut self,
+        scope: Scope,
+        key: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if let Some(editor) = self.editors.get(&(scope, key.to_owned())) {
+            return editor.input.clone();
+        }
+        let input = cx.new(|cx| InputState::new(window, cx));
+        input.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
+        let owned_key = key.to_owned();
+        let subscription = cx.subscribe(
+            &input,
+            move |this: &mut Self, input, ev: &InputEvent, cx| {
+                if let InputEvent::PressEnter { .. } = ev {
+                    let text = input.read(cx).value().to_string();
+                    this.commit_text(scope, &owned_key, &text, cx);
+                }
+            },
+        );
+        self.editors.insert(
+            (scope, key.to_owned()),
+            TextEditor {
+                input: input.clone(),
+                _subscription: subscription,
+            },
+        );
+        input
+    }
 }
 
 /// The object with its boolean `key` flipped; `None` when `key` isn't a
@@ -121,8 +176,16 @@ pub fn flip_bool(settings: &Value, key: &str) -> Option<Value> {
     Some(Value::Object(next))
 }
 
-/// `key: value` rows for the top-level keys of a settings object; the
-/// value is shown as compact JSON (a string without its quotes).
+/// The object with its string `key` set to `text`; `None` when `key` isn't
+/// a string of an object.
+pub fn set_string(settings: &Value, key: &str, text: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    next.get(key)?.as_str()?;
+    next.insert(key.to_owned(), Value::String(text.to_owned()));
+    Some(Value::Object(next))
+}
+
+/// `key: value` rows for the top-level keys of a settings object.
 fn entries(value: &Value) -> Vec<(String, Value)> {
     match value.as_object() {
         Some(map) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -138,23 +201,23 @@ fn scope_title(scope: Scope) -> &'static str {
     }
 }
 
+/// One row: a toggle for a boolean, an editor for a string, the compact
+/// JSON otherwise.
 fn setting_row(
     scope: Scope,
     index: usize,
     key: String,
     value: Value,
+    editor: Option<Entity<InputState>>,
     c: &Colors,
     cx: &mut Context<SettingsScreen>,
 ) -> Stateful<Div> {
     let is_toggle = value.is_boolean();
-    let shown = match &value {
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    };
     let key_for_click = key.clone();
     let mut row = div()
         .id(("setting", index * 16 + scope as usize))
         .flex()
+        .items_center()
         .gap(px(12.))
         .text_size(px(12.))
         .child(
@@ -163,13 +226,27 @@ fn setting_row(
                 .flex_none()
                 .text_color(c.muted)
                 .child(SharedString::from(key)),
-        )
-        .child(
+        );
+    row = match (&value, editor) {
+        (Value::String(_), Some(input)) => row.child(
             div()
                 .min_w_0()
-                .text_color(c.foreground)
-                .child(SharedString::from(shown)),
-        );
+                .flex_1()
+                .child(Input::new(&input).h(px(24.)).text_size(px(12.))),
+        ),
+        _ => {
+            let shown = match &value {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            row.child(
+                div()
+                    .min_w_0()
+                    .text_color(c.foreground)
+                    .child(SharedString::from(shown)),
+            )
+        }
+    };
     if is_toggle {
         row = row
             .cursor_pointer()
@@ -181,7 +258,22 @@ fn setting_row(
 }
 
 impl Render for SettingsScreen {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The string editors exist before the rows that draw them.
+        let mut strings: Vec<(Scope, String, String)> = Vec::new();
+        for (scope, reply) in &self.loaded {
+            if let Ok(value) = reply {
+                for (key, v) in entries(value) {
+                    if let Value::String(text) = v {
+                        strings.push((*scope, key, text));
+                    }
+                }
+            }
+        }
+        for (scope, key, text) in strings {
+            self.editor_for(scope, &key, &text, window, cx);
+        }
+
         let c = Colors::of(self.theme);
         let mut page = div()
             .size_full()
@@ -225,15 +317,21 @@ impl Render for SettingsScreen {
                             .child("No settings in this file.")
                             .into_any_element()
                     } else {
+                        let editors: Vec<Option<Entity<InputState>>> = rows
+                            .iter()
+                            .map(|(k, _)| {
+                                self.editors
+                                    .get(&(scope, k.clone()))
+                                    .map(|e| e.input.clone())
+                            })
+                            .collect();
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(6.))
-                            .children(
-                                rows.into_iter()
-                                    .enumerate()
-                                    .map(|(i, (k, v))| setting_row(scope, i, k, v, &c, cx)),
-                            )
+                            .children(rows.into_iter().zip(editors).enumerate().map(
+                                |(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx),
+                            ))
                             .into_any_element()
                     }
                 }
@@ -293,5 +391,19 @@ mod tests {
         assert_eq!(flip_bool(&s, "model"), None);
         assert_eq!(flip_bool(&s, "missing"), None);
         assert_eq!(flip_bool(&json!([true]), "0"), None);
+    }
+
+    #[test]
+    fn set_string_replaces_only_that_string() {
+        let before = json!({ "model": "opus", "theme": "dark" });
+        let after = set_string(&before, "model", "sonnet").unwrap();
+        assert_eq!(after, json!({ "model": "sonnet", "theme": "dark" }));
+    }
+
+    #[test]
+    fn set_string_refuses_non_strings_and_missing_keys() {
+        let s = json!({ "includeCoAuthoredBy": true });
+        assert_eq!(set_string(&s, "includeCoAuthoredBy", "x"), None);
+        assert_eq!(set_string(&s, "missing", "x"), None);
     }
 }
