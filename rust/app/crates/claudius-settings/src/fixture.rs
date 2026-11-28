@@ -1,7 +1,9 @@
 //! The bundled settings for the fixture shell: the same answers the route
 //! gives for a small workspace, so the page has something to show offline.
+//! Saves land in memory, so the page reads back what it wrote.
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use futures::future::FutureExt as _;
 use serde_json::{Value, json};
@@ -9,12 +11,14 @@ use serde_json::{Value, json};
 use crate::data::{Scope, SettingsData, SettingsFuture};
 
 pub struct FixtureSettingsData {
-    scopes: HashMap<Scope, Value>,
+    scopes: Mutex<HashMap<Scope, Value>>,
 }
 
 impl FixtureSettingsData {
     pub fn new(scopes: HashMap<Scope, Value>) -> Self {
-        FixtureSettingsData { scopes }
+        FixtureSettingsData {
+            scopes: Mutex::new(scopes),
+        }
     }
 
     /// A demo user file, a project file and a local file.
@@ -38,10 +42,20 @@ impl SettingsData for FixtureSettingsData {
     fn settings(&self, scope: Scope, _cwd: &str) -> SettingsFuture<Value> {
         let value = self
             .scopes
+            .lock()
+            .expect("fixture settings lock")
             .get(&scope)
             .cloned()
             .unwrap_or_else(|| json!({}));
         async move { Ok(value) }.boxed()
+    }
+
+    fn save(&self, scope: Scope, _cwd: &str, settings: Value) -> SettingsFuture<()> {
+        self.scopes
+            .lock()
+            .expect("fixture settings lock")
+            .insert(scope, settings);
+        async move { Ok(()) }.boxed()
     }
 }
 
@@ -56,5 +70,14 @@ mod tests {
         assert_eq!(user["model"], "opus");
         let local = futures::executor::block_on(data.settings(Scope::Local, "/x")).unwrap();
         assert_eq!(local, json!({}));
+    }
+
+    #[test]
+    fn a_save_reads_back() {
+        let data = FixtureSettingsData::demo();
+        let saved = json!({ "model": "sonnet" });
+        futures::executor::block_on(data.save(Scope::User, "/x", saved.clone())).unwrap();
+        let read = futures::executor::block_on(data.settings(Scope::User, "/x")).unwrap();
+        assert_eq!(read, saved);
     }
 }

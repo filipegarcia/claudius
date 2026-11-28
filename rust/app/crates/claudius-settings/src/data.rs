@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// A settings scope, as `scope=` names it in `GET /api/settings`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,6 +35,8 @@ pub trait SettingsData: Send + Sync + 'static {
     /// The settings file of `scope` for the workspace at `cwd`, as the
     /// route's `settings` object (an empty object when the file is absent).
     fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value>;
+    /// Replaces `scope`'s settings file with `settings` (`PUT /api/settings/full`).
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()>;
 }
 
 /// `GET /api/settings?scope=<scope>&cwd=<cwd>`, read through a `Transport`.
@@ -67,6 +69,24 @@ pub fn settings_request(scope: Scope, cwd: &str) -> Request {
     ))
 }
 
+/// `PUT /api/settings/full` with `{ scope, cwd, settings }`.
+pub fn save_request(scope: Scope, cwd: &str, settings: &Value) -> Request {
+    let body = json!({ "scope": scope.as_str(), "cwd": cwd, "settings": settings });
+    Request::new("PUT", "/api/settings/full").json(body.to_string())
+}
+
+/// The save's answer: `Ok` when the route said `ok`, else its `error`.
+pub fn read_save(res: &Response) -> Result<(), String> {
+    if res.ok() {
+        return Ok(());
+    }
+    let text = res.text();
+    let error = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|b| b.get("error").and_then(Value::as_str).map(str::to_owned));
+    Err(error.unwrap_or_else(|| format!("the settings route answered {}", res.status)))
+}
+
 /// Reads the route's `{ scope, settings }` answer: its `settings`.
 pub fn read_settings(res: &Response) -> Result<Value, String> {
     if !res.ok() {
@@ -84,6 +104,11 @@ impl SettingsData for TransportSettingsData {
     fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
         let res = self.send(settings_request(scope, cwd));
         async move { read_settings(&res.await?) }.boxed()
+    }
+
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()> {
+        let res = self.send(save_request(scope, cwd, &settings));
+        async move { read_save(&res.await?) }.boxed()
     }
 }
 
@@ -117,6 +142,18 @@ mod tests {
     fn encoding_matches_encode_uri_component() {
         assert_eq!(encode_uri_component("a b/c?d=é"), "a%20b%2Fc%3Fd%3D%C3%A9");
         assert_eq!(encode_uri_component("-_.!~*'()"), "-_.!~*'()");
+    }
+
+    #[test]
+    fn the_save_puts_the_scope_the_cwd_and_the_settings() {
+        let req = save_request(Scope::User, "/w", &json!({ "model": "opus" }));
+        assert_eq!(req.method, "PUT");
+        assert_eq!(req.url, "/api/settings/full");
+        let body: Value = serde_json::from_slice(req.body.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({ "scope": "user", "cwd": "/w", "settings": { "model": "opus" } })
+        );
     }
 
     #[test]
