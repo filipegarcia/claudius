@@ -1,14 +1,16 @@
-//! The Settings page (U13, slice 2): the user, project and local settings
-//! that `app/settings/page.tsx` reads, shown read-only over claudius-settings'
-//! `SettingsData`. Editing and the other sections come in later slices.
+//! The Settings page (U13): the user, project and local settings that
+//! `app/settings/page.tsx` reads and writes, over claudius-settings'
+//! `SettingsData`. Boolean settings toggle in place (slice 2); text and
+//! object editors come in later slices.
 
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, px,
+    App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use serde_json::Value;
 
@@ -22,6 +24,8 @@ pub struct SettingsScreen {
     cwd: String,
     theme: ThemeName,
     loaded: Vec<Loaded>,
+    /// The last save's failure, shown above the cards until the next save.
+    notice: Option<String>,
 }
 
 impl SettingsScreen {
@@ -32,6 +36,7 @@ impl SettingsScreen {
             cwd,
             theme: ThemeName::Dark,
             loaded: Vec::new(),
+            notice: None,
         };
         screen.reload(cx);
         screen
@@ -47,17 +52,55 @@ impl SettingsScreen {
 
     fn reload(&mut self, cx: &mut Context<Self>) {
         for scope in Scope::ALL {
-            let fut = self.data.settings(scope, &self.cwd);
-            cx.spawn(async move |this, cx| {
-                let reply = fut.await;
-                this.update(cx, |this, cx| {
-                    this.apply(scope, reply);
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+            self.read_scope(scope, cx);
         }
+    }
+
+    fn read_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        let fut = self.data.settings(scope, &self.cwd);
+        cx.spawn(async move |this, cx| {
+            let reply = fut.await;
+            this.update(cx, |this, cx| {
+                this.apply(scope, reply);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Flips the boolean `key` of `scope` and saves the file. The row flips
+    /// at once; a failed save puts the file back as the route has it.
+    fn toggle(&mut self, scope: Scope, key: String, cx: &mut Context<Self>) {
+        let Some(current) = self.settings_of(scope) else {
+            return;
+        };
+        let Some(next) = flip_bool(&current, &key) else {
+            return;
+        };
+        self.notice = None;
+        self.apply(scope, Ok(next.clone()));
+        let fut = self.data.save(scope, &self.cwd, next);
+        cx.spawn(async move |this, cx| {
+            let reply = fut.await;
+            this.update(cx, |this, cx| {
+                if let Err(message) = reply {
+                    this.notice = Some(format!("Could not save {}: {message}", scope_title(scope)));
+                    this.read_scope(scope, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn settings_of(&self, scope: Scope) -> Option<Value> {
+        self.loaded
+            .iter()
+            .find(|(s, _)| *s == scope)
+            .and_then(|(_, r)| r.as_ref().ok().cloned())
     }
 
     /// Keeps the scopes in `Scope::ALL` order, one answer per scope.
@@ -69,20 +112,20 @@ impl SettingsScreen {
     }
 }
 
+/// The object with its boolean `key` flipped; `None` when `key` isn't a
+/// boolean of an object.
+pub fn flip_bool(settings: &Value, key: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    let flipped = !next.get(key)?.as_bool()?;
+    next.insert(key.to_owned(), Value::Bool(flipped));
+    Some(Value::Object(next))
+}
+
 /// `key: value` rows for the top-level keys of a settings object; the
 /// value is shown as compact JSON (a string without its quotes).
-fn entries(value: &Value) -> Vec<(String, String)> {
+fn entries(value: &Value) -> Vec<(String, Value)> {
     match value.as_object() {
-        Some(map) => map
-            .iter()
-            .map(|(k, v)| {
-                let shown = match v {
-                    Value::String(s) => s.clone(),
-                    other => other.to_string(),
-                };
-                (k.clone(), shown)
-            })
-            .collect(),
+        Some(map) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
         None => Vec::new(),
     }
 }
@@ -95,8 +138,22 @@ fn scope_title(scope: Scope) -> &'static str {
     }
 }
 
-fn setting_row(key: String, value: String, c: &Colors) -> Div {
-    div()
+fn setting_row(
+    scope: Scope,
+    index: usize,
+    key: String,
+    value: Value,
+    c: &Colors,
+    cx: &mut Context<SettingsScreen>,
+) -> Stateful<Div> {
+    let is_toggle = value.is_boolean();
+    let shown = match &value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let key_for_click = key.clone();
+    let mut row = div()
+        .id(("setting", index * 16 + scope as usize))
         .flex()
         .gap(px(12.))
         .text_size(px(12.))
@@ -111,12 +168,20 @@ fn setting_row(key: String, value: String, c: &Colors) -> Div {
             div()
                 .min_w_0()
                 .text_color(c.foreground)
-                .child(SharedString::from(value)),
-        )
+                .child(SharedString::from(shown)),
+        );
+    if is_toggle {
+        row = row
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle(scope, key_for_click.clone(), cx);
+            }));
+    }
+    row
 }
 
 impl Render for SettingsScreen {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = Colors::of(self.theme);
         let mut page = div()
             .size_full()
@@ -131,6 +196,14 @@ impl Render for SettingsScreen {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Settings"),
             );
+        if let Some(notice) = self.notice.clone() {
+            page = page.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(c.muted)
+                    .child(SharedString::from(notice)),
+            );
+        }
         for scope in Scope::ALL {
             let body = match self.loaded.iter().find(|(s, _)| *s == scope) {
                 None => div()
@@ -156,7 +229,11 @@ impl Render for SettingsScreen {
                             .flex()
                             .flex_col()
                             .gap(px(6.))
-                            .children(rows.into_iter().map(|(k, v)| setting_row(k, v, &c)))
+                            .children(
+                                rows.into_iter()
+                                    .enumerate()
+                                    .map(|(i, (k, v))| setting_row(scope, i, k, v, &c, cx)),
+                            )
                             .into_any_element()
                     }
                 }
@@ -193,4 +270,28 @@ pub fn new_screen(
     cx: &mut App,
 ) -> Entity<SettingsScreen> {
     cx.new(|cx| SettingsScreen::new(data, cwd, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn flip_bool_flips_only_that_boolean() {
+        let before = json!({ "includeCoAuthoredBy": true, "model": "opus" });
+        let after = flip_bool(&before, "includeCoAuthoredBy").unwrap();
+        assert_eq!(
+            after,
+            json!({ "includeCoAuthoredBy": false, "model": "opus" })
+        );
+    }
+
+    #[test]
+    fn flip_bool_refuses_non_booleans_and_missing_keys() {
+        let s = json!({ "model": "opus" });
+        assert_eq!(flip_bool(&s, "model"), None);
+        assert_eq!(flip_bool(&s, "missing"), None);
+        assert_eq!(flip_bool(&json!([true]), "0"), None);
+    }
 }
