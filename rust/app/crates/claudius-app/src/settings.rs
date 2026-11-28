@@ -21,7 +21,14 @@ use crate::ui::Colors;
 /// One scope's answer: its settings, or the message the page shows.
 type Loaded = (Scope, Result<Value, String>);
 
-/// A string setting's editor, and the subscription that keeps it alive.
+/// What an editor's text becomes on Enter: a string as typed, or JSON.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditKind {
+    Text,
+    Json,
+}
+
+/// A setting's editor, and the subscription that keeps it alive.
 struct TextEditor {
     input: Entity<InputState>,
     _subscription: Subscription,
@@ -117,6 +124,25 @@ impl SettingsScreen {
         }
     }
 
+    /// Sets `key` of `scope` to the JSON `text` and saves the file; text that
+    /// isn't JSON is refused with a notice and nothing is saved.
+    fn commit_json(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
+        match parse_json_edit(text) {
+            Ok(value) => {
+                if let Some(next) = self
+                    .settings_of(scope)
+                    .and_then(|s| set_key(&s, key, value))
+                {
+                    self.save(scope, next, cx);
+                }
+            }
+            Err(message) => {
+                self.notice = Some(format!("{key}: {message}"));
+                cx.notify();
+            }
+        }
+    }
+
     fn settings_of(&self, scope: Scope) -> Option<Value> {
         self.loaded
             .iter()
@@ -137,6 +163,7 @@ impl SettingsScreen {
         &mut self,
         scope: Scope,
         key: &str,
+        kind: EditKind,
         text: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -152,7 +179,10 @@ impl SettingsScreen {
             move |this: &mut Self, input, ev: &InputEvent, cx| {
                 if let InputEvent::PressEnter { .. } = ev {
                     let text = input.read(cx).value().to_string();
-                    this.commit_text(scope, &owned_key, &text, cx);
+                    match kind {
+                        EditKind::Text => this.commit_text(scope, &owned_key, &text, cx),
+                        EditKind::Json => this.commit_json(scope, &owned_key, &text, cx),
+                    }
                 }
             },
         );
@@ -174,6 +204,18 @@ pub fn flip_bool(settings: &Value, key: &str) -> Option<Value> {
     let flipped = !next.get(key)?.as_bool()?;
     next.insert(key.to_owned(), Value::Bool(flipped));
     Some(Value::Object(next))
+}
+
+/// The object with `key` set to `value`; `None` when `settings` isn't an object.
+pub fn set_key(settings: &Value, key: &str, value: Value) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    next.insert(key.to_owned(), value);
+    Some(Value::Object(next))
+}
+
+/// What the editor's text means as a setting value.
+pub fn parse_json_edit(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text.trim()).map_err(|e| format!("not valid JSON ({e})"))
 }
 
 /// The object with its string `key` set to `text`; `None` when `key` isn't
@@ -228,7 +270,7 @@ fn setting_row(
                 .child(SharedString::from(key)),
         );
     row = match (&value, editor) {
-        (Value::String(_), Some(input)) => row.child(
+        (v, Some(input)) if !v.is_boolean() => row.child(
             div()
                 .min_w_0()
                 .flex_1()
@@ -260,18 +302,24 @@ fn setting_row(
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The string editors exist before the rows that draw them.
-        let mut strings: Vec<(Scope, String, String)> = Vec::new();
+        let mut editable: Vec<(Scope, String, EditKind, String)> = Vec::new();
         for (scope, reply) in &self.loaded {
             if let Ok(value) = reply {
                 for (key, v) in entries(value) {
-                    if let Value::String(text) = v {
-                        strings.push((*scope, key, text));
+                    match v {
+                        Value::Bool(_) => {}
+                        Value::String(text) => {
+                            editable.push((*scope, key, EditKind::Text, text));
+                        }
+                        other => {
+                            editable.push((*scope, key, EditKind::Json, other.to_string()));
+                        }
                     }
                 }
             }
         }
-        for (scope, key, text) in strings {
-            self.editor_for(scope, &key, &text, window, cx);
+        for (scope, key, kind, text) in editable {
+            self.editor_for(scope, &key, kind, &text, window, cx);
         }
 
         let c = Colors::of(self.theme);
@@ -398,6 +446,28 @@ mod tests {
         let before = json!({ "model": "opus", "theme": "dark" });
         let after = set_string(&before, "model", "sonnet").unwrap();
         assert_eq!(after, json!({ "model": "sonnet", "theme": "dark" }));
+    }
+
+    #[test]
+    fn set_key_replaces_one_value_of_any_kind() {
+        let before = json!({ "permissions": { "allow": [] }, "model": "opus" });
+        let after = set_key(&before, "permissions", json!({ "allow": ["Bash(ls:*)"] })).unwrap();
+        assert_eq!(
+            after,
+            json!({ "permissions": { "allow": ["Bash(ls:*)"] }, "model": "opus" })
+        );
+        assert_eq!(set_key(&json!([1]), "x", json!(2)), None);
+    }
+
+    #[test]
+    fn parse_json_edit_reads_json_and_names_the_error() {
+        assert_eq!(parse_json_edit(" [1, \"a\"] "), Ok(json!([1, "a"])));
+        assert_eq!(parse_json_edit("5"), Ok(json!(5)));
+        assert!(
+            parse_json_edit("{not json")
+                .unwrap_err()
+                .starts_with("not valid JSON")
+        );
     }
 
     #[test]
