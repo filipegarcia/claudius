@@ -9,6 +9,7 @@ use std::sync::Arc;
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
@@ -40,6 +41,9 @@ pub struct SettingsScreen {
     theme: ThemeName,
     loaded: Vec<Loaded>,
     editors: HashMap<(Scope, String), TextEditor>,
+    /// Each scope's whole file as a multi-line editor (the React page's
+    /// "Raw JSON"), made the first time the page shows that scope.
+    raw: HashMap<Scope, Entity<TextareaState>>,
     /// The last save's failure, shown above the cards until the next save.
     notice: Option<String>,
 }
@@ -53,6 +57,7 @@ impl SettingsScreen {
             theme: ThemeName::Dark,
             loaded: Vec::new(),
             editors: HashMap::new(),
+            raw: HashMap::new(),
             notice: None,
         };
         screen.reload(cx);
@@ -121,6 +126,29 @@ impl SettingsScreen {
             .and_then(|s| set_string(&s, key, text))
         {
             self.save(scope, next, cx);
+        }
+    }
+
+    /// Saves the whole file from its raw editor. The text must be a JSON
+    /// object; anything else is refused with a notice and nothing is saved.
+    fn save_raw(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        let Some(input) = self.raw.get(&scope).cloned() else {
+            return;
+        };
+        let text = input.read(cx).value().to_string();
+        match parse_json_edit(&text) {
+            Ok(value) if value.is_object() => self.save(scope, value, cx),
+            Ok(_) => {
+                self.notice = Some(format!(
+                    "{}: the file must be a JSON object",
+                    scope_title(scope)
+                ));
+                cx.notify();
+            }
+            Err(message) => {
+                self.notice = Some(format!("{}: {message}", scope_title(scope)));
+                cx.notify();
+            }
         }
     }
 
@@ -321,6 +349,22 @@ impl Render for SettingsScreen {
         for (scope, key, kind, text) in editable {
             self.editor_for(scope, &key, kind, &text, window, cx);
         }
+        for scope in Scope::ALL {
+            let Some(Ok(value)) = self
+                .loaded
+                .iter()
+                .find(|(s, _)| *s == scope)
+                .map(|(_, r)| r.clone())
+            else {
+                continue;
+            };
+            if let std::collections::hash_map::Entry::Vacant(slot) = self.raw.entry(scope) {
+                let pretty = serde_json::to_string_pretty(&value).unwrap_or_default();
+                let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 28));
+                input.update(cx, |s, cx| s.set_value(pretty, window, cx));
+                slot.insert(input);
+            }
+        }
 
         let c = Colors::of(self.theme);
         let mut page = div()
@@ -405,7 +449,61 @@ impl Render for SettingsScreen {
                     .child(body),
             );
         }
+        page = page.child(self.raw_section(&c, cx));
         page
+    }
+}
+
+impl SettingsScreen {
+    /// The React page's "Raw JSON": each scope's file as text, saved whole.
+    fn raw_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let mut section = div()
+            .w(px(640.))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Raw JSON"),
+            );
+        for scope in Scope::ALL {
+            let Some(input) = self.raw.get(&scope).cloned() else {
+                continue;
+            };
+            section = section.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(c.muted)
+                            .child(scope_title(scope)),
+                    )
+                    .child(Textarea::new(&input).text_size(px(12.)))
+                    .child(
+                        div()
+                            .id(("save-raw", scope as usize))
+                            .self_start()
+                            .px(px(10.))
+                            .py(px(4.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(c.border)
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .child("Save JSON")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.save_raw(scope, cx);
+                            })),
+                    ),
+            );
+        }
+        section
     }
 }
 
@@ -446,6 +544,16 @@ mod tests {
         let before = json!({ "model": "opus", "theme": "dark" });
         let after = set_string(&before, "model", "sonnet").unwrap();
         assert_eq!(after, json!({ "model": "sonnet", "theme": "dark" }));
+    }
+
+    #[test]
+    fn a_raw_file_that_is_not_an_object_is_not_a_settings_file() {
+        assert!(!parse_json_edit("[1, 2]").unwrap().is_object());
+        assert!(
+            parse_json_edit("{\"model\": \"opus\"}")
+                .unwrap()
+                .is_object()
+        );
     }
 
     #[test]
