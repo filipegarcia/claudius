@@ -1,0 +1,16 @@
+[package]
+name = "claudius-settings"
+description = "The Settings page (U13): the settings routes of app/settings/page.tsx as a model over the SettingsData trait (its live transport and its fixture)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The live `SettingsData`: the page's requests through a `Transport`.
+claudius-transport.workspace = true
+futures = "0.3"
+serde_json.workspace = true
+# The transport's futures need the engine's runtime (as the shell's do).
+tokio.workspace = true

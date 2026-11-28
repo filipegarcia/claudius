@@ -1316,6 +1316,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudius-settings"
+version = "0.1.0"
+dependencies = [
+ "claudius-transport",
+ "futures",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "claudius-status"
 version = "0.1.0"
 dependencies = [

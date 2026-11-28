@@ -14,6 +14,7 @@ members = [
     "crates/claudius-overlays",
     "crates/claudius-panels",
     "crates/claudius-prompts",
+    "crates/claudius-settings",
     "crates/claudius-status",
 ]
 
@@ -38,6 +39,8 @@ claudius-composer = { path = "crates/claudius-composer" }
 claudius-files = { path = "crates/claudius-files" }
 # The native Git page (U12a).
 claudius-git = { path = "crates/claudius-git" }
+# The Settings page (U13): the settings routes as a model over SettingsData.
+claudius-settings = { path = "crates/claudius-settings" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }
