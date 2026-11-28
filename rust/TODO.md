@@ -3977,6 +3977,7 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
   - [ ] **U12d** The assets page's `FileDetail` / `FileGrid` (`/api/assets/<hash>`), with the assets route. On the branch only `app/[workspaceId]/assets/page.tsx` mounts them. deps: U04
   - [ ] **U12e** Find in file: paint the active match's selection while the editor is unfocused (Chromium shows a muted one; gpui-component paints none). deps: U12c
 - [ ] **U13** Settings and config screens: settings (all scopes), permissions, hooks, keybindings, skills, memory, MCP, plugins, agents, CLAUDE.md editor, customize-settings. deps: U04
+  - Decision (2026-11-28): the native app is a 1:1 copy of the React UI, so Settings is full parity with the TypeScript page, editing included. No scope question.
 - [ ] **U14** Cost, usage, limits, schedule (runs + live stream), doctor, docker, notebooks, tracker, pipeline, database, release notes, welcome/onboarding. Decide per page whether it survives; dev preview pages are `[-]`. deps: U04
 - [ ] **U15** Notifications center + OS notifications + dock badge (replaces `electron/ipc/notifications.ts`, `badge.ts`). deps: U04
 - [ ] **U16** Community (`components/community`, `use-community.ts` 922, `use-dms.ts` 390, community notifications 773) against the chat server. deps: U04
