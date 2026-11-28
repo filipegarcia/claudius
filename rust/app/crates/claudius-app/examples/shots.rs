@@ -156,6 +156,11 @@ mod shots {
         cx.update(|cx| {
             shell.update(cx, |shell, cx| {
                 shell.set_git_data(Arc::new(claudius_git::fixture::FixtureGitData::demo()), cx);
+                shell.set_settings_data(
+                    Arc::new(claudius_settings::fixture::FixtureSettingsData::demo()),
+                    "/Users/me/claudius".to_owned(),
+                    cx,
+                );
                 shell.set_files_data(
                     Arc::new(claudius_files::fixture::FixtureFilesData::builtin()),
                     cx,

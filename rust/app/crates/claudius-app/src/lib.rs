@@ -19,6 +19,7 @@ pub mod rail;
 pub mod route;
 mod screens;
 pub mod sessions;
+pub mod settings;
 pub mod shell;
 pub mod shortcuts;
 pub mod state;

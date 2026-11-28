@@ -50,6 +50,8 @@ use claudius_git::fixture::FixtureGitData;
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
+use claudius_settings::fixture::FixtureSettingsData;
+use claudius_settings::{SettingsData, TransportSettingsData};
 use claudius_transport::CookieJar;
 
 fn main() -> anyhow::Result<()> {
@@ -165,6 +167,18 @@ fn main() -> anyhow::Result<()> {
             }
             // The Git page (U12a): the engine's git routes, or the demo
             // repository over the fixture.
+            // The Settings page (U13): the engine's settings routes for the
+            // launch directory, or the demo settings over the fixture.
+            let settings: Arc<dyn SettingsData> = match &backend {
+                Some(b) => Arc::new(TransportSettingsData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureSettingsData::demo()),
+            };
+            let settings_cwd = std::env::current_dir()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| ".".to_owned());
             let git: Arc<dyn GitData> = match &backend {
                 Some(b) => Arc::new(TransportGitData::new(
                     b.transport(Arc::new(CookieJar::new())),
@@ -182,6 +196,7 @@ fn main() -> anyhow::Result<()> {
                     }
                     s.set_files_data(files, cx);
                     s.set_git_data(git, cx);
+                    s.set_settings_data(settings, settings_cwd, cx);
                 }),
                 Err(e) => {
                     eprintln!("claudius-app: opening the window: {e:#}");

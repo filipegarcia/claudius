@@ -54,6 +54,10 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             .git
             .clone()
             .map_or_else(|| placeholder(route, c), IntoElement::into_any_element),
+        Route::Settings => this
+            .settings
+            .clone()
+            .map_or_else(|| placeholder(route, c), IntoElement::into_any_element),
         _ => placeholder(route, c),
     };
     // The transcript scrolls itself (a virtualized list), the Files page

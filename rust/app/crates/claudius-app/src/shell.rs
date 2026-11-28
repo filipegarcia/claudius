@@ -192,6 +192,8 @@ pub struct Shell {
     pub(crate) sessions: Option<gpui_kit::Entity<crate::sessions::view::SessionsScreen>>,
     /// The Git page (U12a), when [`Shell::set_git_data`] added it.
     pub(crate) git: Option<Entity<claudius_git::view::GitScreen>>,
+    /// The Settings page (U13), once [`Shell::set_settings_data`] gave it data.
+    pub(crate) settings: Option<Entity<crate::settings::SettingsScreen>>,
     /// The Files page (U12c), once [`Shell::set_files_data`] gave it data.
     pub(crate) files: crate::files::FilesSlot,
     /// The open overlay (U10a): the palette, the cheatsheet or the help.
@@ -349,6 +351,7 @@ impl Shell {
             now_year: crate::tabs::current_year(),
             sessions: None,
             git: None,
+            settings: None,
             files: Default::default(),
             overlay: Default::default(),
             chat: None,
@@ -886,6 +889,7 @@ impl Shell {
         }
         crate::sessions::view::sync(self, cx);
         self.sync_git(cx);
+        self.sync_settings(cx);
         self.sync_chat(cx);
         self.persist_ui();
         cx.notify();
@@ -893,6 +897,27 @@ impl Shell {
 
     /// Adds the Git page over `data` (its route draws a placeholder
     /// without it); its links go through [`Shell::open_url`].
+    /// Adds the Settings page over `data`, reading `cwd`'s settings.
+    pub fn set_settings_data(
+        &mut self,
+        data: Arc<dyn claudius_settings::SettingsData>,
+        cwd: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings = Some(crate::settings::new_screen(data, cwd, cx));
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
+    /// The Settings page follows the shell's theme.
+    fn sync_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(screen) = self.settings.clone() else {
+            return;
+        };
+        let theme = self.theme;
+        screen.update(cx, |s, cx| s.set_theme(theme, cx));
+    }
+
     pub fn set_git_data(
         &mut self,
         data: Arc<dyn claudius_git::data::GitData>,
@@ -910,6 +935,7 @@ impl Shell {
         self._subscriptions.push(sub);
         self.git = Some(screen);
         self.sync_git(cx);
+        self.sync_settings(cx);
     }
 
     /// The Git page, when the shell has one.

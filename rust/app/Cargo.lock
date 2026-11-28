@@ -1083,6 +1083,7 @@ dependencies = [
  "claudius-panels",
  "claudius-prompts",
  "claudius-server",
+ "claudius-settings",
  "claudius-status",
  "claudius-theme",
  "claudius-transport",
