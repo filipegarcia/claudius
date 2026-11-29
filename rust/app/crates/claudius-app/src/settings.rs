@@ -26,6 +26,20 @@ pub enum SettingsEvent {
     Theme(ThemeName),
 }
 
+/// The React page's `SDK_THEMES` and `STATIC_OUTPUT_STYLES`.
+const SDK_THEMES: [&str; 6] = [
+    "auto",
+    "dark",
+    "light",
+    "dark-daltonized",
+    "light-daltonized",
+    "ansi",
+];
+const OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "developer"];
+
+/// The keys "Model & UI" edits; the rest show under "Other".
+const MODEL_UI_KEYS: [&str; 4] = ["model", "theme", "outputStyle", "statusLine"];
+
 /// The React page's `THEMES` previews: (background, accent), `THEMES` order.
 const THEME_PREVIEWS: [(&str, &str); 7] = [
     ("#0b0b0c", "#d97757"),
@@ -182,7 +196,28 @@ impl SettingsScreen {
 
     /// Sets the string `key` of `scope`'s draft to `text`.
     fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
-        if let Some(next) = self.draft_of(scope).and_then(|s| set_string(&s, key, text)) {
+        let next = self.draft_of(scope).and_then(|s| match key {
+            "statusLine.command" => set_status_command(&s, text),
+            "statusLine.refreshInterval" => set_status_refresh(&s, text),
+            _ => set_text_key(&s, key, text),
+        });
+        if let Some(next) = next {
+            self.edit(scope, next, cx);
+        }
+    }
+
+    /// Picks an option of a Model & UI chip row (`None` is "(unset)").
+    fn commit_choice(
+        &mut self,
+        scope: Scope,
+        key: &str,
+        choice: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(next) = self
+            .draft_of(scope)
+            .and_then(|s| set_choice(&s, key, choice))
+        {
             self.edit(scope, next, cx);
         }
     }
@@ -299,6 +334,70 @@ pub fn set_key(settings: &Value, key: &str, value: Value) -> Option<Value> {
 /// What the editor's text means as a setting value.
 pub fn parse_json_edit(text: &str) -> Result<Value, String> {
     serde_json::from_str(text.trim()).map_err(|e| format!("not valid JSON ({e})"))
+}
+
+/// The object with its string `key` set to `text`, or the key removed when
+/// `text` is empty. `None` when `key` holds something other than a string.
+pub fn set_text_key(settings: &Value, key: &str, text: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    if let Some(current) = next.get(key)
+        && !current.is_string()
+    {
+        return None;
+    }
+    if text.is_empty() {
+        next.remove(key);
+    } else {
+        next.insert(key.to_owned(), Value::String(text.to_owned()));
+    }
+    Some(Value::Object(next))
+}
+
+/// The object with `key` set to the choice, or removed for "(unset)".
+pub fn set_choice(settings: &Value, key: &str, choice: Option<&str>) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    match choice {
+        Some(value) => next.insert(key.to_owned(), Value::String(value.to_owned())),
+        None => next.remove(key),
+    };
+    Some(Value::Object(next))
+}
+
+/// The status line's command: an empty text removes the whole `statusLine`.
+pub fn set_status_command(settings: &Value, text: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    if text.is_empty() {
+        next.remove("statusLine");
+    } else {
+        let mut line = next
+            .get("statusLine")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        line.insert("type".to_owned(), Value::String("command".to_owned()));
+        line.insert("command".to_owned(), Value::String(text.to_owned()));
+        next.insert("statusLine".to_owned(), Value::Object(line));
+    }
+    Some(Value::Object(next))
+}
+
+/// The status line's refresh interval in seconds. Only with a status line
+/// set; empty text removes the interval, and a non-number is refused.
+pub fn set_status_refresh(settings: &Value, text: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    let mut line = next.get("statusLine")?.as_object()?.clone();
+    let text = text.trim();
+    if text.is_empty() {
+        line.remove("refreshInterval");
+    } else {
+        let seconds: f64 = text.parse().ok()?;
+        if !seconds.is_finite() || seconds < 0.0 {
+            return None;
+        }
+        line.insert("refreshInterval".to_owned(), serde_json::json!(seconds));
+    }
+    next.insert("statusLine".to_owned(), Value::Object(line));
+    Some(Value::Object(next))
 }
 
 /// The object with its string `key` set to `text`; `None` when `key` isn't
@@ -453,65 +552,11 @@ impl Render for SettingsScreen {
         }
         page = page.child(self.scope_tabs(cx));
         let scope = self.active;
-        let body = match self.draft_of(scope) {
-            None => div()
-                .text_color(c.muted)
-                .text_size(px(12.))
-                .child("Loading…")
-                .into_any_element(),
-            Some(value) => {
-                let rows = entries(&value);
-                if rows.is_empty() {
-                    div()
-                        .text_color(c.muted)
-                        .text_size(px(12.))
-                        .child("No settings in this file.")
-                        .into_any_element()
-                } else {
-                    let editors: Vec<Option<Entity<InputState>>> = rows
-                        .iter()
-                        .map(|(k, _)| {
-                            self.editors
-                                .get(&(scope, k.clone()))
-                                .map(|e| e.input.clone())
-                        })
-                        .collect();
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .children(rows.into_iter().zip(editors).enumerate().map(
-                            |(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx),
-                        ))
-                        .into_any_element()
-                }
-            }
-        };
-        let dirty = self.drafts.contains_key(&scope);
-        let mut card = div()
-            .w(px(640.))
-            .max_w_full()
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(c.border)
-            .bg(c.panel)
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(scope_title(scope)),
-            )
-            .child(body);
-        if dirty {
-            card = card.child(
+        if self.drafts.contains_key(&scope) {
+            page = page.child(
                 div()
                     .id("save-draft")
                     .self_start()
-                    .mt(px(6.))
                     .px(px(12.))
                     .py(px(5.))
                     .rounded(px(6.))
@@ -525,10 +570,224 @@ impl Render for SettingsScreen {
                     })),
             );
         }
-        page = page.child(card);
+        let Some(draft) = self.draft_of(scope) else {
+            page = page.child(card_plain(&c).child("Loading…"));
+            page = page.child(self.raw_section(&c, cx));
+            return page;
+        };
+        // The text fields of "Model & UI" are editors like any other value.
+        let model_text = draft
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let line = draft.get("statusLine");
+        let command = line
+            .and_then(|l| l.get("command"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let refresh = line
+            .and_then(|l| l.get("refreshInterval"))
+            .map(|v| v.to_string().trim_matches('"').to_owned())
+            .unwrap_or_default();
+        for (key, text) in [
+            ("model", model_text),
+            ("statusLine.command", command),
+            ("statusLine.refreshInterval", refresh),
+        ] {
+            self.editor_for(scope, key, EditKind::Text, &text, window, cx);
+        }
+
         page = page.child(self.theme_section(&c, cx));
+        page = page.child(self.model_ui_section(scope, &draft, &c, cx));
+
+        // "Other": the keys no section above owns yet.
+        let rows: Vec<(String, Value)> = entries(&draft)
+            .into_iter()
+            .filter(|(k, _)| !MODEL_UI_KEYS.contains(&k.as_str()))
+            .collect();
+        let body = if rows.is_empty() {
+            div()
+                .text_color(c.muted)
+                .text_size(px(12.))
+                .child("No other settings in this file.")
+                .into_any_element()
+        } else {
+            let editors: Vec<Option<Entity<InputState>>> = rows
+                .iter()
+                .map(|(k, _)| {
+                    self.editors
+                        .get(&(scope, k.clone()))
+                        .map(|e| e.input.clone())
+                })
+                .collect();
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .children(
+                    rows.into_iter()
+                        .zip(editors)
+                        .enumerate()
+                        .map(|(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx)),
+                )
+                .into_any_element()
+        };
+        page = page.child(
+            card_plain(&c)
+                .child(section_title("Other", None, &c))
+                .child(body),
+        );
         page = page.child(self.raw_section(&c, cx));
         page
+    }
+}
+
+/// A bordered card, as the React page's sections.
+fn card_plain(c: &Colors) -> Div {
+    div()
+        .w(px(640.))
+        .max_w_full()
+        .p(px(16.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(c.border)
+        .bg(c.panel)
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+}
+
+/// A section's title and its React subtitle.
+fn section_title(title: &str, subtitle: Option<&str>, c: &Colors) -> Div {
+    let mut head = div().flex().flex_col().gap(px(2.)).child(
+        div()
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(SharedString::from(title.to_owned())),
+    );
+    if let Some(sub) = subtitle {
+        head = head.child(
+            div()
+                .text_size(px(11.))
+                .text_color(c.muted)
+                .child(SharedString::from(sub.to_owned())),
+        );
+    }
+    head
+}
+
+/// The React page's `Field`: an uppercase label over its control.
+fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(c.muted)
+                .child(SharedString::from(label.to_uppercase())),
+        )
+        .child(control)
+}
+
+impl SettingsScreen {
+    /// The React page's "Model & UI": the defaults Claude Code reads on
+    /// startup, for the active scope's draft.
+    fn model_ui_section(
+        &self,
+        scope: Scope,
+        draft: &Value,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = draft
+            .get("theme")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let style = draft
+            .get("outputStyle")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let text_of = |key: &str| {
+            self.editors
+                .get(&(scope, key.to_owned()))
+                .map(|e| Input::new(&e.input).text_size(px(12.)))
+                .map(IntoElement::into_any_element)
+                .unwrap_or_else(|| div().child("").into_any_element())
+        };
+        card_plain(c)
+            .child(section_title(
+                "Model & UI",
+                Some("Defaults Claude Code reads on startup."),
+                c,
+            ))
+            .child(field("Model", text_of("model"), c))
+            .child(field(
+                "Theme (CLI rendering)",
+                self.choice_row(scope, "theme", &SDK_THEMES, theme, c, cx),
+                c,
+            ))
+            .child(field(
+                "Output style",
+                self.choice_row(scope, "outputStyle", &OUTPUT_STYLES, style, c, cx),
+                c,
+            ))
+            .child(field(
+                "Status line script",
+                text_of("statusLine.command"),
+                c,
+            ))
+            .child(field(
+                "Refresh interval (s)",
+                text_of("statusLine.refreshInterval"),
+                c,
+            ))
+    }
+
+    /// A row of option chips: "(unset)" first, then each option; the chosen
+    /// one is outlined. Clicking one edits the draft.
+    fn choice_row(
+        &self,
+        scope: Scope,
+        key: &'static str,
+        options: &[&str],
+        current: Option<String>,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut row = div().flex().flex_wrap().gap(px(6.));
+        let choices: Vec<Option<&str>> = std::iter::once(None)
+            .chain(options.iter().map(|o| Some(*o)))
+            .collect();
+        for (index, choice) in choices.into_iter().enumerate() {
+            let selected = match (&choice, &current) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            };
+            let label = choice.unwrap_or("(unset)");
+            let owned = choice.map(str::to_owned);
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("{key}-{index}")))
+                    .px(px(8.))
+                    .py(px(3.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.border })
+                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .text_size(px(11.))
+                    .cursor_pointer()
+                    .child(SharedString::from(label.to_owned()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.commit_choice(scope, key, owned.as_deref(), cx);
+                    })),
+            );
+        }
+        row
     }
 }
 
@@ -758,6 +1017,43 @@ mod tests {
                 .unwrap_err()
                 .starts_with("not valid JSON")
         );
+    }
+
+    #[test]
+    fn set_text_key_adds_removes_and_refuses() {
+        let s = json!({ "theme": "dark", "flag": true });
+        assert_eq!(set_text_key(&s, "model", "opus").unwrap()["model"], "opus");
+        assert_eq!(set_text_key(&s, "theme", "").unwrap().get("theme"), None);
+        assert_eq!(set_text_key(&s, "flag", "x"), None);
+    }
+
+    #[test]
+    fn set_choice_sets_or_unsets_the_option() {
+        let s = json!({ "theme": "dark" });
+        assert_eq!(
+            set_choice(&s, "theme", Some("light")).unwrap(),
+            json!({ "theme": "light" })
+        );
+        assert_eq!(set_choice(&s, "theme", None).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn the_status_line_command_and_refresh_round_trip() {
+        let s = json!({});
+        let with_cmd = set_status_command(&s, "/bin/line.sh").unwrap();
+        assert_eq!(
+            with_cmd,
+            json!({ "statusLine": { "type": "command", "command": "/bin/line.sh" } })
+        );
+        let refreshed = set_status_refresh(&with_cmd, "30").unwrap();
+        assert_eq!(refreshed["statusLine"]["refreshInterval"], json!(30.0));
+        assert_eq!(
+            set_status_refresh(&s, "5"),
+            None,
+            "no status line, no interval"
+        );
+        assert_eq!(set_status_refresh(&with_cmd, "soon"), None);
+        assert_eq!(set_status_command(&with_cmd, "").unwrap(), json!({}));
     }
 
     #[test]
