@@ -861,7 +861,11 @@ impl Render for SettingsScreen {
         };
         page = page.child(
             card_plain(&c)
-                .child(section_title("Other", None, &c))
+                .child(section_title(
+                    "Other",
+                    Some("Every other key in this file, editable. Booleans become toggles, scalars become inputs, and objects/arrays get a JSON editor."),
+                    &c,
+                ))
                 .child(body),
         );
         page = page.child(self.raw_section(&c, cx));
