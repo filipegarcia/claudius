@@ -40,6 +40,25 @@ const OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "develope
 /// The keys "Model & UI" edits; the rest show under "Other".
 const MODEL_UI_KEYS: [&str; 4] = ["model", "theme", "outputStyle", "statusLine"];
 
+/// The Chat switches that are on unless the file says `false`.
+const CHAT_DEFAULT_ON: [&str; 5] = [
+    "promptSuggestionEnabled",
+    "emojiCompletionEnabled",
+    "spellcheckEnabled",
+    "showMessageTimestamps",
+    "sessionRecapEnabled",
+];
+
+/// The keys "Chat" edits.
+const CHAT_KEYS: [&str; 6] = [
+    "promptSuggestionEnabled",
+    "emojiCompletionEnabled",
+    "spellcheckEnabled",
+    "showMessageTimestamps",
+    "sessionRecapEnabled",
+    "queueDispatchMode",
+];
+
 /// The keys "Memory" edits.
 const MEMORY_KEYS: [&str; 4] = [
     "autoMemoryEnabled",
@@ -217,7 +236,16 @@ impl SettingsScreen {
 
     /// Turns a Memory flag on or off in the draft.
     fn commit_flag(&mut self, scope: Scope, key: &str, on: bool, cx: &mut Context<Self>) {
-        if let Some(next) = self.draft_of(scope).and_then(|s| set_flag(&s, key, on)) {
+        let next = self.draft_of(scope).and_then(|s| {
+            if CHAT_DEFAULT_ON.contains(&key) {
+                set_default_on(&s, key, on)
+            } else if key == "queueDispatchMode" {
+                set_asap(&s, key, on)
+            } else {
+                set_flag(&s, key, on)
+            }
+        });
+        if let Some(next) = next {
             self.edit(scope, next, cx);
         }
     }
@@ -422,6 +450,29 @@ pub fn set_flag(settings: &Value, key: &str, on: bool) -> Option<Value> {
     let mut next = settings.as_object()?.clone();
     if on {
         next.insert(key.to_owned(), Value::Bool(true));
+    } else {
+        next.remove(key);
+    }
+    Some(Value::Object(next))
+}
+
+/// A switch that is on unless the file says `false`: on removes the key,
+/// off writes `false` (the React page's `b ? undefined : false`).
+pub fn set_default_on(settings: &Value, key: &str, on: bool) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    if on {
+        next.remove(key);
+    } else {
+        next.insert(key.to_owned(), Value::Bool(false));
+    }
+    Some(Value::Object(next))
+}
+
+/// The queue dispatch mode: on writes `"asap"`, off removes the key.
+pub fn set_asap(settings: &Value, key: &str, on: bool) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    if on {
+        next.insert(key.to_owned(), Value::String("asap".to_owned()));
     } else {
         next.remove(key);
     }
@@ -664,12 +715,14 @@ impl Render for SettingsScreen {
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
+        page = page.child(self.chat_section(scope, &draft, &c, cx));
 
         // "Other": the keys no section above owns yet.
         let rows: Vec<(String, Value)> = entries(&draft)
             .into_iter()
             .filter(|(k, _)| !MODEL_UI_KEYS.contains(&k.as_str()))
             .filter(|(k, _)| !MEMORY_KEYS.contains(&k.as_str()))
+            .filter(|(k, _)| !CHAT_KEYS.contains(&k.as_str()))
             .collect();
         let body = if rows.is_empty() {
             div()
@@ -812,6 +865,68 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
 }
 
 impl SettingsScreen {
+    /// The React page's "Chat": six switches, five of them on by default.
+    fn chat_section(&self, scope: Scope, draft: &Value, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let default_on = |key: &str| draft.get(key) != Some(&Value::Bool(false));
+        let asap = draft.get("queueDispatchMode").and_then(Value::as_str) == Some("asap");
+        card_plain(c)
+            .child(section_title("Chat", None, c))
+            .child(flag_row(
+                scope,
+                "promptSuggestionEnabled",
+                "promptSuggestionEnabled",
+                "Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default.",
+                default_on("promptSuggestionEnabled"),
+                c,
+                cx,
+            ))
+            .child(flag_row(
+                scope,
+                "emojiCompletionEnabled",
+                "emojiCompletionEnabled",
+                "Type \":heart:\" to insert ❤️, or \":hea\" to see suggestions, in the message composer. On by default.",
+                default_on("emojiCompletionEnabled"),
+                c,
+                cx,
+            ))
+            .child(flag_row(
+                scope,
+                "spellcheckEnabled",
+                "spellcheckEnabled",
+                "Underline misspelled words as you type in the message composer, using the browser's native spellcheck. On by default.",
+                default_on("spellcheckEnabled"),
+                c,
+                cx,
+            ))
+            .child(flag_row(
+                scope,
+                "showMessageTimestamps",
+                "showMessageTimestamps",
+                "Show the time each chat message was sent. On by default; turn it off to show times only when you hover over a message.",
+                default_on("showMessageTimestamps"),
+                c,
+                cx,
+            ))
+            .child(flag_row(
+                scope,
+                "sessionRecapEnabled",
+                "sessionRecapEnabled",
+                "Show a \"where were we?\" one-line recap above the composer when you return after stepping away (≥5 min). On by default. Triggered automatically on tab refocus.",
+                default_on("sessionRecapEnabled"),
+                c,
+                cx,
+            ))
+            .child(flag_row(
+                scope,
+                "queueDispatchMode",
+                "queueDispatchMode = asap",
+                "When you send a message while the agent is still working, \"wait\" (default) stages it in the queue strip until the current turn ends. \"asap\" mirrors the Claude Code TUI — the message is pushed to the agent immediately and runs as the very next turn, with no queue-strip step. Per-message override available via the \"Send now\" button on individual queued messages.",
+                asap,
+                c,
+                cx,
+            ))
+    }
+
     /// The React page's "Memory": two switches and two text fields.
     fn memory_section(
         &self,
@@ -1239,6 +1354,29 @@ mod tests {
         );
         assert_eq!(
             set_list(&set, "claudeMdExcludes", " , ").unwrap(),
+            json!({})
+        );
+    }
+
+    #[test]
+    fn default_on_switches_remove_the_key_when_on() {
+        let s = json!({ "spellcheckEnabled": false });
+        assert_eq!(
+            set_default_on(&s, "spellcheckEnabled", true).unwrap(),
+            json!({})
+        );
+        assert_eq!(
+            set_default_on(&json!({}), "spellcheckEnabled", false).unwrap(),
+            json!({ "spellcheckEnabled": false })
+        );
+    }
+
+    #[test]
+    fn asap_writes_the_mode_when_on() {
+        let on = set_asap(&json!({}), "queueDispatchMode", true).unwrap();
+        assert_eq!(on, json!({ "queueDispatchMode": "asap" }));
+        assert_eq!(
+            set_asap(&on, "queueDispatchMode", false).unwrap(),
             json!({})
         );
     }
