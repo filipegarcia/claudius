@@ -40,6 +40,14 @@ const OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "develope
 /// The keys "Model & UI" edits; the rest show under "Other".
 const MODEL_UI_KEYS: [&str; 4] = ["model", "theme", "outputStyle", "statusLine"];
 
+/// The keys "Memory" edits.
+const MEMORY_KEYS: [&str; 4] = [
+    "autoMemoryEnabled",
+    "autoDreamEnabled",
+    "autoMemoryDirectory",
+    "claudeMdExcludes",
+];
+
 /// The React page's `THEMES` previews: (background, accent), `THEMES` order.
 const THEME_PREVIEWS: [(&str, &str); 7] = [
     ("#0b0b0c", "#d97757"),
@@ -199,9 +207,17 @@ impl SettingsScreen {
         let next = self.draft_of(scope).and_then(|s| match key {
             "statusLine.command" => set_status_command(&s, text),
             "statusLine.refreshInterval" => set_status_refresh(&s, text),
+            "claudeMdExcludes" => set_list(&s, key, text),
             _ => set_text_key(&s, key, text),
         });
         if let Some(next) = next {
+            self.edit(scope, next, cx);
+        }
+    }
+
+    /// Turns a Memory flag on or off in the draft.
+    fn commit_flag(&mut self, scope: Scope, key: &str, on: bool, cx: &mut Context<Self>) {
+        if let Some(next) = self.draft_of(scope).and_then(|s| set_flag(&s, key, on)) {
             self.edit(scope, next, cx);
         }
     }
@@ -400,6 +416,36 @@ pub fn set_status_refresh(settings: &Value, text: &str) -> Option<Value> {
     Some(Value::Object(next))
 }
 
+/// A flag set to `true`, or removed when off (the React page writes
+/// `true` or `undefined`).
+pub fn set_flag(settings: &Value, key: &str, on: bool) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    if on {
+        next.insert(key.to_owned(), Value::Bool(true));
+    } else {
+        next.remove(key);
+    }
+    Some(Value::Object(next))
+}
+
+/// A comma-separated list as an array of trimmed, non-empty items; an empty
+/// list removes the key.
+pub fn set_list(settings: &Value, key: &str, text: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    let items: Vec<Value> = text
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| Value::String(s.to_owned()))
+        .collect();
+    if items.is_empty() {
+        next.remove(key);
+    } else {
+        next.insert(key.to_owned(), Value::Array(items));
+    }
+    Some(Value::Object(next))
+}
+
 /// The object with its string `key` set to `text`; `None` when `key` isn't
 /// a string of an object.
 pub fn set_string(settings: &Value, key: &str, text: &str) -> Option<Value> {
@@ -591,21 +637,39 @@ impl Render for SettingsScreen {
             .and_then(|l| l.get("refreshInterval"))
             .map(|v| v.to_string().trim_matches('"').to_owned())
             .unwrap_or_default();
+        let directory = draft
+            .get("autoMemoryDirectory")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let excludes = match draft.get("claudeMdExcludes") {
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", "),
+            Some(Value::String(text)) => text.clone(),
+            _ => String::new(),
+        };
         for (key, text) in [
             ("model", model_text),
             ("statusLine.command", command),
             ("statusLine.refreshInterval", refresh),
+            ("autoMemoryDirectory", directory),
+            ("claudeMdExcludes", excludes),
         ] {
             self.editor_for(scope, key, EditKind::Text, &text, window, cx);
         }
 
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
+        page = page.child(self.memory_section(scope, &draft, &c, cx));
 
         // "Other": the keys no section above owns yet.
         let rows: Vec<(String, Value)> = entries(&draft)
             .into_iter()
             .filter(|(k, _)| !MODEL_UI_KEYS.contains(&k.as_str()))
+            .filter(|(k, _)| !MEMORY_KEYS.contains(&k.as_str()))
             .collect();
         let body = if rows.is_empty() {
             div()
@@ -678,6 +742,60 @@ fn section_title(title: &str, subtitle: Option<&str>, c: &Colors) -> Div {
     head
 }
 
+/// A switch row: the label and its description, and On or Off. A click
+/// flips the flag in the draft.
+fn flag_row(
+    scope: Scope,
+    key: &'static str,
+    label: &str,
+    description: &str,
+    on: bool,
+    c: &Colors,
+    cx: &mut Context<SettingsScreen>,
+) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("flag-{key}")))
+        .flex()
+        .items_start()
+        .gap(px(12.))
+        .p(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(c.border)
+        .bg(c.panel_2)
+        .cursor_pointer()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_family(claudius_gpui_theme::fonts::MONO)
+                        .child(SharedString::from(label.to_owned())),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(c.muted)
+                        .child(SharedString::from(description.to_owned())),
+                ),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(11.))
+                .text_color(if on { c.accent } else { c.muted })
+                .child(if on { "On" } else { "Off" }),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.commit_flag(scope, key, !on, cx);
+        }))
+}
+
 /// The React page's `Field`: an uppercase label over its control.
 fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
     div()
@@ -694,6 +812,50 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
 }
 
 impl SettingsScreen {
+    /// The React page's "Memory": two switches and two text fields.
+    fn memory_section(
+        &self,
+        scope: Scope,
+        draft: &Value,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let flag = |key: &str| draft.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let text_of = |key: &str| {
+            self.editors
+                .get(&(scope, key.to_owned()))
+                .map(|e| Input::new(&e.input).text_size(px(12.)))
+                .map(IntoElement::into_any_element)
+                .unwrap_or_else(|| div().child("").into_any_element())
+        };
+        card_plain(c)
+            .child(section_title("Memory", None, c))
+            .child(flag_row(
+                scope,
+                "autoMemoryEnabled",
+                "autoMemoryEnabled",
+                "Enable auto-memory for this project. When false, Claude will not read from or write to the auto-memory directory.",
+                flag("autoMemoryEnabled"),
+                c,
+                cx,
+            ))
+            .child(flag_row(
+                scope,
+                "autoDreamEnabled",
+                "autoDreamEnabled",
+                "Enable background memory consolidation (auto-dream). When set, overrides the server-side default.",
+                flag("autoDreamEnabled"),
+                c,
+                cx,
+            ))
+            .child(field("autoMemoryDirectory", text_of("autoMemoryDirectory"), c))
+            .child(field(
+                "claudeMdExcludes (comma-separated globs)",
+                text_of("claudeMdExcludes"),
+                c,
+            ))
+    }
+
     /// The React page's "Model & UI": the defaults Claude Code reads on
     /// startup, for the active scope's draft.
     fn model_ui_section(
@@ -1054,6 +1216,31 @@ mod tests {
         );
         assert_eq!(set_status_refresh(&with_cmd, "soon"), None);
         assert_eq!(set_status_command(&with_cmd, "").unwrap(), json!({}));
+    }
+
+    #[test]
+    fn set_flag_turns_on_and_removes_when_off() {
+        let s = json!({ "model": "opus" });
+        assert_eq!(
+            set_flag(&s, "autoDreamEnabled", true).unwrap()["autoDreamEnabled"],
+            true
+        );
+        let on = json!({ "autoDreamEnabled": true });
+        assert_eq!(set_flag(&on, "autoDreamEnabled", false).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn set_list_splits_trims_and_drops_empty_items() {
+        let s = json!({});
+        let set = set_list(&s, "claudeMdExcludes", " **/secrets/**, vendor/** ,, ").unwrap();
+        assert_eq!(
+            set["claudeMdExcludes"],
+            json!(["**/secrets/**", "vendor/**"])
+        );
+        assert_eq!(
+            set_list(&set, "claudeMdExcludes", " , ").unwrap(),
+            json!({})
+        );
     }
 
     #[test]
