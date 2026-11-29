@@ -19,6 +19,24 @@ use serde_json::Value;
 
 use crate::ui::Colors;
 
+/// What the page asks of the shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsEvent {
+    /// "Web app theme": the app switches to this palette.
+    Theme(ThemeName),
+}
+
+/// The React page's `THEMES` previews: (background, accent), `THEMES` order.
+const THEME_PREVIEWS: [(&str, &str); 7] = [
+    ("#0b0b0c", "#d97757"),
+    ("#fafafa", "#c0531a"),
+    ("#070914", "#8b9bff"),
+    ("#f6f1e7", "#7c4a2a"),
+    ("#000000", "#f5a524"),
+    ("#fafaf7", "#b45309"),
+    ("#14092b", "#ff6ad5"),
+];
+
 /// One scope's answer: its settings, or the message the page shows.
 type Loaded = (Scope, Result<Value, String>);
 
@@ -46,7 +64,12 @@ pub struct SettingsScreen {
     raw: HashMap<Scope, Entity<TextareaState>>,
     /// The last save's failure, shown above the cards until the next save.
     notice: Option<String>,
+    /// The palette the app is on, outlined in "Web app theme" (`None` when the
+    /// app follows the system).
+    current_theme: Option<ThemeName>,
 }
+
+impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
 
 impl SettingsScreen {
     /// Starts reading the three scopes for the workspace at `cwd`.
@@ -59,9 +82,18 @@ impl SettingsScreen {
             editors: HashMap::new(),
             raw: HashMap::new(),
             notice: None,
+            current_theme: None,
         };
         screen.reload(cx);
         screen
+    }
+
+    /// The palette the app is on (`None` when it follows the system).
+    pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
+        if self.current_theme != theme {
+            self.current_theme = theme;
+            cx.notify();
+        }
     }
 
     /// The page follows the shell's theme (pushed on every shell sync).
@@ -449,12 +481,82 @@ impl Render for SettingsScreen {
                     .child(body),
             );
         }
+        page = page.child(self.theme_section(&c, cx));
         page = page.child(self.raw_section(&c, cx));
         page
     }
 }
 
 impl SettingsScreen {
+    /// The React page's "Web app theme": one button per palette.
+    fn theme_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let mut buttons = div().flex().flex_wrap().gap(px(8.));
+        for (index, (theme, (bg, accent))) in ThemeName::ALL
+            .iter()
+            .copied()
+            .zip(THEME_PREVIEWS)
+            .enumerate()
+        {
+            let selected = self.current_theme == Some(theme);
+            buttons = buttons.child(
+                div()
+                    .id(("theme", index))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.border })
+                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(4.))
+                            .child(div().w(px(12.)).h(px(12.)).rounded(px(3.)).bg(hex(bg)))
+                            .child(div().w(px(12.)).h(px(12.)).rounded(px(3.)).bg(hex(accent))),
+                    )
+                    .child(theme.label())
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::Theme(theme));
+                    })),
+            );
+        }
+        div()
+            .w(px(640.))
+            .max_w_full()
+            .p(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel)
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Web app theme"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(c.muted)
+                            .child("Applies to the Claudius browser UI only."),
+                    ),
+            )
+            .child(buttons)
+    }
+
     /// The React page's "Raw JSON": each scope's file as text, saved whole.
     fn raw_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let mut section = div()
@@ -505,6 +607,12 @@ impl SettingsScreen {
         }
         section
     }
+}
+
+/// A `#rrggbb` colour.
+fn hex(value: &str) -> gpui_kit::Hsla {
+    let n = u32::from_str_radix(value.trim_start_matches('#'), 16).unwrap_or(0);
+    gpui_kit::rgb((n << 8) | 0xff).into()
 }
 
 /// The screen's constructor for the shell, which keeps it as an entity.

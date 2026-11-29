@@ -194,6 +194,8 @@ pub struct Shell {
     pub(crate) git: Option<Entity<claudius_git::view::GitScreen>>,
     /// The Settings page (U13), once [`Shell::set_settings_data`] gave it data.
     pub(crate) settings: Option<Entity<crate::settings::SettingsScreen>>,
+    /// Keeps the Settings page's "Web app theme" events reaching the shell.
+    settings_subscription: Option<gpui_kit::Subscription>,
     /// The Files page (U12c), once [`Shell::set_files_data`] gave it data.
     pub(crate) files: crate::files::FilesSlot,
     /// The open overlay (U10a): the palette, the cheatsheet or the help.
@@ -352,6 +354,7 @@ impl Shell {
             sessions: None,
             git: None,
             settings: None,
+            settings_subscription: None,
             files: Default::default(),
             overlay: Default::default(),
             chat: None,
@@ -904,7 +907,20 @@ impl Shell {
         cwd: String,
         cx: &mut Context<Self>,
     ) {
-        self.settings = Some(crate::settings::new_screen(data, cwd, cx));
+        let screen = crate::settings::new_screen(data, cwd, cx);
+        self.settings_subscription = Some(cx.subscribe(
+            &screen,
+            |this: &mut Shell, _, ev: &crate::settings::SettingsEvent, cx| match ev {
+                crate::settings::SettingsEvent::Theme(theme) => {
+                    this.appearance = Appearance::Fixed(*theme);
+                    this.theme = *theme;
+                    claudius_gpui_theme::apply(*theme, cx);
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
+            },
+        ));
+        self.settings = Some(screen);
         self.sync_settings(cx);
         cx.notify();
     }
@@ -915,7 +931,14 @@ impl Shell {
             return;
         };
         let theme = self.theme;
-        screen.update(cx, |s, cx| s.set_theme(theme, cx));
+        let current = match self.appearance {
+            Appearance::Fixed(t) => Some(t),
+            Appearance::System => None,
+        };
+        screen.update(cx, |s, cx| {
+            s.set_theme(theme, cx);
+            s.set_current_theme(current, cx);
+        });
     }
 
     pub fn set_git_data(
