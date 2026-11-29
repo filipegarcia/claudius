@@ -40,13 +40,22 @@ const OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "develope
 /// The keys "Model & UI" edits; the rest show under "Other".
 const MODEL_UI_KEYS: [&str; 4] = ["model", "theme", "outputStyle", "statusLine"];
 
-/// The Chat switches that are on unless the file says `false`.
-const CHAT_DEFAULT_ON: [&str; 5] = [
+/// The switches that are on unless the file says `false` (Chat and Plugins).
+const DEFAULT_ON_KEYS: [&str; 7] = [
     "promptSuggestionEnabled",
     "emojiCompletionEnabled",
     "spellcheckEnabled",
     "showMessageTimestamps",
     "sessionRecapEnabled",
+    "syncClaudeAiPlugins",
+    "syncClaudeAiSkills",
+];
+
+/// The keys "Plugins" shows.
+const PLUGIN_KEYS: [&str; 3] = [
+    "enabledPlugins",
+    "syncClaudeAiPlugins",
+    "syncClaudeAiSkills",
 ];
 
 /// The add row's editors (the React `EnvEditor`'s KEY and value inputs).
@@ -279,7 +288,7 @@ impl SettingsScreen {
     /// Turns a Memory flag on or off in the draft.
     fn commit_flag(&mut self, scope: Scope, key: &str, on: bool, cx: &mut Context<Self>) {
         let next = self.draft_of(scope).and_then(|s| {
-            if CHAT_DEFAULT_ON.contains(&key) {
+            if DEFAULT_ON_KEYS.contains(&key) {
                 set_default_on(&s, key, on)
             } else if key == "queueDispatchMode" {
                 set_asap(&s, key, on)
@@ -812,6 +821,7 @@ impl Render for SettingsScreen {
         page = page.child(self.memory_section(scope, &draft, &c, cx));
         page = page.child(self.chat_section(scope, &draft, &c, cx));
         page = page.child(self.environment_section(scope, &env_values, &c, cx));
+        page = page.child(self.plugins_section(scope, &draft, &c, cx));
 
         // "Other": the keys no section above owns yet.
         let rows: Vec<(String, Value)> = entries(&draft)
@@ -820,6 +830,7 @@ impl Render for SettingsScreen {
             .filter(|(k, _)| !MEMORY_KEYS.contains(&k.as_str()))
             .filter(|(k, _)| !CHAT_KEYS.contains(&k.as_str()))
             .filter(|(k, _)| k != "env")
+            .filter(|(k, _)| !PLUGIN_KEYS.contains(&k.as_str()))
             .collect();
         let body = if rows.is_empty() {
             div()
@@ -962,6 +973,58 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
 }
 
 impl SettingsScreen {
+    /// The React page's "Plugins": the enabled plugins (read-only) and the
+    /// two claude.ai sync switches.
+    fn plugins_section(
+        &self,
+        scope: Scope,
+        draft: &Value,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let enabled = draft
+            .get("enabledPlugins")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let shown = serde_json::to_string_pretty(&enabled).unwrap_or_default();
+        let default_on = |key: &str| draft.get(key) != Some(&Value::Bool(false));
+        card_plain(c)
+            .child(section_title(
+                "Plugins",
+                Some("Read-only here — manage via /plugin (Phase 13)."),
+                c,
+            ))
+            .child(
+                div()
+                    .p(px(10.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.panel_2)
+                    .font_family(claudius_gpui_theme::fonts::MONO)
+                    .text_size(px(11.))
+                    .child(SharedString::from(shown)),
+            )
+            .child(flag_row(
+                scope,
+                "syncClaudeAiPlugins",
+                "syncClaudeAiPlugins",
+                "Sync plugins you've enabled on claude.ai into every session (only applies when signed in with your Claude account). Only 'off' is honored here — turning this on doesn't enable the feature early if your account doesn't already have it. On by default.",
+                default_on("syncClaudeAiPlugins"),
+                c,
+                cx,
+            ))
+            .child(flag_row(
+                scope,
+                "syncClaudeAiSkills",
+                "syncClaudeAiSkills",
+                "Sync skills you've enabled on claude.ai into every session (only applies when signed in with your Claude account). Only 'off' is honored here — turning this on doesn't enable the feature early if your account doesn't already have it. On by default.",
+                default_on("syncClaudeAiSkills"),
+                c,
+                cx,
+            ))
+    }
+
     /// The React page's "Environment": the variables, and the add row.
     fn environment_section(
         &self,
