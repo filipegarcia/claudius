@@ -24,6 +24,8 @@ use crate::ui::Colors;
 pub enum SettingsEvent {
     /// "Web app theme": the app switches to this palette.
     Theme(ThemeName),
+    /// "Previews": the app stores the choice (`claudius.showPreviews`).
+    ShowPreviews(bool),
 }
 
 /// The React page's `SDK_THEMES` and `STATIC_OUTPUT_STYLES`.
@@ -125,6 +127,8 @@ pub struct SettingsScreen {
     /// The palette the app is on, outlined in "Web app theme" (`None` when the
     /// app follows the system).
     current_theme: Option<ThemeName>,
+    /// "Previews": whether file previews show (the app's stored choice).
+    show_previews: bool,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -143,6 +147,7 @@ impl SettingsScreen {
             raw: HashMap::new(),
             notice: None,
             current_theme: None,
+            show_previews: true,
         };
         screen.reload(cx);
         screen
@@ -152,6 +157,14 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored "Previews" choice (pushed on every shell sync).
+    pub fn set_show_previews(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.show_previews != on {
+            self.show_previews = on;
             cx.notify();
         }
     }
@@ -817,6 +830,7 @@ impl Render for SettingsScreen {
         }
 
         page = page.child(self.theme_section(&c, cx));
+        page = page.child(self.previews_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
         page = page.child(self.chat_section(scope, &draft, &c, cx));
@@ -1131,6 +1145,48 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Previews": one switch, stored in the app.
+    fn previews_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let on = self.show_previews;
+        card_plain(c)
+            .child(section_title(
+                "Previews",
+                Some("Show inline image and HTML previews in chat tool calls and the file browser."),
+                c,
+            ))
+            .child(
+                div()
+                    .id("previews-toggle")
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .h(px(14.))
+                            .rounded(px(3.))
+                            .border_1()
+                            .border_color(c.border)
+                            .bg(if on { c.accent } else { c.panel_2 }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .child("Show file previews — images (PNG, GIF, SVG, …) and rendered HTML"),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::ShowPreviews(!on));
+                    })),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child("Stored locally in the browser. Images render expanded by default; HTML renders collapsed. All HTML runs inside a fully sandboxed iframe (no scripts)."),
+            )
     }
 
     /// The React page's "Chat": six switches, five of them on by default.

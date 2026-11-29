@@ -918,6 +918,12 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::ShowPreviews(on) => {
+                    this.store
+                        .set("claudius.showPreviews", if *on { "true" } else { "false" });
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
             },
         ));
         self.settings = Some(screen);
@@ -931,6 +937,7 @@ impl Shell {
             return;
         };
         let theme = self.theme;
+        let previews = self.store.get("claudius.showPreviews") != Some("false");
         let current = match self.appearance {
             Appearance::Fixed(t) => Some(t),
             Appearance::System => None,
@@ -938,6 +945,7 @@ impl Shell {
         screen.update(cx, |s, cx| {
             s.set_theme(theme, cx);
             s.set_current_theme(current, cx);
+            s.set_show_previews(previews, cx);
         });
     }
 
