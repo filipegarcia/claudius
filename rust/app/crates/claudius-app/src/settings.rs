@@ -49,6 +49,10 @@ const CHAT_DEFAULT_ON: [&str; 5] = [
     "sessionRecapEnabled",
 ];
 
+/// The add row's editors (the React `EnvEditor`'s KEY and value inputs).
+const ENV_NEW_KEY: &str = "env.__new_key";
+const ENV_NEW_VALUE: &str = "env.__new_value";
+
 /// The keys "Chat" edits.
 const CHAT_KEYS: [&str; 6] = [
     "promptSuggestionEnabled",
@@ -227,10 +231,48 @@ impl SettingsScreen {
             "statusLine.command" => set_status_command(&s, text),
             "statusLine.refreshInterval" => set_status_refresh(&s, text),
             "claudeMdExcludes" => set_list(&s, key, text),
+            key if key.starts_with("env.") && !key.starts_with("env.__") => {
+                set_env(&s, &key["env.".len()..], text)
+            }
             _ => set_text_key(&s, key, text),
         });
         if let Some(next) = next {
             self.edit(scope, next, cx);
+        }
+    }
+
+    /// Removes an environment variable from the draft.
+    fn commit_env_remove(&mut self, scope: Scope, name: &str, cx: &mut Context<Self>) {
+        if let Some(next) = self.draft_of(scope).and_then(|s| remove_env(&s, name)) {
+            self.edit(scope, next, cx);
+        }
+    }
+
+    /// Adds the add row's variable to the draft and clears the row.
+    fn commit_env_add(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        let read = |key: &str, this: &Self| {
+            this.editors
+                .get(&(scope, key.to_owned()))
+                .map(|e| e.input.read(cx).value().trim().to_owned())
+                .unwrap_or_default()
+        };
+        let name = read(ENV_NEW_KEY, self);
+        let value = read(ENV_NEW_VALUE, self);
+        if name.is_empty() {
+            return;
+        }
+        if let Some(next) = self
+            .draft_of(scope)
+            .and_then(|s| set_env(&s, &name, &value))
+        {
+            self.edit(scope, next, cx);
+        }
+        for key in [ENV_NEW_KEY, ENV_NEW_VALUE] {
+            if let Some(editor) = self.editors.get(&(scope, key.to_owned())) {
+                editor
+                    .input
+                    .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+            }
         }
     }
 
@@ -479,6 +521,33 @@ pub fn set_asap(settings: &Value, key: &str, on: bool) -> Option<Value> {
     Some(Value::Object(next))
 }
 
+/// `env` with `name` set to `value`; an empty `env` is removed, as the React
+/// page writes `undefined`.
+pub fn set_env(settings: &Value, name: &str, value: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    let mut env = next
+        .get("env")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    env.insert(name.to_owned(), Value::String(value.to_owned()));
+    next.insert("env".to_owned(), Value::Object(env));
+    Some(Value::Object(next))
+}
+
+/// `env` without `name`; an empty `env` is removed.
+pub fn remove_env(settings: &Value, name: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    let mut env = next.get("env")?.as_object()?.clone();
+    env.remove(name);
+    if env.is_empty() {
+        next.remove("env");
+    } else {
+        next.insert("env".to_owned(), Value::Object(env));
+    }
+    Some(Value::Object(next))
+}
+
 /// A comma-separated list as an array of trimmed, non-empty items; an empty
 /// list removes the key.
 pub fn set_list(settings: &Value, key: &str, text: &str) -> Option<Value> {
@@ -702,6 +771,32 @@ impl Render for SettingsScreen {
             Some(Value::String(text)) => text.clone(),
             _ => String::new(),
         };
+        let mut env_values: Vec<(String, String)> = match draft.get("env") {
+            Some(Value::Object(map)) => map
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        env_values.sort();
+        for (name, value) in &env_values {
+            self.editor_for(
+                scope,
+                &format!("env.{name}"),
+                EditKind::Text,
+                value,
+                window,
+                cx,
+            );
+        }
+        for key in [ENV_NEW_KEY, ENV_NEW_VALUE] {
+            self.editor_for(scope, key, EditKind::Text, "", window, cx);
+        }
         for (key, text) in [
             ("model", model_text),
             ("statusLine.command", command),
@@ -716,6 +811,7 @@ impl Render for SettingsScreen {
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
         page = page.child(self.chat_section(scope, &draft, &c, cx));
+        page = page.child(self.environment_section(scope, &env_values, &c, cx));
 
         // "Other": the keys no section above owns yet.
         let rows: Vec<(String, Value)> = entries(&draft)
@@ -723,6 +819,7 @@ impl Render for SettingsScreen {
             .filter(|(k, _)| !MODEL_UI_KEYS.contains(&k.as_str()))
             .filter(|(k, _)| !MEMORY_KEYS.contains(&k.as_str()))
             .filter(|(k, _)| !CHAT_KEYS.contains(&k.as_str()))
+            .filter(|(k, _)| k != "env")
             .collect();
         let body = if rows.is_empty() {
             div()
@@ -865,6 +962,110 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
 }
 
 impl SettingsScreen {
+    /// The React page's "Environment": the variables, and the add row.
+    fn environment_section(
+        &self,
+        scope: Scope,
+        values: &[(String, String)],
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for (index, (name, _)) in values.iter().enumerate() {
+            let editor = self
+                .editors
+                .get(&(scope, format!("env.{name}")))
+                .map(|e| e.input.clone());
+            let remove_name = name.clone();
+            let mut row = div()
+                .id(SharedString::from(format!("env-{index}")))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(c.border)
+                .bg(c.panel_2)
+                .child(
+                    div()
+                        .w(px(200.))
+                        .flex_none()
+                        .min_w_0()
+                        .font_family(claudius_gpui_theme::fonts::MONO)
+                        .text_size(px(11.))
+                        .child(SharedString::from(name.clone())),
+                );
+            if let Some(input) = editor {
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&input).text_size(px(11.))),
+                );
+            }
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("env-remove-{index}")))
+                    .flex_none()
+                    .px(px(4.))
+                    .text_size(px(12.))
+                    .text_color(c.muted)
+                    .cursor_pointer()
+                    .child("×")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.commit_env_remove(scope, &remove_name, cx);
+                    })),
+            );
+            list = list.child(row);
+        }
+        let key_input = self
+            .editors
+            .get(&(scope, ENV_NEW_KEY.to_owned()))
+            .map(|e| e.input.clone());
+        let value_input = self
+            .editors
+            .get(&(scope, ENV_NEW_VALUE.to_owned()))
+            .map(|e| e.input.clone());
+        let mut add_row = div().flex().items_center().gap(px(8.));
+        if let Some(input) = key_input {
+            add_row = add_row.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&input).text_size(px(11.))),
+            );
+        }
+        if let Some(input) = value_input {
+            add_row = add_row.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&input).text_size(px(11.))),
+            );
+        }
+        add_row = add_row.child(
+            div()
+                .id("env-add")
+                .flex_none()
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .bg(c.accent)
+                .text_size(px(11.))
+                .cursor_pointer()
+                .child("Add")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.commit_env_add(scope, window, cx);
+                })),
+        );
+        card_plain(c)
+            .child(section_title("Environment", None, c))
+            .child(list)
+            .child(add_row)
+    }
+
     /// The React page's "Chat": six switches, five of them on by default.
     fn chat_section(&self, scope: Scope, draft: &Value, c: &Colors, cx: &mut Context<Self>) -> Div {
         let default_on = |key: &str| draft.get(key) != Some(&Value::Bool(false));
@@ -1378,6 +1579,19 @@ mod tests {
         assert_eq!(
             set_asap(&on, "queueDispatchMode", false).unwrap(),
             json!({})
+        );
+    }
+
+    #[test]
+    fn set_env_adds_and_remove_env_drops_the_empty_map() {
+        let s = json!({ "model": "opus" });
+        let added = set_env(&s, "API_REGION", "eu").unwrap();
+        assert_eq!(added["env"], json!({ "API_REGION": "eu" }));
+        let edited = set_env(&added, "API_REGION", "us").unwrap();
+        assert_eq!(edited["env"]["API_REGION"], "us");
+        assert_eq!(
+            remove_env(&edited, "API_REGION").unwrap(),
+            json!({ "model": "opus" })
         );
     }
 
