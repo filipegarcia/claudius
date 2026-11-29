@@ -59,6 +59,10 @@ pub struct SettingsScreen {
     theme: ThemeName,
     loaded: Vec<Loaded>,
     editors: HashMap<(Scope, String), TextEditor>,
+    /// Edits not yet saved, per scope: the React page's draft. Save writes it.
+    drafts: HashMap<Scope, Value>,
+    /// The scope tab showing.
+    active: Scope,
     /// Each scope's whole file as a multi-line editor (the React page's
     /// "Raw JSON"), made the first time the page shows that scope.
     raw: HashMap<Scope, Entity<TextareaState>>,
@@ -80,6 +84,8 @@ impl SettingsScreen {
             theme: ThemeName::Dark,
             loaded: Vec::new(),
             editors: HashMap::new(),
+            drafts: HashMap::new(),
+            active: Scope::User,
             raw: HashMap::new(),
             notice: None,
             current_theme: None,
@@ -127,6 +133,7 @@ impl SettingsScreen {
     /// failed save reads the file back and says why.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         self.notice = None;
+        self.drafts.remove(&scope);
         self.apply(scope, Ok(next.clone()));
         let fut = self.data.save(scope, &self.cwd, next);
         cx.spawn(async move |this, cx| {
@@ -144,20 +151,39 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    /// Flips the boolean `key` of `scope` and saves the file.
-    fn toggle(&mut self, scope: Scope, key: String, cx: &mut Context<Self>) {
-        if let Some(next) = self.settings_of(scope).and_then(|s| flip_bool(&s, &key)) {
+    /// What `scope` shows: its unsaved draft, else the file as read.
+    fn draft_of(&self, scope: Scope) -> Option<Value> {
+        self.drafts
+            .get(&scope)
+            .cloned()
+            .or_else(|| self.settings_of(scope))
+    }
+
+    /// Replaces `scope`'s draft; nothing is written until Save.
+    fn edit(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
+        self.notice = None;
+        self.drafts.insert(scope, next);
+        cx.notify();
+    }
+
+    /// Writes `scope`'s draft to its file.
+    fn save_draft(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if let Some(next) = self.drafts.get(&scope).cloned() {
             self.save(scope, next, cx);
         }
     }
 
-    /// Sets the string `key` of `scope` to `text` and saves the file.
+    /// Flips the boolean `key` of `scope`'s draft.
+    fn toggle(&mut self, scope: Scope, key: String, cx: &mut Context<Self>) {
+        if let Some(next) = self.draft_of(scope).and_then(|s| flip_bool(&s, &key)) {
+            self.edit(scope, next, cx);
+        }
+    }
+
+    /// Sets the string `key` of `scope`'s draft to `text`.
     fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
-        if let Some(next) = self
-            .settings_of(scope)
-            .and_then(|s| set_string(&s, key, text))
-        {
-            self.save(scope, next, cx);
+        if let Some(next) = self.draft_of(scope).and_then(|s| set_string(&s, key, text)) {
+            self.edit(scope, next, cx);
         }
     }
 
@@ -184,16 +210,13 @@ impl SettingsScreen {
         }
     }
 
-    /// Sets `key` of `scope` to the JSON `text` and saves the file; text that
-    /// isn't JSON is refused with a notice and nothing is saved.
+    /// Sets `key` of `scope`'s draft to the JSON `text`; text that isn't JSON
+    /// is refused with a notice and the draft stays as it was.
     fn commit_json(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
         match parse_json_edit(text) {
             Ok(value) => {
-                if let Some(next) = self
-                    .settings_of(scope)
-                    .and_then(|s| set_key(&s, key, value))
-                {
-                    self.save(scope, next, cx);
+                if let Some(next) = self.draft_of(scope).and_then(|s| set_key(&s, key, value)) {
+                    self.edit(scope, next, cx);
                 }
             }
             Err(message) => {
@@ -292,6 +315,14 @@ fn entries(value: &Value) -> Vec<(String, Value)> {
     match value.as_object() {
         Some(map) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
         None => Vec::new(),
+    }
+}
+
+fn scope_label(scope: Scope) -> &'static str {
+    match scope {
+        Scope::User => "User",
+        Scope::Project => "Project",
+        Scope::Local => "Local",
     }
 }
 
@@ -420,67 +451,81 @@ impl Render for SettingsScreen {
                     .child(SharedString::from(notice)),
             );
         }
-        for scope in Scope::ALL {
-            let body = match self.loaded.iter().find(|(s, _)| *s == scope) {
-                None => div()
-                    .text_color(c.muted)
-                    .text_size(px(12.))
-                    .child("Loading…")
-                    .into_any_element(),
-                Some((_, Err(message))) => div()
-                    .text_color(c.muted)
-                    .text_size(px(12.))
-                    .child(SharedString::from(message.clone()))
-                    .into_any_element(),
-                Some((_, Ok(value))) => {
-                    let rows = entries(value);
-                    if rows.is_empty() {
-                        div()
-                            .text_color(c.muted)
-                            .text_size(px(12.))
-                            .child("No settings in this file.")
-                            .into_any_element()
-                    } else {
-                        let editors: Vec<Option<Entity<InputState>>> = rows
-                            .iter()
-                            .map(|(k, _)| {
-                                self.editors
-                                    .get(&(scope, k.clone()))
-                                    .map(|e| e.input.clone())
-                            })
-                            .collect();
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.))
-                            .children(rows.into_iter().zip(editors).enumerate().map(
-                                |(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx),
-                            ))
-                            .into_any_element()
-                    }
+        page = page.child(self.scope_tabs(cx));
+        let scope = self.active;
+        let body = match self.draft_of(scope) {
+            None => div()
+                .text_color(c.muted)
+                .text_size(px(12.))
+                .child("Loading…")
+                .into_any_element(),
+            Some(value) => {
+                let rows = entries(&value);
+                if rows.is_empty() {
+                    div()
+                        .text_color(c.muted)
+                        .text_size(px(12.))
+                        .child("No settings in this file.")
+                        .into_any_element()
+                } else {
+                    let editors: Vec<Option<Entity<InputState>>> = rows
+                        .iter()
+                        .map(|(k, _)| {
+                            self.editors
+                                .get(&(scope, k.clone()))
+                                .map(|e| e.input.clone())
+                        })
+                        .collect();
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .children(rows.into_iter().zip(editors).enumerate().map(
+                            |(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx),
+                        ))
+                        .into_any_element()
                 }
-            };
-            page = page.child(
+            }
+        };
+        let dirty = self.drafts.contains_key(&scope);
+        let mut card = div()
+            .w(px(640.))
+            .max_w_full()
+            .p(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel)
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
                 div()
-                    .w(px(640.))
-                    .max_w_full()
-                    .p(px(16.))
-                    .rounded(px(8.))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(scope_title(scope)),
+            )
+            .child(body);
+        if dirty {
+            card = card.child(
+                div()
+                    .id("save-draft")
+                    .self_start()
+                    .mt(px(6.))
+                    .px(px(12.))
+                    .py(px(5.))
+                    .rounded(px(6.))
                     .border_1()
-                    .border_color(c.border)
-                    .bg(c.panel)
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(scope_title(scope)),
-                    )
-                    .child(body),
+                    .border_color(c.accent)
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child("Save")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.save_draft(scope, cx);
+                    })),
             );
         }
+        page = page.child(card);
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.raw_section(&c, cx));
         page
@@ -488,6 +533,35 @@ impl Render for SettingsScreen {
 }
 
 impl SettingsScreen {
+    /// The React page's scope tabs: User, Project, Local.
+    fn scope_tabs(&self, cx: &mut Context<Self>) -> Div {
+        let mut tabs = div().flex().gap(px(6.));
+        for (index, scope) in Scope::ALL.into_iter().enumerate() {
+            let selected = self.active == scope;
+            tabs = tabs.child(
+                div()
+                    .id(("scope-tab", index))
+                    .px(px(12.))
+                    .py(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected {
+                        gpui_kit::hsla(0., 0., 1., 0.2)
+                    } else {
+                        gpui_kit::hsla(0., 0., 1., 0.08)
+                    })
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child(scope_label(scope))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.active = scope;
+                        cx.notify();
+                    })),
+            );
+        }
+        tabs
+    }
+
     /// The React page's "Web app theme": one button per palette.
     fn theme_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let mut buttons = div().flex().flex_wrap().gap(px(8.));
