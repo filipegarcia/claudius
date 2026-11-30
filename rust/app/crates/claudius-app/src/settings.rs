@@ -1173,6 +1173,7 @@ impl Render for SettingsScreen {
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.chat_size_section(&c, window, cx));
         page = page.child(self.link_target_section(&c, cx));
+        page = page.child(self.updater_section(&c));
         page = page.child(self.rate_limit_section(&c, cx));
         page = page.child(self.context_section(&c, cx));
         page = page.child(self.resume_summary_section(&c, cx));
@@ -1663,6 +1664,37 @@ impl SettingsScreen {
             );
         }
         section
+    }
+
+    /// The React page's "Self-update" (the desktop variant): the install-wide
+    /// updater. Its check and restart controls wait on U19 (the native updater).
+    fn updater_section(&self, c: &Colors) -> Div {
+        card_plain(c)
+            .child(section_title(
+                "Self-update",
+                Some("Desktop app — you choose when to download a new version and when to restart into it."),
+                c,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("updater-check")
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(c.border)
+                            .bg(c.panel_2)
+                            .text_size(px(12.))
+                            .text_color(c.muted)
+                            .child("Check for updates (not yet ported: U19)"),
+                    ),
+            )
     }
 
     /// The React page's "File permissions (macOS)": the first-run permission
