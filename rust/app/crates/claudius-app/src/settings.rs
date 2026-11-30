@@ -32,6 +32,53 @@ pub enum SettingsEvent {
     LinkTarget(&'static str),
     /// "Session goal prompt": whether the empty goal prompt shows (`claudius.goalBannerHidden`).
     GoalBanner(bool),
+    /// "Resume from summary": whether the offer shows (`claudius.resumeFromSummaryEnabled`).
+    ResumeSummary(bool),
+}
+
+/// The React `RESUME_SUMMARY_MIN_IDLE_MINUTES` and `RESUME_SUMMARY_MIN_TOKENS`.
+const RESUME_SUMMARY_MIN_IDLE_MINUTES: f64 = 70.0;
+const RESUME_SUMMARY_MIN_TOKENS: f64 = 100_000.0;
+
+/// `formatSessionAge`: "45m", "2h", "2h 5m", "3d", "3d 4h".
+pub fn format_session_age(minutes: f64) -> String {
+    if !minutes.is_finite() || minutes < 0.0 {
+        return "0m".to_owned();
+    }
+    if minutes < 60.0 {
+        return format!("{}m", minutes.floor() as u64);
+    }
+    let hours = (minutes / 60.0).floor() as u64;
+    if hours < 24 {
+        let m = (minutes % 60.0).floor() as u64;
+        return if m == 0 {
+            format!("{hours}h")
+        } else {
+            format!("{hours}h {m}m")
+        };
+    }
+    let days = hours / 24;
+    let h = hours % 24;
+    if h == 0 {
+        format!("{days}d")
+    } else {
+        format!("{days}d {h}h")
+    }
+}
+
+/// `formatTokenCount`: "950", "140k", "1.2M".
+pub fn format_token_count(n: f64) -> String {
+    if !n.is_finite() || n < 0.0 {
+        return "0".to_owned();
+    }
+    if n.round() < 1_000.0 {
+        return format!("{}", n.round() as u64);
+    }
+    let k = (n / 1_000.0).round() as u64;
+    if k < 1_000 {
+        return format!("{k}k");
+    }
+    format!("{}M", (n / 100_000.0).round() / 10.0)
 }
 
 /// The React page's `LINK_TARGETS`: (id, label, description).
@@ -172,6 +219,8 @@ pub struct SettingsScreen {
     link_target: String,
     /// "Session goal prompt": whether the empty goal prompt shows.
     goal_banner_shown: bool,
+    /// "Resume from summary": whether the offer shows (on by default).
+    resume_summary_shown: bool,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -194,6 +243,7 @@ impl SettingsScreen {
             editor: "vscode".to_owned(),
             link_target: "external".to_owned(),
             goal_banner_shown: true,
+            resume_summary_shown: true,
         };
         screen.reload(cx);
         screen
@@ -203,6 +253,14 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored resume-offer choice (pushed on every shell sync).
+    pub fn set_resume_summary_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.resume_summary_shown != shown {
+            self.resume_summary_shown = shown;
             cx.notify();
         }
     }
@@ -946,6 +1004,7 @@ impl Render for SettingsScreen {
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.link_target_section(&c, cx));
+        page = page.child(self.resume_summary_section(&c, cx));
         page = page.child(self.goal_banner_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
@@ -1263,6 +1322,63 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Resume from summary": the offer for idle sessions.
+    fn resume_summary_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let on = self.resume_summary_shown;
+        let idle = format_session_age(RESUME_SUMMARY_MIN_IDLE_MINUTES);
+        let tokens = format_token_count(RESUME_SUMMARY_MIN_TOKENS);
+        card_plain(c)
+            .child(section_title(
+                "Resume from summary",
+                Some(&format!("When a conversation has been idle for {idle} or more and holds at least {tokens} tokens, the prompt cache has expired and the next message re-sends all of it. The chat offers to compact it into a summary first, the way Claude Code does. Stored per browser.")),
+                c,
+            ))
+            .child(
+                div()
+                    .id("resume-summary-toggle")
+                    .flex()
+                    .items_start()
+                    .gap(px(12.))
+                    .p(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.panel_2)
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .h(px(14.))
+                            .mt(px(1.))
+                            .rounded(px(3.))
+                            .border_1()
+                            .border_color(c.border)
+                            .bg(if on { c.accent } else { c.panel }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Offer to resume idle sessions from a summary"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(c.muted)
+                                    .child("On by default. “Don't ask me again” on the offer turns this off."),
+                            ),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::ResumeSummary(!on));
+                    })),
+            )
     }
 
     /// The React page's "Session goal prompt": hides the empty goal prompt.
@@ -2037,6 +2153,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cleared, json!({}));
+    }
+
+    #[test]
+    fn the_resume_numbers_read_as_the_react_page_writes_them() {
+        assert_eq!(
+            format_session_age(RESUME_SUMMARY_MIN_IDLE_MINUTES),
+            "1h 10m"
+        );
+        assert_eq!(format_token_count(RESUME_SUMMARY_MIN_TOKENS), "100k");
+        assert_eq!(format_session_age(45.0), "45m");
+        assert_eq!(format_session_age(180.0), "3h");
+        assert_eq!(format_session_age(60.0 * 24.0 * 2.0), "2d");
+        assert_eq!(format_token_count(950.0), "950");
+        assert_eq!(format_token_count(1_200_000.0), "1.2M");
     }
 
     #[test]
