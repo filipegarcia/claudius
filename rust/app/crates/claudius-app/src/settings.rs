@@ -253,6 +253,9 @@ impl SettingsScreen {
             "statusLine.command" => set_status_command(&s, text),
             "statusLine.refreshInterval" => set_status_refresh(&s, text),
             "claudeMdExcludes" => set_list(&s, key, text),
+            key if key.starts_with("worktree.") => {
+                set_worktree_list(&s, &key["worktree.".len()..], text)
+            }
             key if key.starts_with("env.") && !key.starts_with("env.__") => {
                 set_env(&s, &key["env.".len()..], text)
             }
@@ -570,6 +573,34 @@ pub fn remove_env(settings: &Value, name: &str) -> Option<Value> {
     Some(Value::Object(next))
 }
 
+/// One list field of the `worktree` object: an empty list removes the field,
+/// and an empty object removes `worktree` (React's `nextWorktree`).
+pub fn set_worktree_list(settings: &Value, field: &str, text: &str) -> Option<Value> {
+    let mut next = settings.as_object()?.clone();
+    let mut worktree = next
+        .get("worktree")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let items: Vec<Value> = text
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| Value::String(s.to_owned()))
+        .collect();
+    if items.is_empty() {
+        worktree.remove(field);
+    } else {
+        worktree.insert(field.to_owned(), Value::Array(items));
+    }
+    if worktree.is_empty() {
+        next.remove("worktree");
+    } else {
+        next.insert("worktree".to_owned(), Value::Object(worktree));
+    }
+    Some(Value::Object(next))
+}
+
 /// A comma-separated list as an array of trimmed, non-empty items; an empty
 /// list removes the key.
 pub fn set_list(settings: &Value, key: &str, text: &str) -> Option<Value> {
@@ -819,7 +850,19 @@ impl Render for SettingsScreen {
         for key in [ENV_NEW_KEY, ENV_NEW_VALUE] {
             self.editor_for(scope, key, EditKind::Text, "", window, cx);
         }
+        let worktree_text = |field: &str| match draft.get("worktree").and_then(|w| w.get(field)) {
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", "),
+            _ => String::new(),
+        };
+        let sparse = worktree_text("sparsePaths");
+        let symlinks = worktree_text("symlinkDirectories");
         for (key, text) in [
+            ("worktree.sparsePaths", sparse),
+            ("worktree.symlinkDirectories", symlinks),
             ("model", model_text),
             ("statusLine.command", command),
             ("statusLine.refreshInterval", refresh),
@@ -833,6 +876,7 @@ impl Render for SettingsScreen {
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
+        page = page.child(self.worktree_section(scope, &c));
         page = page.child(self.chat_section(scope, &draft, &c, cx));
         page = page.child(self.environment_section(scope, &env_values, &c, cx));
         page = page.child(self.plugins_section(scope, &draft, &c, cx));
@@ -842,6 +886,7 @@ impl Render for SettingsScreen {
             .into_iter()
             .filter(|(k, _)| !MODEL_UI_KEYS.contains(&k.as_str()))
             .filter(|(k, _)| !MEMORY_KEYS.contains(&k.as_str()))
+            .filter(|(k, _)| k != "worktree")
             .filter(|(k, _)| !CHAT_KEYS.contains(&k.as_str()))
             .filter(|(k, _)| k != "env")
             .filter(|(k, _)| !PLUGIN_KEYS.contains(&k.as_str()))
@@ -1248,6 +1293,49 @@ impl SettingsScreen {
                 asap,
                 c,
                 cx,
+            ))
+    }
+
+    /// The React page's "Worktree": the sparse-checkout and symlink lists.
+    fn worktree_section(&self, scope: Scope, c: &Colors) -> Div {
+        let input_of = |key: &str| {
+            self.editors
+                .get(&(scope, key.to_owned()))
+                .map(|e| Input::new(&e.input).text_size(px(12.)).into_any_element())
+                .unwrap_or_else(|| div().child("").into_any_element())
+        };
+        let hint = |text: &str| {
+            div()
+                .mt(px(4.))
+                .text_size(px(11.))
+                .text_color(c.muted)
+                .child(SharedString::from(text.to_owned()))
+        };
+        let sparse = div()
+            .flex()
+            .flex_col()
+            .child(input_of("worktree.sparsePaths"))
+            .child(hint(
+                "Directories to include when creating worktrees, via git sparse-checkout (cone mode). Dramatically faster in large monorepos.",
+            ));
+        let symlinks = div()
+            .flex()
+            .flex_col()
+            .child(input_of("worktree.symlinkDirectories"))
+            .child(hint(
+                "Directories symlinked from the main repository to each worktree to avoid disk bloat.",
+            ));
+        card_plain(c)
+            .child(section_title(
+                "Worktree",
+                Some("Git worktree creation options (the --worktree flag / EnterWorktree)."),
+                c,
+            ))
+            .child(field("sparsePaths (comma-separated dirs)", sparse, c))
+            .child(field(
+                "symlinkDirectories (comma-separated dirs)",
+                symlinks,
+                c,
             ))
     }
 
@@ -1716,6 +1804,23 @@ mod tests {
             remove_env(&edited, "API_REGION").unwrap(),
             json!({ "model": "opus" })
         );
+    }
+
+    #[test]
+    fn set_worktree_list_keeps_siblings_and_drops_an_empty_object() {
+        let s = json!({ "worktree": { "baseRef": "main" } });
+        let set = set_worktree_list(&s, "sparsePaths", "apps/web, packages/ui").unwrap();
+        assert_eq!(
+            set["worktree"],
+            json!({ "baseRef": "main", "sparsePaths": ["apps/web", "packages/ui"] })
+        );
+        let cleared = set_worktree_list(
+            &json!({ "worktree": { "sparsePaths": ["a"] } }),
+            "sparsePaths",
+            " , ",
+        )
+        .unwrap();
+        assert_eq!(cleared, json!({}));
     }
 
     #[test]
