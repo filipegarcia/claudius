@@ -918,6 +918,11 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::Editor(id) => {
+                    this.store.set("claudius.editor", id);
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
                 crate::settings::SettingsEvent::ShowPreviews(on) => {
                     this.store
                         .set("claudius.showPreviews", if *on { "true" } else { "false" });
@@ -938,6 +943,12 @@ impl Shell {
         };
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
+        let editor = self
+            .store
+            .get("claudius.editor")
+            .filter(|id| crate::settings::EDITOR_IDS.contains(id))
+            .unwrap_or("vscode")
+            .to_owned();
         let current = match self.appearance {
             Appearance::Fixed(t) => Some(t),
             Appearance::System => None,
@@ -946,6 +957,7 @@ impl Shell {
             s.set_theme(theme, cx);
             s.set_current_theme(current, cx);
             s.set_show_previews(previews, cx);
+            s.set_editor(editor.clone(), cx);
         });
     }
 

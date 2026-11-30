@@ -26,7 +26,26 @@ pub enum SettingsEvent {
     Theme(ThemeName),
     /// "Previews": the app stores the choice (`claudius.showPreviews`).
     ShowPreviews(bool),
+    /// "Open in editor": the app stores the editor id (`claudius.editor`).
+    Editor(&'static str),
 }
+
+/// The editor ids, for checking what the store holds.
+pub const EDITOR_IDS: [&str; 6] = ["vscode", "cursor", "windsurf", "zed", "jetbrains", "system"];
+
+/// The React page's `EDITORS`: (id, label, hint).
+const EDITORS: [(&str, &str, &str); 6] = [
+    ("vscode", "VS Code", "vscode://file/<path>:<line>"),
+    ("cursor", "Cursor", "cursor://file/<path>:<line>"),
+    ("windsurf", "Windsurf", "windsurf://file/<path>:<line>"),
+    ("zed", "Zed", "zed://file/<path>:<line>"),
+    (
+        "jetbrains",
+        "JetBrains",
+        "jetbrains://idea/navigate/reference?path=<path>&line=<line>",
+    ),
+    ("system", "System default", "file://<path>"),
+];
 
 /// The React page's `SDK_THEMES` and `STATIC_OUTPUT_STYLES`.
 const SDK_THEMES: [&str; 6] = [
@@ -129,6 +148,8 @@ pub struct SettingsScreen {
     current_theme: Option<ThemeName>,
     /// "Previews": whether file previews show (the app's stored choice).
     show_previews: bool,
+    /// "Open in editor": the editor id the app stores (`vscode` by default).
+    editor: String,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -148,6 +169,7 @@ impl SettingsScreen {
             notice: None,
             current_theme: None,
             show_previews: true,
+            editor: "vscode".to_owned(),
         };
         screen.reload(cx);
         screen
@@ -157,6 +179,14 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored editor id (pushed on every shell sync).
+    pub fn set_editor(&mut self, editor: String, cx: &mut Context<Self>) {
+        if self.editor != editor {
+            self.editor = editor;
             cx.notify();
         }
     }
@@ -872,6 +902,7 @@ impl Render for SettingsScreen {
             self.editor_for(scope, key, EditKind::Text, &text, window, cx);
         }
 
+        page = page.child(self.editor_section(&c, cx));
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
@@ -1190,6 +1221,49 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Open in editor": the editor the file links open in.
+    fn editor_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let mut chips = div().flex().flex_wrap().gap(px(8.));
+        for (index, (id, label, _)) in EDITORS.iter().enumerate() {
+            let selected = self.editor == *id;
+            chips = chips.child(
+                div()
+                    .id(SharedString::from(format!("editor-{index}")))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.border })
+                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child(*label)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::Editor(id));
+                    })),
+            );
+        }
+        let hint = EDITORS
+            .iter()
+            .find(|(id, _, _)| self.editor == *id)
+            .map(|(_, _, hint)| *hint)
+            .unwrap_or("");
+        card_plain(c)
+            .child(section_title(
+                "Open in editor",
+                Some("Click-through editor for file paths in tool blocks. URL scheme only — no install required."),
+                c,
+            ))
+            .child(chips)
+            .child(
+                div()
+                    .font_family(claudius_gpui_theme::fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(c.muted)
+                    .child(SharedString::from(hint.to_owned())),
+            )
     }
 
     /// The React page's "Previews": one switch, stored in the app.
