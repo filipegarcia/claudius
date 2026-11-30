@@ -1110,6 +1110,7 @@ impl Render for SettingsScreen {
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.link_target_section(&c, cx));
+        page = page.child(self.file_permissions_section(&c));
         page = page.child(self.rate_limit_section(&c, cx));
         page = page.child(self.context_section(&c, cx));
         page = page.child(self.resume_summary_section(&c, cx));
@@ -1430,6 +1431,43 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "File permissions (macOS)": the first-run permission
+    /// setup. The button waits on U18 (the permission-priming flow is not ported).
+    fn file_permissions_section(&self, c: &Colors) -> Div {
+        card_plain(c)
+            .child(section_title(
+                "File permissions (macOS)",
+                Some("Claudius runs Claude Code, which reads files in the projects you open. macOS asks permission the first time anything touches your Desktop, Documents, Downloads, Pictures, Music, or Movies folders. Run setup to front-load those prompts instead of hitting them at random mid-session."),
+                c,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("file-permissions-open")
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(c.border)
+                            .bg(c.panel_2)
+                            .text_size(px(12.))
+                            .text_color(c.muted)
+                            .child("Open permissions setup (not yet ported: U18)"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(c.muted)
+                            .child("Manage grants in System Settings → Privacy & Security → Files and Folders."),
+                    ),
+            )
     }
 
     /// The React page's "Rate-limit warnings": when the chat shows the
