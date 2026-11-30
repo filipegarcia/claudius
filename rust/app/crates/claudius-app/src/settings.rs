@@ -28,7 +28,23 @@ pub enum SettingsEvent {
     ShowPreviews(bool),
     /// "Open in editor": the app stores the editor id (`claudius.editor`).
     Editor(&'static str),
+    /// "Link target": the app stores `external` or `in-app` (`claudius.linkTarget`).
+    LinkTarget(&'static str),
 }
+
+/// The React page's `LINK_TARGETS`: (id, label, description).
+const LINK_TARGETS: [(&str, &str, &str); 2] = [
+    (
+        "external",
+        "Default browser",
+        "Open links in your system browser (Safari, Chrome, Firefox, …).",
+    ),
+    (
+        "in-app",
+        "In-app viewer",
+        "Open links in a sandboxed window inside Claudius — handy when you want to keep the chat side-by-side.",
+    ),
+];
 
 /// The editor ids, for checking what the store holds.
 pub const EDITOR_IDS: [&str; 6] = ["vscode", "cursor", "windsurf", "zed", "jetbrains", "system"];
@@ -150,6 +166,8 @@ pub struct SettingsScreen {
     show_previews: bool,
     /// "Open in editor": the editor id the app stores (`vscode` by default).
     editor: String,
+    /// "Link target": `external` or `in-app` (`external` by default).
+    link_target: String,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -170,6 +188,7 @@ impl SettingsScreen {
             current_theme: None,
             show_previews: true,
             editor: "vscode".to_owned(),
+            link_target: "external".to_owned(),
         };
         screen.reload(cx);
         screen
@@ -179,6 +198,14 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored link target (pushed on every shell sync).
+    pub fn set_link_target(&mut self, target: String, cx: &mut Context<Self>) {
+        if self.link_target != target {
+            self.link_target = target;
             cx.notify();
         }
     }
@@ -905,6 +932,7 @@ impl Render for SettingsScreen {
         page = page.child(self.editor_section(&c, cx));
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
+        page = page.child(self.link_target_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
         page = page.child(self.worktree_section(scope, &c));
@@ -1221,6 +1249,51 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Link target": where clicked links open.
+    fn link_target_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let mut options = div().flex().flex_col().gap(px(8.));
+        for (index, (id, label, description)) in LINK_TARGETS.iter().enumerate() {
+            let selected = self.link_target == *id;
+            options = options.child(
+                div()
+                    .id(SharedString::from(format!("link-target-{index}")))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(4.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.border })
+                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(*label),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(c.muted)
+                            .child(*description),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::LinkTarget(id));
+                    })),
+            );
+        }
+        card_plain(c)
+            .child(section_title(
+                "Link target",
+                Some("Where clicked links open. Right-click still lets you override per-link."),
+                c,
+            ))
+            .child(options)
     }
 
     /// The React page's "Open in editor": the editor the file links open in.

@@ -918,6 +918,11 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::LinkTarget(target) => {
+                    this.store.set("claudius.linkTarget", target);
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
                 crate::settings::SettingsEvent::Editor(id) => {
                     this.store.set("claudius.editor", id);
                     this.sync_settings(cx);
@@ -943,6 +948,10 @@ impl Shell {
         };
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
+        let link_target = match self.store.get("claudius.linkTarget") {
+            Some("in-app") => "in-app".to_owned(),
+            _ => "external".to_owned(),
+        };
         let editor = self
             .store
             .get("claudius.editor")
@@ -958,6 +967,7 @@ impl Shell {
             s.set_current_theme(current, cx);
             s.set_show_previews(previews, cx);
             s.set_editor(editor.clone(), cx);
+            s.set_link_target(link_target.clone(), cx);
         });
     }
 
