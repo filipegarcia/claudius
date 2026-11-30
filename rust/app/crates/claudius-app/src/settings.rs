@@ -36,7 +36,33 @@ pub enum SettingsEvent {
     ResumeSummary(bool),
     /// "Context-window warning": the threshold, 0..=100 (`claudius.contextWarningPct`).
     ContextPct(u8),
+    /// "Rate-limit warnings": the threshold, 0..=100 (`claudius.rateLimitWarningPct`).
+    RateLimitPct(u8),
 }
+
+/// The React `RATE_LIMIT_WARNING_PRESETS`: (value, label, description).
+const RATE_LIMIT_PRESETS: [(u8, &str, &str); 5] = [
+    (0, "Always", "Show every rate-limit event the SDK fires."),
+    (
+        50,
+        "Halfway",
+        "Heads-up once you've burned through half the window.",
+    ),
+    (
+        75,
+        "Most-spent",
+        "Wait until you're three-quarters through.",
+    ),
+    (90, "About to hit", "Only when you're close to the wall."),
+    (
+        100,
+        "Hard stop only",
+        "Hide warnings entirely; only show on rejection.",
+    ),
+];
+
+/// The React default rate-limit threshold (`DEFAULT_PCT`).
+const RATE_LIMIT_DEFAULT_PCT: u8 = 50;
 
 /// The React `CONTEXT_WARNING_PRESETS`: (value, label, description).
 const CONTEXT_PRESETS: [(u8, &str, &str); 5] = [
@@ -250,6 +276,8 @@ pub struct SettingsScreen {
     resume_summary_shown: bool,
     /// "Context-window warning": the threshold (90 by default).
     context_pct: u8,
+    /// "Rate-limit warnings": the threshold (50 by default).
+    rate_limit_pct: u8,
     /// The custom threshold's text must be refreshed on the next render.
     context_text_stale: bool,
 }
@@ -276,6 +304,7 @@ impl SettingsScreen {
             goal_banner_shown: true,
             resume_summary_shown: true,
             context_pct: CONTEXT_DEFAULT_PCT,
+            rate_limit_pct: RATE_LIMIT_DEFAULT_PCT,
             context_text_stale: false,
         };
         screen.reload(cx);
@@ -286,6 +315,14 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored rate-limit threshold (pushed on every shell sync).
+    pub fn set_rate_limit_pct(&mut self, pct: u8, cx: &mut Context<Self>) {
+        if self.rate_limit_pct != pct {
+            self.rate_limit_pct = pct;
             cx.notify();
         }
     }
@@ -419,6 +456,12 @@ impl SettingsScreen {
 
     /// Sets the string `key` of `scope`'s draft to `text`.
     fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
+        if key == "rateLimitWarning.custom" {
+            if let Ok(n) = text.trim().parse::<i64>() {
+                cx.emit(SettingsEvent::RateLimitPct(clamp_context_pct(n)));
+            }
+            return;
+        }
         if key == "contextWarning.custom" {
             // The threshold is an app preference, not part of the file.
             if let Ok(n) = text.trim().parse::<i64>() {
@@ -1050,6 +1093,7 @@ impl Render for SettingsScreen {
             }
         }
         for (key, text) in [
+            ("rateLimitWarning.custom", self.rate_limit_pct.to_string()),
             ("contextWarning.custom", self.context_pct.to_string()),
             ("worktree.sparsePaths", sparse),
             ("worktree.symlinkDirectories", symlinks),
@@ -1066,6 +1110,7 @@ impl Render for SettingsScreen {
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.link_target_section(&c, cx));
+        page = page.child(self.rate_limit_section(&c, cx));
         page = page.child(self.context_section(&c, cx));
         page = page.child(self.resume_summary_section(&c, cx));
         page = page.child(self.goal_banner_section(&c, cx));
@@ -1385,6 +1430,98 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Rate-limit warnings": when the chat shows the
+    /// "Approaching" pill.
+    fn rate_limit_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let pct = self.rate_limit_pct;
+        let mut presets = div().flex().flex_wrap().gap(px(8.));
+        for (index, (value, label, _)) in RATE_LIMIT_PRESETS.iter().enumerate() {
+            let selected = pct == *value;
+            let value = *value;
+            let suffix = match value {
+                0 => "0%".to_owned(),
+                100 => "rejection only".to_owned(),
+                v => format!("≥ {v}%"),
+            };
+            presets = presets.child(
+                div()
+                    .id(SharedString::from(format!("rate-preset-{index}")))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.border })
+                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child(
+                        div().flex().items_center().gap(px(6.)).child(*label).child(
+                            div()
+                                .font_family(claudius_gpui_theme::fonts::MONO)
+                                .text_size(px(10.))
+                                .text_color(c.muted)
+                                .child(suffix),
+                        ),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::RateLimitPct(value));
+                    })),
+            );
+        }
+        let custom = self
+            .editors
+            .get(&(self.active, "rateLimitWarning.custom".to_owned()))
+            .map(|e| {
+                Input::new(&e.input)
+                    .w(px(80.))
+                    .text_size(px(12.))
+                    .into_any_element()
+            })
+            .unwrap_or_else(|| div().child("").into_any_element());
+        let description = RATE_LIMIT_PRESETS
+            .iter()
+            .find(|(value, _, _)| *value == pct)
+            .map(|(_, _, description)| (*description).to_owned())
+            .unwrap_or_else(|| {
+                format!("Custom: warn at {pct}% utilization or above. Rejection always shown.")
+            });
+        card_plain(c)
+            .child(section_title(
+                "Rate-limit warnings",
+                Some("Controls when the “Approaching” pill appears in chat. Rejection events (you’ve actually hit the wall) always show regardless. Stored per browser."),
+                c,
+            ))
+            .child(presets)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(c.muted)
+                            .child("Custom threshold"),
+                    )
+                    .child(custom)
+                    .child(
+                        div()
+                            .font_family(claudius_gpui_theme::fonts::MONO)
+                            .text_size(px(11.))
+                            .text_color(c.muted)
+                            .child("% utilization"),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child(SharedString::from(format!(
+                        "{description} The SDK doesn’t always attach a percentage to its warning events; events without one are hidden unless you choose “Always”."
+                    ))),
+            )
     }
 
     /// The React page's "Context-window warning": when the chat nudges to compact.

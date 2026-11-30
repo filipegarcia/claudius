@@ -918,6 +918,12 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::RateLimitPct(pct) => {
+                    this.store
+                        .set("claudius.rateLimitWarningPct", &pct.to_string());
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
                 crate::settings::SettingsEvent::ContextPct(pct) => {
                     this.store
                         .set("claudius.contextWarningPct", &pct.to_string());
@@ -969,6 +975,11 @@ impl Shell {
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
         let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
+        let rate_limit_pct = self
+            .store
+            .get("claudius.rateLimitWarningPct")
+            .and_then(|raw| raw.trim().parse::<i64>().ok())
+            .map_or(50, crate::settings::clamp_context_pct);
         let context_pct = self
             .store
             .get("claudius.contextWarningPct")
@@ -999,6 +1010,7 @@ impl Shell {
             s.set_goal_banner_shown(goal_banner_shown, cx);
             s.set_resume_summary_shown(resume_summary_shown, cx);
             s.set_context_pct(context_pct, cx);
+            s.set_rate_limit_pct(rate_limit_pct, cx);
         });
     }
 
