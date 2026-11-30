@@ -10,6 +10,7 @@ use claudius_gpui_theme::ThemeName;
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
@@ -20,7 +21,7 @@ use serde_json::Value;
 use crate::ui::Colors;
 
 /// What the page asks of the shell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SettingsEvent {
     /// "Web app theme": the app switches to this palette.
     Theme(ThemeName),
@@ -38,7 +39,25 @@ pub enum SettingsEvent {
     ContextPct(u8),
     /// "Rate-limit warnings": the threshold, 0..=100 (`claudius.rateLimitWarningPct`).
     RateLimitPct(u8),
+    /// "Chat size": the column (rem) and text (px) overrides; `None` is automatic.
+    ChatSize { col: Option<f32>, text: Option<f32> },
 }
+
+/// The React `CHAT_SIZE_BOUNDS`.
+pub(crate) const CHAT_COL_MIN: f32 = 36.0;
+pub(crate) const CHAT_COL_MAX: f32 = 400.0;
+pub(crate) const CHAT_TEXT_MIN: f32 = 13.0;
+pub(crate) const CHAT_TEXT_MAX: f32 = 48.0;
+/// The two chat-size sliders.
+struct ChatSliders {
+    col: Entity<SliderState>,
+    text: Entity<SliderState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// The React section's fallbacks while automatic.
+const CHAT_COL_AUTO_SHOWN: f32 = 60.0;
+const CHAT_TEXT_AUTO_SHOWN: f32 = 17.0;
 
 /// The React `RATE_LIMIT_WARNING_PRESETS`: (value, label, description).
 const RATE_LIMIT_PRESETS: [(u8, &str, &str); 5] = [
@@ -278,6 +297,14 @@ pub struct SettingsScreen {
     context_pct: u8,
     /// "Rate-limit warnings": the threshold (50 by default).
     rate_limit_pct: u8,
+    /// "Chat size": the column in rem, `None` while automatic.
+    chat_col: Option<f32>,
+    /// "Chat size": the body text in px, `None` while automatic.
+    chat_text: Option<f32>,
+    /// The window's width in px, for the column slider's ceiling and Fit.
+    viewport_px: f32,
+    /// The two sliders and the subscriptions that keep them alive.
+    chat_sliders: Option<ChatSliders>,
     /// The custom threshold's text must be refreshed on the next render.
     context_text_stale: bool,
 }
@@ -305,6 +332,10 @@ impl SettingsScreen {
             resume_summary_shown: true,
             context_pct: CONTEXT_DEFAULT_PCT,
             rate_limit_pct: RATE_LIMIT_DEFAULT_PCT,
+            chat_col: None,
+            chat_text: None,
+            viewport_px: 1440.0,
+            chat_sliders: None,
             context_text_stale: false,
         };
         screen.reload(cx);
@@ -315,6 +346,15 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored chat size (pushed on every shell sync).
+    pub fn set_chat_size(&mut self, col: Option<f32>, text: Option<f32>, cx: &mut Context<Self>) {
+        if self.chat_col != col || self.chat_text != text {
+            self.chat_col = col;
+            self.chat_text = text;
             cx.notify();
         }
     }
@@ -1131,6 +1171,7 @@ impl Render for SettingsScreen {
         page = page.child(self.editor_section(&c, cx));
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
+        page = page.child(self.chat_size_section(&c, window, cx));
         page = page.child(self.link_target_section(&c, cx));
         page = page.child(self.rate_limit_section(&c, cx));
         page = page.child(self.context_section(&c, cx));
@@ -1242,6 +1283,54 @@ fn save_backup(bytes: &[u8]) -> Result<String, String> {
     );
     std::fs::write(downloads.join(&name), bytes).map_err(|e| e.to_string())?;
     Ok(name)
+}
+
+/// One slider with its label, value and hint, as the React `SliderField`.
+fn chat_slider_field(
+    label: &str,
+    state: &Entity<SliderState>,
+    value: f32,
+    auto: bool,
+    hint: &str,
+    unit: &str,
+    c: &Colors,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .flex_1()
+        .min_w(px(220.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(c.muted)
+                        .child(SharedString::from(label.to_uppercase())),
+                )
+                .child(
+                    div()
+                        .font_family(claudius_gpui_theme::fonts::MONO)
+                        .text_size(px(11.))
+                        .text_color(c.muted)
+                        .child(SharedString::from(if auto {
+                            format!("auto · {value:.0} {unit}")
+                        } else {
+                            format!("{value:.0} {unit}")
+                        })),
+                ),
+        )
+        .child(Slider::new(state).horizontal())
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(c.muted)
+                .child(SharedString::from(hint.to_owned())),
+        )
 }
 
 /// A switch row: the label and its description, and On or Off. A click
@@ -1995,6 +2084,168 @@ impl SettingsScreen {
                     .text_color(c.muted)
                     .child(SharedString::from(hint.to_owned())),
             )
+    }
+
+    /// The React page's "Chat size": reading column width and body text size.
+    fn chat_size_section(
+        &mut self,
+        c: &Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.viewport_px = f32::from(window.viewport_size().width);
+        if self.chat_sliders.is_none() {
+            let col_max = (self.viewport_px / 16.0)
+                .floor()
+                .clamp(CHAT_COL_MIN + 1.0, CHAT_COL_MAX);
+            let col = cx.new(|_| {
+                SliderState::new()
+                    .min(CHAT_COL_MIN)
+                    .max(col_max)
+                    .step(1.0)
+                    .default_value(self.chat_col.unwrap_or(CHAT_COL_AUTO_SHOWN))
+            });
+            let text = cx.new(|_| {
+                SliderState::new()
+                    .min(CHAT_TEXT_MIN)
+                    .max(CHAT_TEXT_MAX)
+                    .step(1.0)
+                    .default_value(self.chat_text.unwrap_or(CHAT_TEXT_AUTO_SHOWN))
+            });
+            let subscriptions = vec![
+                cx.subscribe(&col, |this: &mut Self, _, ev: &SliderEvent, cx| {
+                    if let SliderEvent::Change(v) = ev {
+                        let rem = v.start().round().clamp(CHAT_COL_MIN, CHAT_COL_MAX);
+                        cx.emit(SettingsEvent::ChatSize {
+                            col: Some(rem),
+                            text: this.chat_text,
+                        });
+                    }
+                }),
+                cx.subscribe(&text, |this: &mut Self, _, ev: &SliderEvent, cx| {
+                    if let SliderEvent::Change(v) = ev {
+                        let px = v.start().round().clamp(CHAT_TEXT_MIN, CHAT_TEXT_MAX);
+                        cx.emit(SettingsEvent::ChatSize {
+                            col: this.chat_col,
+                            text: Some(px),
+                        });
+                    }
+                }),
+            ];
+            self.chat_sliders = Some(ChatSliders {
+                col,
+                text,
+                _subscriptions: subscriptions,
+            });
+        }
+        let sliders = self
+            .chat_sliders
+            .as_ref()
+            .map(|s| (s.col.clone(), s.text.clone()));
+        let col_shown = self.chat_col.unwrap_or(CHAT_COL_AUTO_SHOWN);
+        let text_shown = self.chat_text.unwrap_or(CHAT_TEXT_AUTO_SHOWN);
+        let both_auto = self.chat_col.is_none() && self.chat_text.is_none();
+        let fit_width_rem = ((self.viewport_px - 220.0) / 16.0)
+            .floor()
+            .clamp(CHAT_COL_MIN, CHAT_COL_MAX);
+
+        let mut controls = div().flex().gap(px(16.)).flex_wrap();
+        if let Some((col, text)) = sliders {
+            controls = controls
+                .child(chat_slider_field(
+                    "Column width",
+                    &col,
+                    col_shown,
+                    self.chat_col.is_none(),
+                    &format!("~{} px", (col_shown * 16.0).round()),
+                    "rem",
+                    c,
+                ))
+                .child(chat_slider_field(
+                    "Body text",
+                    &text,
+                    text_shown,
+                    self.chat_text.is_none(),
+                    if text_shown == 16.0 { "default" } else { "" },
+                    "px",
+                    c,
+                ));
+        }
+
+        let fit = div()
+            .id("chat-fit")
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel_2)
+            .text_size(px(11.))
+            .text_color(c.muted)
+            .cursor_pointer()
+            .child("Fit")
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(SettingsEvent::ChatSize {
+                    col: Some(fit_width_rem),
+                    text: None,
+                });
+            }));
+        let auto = div()
+            .id("chat-auto")
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel_2)
+            .text_size(px(11.))
+            .text_color(if both_auto { c.border } else { c.muted })
+            .cursor_pointer()
+            .child("Auto")
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(SettingsEvent::ChatSize {
+                    col: None,
+                    text: None,
+                });
+            }));
+        let preview = div()
+            .w(px(col_shown * 16.0))
+            .max_w_full()
+            .p(px(12.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel_2)
+            .text_size(px(text_shown))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child("How does it keep up with streaming?")
+            .child(
+                "The transcript is a virtualized list over the chat state, with long rows folded.",
+            );
+
+        card_plain(c)
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .child(section_title(
+                        "Chat size",
+                        Some("Reading-column width and base text size for the chat surface. Unset = automatic, which scales fluidly with viewport (the default)."),
+                        c,
+                    ))
+                    .child(div().flex().gap(px(6.)).child(fit).child(auto)),
+            )
+            .child(controls)
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(c.muted)
+                    .child("LIVE PREVIEW"),
+            )
+            .child(preview)
     }
 
     /// The React page's "Previews": one switch, stored in the app.

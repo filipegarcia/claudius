@@ -918,6 +918,18 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::ChatSize { col, text } => {
+                    this.store.set(
+                        "claudius.chatColRem",
+                        &col.map(|c| c.to_string()).unwrap_or_default(),
+                    );
+                    this.store.set(
+                        "claudius.chatTextPx",
+                        &text.map(|t| t.to_string()).unwrap_or_default(),
+                    );
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
                 crate::settings::SettingsEvent::RateLimitPct(pct) => {
                     this.store
                         .set("claudius.rateLimitWarningPct", &pct.to_string());
@@ -975,6 +987,20 @@ impl Shell {
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
         let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
+        let parse_size = |key: &str| {
+            self.store
+                .get(key)
+                .and_then(|raw| raw.trim().parse::<f32>().ok())
+                .filter(|v| v.is_finite())
+        };
+        let chat_col = parse_size("claudius.chatColRem")
+            .map(|v| v.clamp(crate::settings::CHAT_COL_MIN, crate::settings::CHAT_COL_MAX));
+        let chat_text = parse_size("claudius.chatTextPx").map(|v| {
+            v.clamp(
+                crate::settings::CHAT_TEXT_MIN,
+                crate::settings::CHAT_TEXT_MAX,
+            )
+        });
         let rate_limit_pct = self
             .store
             .get("claudius.rateLimitWarningPct")
@@ -1011,6 +1037,7 @@ impl Shell {
             s.set_resume_summary_shown(resume_summary_shown, cx);
             s.set_context_pct(context_pct, cx);
             s.set_rate_limit_pct(rate_limit_pct, cx);
+            s.set_chat_size(chat_col, chat_text, cx);
         });
     }
 
