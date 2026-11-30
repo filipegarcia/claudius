@@ -918,6 +918,12 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::ContextPct(pct) => {
+                    this.store
+                        .set("claudius.contextWarningPct", &pct.to_string());
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
                 crate::settings::SettingsEvent::ResumeSummary(shown) => {
                     this.store.set(
                         "claudius.resumeFromSummaryEnabled",
@@ -963,6 +969,11 @@ impl Shell {
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
         let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
+        let context_pct = self
+            .store
+            .get("claudius.contextWarningPct")
+            .and_then(|raw| raw.trim().parse::<i64>().ok())
+            .map_or(90, crate::settings::clamp_context_pct);
         let resume_summary_shown =
             self.store.get("claudius.resumeFromSummaryEnabled") != Some("false");
         let link_target = match self.store.get("claudius.linkTarget") {
@@ -987,6 +998,7 @@ impl Shell {
             s.set_link_target(link_target.clone(), cx);
             s.set_goal_banner_shown(goal_banner_shown, cx);
             s.set_resume_summary_shown(resume_summary_shown, cx);
+            s.set_context_pct(context_pct, cx);
         });
     }
 

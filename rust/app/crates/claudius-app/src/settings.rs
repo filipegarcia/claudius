@@ -34,6 +34,33 @@ pub enum SettingsEvent {
     GoalBanner(bool),
     /// "Resume from summary": whether the offer shows (`claudius.resumeFromSummaryEnabled`).
     ResumeSummary(bool),
+    /// "Context-window warning": the threshold, 0..=100 (`claudius.contextWarningPct`).
+    ContextPct(u8),
+}
+
+/// The React `CONTEXT_WARNING_PRESETS`: (value, label, description).
+const CONTEXT_PRESETS: [(u8, &str, &str); 5] = [
+    (75, "Early", "Heads-up with plenty of headroom left."),
+    (80, "Comfortable", "Warn once the window is mostly full."),
+    (
+        90,
+        "Recommended",
+        "Nudge to compact before auto-compaction kicks in.",
+    ),
+    (95, "Last call", "Only when the window is nearly exhausted."),
+    (
+        100,
+        "Never",
+        "Hide the soft nudge; still warns if the window is actually exceeded.",
+    ),
+];
+
+/// The React default threshold (`DEFAULT_PCT`).
+const CONTEXT_DEFAULT_PCT: u8 = 90;
+
+/// The React `clamp`: a threshold kept to 0..=100.
+pub fn clamp_context_pct(n: i64) -> u8 {
+    n.clamp(0, 100) as u8
 }
 
 /// The React `RESUME_SUMMARY_MIN_IDLE_MINUTES` and `RESUME_SUMMARY_MIN_TOKENS`.
@@ -221,6 +248,10 @@ pub struct SettingsScreen {
     goal_banner_shown: bool,
     /// "Resume from summary": whether the offer shows (on by default).
     resume_summary_shown: bool,
+    /// "Context-window warning": the threshold (90 by default).
+    context_pct: u8,
+    /// The custom threshold's text must be refreshed on the next render.
+    context_text_stale: bool,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -244,6 +275,8 @@ impl SettingsScreen {
             link_target: "external".to_owned(),
             goal_banner_shown: true,
             resume_summary_shown: true,
+            context_pct: CONTEXT_DEFAULT_PCT,
+            context_text_stale: false,
         };
         screen.reload(cx);
         screen
@@ -253,6 +286,15 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored context threshold (pushed on every shell sync).
+    pub fn set_context_pct(&mut self, pct: u8, cx: &mut Context<Self>) {
+        if self.context_pct != pct {
+            self.context_pct = pct;
+            self.context_text_stale = true;
             cx.notify();
         }
     }
@@ -377,6 +419,13 @@ impl SettingsScreen {
 
     /// Sets the string `key` of `scope`'s draft to `text`.
     fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
+        if key == "contextWarning.custom" {
+            // The threshold is an app preference, not part of the file.
+            if let Ok(n) = text.trim().parse::<i64>() {
+                cx.emit(SettingsEvent::ContextPct(clamp_context_pct(n)));
+            }
+            return;
+        }
         let next = self.draft_of(scope).and_then(|s| match key {
             "statusLine.command" => set_status_command(&s, text),
             "statusLine.refreshInterval" => set_status_refresh(&s, text),
@@ -988,7 +1037,20 @@ impl Render for SettingsScreen {
         };
         let sparse = worktree_text("sparsePaths");
         let symlinks = worktree_text("symlinkDirectories");
+        if self.context_text_stale {
+            self.context_text_stale = false;
+            if let Some(editor) = self
+                .editors
+                .get(&(self.active, "contextWarning.custom".to_owned()))
+            {
+                let text = self.context_pct.to_string();
+                editor
+                    .input
+                    .update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+        }
         for (key, text) in [
+            ("contextWarning.custom", self.context_pct.to_string()),
             ("worktree.sparsePaths", sparse),
             ("worktree.symlinkDirectories", symlinks),
             ("model", model_text),
@@ -1004,6 +1066,7 @@ impl Render for SettingsScreen {
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.link_target_section(&c, cx));
+        page = page.child(self.context_section(&c, cx));
         page = page.child(self.resume_summary_section(&c, cx));
         page = page.child(self.goal_banner_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
@@ -1322,6 +1385,98 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Context-window warning": when the chat nudges to compact.
+    fn context_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let pct = self.context_pct;
+        let mut presets = div().flex().flex_wrap().gap(px(8.));
+        for (index, (value, label, _)) in CONTEXT_PRESETS.iter().enumerate() {
+            let selected = pct == *value;
+            let value = *value;
+            presets = presets.child(
+                div()
+                    .id(SharedString::from(format!("context-preset-{index}")))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.border })
+                    .bg(if selected { c.panel_2 } else { c.panel })
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child(
+                        div().flex().items_center().gap(px(6.)).child(*label).child(
+                            div()
+                                .font_family(claudius_gpui_theme::fonts::MONO)
+                                .text_size(px(10.))
+                                .text_color(c.muted)
+                                .child(if value >= 100 {
+                                    "off".to_owned()
+                                } else {
+                                    format!("≥ {value}%")
+                                }),
+                        ),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::ContextPct(value));
+                    })),
+            );
+        }
+        let custom = self
+            .editors
+            .get(&(self.active, "contextWarning.custom".to_owned()))
+            .map(|e| {
+                Input::new(&e.input)
+                    .w(px(80.))
+                    .text_size(px(12.))
+                    .into_any_element()
+            })
+            .unwrap_or_else(|| div().child("").into_any_element());
+        let description = CONTEXT_PRESETS
+            .iter()
+            .find(|(value, _, _)| *value == pct)
+            .map(|(_, _, description)| (*description).to_owned())
+            .unwrap_or_else(|| {
+                if pct >= 100 {
+                    "The context warning is hidden.".to_owned()
+                } else {
+                    format!("Custom: warn once the context window is {pct}% full or more.")
+                }
+            });
+        card_plain(c)
+            .child(section_title(
+                "Context-window warning",
+                Some("Controls when the “Context window is filling up” banner appears in chat, with a one-click Compact button. Separate from Claude Code’s automatic compaction. Stored per browser."),
+                c,
+            ))
+            .child(presets)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(c.muted)
+                            .child("Custom threshold"),
+                    )
+                    .child(custom)
+                    .child(
+                        div()
+                            .font_family(claudius_gpui_theme::fonts::MONO)
+                            .text_size(px(11.))
+                            .text_color(c.muted)
+                            .child("% of context window"),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child(SharedString::from(description)),
+            )
     }
 
     /// The React page's "Resume from summary": the offer for idle sessions.
