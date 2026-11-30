@@ -30,6 +30,8 @@ pub enum SettingsEvent {
     Editor(&'static str),
     /// "Link target": the app stores `external` or `in-app` (`claudius.linkTarget`).
     LinkTarget(&'static str),
+    /// "Session goal prompt": whether the empty goal prompt shows (`claudius.goalBannerHidden`).
+    GoalBanner(bool),
 }
 
 /// The React page's `LINK_TARGETS`: (id, label, description).
@@ -168,6 +170,8 @@ pub struct SettingsScreen {
     editor: String,
     /// "Link target": `external` or `in-app` (`external` by default).
     link_target: String,
+    /// "Session goal prompt": whether the empty goal prompt shows.
+    goal_banner_shown: bool,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -189,6 +193,7 @@ impl SettingsScreen {
             show_previews: true,
             editor: "vscode".to_owned(),
             link_target: "external".to_owned(),
+            goal_banner_shown: true,
         };
         screen.reload(cx);
         screen
@@ -198,6 +203,14 @@ impl SettingsScreen {
     pub fn set_current_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
         if self.current_theme != theme {
             self.current_theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// The stored goal-prompt choice (pushed on every shell sync).
+    pub fn set_goal_banner_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.goal_banner_shown != shown {
+            self.goal_banner_shown = shown;
             cx.notify();
         }
     }
@@ -933,6 +946,7 @@ impl Render for SettingsScreen {
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.link_target_section(&c, cx));
+        page = page.child(self.goal_banner_section(&c, cx));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
         page = page.child(self.worktree_section(scope, &c));
@@ -1249,6 +1263,61 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Session goal prompt": hides the empty goal prompt.
+    fn goal_banner_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let shown = self.goal_banner_shown;
+        card_plain(c)
+            .child(section_title(
+                "Session goal prompt",
+                Some("The “Set a session goal” row in the chat header. Hiding it only suppresses the empty prompt — an active goal still shows, and the /goal command always works. Stored per browser."),
+                c,
+            ))
+            .child(
+                div()
+                    .id("goal-banner-toggle")
+                    .flex()
+                    .items_start()
+                    .gap(px(12.))
+                    .p(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.panel_2)
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .h(px(14.))
+                            .mt(px(1.))
+                            .rounded(px(3.))
+                            .border_1()
+                            .border_color(c.border)
+                            .bg(if shown { c.accent } else { c.panel }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Show the session goal prompt"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(c.muted)
+                                    .child("On by default. Turn off to hide the empty “Set a session goal” row (same as dismissing it with the × on the banner)."),
+                            ),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::GoalBanner(!shown));
+                    })),
+            )
     }
 
     /// The React page's "Link target": where clicked links open.

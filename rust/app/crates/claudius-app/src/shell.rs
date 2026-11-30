@@ -918,6 +918,12 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::GoalBanner(shown) => {
+                    this.store
+                        .set("claudius.goalBannerHidden", if *shown { "0" } else { "1" });
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
                 crate::settings::SettingsEvent::LinkTarget(target) => {
                     this.store.set("claudius.linkTarget", target);
                     this.sync_settings(cx);
@@ -948,6 +954,7 @@ impl Shell {
         };
         let theme = self.theme;
         let previews = self.store.get("claudius.showPreviews") != Some("false");
+        let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
         let link_target = match self.store.get("claudius.linkTarget") {
             Some("in-app") => "in-app".to_owned(),
             _ => "external".to_owned(),
@@ -968,6 +975,7 @@ impl Shell {
             s.set_show_previews(previews, cx);
             s.set_editor(editor.clone(), cx);
             s.set_link_target(link_target.clone(), cx);
+            s.set_goal_banner_shown(goal_banner_shown, cx);
         });
     }
 
