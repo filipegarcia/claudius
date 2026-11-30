@@ -305,6 +305,8 @@ pub struct SettingsScreen {
     viewport_px: f32,
     /// The two sliders and the subscriptions that keep them alive.
     chat_sliders: Option<ChatSliders>,
+    /// "Backup": the pasted bundle text for an import.
+    import_editor: Option<Entity<TextareaState>>,
     /// The custom threshold's text must be refreshed on the next render.
     context_text_stale: bool,
 }
@@ -336,6 +338,7 @@ impl SettingsScreen {
             chat_text: None,
             viewport_px: 1440.0,
             chat_sliders: None,
+            import_editor: None,
             context_text_stale: false,
         };
         screen.reload(cx);
@@ -441,6 +444,39 @@ impl SettingsScreen {
             .ok();
         })
         .detach();
+    }
+
+    /// "Import pasted JSON": posts the pasted bundle to the engine's import.
+    fn import_pasted(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.import_editor.clone() else {
+            return;
+        };
+        let text = input.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        self.notice = None;
+        let fut = self.data.import_bundle(text);
+        cx.spawn(async move |this, cx| {
+            let reply = fut.await;
+            this.update(cx, |this, cx| {
+                this.notice = Some(match reply {
+                    Ok(progress) => match progress.get("state").and_then(Value::as_str) {
+                        Some("paused") => "The import needs your input for a conflict; the conflict dialog is not ported yet.".to_owned(),
+                        Some("error") => format!(
+                            "Import failed: {}",
+                            progress.get("message").and_then(Value::as_str).unwrap_or("unknown error")
+                        ),
+                        _ => "Import finished.".to_owned(),
+                    },
+                    Err(message) => format!("Could not import: {message}"),
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// "Download bundle": fetches the backup and saves it under `~/Downloads`.
@@ -1178,6 +1214,9 @@ impl Render for SettingsScreen {
         page = page.child(self.context_section(&c, cx));
         page = page.child(self.resume_summary_section(&c, cx));
         page = page.child(self.goal_banner_section(&c, cx));
+        if self.import_editor.is_none() {
+            self.import_editor = Some(cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 12)));
+        }
         page = page.child(self.backup_section(&c, cx));
         page = page.child(self.file_permissions_section(&c));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
@@ -1645,7 +1684,26 @@ impl SettingsScreen {
                 div()
                     .text_size(px(11.))
                     .text_color(c.muted)
-                    .child("Import is not ported yet (its file chooser and conflict dialog come next)."),
+                    .child("Choose file… is not ported yet (its file chooser comes next)."),
+            )
+            .child(match &self.import_editor {
+                Some(input) => Textarea::new(input).text_size(px(12.)).into_any_element(),
+                None => div().child("").into_any_element(),
+            })
+            .child(
+                div()
+                    .id("backup-import-paste")
+                    .self_start()
+                    .px(px(12.))
+                    .py(px(5.))
+                    .rounded(px(6.))
+                    .bg(c.accent)
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child("Import pasted JSON")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.import_pasted(cx);
+                    })),
             );
         section = section.child(
             div()

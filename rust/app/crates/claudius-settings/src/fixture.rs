@@ -50,6 +50,10 @@ impl SettingsData for FixtureSettingsData {
         async move { Ok(value) }.boxed()
     }
 
+    fn import_bundle(&self, _text: String) -> SettingsFuture<Value> {
+        async move { Ok(json!({ "state": "done" })) }.boxed()
+    }
+
     fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
         let bundle = json!({
             "version": 1,

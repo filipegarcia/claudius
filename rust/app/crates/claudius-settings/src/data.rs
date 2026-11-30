@@ -40,6 +40,9 @@ pub trait SettingsData: Send + Sync + 'static {
     /// The backup bundle as the route sends it (`GET /api/settings/export`):
     /// the JSON text, ready to save as `claudius-backup-<date>.json`.
     fn export_bundle(&self) -> SettingsFuture<Vec<u8>>;
+    /// Starts an import of the pasted bundle text (`POST /api/settings/import`);
+    /// the answer is the import's progress object (its `state`).
+    fn import_bundle(&self, text: String) -> SettingsFuture<Value>;
 }
 
 /// `GET /api/settings?scope=<scope>&cwd=<cwd>`, read through a `Transport`.
@@ -70,6 +73,13 @@ pub fn settings_request(scope: Scope, cwd: &str) -> Request {
         scope.as_str(),
         encode_uri_component(cwd)
     ))
+}
+
+/// `POST /api/settings/import` with the bundle JSON as the body.
+pub fn import_request(text: &str) -> Request {
+    Request::post("/api/settings/import")
+        .header("content-type", "application/json")
+        .body(text.to_owned())
 }
 
 /// `GET /api/settings/export`.
@@ -109,6 +119,22 @@ pub fn read_settings(res: &Response) -> Result<Value, String> {
 }
 
 impl SettingsData for TransportSettingsData {
+    fn import_bundle(&self, text: String) -> SettingsFuture<Value> {
+        let res = self.send(import_request(&text));
+        async move {
+            let res = res.await?;
+            let body: Value = serde_json::from_str(&res.text()).unwrap_or(Value::Null);
+            if !res.ok() {
+                return Err(body.get("error").and_then(Value::as_str).map_or_else(
+                    || format!("the import route answered {}", res.status),
+                    str::to_owned,
+                ));
+            }
+            Ok(body)
+        }
+        .boxed()
+    }
+
     fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
         let res = self.send(export_request());
         async move {
@@ -181,6 +207,14 @@ mod tests {
         let req = export_request();
         assert_eq!(req.method, "GET");
         assert_eq!(req.url, "/api/settings/export");
+    }
+
+    #[test]
+    fn the_import_posts_the_bundle_as_json() {
+        let req = import_request("{\"version\":1}");
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.url, "/api/settings/import");
+        assert_eq!(req.body.as_deref(), Some("{\"version\":1}".as_bytes()));
     }
 
     #[test]
