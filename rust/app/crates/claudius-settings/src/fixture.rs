@@ -50,6 +50,19 @@ impl SettingsData for FixtureSettingsData {
         async move { Ok(value) }.boxed()
     }
 
+    fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
+        let bundle = json!({
+            "version": 1,
+            "exportedAt": "2026-11-30T00:00:00.000Z",
+            "scopes": self.scopes.lock().expect("fixture settings lock").clone()
+                .into_iter()
+                .map(|(scope, value)| (scope.as_str().to_owned(), value))
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        });
+        let text = serde_json::to_string_pretty(&bundle).unwrap_or_default();
+        async move { Ok(text.into_bytes()) }.boxed()
+    }
+
     fn save(&self, scope: Scope, _cwd: &str, settings: Value) -> SettingsFuture<()> {
         self.scopes
             .lock()

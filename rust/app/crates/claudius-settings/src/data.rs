@@ -37,6 +37,9 @@ pub trait SettingsData: Send + Sync + 'static {
     fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value>;
     /// Replaces `scope`'s settings file with `settings` (`PUT /api/settings/full`).
     fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()>;
+    /// The backup bundle as the route sends it (`GET /api/settings/export`):
+    /// the JSON text, ready to save as `claudius-backup-<date>.json`.
+    fn export_bundle(&self) -> SettingsFuture<Vec<u8>>;
 }
 
 /// `GET /api/settings?scope=<scope>&cwd=<cwd>`, read through a `Transport`.
@@ -67,6 +70,11 @@ pub fn settings_request(scope: Scope, cwd: &str) -> Request {
         scope.as_str(),
         encode_uri_component(cwd)
     ))
+}
+
+/// `GET /api/settings/export`.
+pub fn export_request() -> Request {
+    Request::get("/api/settings/export")
 }
 
 /// `PUT /api/settings/full` with `{ scope, cwd, settings }`.
@@ -101,6 +109,18 @@ pub fn read_settings(res: &Response) -> Result<Value, String> {
 }
 
 impl SettingsData for TransportSettingsData {
+    fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
+        let res = self.send(export_request());
+        async move {
+            let res = res.await?;
+            if !res.ok() {
+                return Err(format!("the export route answered {}", res.status));
+            }
+            Ok(res.text().into_bytes())
+        }
+        .boxed()
+    }
+
     fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
         let res = self.send(settings_request(scope, cwd));
         async move { read_settings(&res.await?) }.boxed()
@@ -154,6 +174,13 @@ mod tests {
             body,
             json!({ "scope": "user", "cwd": "/w", "settings": { "model": "opus" } })
         );
+    }
+
+    #[test]
+    fn the_export_is_a_get_of_the_bundle_route() {
+        let req = export_request();
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.url, "/api/settings/export");
     }
 
     #[test]

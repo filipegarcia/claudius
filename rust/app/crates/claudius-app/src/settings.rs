@@ -403,6 +403,28 @@ impl SettingsScreen {
         .detach();
     }
 
+    /// "Download bundle": fetches the backup and saves it under `~/Downloads`.
+    fn export_backup(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        let fut = self.data.export_bundle();
+        cx.spawn(async move |this, cx| {
+            let reply = fut.await;
+            this.update(cx, |this, cx| {
+                this.notice = Some(match reply {
+                    Ok(bytes) => match save_backup(&bytes) {
+                        Ok(name) => format!("Saved {name} to Downloads."),
+                        Err(message) => format!("Could not save the backup: {message}"),
+                    },
+                    Err(message) => format!("Could not export the backup: {message}"),
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// Saves `next` as `scope`'s whole file. The page shows it at once; a
     /// failed save reads the file back and says why.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
@@ -1110,11 +1132,12 @@ impl Render for SettingsScreen {
         page = page.child(self.theme_section(&c, cx));
         page = page.child(self.previews_section(&c, cx));
         page = page.child(self.link_target_section(&c, cx));
-        page = page.child(self.file_permissions_section(&c));
         page = page.child(self.rate_limit_section(&c, cx));
         page = page.child(self.context_section(&c, cx));
         page = page.child(self.resume_summary_section(&c, cx));
         page = page.child(self.goal_banner_section(&c, cx));
+        page = page.child(self.backup_section(&c, cx));
+        page = page.child(self.file_permissions_section(&c));
         page = page.child(self.model_ui_section(scope, &draft, &c, cx));
         page = page.child(self.memory_section(scope, &draft, &c, cx));
         page = page.child(self.worktree_section(scope, &c));
@@ -1205,6 +1228,20 @@ fn section_title(title: &str, subtitle: Option<&str>, c: &Colors) -> Div {
         );
     }
     head
+}
+
+/// Writes the bundle as `~/Downloads/claudius-backup-<local date>.json` and
+/// returns the file name. The name holds no user input.
+fn save_backup(bytes: &[u8]) -> Result<String, String> {
+    let home = std::env::var_os("HOME").ok_or_else(|| "HOME is not set".to_owned())?;
+    let downloads = std::path::Path::new(&home).join("Downloads");
+    std::fs::create_dir_all(&downloads).map_err(|e| e.to_string())?;
+    let name = format!(
+        "claudius-backup-{}.json",
+        chrono::Local::now().format("%Y-%m-%d")
+    );
+    std::fs::write(downloads.join(&name), bytes).map_err(|e| e.to_string())?;
+    Ok(name)
 }
 
 /// A switch row: the label and its description, and On or Off. A click
@@ -1431,6 +1468,112 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
+    }
+
+    /// The React page's "Backup & restore": export the whole configuration,
+    /// and import it back. Import waits on the conflict dialog (not yet ported).
+    fn backup_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let notice = self.notice.clone();
+        let mut section = card_plain(c)
+            .child(section_title(
+                "Backup & restore",
+                Some("Export every Claudius setting — install-wide stores under ~/.claude plus each workspace’s .claude/ dir — as a single JSON file. Import on another machine to restore."),
+                c,
+            ))
+            .child(
+                div()
+                    .p(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(c.border)
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child("settings.local.json often contains machine-specific absolute paths. Review per-workspace after import."),
+            );
+        let export = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(12.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel_2)
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Export"),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child("Downloads claudius-backup-YYYY-MM-DD.json."),
+            )
+            .child(
+                div()
+                    .id("backup-export")
+                    .self_start()
+                    .px(px(12.))
+                    .py(px(5.))
+                    .rounded(px(6.))
+                    .bg(c.accent)
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .child("Download bundle")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.export_backup(cx);
+                    })),
+            );
+        let import = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(12.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.panel_2)
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Import"),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child("Picks up where the export left off. Missing workspace paths and collisions pause for your input."),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child("Import is not ported yet (its file chooser and conflict dialog come next)."),
+            );
+        section = section.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(12.))
+                .child(export)
+                .child(import),
+        );
+        if let Some(notice) = notice {
+            section = section.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(c.muted)
+                    .child(SharedString::from(notice)),
+            );
+        }
+        section
     }
 
     /// The React page's "File permissions (macOS)": the first-run permission
