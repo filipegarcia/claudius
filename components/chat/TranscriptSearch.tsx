@@ -11,6 +11,7 @@ import {
 } from "@/lib/client/find-in-transcript";
 import { isLetterKey } from "@/lib/client/key-match";
 import { usePublishTranscriptFindQuery } from "@/lib/client/transcript-find-context";
+import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
 
 /**
  * Browser-style find bar for the open transcript (Cmd/Ctrl+F).
@@ -48,6 +49,20 @@ type Props = {
   /** Paginate older pages until every message matching `q` is rendered. */
   onEnsureLoaded?: (q: string) => Promise<void>;
 };
+
+/**
+ * The message-list pane this bar belongs to. With the split view open there
+ * are two transcripts on the page, so lookups go through the bar's own pane
+ * rather than the first match in the document.
+ */
+function ownPane(bar: HTMLElement | null): Element | null {
+  return bar?.closest(PANE_SELECTOR) ?? document.querySelector(PANE_SELECTOR);
+}
+
+function ownTranscriptRoot(bar: HTMLElement | null): HTMLElement | null {
+  const pane = bar?.closest(PANE_SELECTOR);
+  return (pane ?? document).querySelector<HTMLElement>(TRANSCRIPT_ROOT_SELECTOR);
+}
 
 function paint(ranges: Range[], current: number) {
   if (!supportsHighlightApi()) return;
@@ -93,7 +108,7 @@ export function TranscriptSearch({
   // so the "N of M" counter doesn't jump around under the reader.
   const runScan = useCallback(
     (reason: "query" | "mutation") => {
-      const root = document.querySelector<HTMLElement>(TRANSCRIPT_ROOT_SELECTOR);
+      const root = ownTranscriptRoot(barRef.current);
       const prevCurrent = rangesRef.current[currentRef.current] ?? null;
       const ranges = root && q ? findInElement(root, q, { matchCase }) : [];
       rangesRef.current = ranges;
@@ -137,7 +152,7 @@ export function TranscriptSearch({
   // the observer survives the root not existing yet (splash screen), but
   // ignore our own counter text updates.
   useEffect(() => {
-    const pane = document.querySelector(PANE_SELECTOR);
+    const pane = ownPane(barRef.current);
     if (!pane) return;
     let t: ReturnType<typeof setTimeout> | null = null;
     // Debounce with a max wait: a pure trailing debounce would never fire
@@ -207,14 +222,17 @@ export function TranscriptSearch({
     currentRef.current = idx;
     paint(ranges, idx);
     setPos({ count: ranges.length, current: idx });
-    const root = document.querySelector<HTMLElement>(TRANSCRIPT_ROOT_SELECTOR);
+    const root = ownTranscriptRoot(barRef.current);
     if (root) scrollRangeIntoView(root, ranges[idx]!);
   }, []);
 
   // Cmd/Ctrl+G (+Shift) steps matches from anywhere while the bar is open,
   // mirroring the browser binding. Enter / Shift+Enter work from the input.
+  const paneActiveRef = useChatPaneActiveRef();
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      // Split view: a find bar open in each pane steps only the active one.
+      if (!paneActiveRef.current) return;
       if ((e.metaKey || e.ctrlKey) && isLetterKey(e, "g")) {
         e.preventDefault();
         step(e.shiftKey ? -1 : 1);
@@ -222,7 +240,7 @@ export function TranscriptSearch({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step]);
+  }, [step, paneActiveRef]);
 
   const hasQuery = q.length > 0;
   const iconBtn =

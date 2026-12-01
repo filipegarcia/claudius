@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  AppWindow,
   Check,
   ChevronDown,
+  Columns2,
   PanelLeft,
   PanelRight,
   PanelTop,
@@ -46,6 +48,12 @@ type Tab = {
    * this component just reflects the flag — see `normalizePinnedOrder`.
    */
   pinned?: boolean;
+  /**
+   * Shown in the split view's right-hand pane. Rendered raised (like the
+   * active tab) with a split glyph, so both on-screen chats read as "open"
+   * in the strip.
+   */
+  split?: boolean;
 };
 
 type Props = {
@@ -91,6 +99,22 @@ type Props = {
    * "Tab placement" section of that menu is not rendered.
    */
   onPlacementChange?: (placement: TabPlacement) => void;
+  /** Whether the split view is open (drives the split toggle's pressed state). */
+  splitOpen?: boolean;
+  /**
+   * The tab of the chat that has keyboard focus, when it isn't `activeId`
+   * (the split view's right-hand pane). The close-tab chord targets it.
+   */
+  focusedId?: string | null;
+  /** Toolbar split toggle. When omitted the button isn't rendered. */
+  onToggleSplit?: () => void;
+  /** Right-click → "Open in split view". */
+  onOpenInSplit?: (id: string) => void;
+  /**
+   * Double-click a tab (or right-click → "Open in new window") to move its
+   * session into a window of its own.
+   */
+  onOpenInWindow?: (id: string) => void;
 };
 
 const TAB_LABEL_MIN = 60;
@@ -350,6 +374,11 @@ export function SessionTabs({
   onTogglePin,
   placement = "top",
   onPlacementChange,
+  splitOpen = false,
+  focusedId = null,
+  onToggleSplit,
+  onOpenInSplit,
+  onOpenInWindow,
 }: Props) {
   const vertical = placement !== "top";
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
@@ -421,10 +450,13 @@ export function SessionTabs({
     if (t.id !== activeId) onSelect(t.id);
   }, [tabs, activeId, onSelect]);
 
+  // Cmd+W closes the tab of the chat the user is working in — with the split
+  // view open that can be the right-hand pane's (`focusedId`).
   const closeActiveTab = useCallback(() => {
-    if (!activeId) return;
-    onClose(activeId);
-  }, [activeId, onClose]);
+    const target = focusedId ?? activeId;
+    if (!target) return;
+    onClose(target);
+  }, [focusedId, activeId, onClose]);
 
   const reopenLastClosed = useCallback(() => {
     onReopen?.();
@@ -979,7 +1011,7 @@ export function SessionTabs({
     null,
   );
   const ctxMenuRef = useRef<HTMLDivElement | null>(null);
-  const hasCtxMenu = !!onPlacementChange || !!onTogglePin;
+  const hasCtxMenu = !!onPlacementChange || !!onTogglePin || !!onOpenInSplit || !!onOpenInWindow;
   function onStripContextMenu(e: React.MouseEvent<HTMLDivElement>) {
     if (!hasCtxMenu) return;
     const tabEl = (e.target as HTMLElement).closest<HTMLElement>("[data-tab-id]");
@@ -992,11 +1024,11 @@ export function SessionTabs({
     e.preventDefault();
     setMenuOpen(false);
     // Keep the menu on-screen — the right-docked column sits flush against
-    // the window edge. 192 = w-48; 180 ≈ the tallest menu (tab actions +
-    // separator + placement header + 3 options).
+    // the window edge. 192 = w-48; 240 ≈ the tallest menu (split / window /
+    // pin / close + separator + placement header + 3 options).
     setCtxMenu({
       x: Math.max(4, Math.min(e.clientX, window.innerWidth - 192 - 4)),
-      y: Math.max(4, Math.min(e.clientY, window.innerHeight - 180 - 4)),
+      y: Math.max(4, Math.min(e.clientY, window.innerHeight - 240 - 4)),
       tabId,
     });
   }
@@ -1067,6 +1099,26 @@ export function SessionTabs({
     >
       <Plus className="h-3.5 w-3.5" />
       {vertical && <span>New session</span>}
+    </button>
+  );
+
+  // Split view toggle — sits beside "+": opens the next tab in a right-hand
+  // pane (or a new session when it's the only tab), or closes the split.
+  const splitButton = onToggleSplit && (
+    <button
+      type="button"
+      data-testid="session-tabs-split-toggle"
+      aria-pressed={splitOpen}
+      onClick={onToggleSplit}
+      title={splitOpen ? "Close split view" : "Split view — two chats side by side"}
+      className={cn(
+        "flex shrink-0 items-center hover:bg-[var(--panel-2)]/60 hover:text-[var(--foreground)]",
+        splitOpen ? "text-[var(--accent)]" : "text-[var(--muted)]",
+        vertical ? "h-8 w-full gap-1.5 px-2 text-[11px]" : "w-8 justify-center",
+      )}
+    >
+      <Columns2 className="h-3.5 w-3.5" />
+      {vertical && <span>{splitOpen ? "Close split view" : "Split view"}</span>}
     </button>
   );
 
@@ -1240,7 +1292,8 @@ export function SessionTabs({
               // hiding their close affordance. The vertical column has a fixed
               // width, so compacting would save nothing there: pinned tabs
               // keep their label and just show the pin.
-              const compact = !!t.pinned && !active && !vertical;
+              // The split pane's tab is on screen too, so it never compacts.
+              const compact = !!t.pinned && !active && !t.split && !vertical;
               // "Hidden" = not fully inside the scroll viewport. The tab is
               // still rendered; it's listed in the chevron jump menu.
               const hidden = hiddenIds.has(t.id);
@@ -1259,6 +1312,7 @@ export function SessionTabs({
                   data-testid="session-tab"
                   data-tab-id={t.id}
                   data-tab-active={active ? "true" : "false"}
+                  data-tab-split={t.split ? "true" : "false"}
                   data-tab-hidden={hidden ? "true" : "false"}
                   data-tab-dragging={isBeingDragged ? "true" : "false"}
                   onPointerDown={(e) => startTabDrag(e, i)}
@@ -1295,7 +1349,15 @@ export function SessionTabs({
                           "bg-[var(--panel-2)] text-[var(--foreground)] before:absolute before:bg-[var(--accent)] before:content-['']",
                           activeEdge,
                         )
-                      : "bg-[var(--panel)]/40 text-[var(--muted)] hover:bg-[var(--panel-2)]/60",
+                      : t.split
+                        ? // Split pane's tab: raised like the active one, with a
+                          // half-strength accent edge — on screen, but the
+                          // right-hand pane.
+                          cn(
+                            "bg-[var(--panel-2)] text-[var(--foreground)] before:absolute before:bg-[var(--accent)]/45 before:content-['']",
+                            activeEdge,
+                          )
+                        : "bg-[var(--panel)]/40 text-[var(--muted)] hover:bg-[var(--panel-2)]/60",
                   )}
                 >
                   <button
@@ -1315,8 +1377,19 @@ export function SessionTabs({
                     onAuxClick={(e) => {
                       if (e.button === 1) onClose(t.id); // middle-click closes
                     }}
+                    // Double-click pops the session out into its own window.
+                    // (The first click of the pair already selected it.)
+                    onDoubleClick={
+                      onOpenInWindow
+                        ? (e) => {
+                            if (dragSuppressClickRef.current) return;
+                            e.preventDefault();
+                            onOpenInWindow(t.id);
+                          }
+                        : undefined
+                    }
                     className={cn("flex min-w-0 items-center gap-1.5", vertical && "flex-1")}
-                    title={`${t.label ?? t.id}\n${t.status}${shortcutHint}`}
+                    title={`${t.label ?? t.id}\n${t.status}${t.split ? "\nIn split view" : ""}${shortcutHint}${onOpenInWindow ? "\nDouble-click: open in new window" : ""}`}
                   >
                     {compact ? (
                       // Compact pinned tab: a small pin glyph plus the numeric
@@ -1344,6 +1417,13 @@ export function SessionTabs({
                     ) : (
                       <>
                         <StatusDot status={t.status} />
+                        {t.split && (
+                          <Columns2
+                            data-testid="session-tab-split-indicator"
+                            className="h-3 w-3 shrink-0 text-[var(--accent)]"
+                            aria-label="In split view"
+                          />
+                        )}
                         {shortcut != null && (
                           // Sits OUTSIDE the truncated label so narrow tabs
                           // don't clip the digit. Mirrors the iTerm hint in the
@@ -1364,7 +1444,7 @@ export function SessionTabs({
                           // The vertical column truncates against its own
                           // width (sized from effectiveWidth on the root).
                           style={vertical ? undefined : { maxWidth: `${effectiveWidth}px` }}
-                          className={cn("min-w-0 truncate font-mono", active && "font-medium")}
+                          className={cn("min-w-0 truncate font-mono", (active || t.split) && "font-medium")}
                         >
                           {t.label ?? t.id.slice(0, 8)}
                         </span>
@@ -1474,6 +1554,7 @@ export function SessionTabs({
           )}
         </div>
         {plusButton}
+        {splitButton}
       </div>
       {vertical ? (
         (overflowControl || closeAllButton) && (
@@ -1518,6 +1599,39 @@ export function SessionTabs({
         >
           {ctxTab && (
             <>
+              {onOpenInSplit && !ctxTab.split && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="session-tabs-context-split"
+                  onClick={() => {
+                    setCtxMenu(null);
+                    onOpenInSplit(ctxTab.id);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-[var(--panel-2)]"
+                >
+                  <Columns2 className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  Open in split view
+                </button>
+              )}
+              {onOpenInWindow && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="session-tabs-context-window"
+                  onClick={() => {
+                    setCtxMenu(null);
+                    onOpenInWindow(ctxTab.id);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-[var(--panel-2)]"
+                >
+                  <AppWindow className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  Open in new window
+                </button>
+              )}
+              {(onOpenInSplit || onOpenInWindow) && (
+                <div className="my-1 border-t border-[var(--border)]" />
+              )}
               {onTogglePin && (
                 <button
                   type="button"

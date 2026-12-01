@@ -12,7 +12,7 @@
  * Phases 2–8 will extend this with the IPC bridge, native menu, custom
  * title bar, OS notifications, auto-updater, and deep-link handling.
  */
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, shell, type BrowserWindowConstructorOptions } from "electron";
 import { spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -21,6 +21,7 @@ import path from "node:path";
 import { registerBadgeHandlers } from "./ipc/badge";
 import { createBus } from "./ipc/bus";
 import { registerContextMenu } from "./ipc/context-menu";
+import { chatWindowOptions, isChatWindowUrl } from "./ipc/chat-window";
 import {
   notifyRendererReady,
   registerDeepLinkHandlers,
@@ -452,11 +453,9 @@ function createWindow(startUrl: string): BrowserWindow {
   const isMac = process.platform === "darwin";
   const isWindows = process.platform === "win32";
 
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
+  // Shared by the main window and the detached chat windows it opens (see
+  // `installWindowOpenHandling` below), so every app window looks the same.
+  const chrome = {
     frame: !isMac && !isWindows, // mac + win = frameless; linux keeps native frame as a fallback
     titleBarStyle: isMac ? "hiddenInset" : isWindows ? "hidden" : "default",
     // Mac: traffic lights centered in the 32px title bar (matches
@@ -470,24 +469,33 @@ function createWindow(startUrl: string): BrowserWindow {
       ? { color: "#0a0a0a", symbolColor: "#cccccc", height: 32 }
       : undefined,
     backgroundColor: "#0a0a0a",
+  } satisfies BrowserWindowConstructorOptions;
+  const webPreferences = {
+    preload: path.join(__dirname, "preload.js"),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    // Don't preload heavy modules in the renderer; everything goes
+    // through HTTP to the embedded server, not direct Node APIs.
+    //
+    // Spell-check stays explicit so the right-click "did you mean…"
+    // suggestions in `electron/ipc/context-menu.ts` always have
+    // `params.misspelledWord` / `params.dictionarySuggestions` to read.
+    // Electron defaults `spellcheck` to true today; pinning it here
+    // protects against a future default flip and documents intent.
+    // Languages default to the system locale — see the
+    // `setSpellCheckerLanguages` belt-and-braces call further down.
+    spellcheck: true,
+  } satisfies BrowserWindowConstructorOptions["webPreferences"];
+
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 800,
+    minHeight: 600,
+    ...chrome,
     show: false,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      // Don't preload heavy modules in the renderer; everything goes
-      // through HTTP to the embedded server, not direct Node APIs.
-      //
-      // Spell-check stays explicit so the right-click "did you mean…"
-      // suggestions in `electron/ipc/context-menu.ts` always have
-      // `params.misspelledWord` / `params.dictionarySuggestions` to read.
-      // Electron defaults `spellcheck` to true today; pinning it here
-      // protects against a future default flip and documents intent.
-      // Languages default to the system locale — see the
-      // `setSpellCheckerLanguages` belt-and-braces call further down.
-      spellcheck: true,
-    },
+    webPreferences,
   });
 
   // Don't paint until the document is ready — avoids the white-flash
@@ -516,29 +524,48 @@ function createWindow(startUrl: string): BrowserWindow {
   //   - external + pref="external" (default) → `shell.openExternal`.
   // See `electron/ipc/link-target.ts` for the pure decision function and
   // its unit tests.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    const pref = getLinkTarget();
-    const action = resolveLinkAction(url, pref, appOrigin);
-    // One log per outbound click — low frequency, high value for diagnosing
-    // "I switched to Default browser but links still open in-app" reports.
-    // Shows the cached preference, the URL, and the action we took, so any
-    // mismatch between /settings UI state and main-process state is obvious.
-    console.log(
-      `[electron/link-target] click pref=${pref} action=${action} appOrigin=${appOrigin} url=${url}`,
-    );
-    switch (action) {
-      case "internal-allow":
-        return { action: "allow" };
-      case "in-app":
-        openInAppBrowser(url);
-        return { action: "deny" };
-      case "external":
-        shell.openExternal(url).catch(() => {
-          // Best-effort; nothing actionable if it fails.
-        });
-        return { action: "deny" };
-    }
-  });
+  //
+  // In-app child windows (the detached chat window — `electron/ipc/
+  // chat-window.ts` — and any other loopback page) get the SAME handling
+  // installed on them: without it a link clicked inside a child window would
+  // fall through to Electron's default and open an external site in a
+  // window that inherited the Claudius preload. A chat window also gets the
+  // main window's frameless chrome instead of the default popup frame.
+  const installWindowOpenHandling = (target: BrowserWindow): void => {
+    target.webContents.setWindowOpenHandler(({ url }) => {
+      const pref = getLinkTarget();
+      const action = resolveLinkAction(url, pref, appOrigin);
+      // One log per outbound click — low frequency, high value for diagnosing
+      // "I switched to Default browser but links still open in-app" reports.
+      // Shows the cached preference, the URL, and the action we took, so any
+      // mismatch between /settings UI state and main-process state is obvious.
+      console.log(
+        `[electron/link-target] click pref=${pref} action=${action} appOrigin=${appOrigin} url=${url}`,
+      );
+      switch (action) {
+        case "internal-allow":
+          return isChatWindowUrl(url)
+            ? {
+                action: "allow",
+                overrideBrowserWindowOptions: chatWindowOptions(chrome, webPreferences),
+              }
+            : { action: "allow" };
+        case "in-app":
+          openInAppBrowser(url);
+          return { action: "deny" };
+        case "external":
+          shell.openExternal(url).catch(() => {
+            // Best-effort; nothing actionable if it fails.
+          });
+          return { action: "deny" };
+      }
+    });
+    target.webContents.on("did-create-window", (child) => {
+      registerContextMenu(child);
+      installWindowOpenHandling(child);
+    });
+  };
+  installWindowOpenHandling(win);
 
   // Right-click context menu. Without this Chromium suppresses its built-in
   // context menu and Copy/Paste-via-mouse is dead in the packaged build —

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Hourglass, Play } from "lucide-react";
 import { highlight } from "@/lib/client/shiki";
 import { useActiveSessionId } from "@/lib/client/useActiveSessionId";
+import { useChatPane } from "@/lib/client/chat-pane";
 import { commandNeedsSudo, sendBash } from "@/lib/client/sendBash";
 
 type Props = {
@@ -44,7 +45,12 @@ type RunResult = {
 export function CodeBlock({ code, lang, allowExecute = true }: Props) {
   const [html, setHtml] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const sessionId = useActiveSessionId();
+  // The session of the chat pane this block renders in. With the split view
+  // open the URL-bound session is only the left pane's, so a `!` block in the
+  // right pane must run against its own session, not the URL's.
+  const urlSessionId = useActiveSessionId();
+  const paneSessionId = useChatPane().sessionId;
+  const sessionId = paneSessionId ?? urlSessionId;
 
   // `!`-mode parity: the Execute button only appears when the model
   // EXPLICITLY marked the fence as `!`-mode by prefixing the code with `!`.
