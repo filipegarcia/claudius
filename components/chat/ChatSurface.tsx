@@ -3770,6 +3770,7 @@ export default function ChatSurface({
       />
       )}
 
+      {!splitOpen && paneOverlays}
     </div>
     </StreamDisconnectedProvider>
     </MessageTimestampsProvider>
