@@ -351,6 +351,13 @@ export const STARTUP_FAILURE_REASON_LABELS: Record<string, string> = {
   // SDK 0.3.331 — managed `disableSideloadFlags` refused a launch that names its own plugins, agents or MCP servers.
   sideload_flags_disabled:
     "your organization's managed settings (disableSideloadFlags) don't allow this session to load its own plugins, agents or MCP servers — remove them or ask your administrator",
+  // SDK 0.3.334 — the updated Consumer Terms wait for an answer; the start ends instead of prompting.
+  consumer_terms_review_in_terminal:
+    "the updated Consumer Terms need to be reviewed in a terminal — run Claude Code there once to review them, then restart the session",
+  consumer_terms_accept_on_web:
+    "the updated Consumer Terms need to be accepted on the web — accept them at claude.ai, then restart the session",
+  // SDK 0.3.334 — `--resume` found no conversation to load.
+  resume_target_not_found: "the conversation to resume could not be found — it may have been deleted or belong to another project",
   // `satisfies` makes a reason the SDK adds (or renames) a type error here, so an
   // SDK bump can't leave the banner showing a raw reason code.
 } satisfies Record<SDKStartupFailureReason, string>;
@@ -4782,6 +4789,8 @@ export function useSession(opts?: {
             summary?: string;
             output_file?: string;
             usage?: { total_tokens?: number; tool_uses?: number; duration_ms?: number };
+            // SDK 0.3.334 — how long a shell task's command ran (shell tasks carry no `usage`).
+            duration_ms?: number;
             ambient?: boolean;
             // SDK 0.3.257 — files an auto-backgrounded MCP tool call returned
             // by reference, joined to this notification via tool_use_id.
@@ -4813,7 +4822,7 @@ export function useSession(opts?: {
                 summary: t.summary ?? base.summary,
                 totalTokens: t.usage?.total_tokens ?? base.totalTokens,
                 toolUses: t.usage?.tool_uses ?? base.toolUses,
-                durationMs: t.usage?.duration_ms ?? base.durationMs,
+                durationMs: t.usage?.duration_ms ?? t.duration_ms ?? base.durationMs,
                 // SDK 0.3.247: task_notification carries the authoritative
                 // late/final ambient value — prefer it, but keep whatever
                 // task_started already seeded when this notification omits it.

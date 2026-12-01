@@ -478,7 +478,26 @@ export type ModelPickerSettings = {
 export type ModelPricingSettings = {
   // CC 2.1.271 — the SDK's real keys (`sdk.d.ts` `Settings.modelPricing`).
   multiplier?: number;
-  overrides?: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>;
+  overrides?: Record<
+    string,
+    {
+      input: number;
+      output: number;
+      cacheRead: number;
+      // SDK 0.3.334 — separate 5m / 1h cache-write rates; legacy `cacheWrite` prices whichever is unset.
+      cacheWrite5m?: number;
+      cacheWrite1h?: number;
+      cacheWrite?: number;
+      longPrompt?: {
+        input: number;
+        output: number;
+        cacheRead: number;
+        abovePromptTokens: number;
+        cacheWrite5m: number;
+        cacheWrite1h: number;
+      };
+    }
+  >;
   // Legacy Claudius keys, still read for back-compat (see
   // `lib/server/model-pricing-override.ts`).
   discountMultiplier?: number;
