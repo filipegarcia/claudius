@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Check, CheckSquare, Minus, Pencil, Wrench, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { isTypingInField } from "@/lib/client/typing-focus";
+import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
 import { readBridgeOnClient } from "@/lib/client/useElectron";
 import { resolveDroppedPath } from "@/lib/client/file-paths";
 import { stripInvisibleUnicode } from "@/lib/shared/invisible-unicode";
@@ -277,10 +278,13 @@ export function AskUserQuestionPrompt({
   // composer, and a global keydown listener would hijack the user's typing —
   // most dangerously Escape, which isn't focus-gated and would decline the
   // question mid-sentence. Native <button> Enter/Space still works inline.
+  // Split view: keys answer the question in the pane the user is working in only.
+  const paneActiveRef = useChatPaneActiveRef();
   useEffect(() => {
     if (inline) return;
     function onKey(e: KeyboardEvent) {
       if (isImeComposing(e)) return; // CC 2.1.329: the IME owns a composing key
+      if (!paneActiveRef.current) return;
       // Don't intercept while the user is typing into an input.
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;

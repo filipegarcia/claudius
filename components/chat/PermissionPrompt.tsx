@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils/cn";
 import { isTypingInField } from "@/lib/client/typing-focus";
 import { armPrompt, shouldIgnorePromptEscape } from "@/lib/client/prompt-arm";
 import { isImeComposing } from "@/lib/client/key-match";
+import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
 
 type Props = {
   request: PermissionRequestEvent;
@@ -127,9 +128,13 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
     return armPrompt();
   }, [request.requestId]);
 
+  // Split view: two panes can each be showing a prompt; a keypress belongs to
+  // the pane the user is working in, never to both.
+  const paneActiveRef = useChatPaneActiveRef();
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (isImeComposing(e)) return; // CC 2.1.329: the IME owns a composing key
+      if (!paneActiveRef.current) return;
       // Ignore auto-repeat: with a queue, a held Escape would otherwise deny
       // every stacked request in a row, including ones never seen.
       if (e.key !== "Escape" || e.repeat) return;
@@ -141,7 +146,7 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onResolve]);
+  }, [onResolve, paneActiveRef]);
 
   // `defaultToNo`: put focus on the decline action explicitly rather than
   // relying on the `autoFocus` DOM attribute, which is unreliable once this

@@ -133,6 +133,7 @@ import {
   streamRecoveryDelayMs,
 } from "./stream-recovery";
 import { stripSubagentHandBackFrame } from "@/lib/shared/subagent-handback";
+import { isSessionUrlPath } from "@/lib/shared/chat-window-path";
 
 type SDKContentBlock =
   | { type: "text"; text: string }
@@ -1079,7 +1080,25 @@ export function sortMessagesByChronology(messages: DisplayMessage[]): DisplayMes
   return messages;
 }
 
-export function useSession(opts?: { defaultCwd?: string | null }): ChatState & ChatActions {
+export function useSession(opts?: {
+  defaultCwd?: string | null;
+  /**
+   * Split-view pane mode. The instance boots straight into `sessionId` (a
+   * fresh session when null) instead of reading `?session=` / the persisted
+   * active tab, never writes the URL, and never broadcasts
+   * `claudius:session-bound` — the URL and the notification "foreground
+   * session" stay owned by the window's main chat. Read once at mount: a
+   * hook instance is either a pane or not for its whole life.
+   */
+  pane?: { sessionId: string | null } | null;
+  /**
+   * With no `?session=` in the URL, resume the strip's last-active tab
+   * (default) rather than starting fresh. The detached chat window turns this
+   * off: resuming the main window's active tab there would put one session in
+   * two windows.
+   */
+  restoreLastActive?: boolean;
+}): ChatState & ChatActions {
   // The cwd to use when creating a *fresh* session (no resume). Workspaces
   // leave this null and let the server resolve cwd from the active-workspace
   // cookie; customizations pass their mirror src dir so a brand-new chat lands
@@ -1088,6 +1107,10 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
   // re-created on every prop change.
   const defaultCwdRef = useRef<string | null>(opts?.defaultCwd ?? null);
   defaultCwdRef.current = opts?.defaultCwd ?? null;
+  // Frozen at mount (lazy useState) — see the `pane` option doc above.
+  const [paneBoot] = useState(() => (opts?.pane ? { sessionId: opts.pane.sessionId } : null));
+  const isPane = paneBoot !== null;
+  const [restoreLastActive] = useState(() => opts?.restoreLastActive ?? true);
   const [sessionId, setSessionId] = useState<string | null>(null);
   // Stable per-mount tab identifier. Uses the same lazy-useState trick as
   // `useTabClaim` so it's generated once and never changes across re-renders.
@@ -1539,11 +1562,11 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     // brand-new session because `?session=` was absent. Regression
     // reported by the user ("the current chat now doesn't have the
     // session id in the url, I wanted this").
-    const isChatRoot =
-      pathname === "/" ||
-      /^\/wks_[a-f0-9]+\/?$/.test(pathname ?? "") ||
-      /^\/customize\/cust_[a-f0-9]+\/chat\/?$/.test(pathname ?? "");
-    if (!isChatRoot) return;
+    // A split-view pane never touches the URL — `?session=` names the
+    // window's main chat. (The detached chat window is NOT a pane: its path
+    // is in `isSessionUrlPath` and it reflects its session like the main chat.)
+    if (isPane) return;
+    if (!isSessionUrlPath(pathname)) return;
     if (!sessionId) return;
     // Defer the write so it lands AFTER any in-flight Next.js navigation
     // has had a chance to commit. usePathname returns the *committed*
@@ -1607,11 +1630,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       // `/<wks>/git` etc.), in which case appending `?session=` to the new
       // path would clobber it.
       const livePath = window.location.pathname;
-      const stillOnChatRoot =
-        livePath === "/" ||
-        /^\/wks_[a-f0-9]+\/?$/.test(livePath) ||
-        /^\/customize\/cust_[a-f0-9]+\/chat\/?$/.test(livePath);
-      if (!stillOnChatRoot) return;
+      if (!isSessionUrlPath(livePath)) return;
       try {
         const url = new URL(window.location.href);
         if (
@@ -1632,7 +1651,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       document.removeEventListener("click", onAnchorClick, true);
       nav?.removeEventListener?.("navigate", onNav);
     };
-  }, [sessionId, pathname]);
+  }, [sessionId, pathname, isPane]);
 
   const [permissionMode, setPermissionModeState] = useState<PermissionMode>("default");
   const [model, setModelState] = useState<string | null>(null);
@@ -5325,7 +5344,11 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       // the committed pathname (via usePathname) which Next.js mutates
       // BEFORE re-rendering — so a navigation away from `/` naturally
       // suppresses the URL write.
-      if (typeof window !== "undefined") {
+      //
+      // A split-view pane skips this: the "foreground session" the
+      // notification layer tracks is the main chat's, and re-pointing it at
+      // the pane would make the main chat's session look backgrounded.
+      if (typeof window !== "undefined" && !isPane) {
         // Next.js's `useSearchParams` doesn't observe `replaceState`, so the
         // workspace-level NotificationsProvider would stall on the previous
         // session id after an in-app tab switch (and notify on / auto-read
@@ -5479,6 +5502,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       resetState,
       armReconnectingBadge,
       clearReconnectingBadge,
+      isPane,
     ],
   );
 
@@ -5750,12 +5774,18 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     // that window by skipping the call entirely for a cleaned-up instance;
     // `switchGenRef` alone only protects a *later* race, not this one.
     let cancelled = false;
-    const params = new URLSearchParams(window.location.search);
+    // A split-view pane boots from its prop alone — the URL's params all
+    // belong to the main chat, so it reads an empty query instead.
+    const params = new URLSearchParams(paneBoot ? "" : window.location.search);
     // ?new=1 forces creating a fresh session, even if ?session= is present
     // and even if a last-active tab is persisted. Used by /clear and any
     // explicit "new chat" entry point.
     const forceNew = params.get("new") === "1";
-    let resume: string | undefined = forceNew ? undefined : params.get("session") || undefined;
+    let resume: string | undefined = paneBoot
+      ? (paneBoot.sessionId ?? undefined)
+      : forceNew
+        ? undefined
+        : params.get("session") || undefined;
     const at = forceNew ? undefined : params.get("at") || undefined;
     const seed = params.get("prompt") || undefined;
     if (forceNew && typeof window !== "undefined") {
@@ -5770,10 +5800,17 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       }
     }
     (async () => {
+      // A pane has no lookup to await, so yield once: Strict Mode's synthetic
+      // unmount runs before this continuation and `cancelled` stops the
+      // discarded instance from creating a session nobody will bind (for a
+      // fresh split pane that would leak a whole CLI process).
+      if (paneBoot) await Promise.resolve();
       // Fall back to the last-active tab when no explicit session was
       // requested in the URL — otherwise every page load would spawn a
-      // brand-new session on top of the persisted strip.
-      if (!resume && !forceNew) {
+      // brand-new session on top of the persisted strip. Never for a pane
+      // (it's opened on a specific session or a fresh one) or the detached
+      // chat window (the main window's active tab is already live there).
+      if (!resume && !forceNew && !paneBoot && restoreLastActive) {
         try {
           const r = await fetch("/api/sessions/open-tabs");
           if (r.ok) {
@@ -5797,7 +5834,10 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       // retries it on purpose.
       let resumeAt = at;
       let skippedId: string | null = null;
-      if (resume) {
+      // The guard's markers and its "open a fresh session instead" fallback
+      // are about the page boot; a pane opening a tab the user just picked
+      // isn't one.
+      if (resume && !paneBoot) {
         const forced = consumeForcedResume(resume, window.sessionStorage);
         if (shouldSkipResume(resume, window.sessionStorage, Date.now(), forced)) {
           // The marker is left in place so a Strict Mode re-run of this

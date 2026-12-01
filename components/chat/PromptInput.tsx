@@ -70,6 +70,7 @@ import {
 import { describeOversizedImages } from "@/lib/client/image-intake";
 import { isLetterKey } from "@/lib/client/key-match";
 import { isHeldRepeat } from "@/lib/client/composer-keys";
+import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
 
 type Props = {
   pending: boolean;
@@ -369,6 +370,10 @@ export function PromptInput({
   const sendFailedNotice = sendFailed && sendFailed.sessionId === sessionId ? sendFailed.text : null;
   const invisibleNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  // Split view: whether this composer's pane is the one the user is working
+  // in. Read live by the auto-focus effects below so only that pane grabs
+  // the caret.
+  const paneActiveRef = useChatPaneActiveRef();
   /** Per-prompt monotonic counter — increments on each insert, never decrements. */
   const ordinalCounterRef = useRef(0);
   /** True while IME composition is active — diff-based deletion is suppressed. */
@@ -497,6 +502,9 @@ export function PromptInput({
   useEffect(() => {
     if (!ready) return;
     if (!sessionId) return;
+    // Split view: only the pane the user is working in may take the caret —
+    // the other pane's session binding / becoming ready must not yank it.
+    if (!paneActiveRef.current) return;
     const inOtherEditor = () => {
       const ae = document.activeElement as HTMLElement | null;
       return Boolean(
@@ -514,7 +522,11 @@ export function PromptInput({
       // is a plain `<button>`, not INPUT/TEXTAREA/contentEditable, so the
       // `inOtherEditor` check above wouldn't have caught it — recheck for the
       // modal itself right before actually moving focus.
-      if (document.querySelector("[data-permission-modal]")) return;
+      // Scoped to this chat pane in split view: the other pane's prompt is
+      // that pane's business.
+      const modalScope = taRef.current?.closest("[data-chat-pane]") ?? document;
+      if (modalScope.querySelector("[data-permission-modal]")) return;
+      if (!paneActiveRef.current) return;
       // Likewise an editor (e.g. the session-title rename input, which
       // commits and closes on blur) may have opened during that frame —
       // stealing focus from it would close it straight away.
@@ -522,7 +534,7 @@ export function PromptInput({
       taRef.current?.focus();
     });
     return () => cancelAnimationFrame(handle);
-  }, [sessionId, ready]);
+  }, [sessionId, ready, paneActiveRef]);
 
   // ── Electron: re-focus the composer when the window regains focus ───────
   // After the user Cmd-Tabs back into Claudius we want the caret already
@@ -546,6 +558,9 @@ export function PromptInput({
       handle = requestAnimationFrame(() => {
         handle = null;
         if (!taRef.current) return;
+        // Split view: the window regaining focus returns the caret to the
+        // pane the user was in, not to whichever composer registered last.
+        if (!paneActiveRef.current) return;
         const ae = document.activeElement as HTMLElement | null;
         const inOtherEditor =
           ae &&
@@ -563,7 +578,7 @@ export function PromptInput({
       window.removeEventListener("focus", onWindowFocus);
       if (handle != null) cancelAnimationFrame(handle);
     };
-  }, []);
+  }, [paneActiveRef]);
 
   // Apply each fresh injection token exactly once. Uses the React 19
   // "store previous prop" pattern: when the incoming token differs from
