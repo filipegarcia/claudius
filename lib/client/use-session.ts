@@ -4441,6 +4441,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             tool_name: string;
             elapsed_time_seconds: number;
             parent_tool_use_id: string | null;
+            description?: string;
             subagent_type?: string;
             subagent_retry?: {
               agent_id: string;
@@ -7716,6 +7717,7 @@ export function toolProgressInfoFromSdkMessage(tp: {
   tool_name: string;
   elapsed_time_seconds: number;
   parent_tool_use_id: string | null;
+  description?: string;
   subagent_type?: string;
   subagent_retry?: {
     agent_id: string;
@@ -7731,6 +7733,8 @@ export function toolProgressInfoFromSdkMessage(tp: {
     toolName: tp.tool_name,
     elapsedSeconds: tp.elapsed_time_seconds,
     parentToolUseId: tp.parent_tool_use_id,
+    // SDK 0.3.333 — non-empty strings only; an empty description is noise.
+    description: typeof tp.description === "string" && tp.description ? tp.description : undefined,
     subagentType: tp.subagent_type,
     // SDK 0.3.214 — waiting-out-a-retry state for this subagent's tool
     // call. Self-clearing: a later frame without `subagent_retry` naturally

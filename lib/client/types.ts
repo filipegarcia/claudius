@@ -485,6 +485,13 @@ export type ToolProgressInfo = {
   elapsedSeconds: number;
   parentToolUseId?: string | null;
   /**
+   * SDK 0.3.333 — what the call is doing (the Bash/PowerShell `description`
+   * input, or the Agent/Monitor equivalent), carried on `tool_progress`
+   * heartbeats so a client that connected mid-call can say what is running.
+   * Absent for other tools and on pre-0.3.333 frames.
+   */
+  description?: string;
+  /**
    * SDK 0.3.214 — subagent type for a `tool_progress` frame belonging to a
    * Task-tool subagent. Absent for non-subagent tool progress.
    */

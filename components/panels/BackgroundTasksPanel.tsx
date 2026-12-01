@@ -975,6 +975,8 @@ export function BackgroundTasksPanel({
                         ? undefined
                         : notRun
                           ? `${e.rejected ? "Not run · rejected" : "Not run — auto mode's check had no usable answer"}${e.primaryArg ? ` · ${e.primaryArg}` : ""}`
+                          : live?.description && !e.done
+                          ? `${live.description}${e.primaryArg ? ` · ${e.primaryArg}` : ""}`
                           : e.primaryArg
                     }
                     data-not-run={notRun ? "1" : undefined}
