@@ -1,10 +1,21 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 
-/* CI points BUN_INSTALL_CACHE_DIR at ./.bun-cache (inside the workspace). Its
-   package READMEs/changelogs yield junk utility candidates (e.g.
-   `[agentkeepalive:deprecated]`) that break the CSS parser, so keep the
-   scanner out of it. */
-@source not "../.bun-cache";
+/* Explicit sources instead of Tailwind's default (everything under the
+   project root that isn't gitignored). The UI lives only in these three
+   dirs; a class used anywhere else needs its own `@source` here.
+   Why not the default:
+   - Tailwind's dependency-glob pass (the dirs it hands Turbopack to watch)
+     walks the whole root, ignoring .gitignore and `@source not` and following
+     symlinks. A large build tree under the root (the Rust port's rust/target,
+     ~2M files) stalls `next dev`'s first compile for minutes, and on branches
+     that predate rust/.gitignore the content scan reads it too and the
+     PostCSS worker grows to tens of GB.
+   - CI points BUN_INSTALL_CACHE_DIR at ./.bun-cache, whose package READMEs
+     yield junk candidates (e.g. `[agentkeepalive:deprecated]`) that break
+     the CSS parser. */
+@source "../app";
+@source "../components";
+@source "../lib";
 
 :root,
 :root[data-theme="dark"] {
