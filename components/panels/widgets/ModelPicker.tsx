@@ -10,6 +10,7 @@ import {
   Gauge,
   Lightbulb,
   Loader2,
+  Search,
   Workflow,
   X,
   Zap,
@@ -28,6 +29,7 @@ import {
   prettyModelName,
 } from "@/lib/shared/advisor";
 import { findModelEntry } from "@/lib/shared/model-id";
+import { filterModels, needsModelSearch } from "@/lib/shared/model-picker-filter";
 import { OPUS48_FAST_MIGRATE_HINT, fastModeLabel, opus48FastDeprecationText } from "@/lib/shared/fast-mode";
 
 /**
@@ -324,7 +326,21 @@ export function ModelPicker({
   // on `opus[1m]` found nothing and every row gated on `activeModel` (Effort,
   // Ultracode, Fast, the effort header's model name) vanished.
   // `findModelEntry` falls back to a `[1m]`-insensitive match.
+  //
+  // CC 2.1.334 — resolved against the UNFILTERED list on purpose: the search
+  // box below only narrows the visible rows, so hiding the current model
+  // mustn't drop the Effort / Ultracode / Fast rows gated on `activeModel`.
   const activeModel = findModelEntry(models, currentModel);
+
+  // CC 2.1.334 parity — "Added a search box to /model when the list has more
+  // than 25 models, matching names and model IDs." Long lists come from
+  // curated `modelPicker.entries` in append mode and LLM-gateway catalogs.
+  // The query lives in component state, and hosts unmount the picker on
+  // close, so it starts empty every time the picker opens. (The TUI's ↓ /
+  // number-key navigation isn't mirrored — rows are clickable here.)
+  const [modelQuery, setModelQuery] = useState("");
+  const showModelSearch = needsModelSearch(models?.length ?? 0);
+  const visibleModels = showModelSearch ? filterModels(models ?? [], modelQuery) : (models ?? []);
 
   // "More models" — collapsible section that live-probes full versioned
   // model IDs via /api/models/probe. State is lazily fetched the first time
@@ -393,6 +409,25 @@ export function ModelPicker({
         <div className="px-3 py-3 text-[var(--muted)]">No models available.</div>
       )}
 
+      {!loading && !error && models && showModelSearch && (
+        <div className="sticky top-0 z-10 border-b border-[var(--border)]/60 bg-[var(--panel)] px-3 py-2">
+          <label className="flex items-center gap-1.5 rounded border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 focus-within:border-[var(--accent)]/60">
+            <Search className="h-3 w-3 shrink-0 text-[var(--muted)]" />
+            <input
+              type="text"
+              data-testid="model-picker-search"
+              aria-label="Search models"
+              placeholder="Search models"
+              // The TUI focuses the search box when /model opens.
+              autoFocus
+              value={modelQuery}
+              onChange={(e) => setModelQuery(e.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-[11px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted)]"
+            />
+          </label>
+        </div>
+      )}
+
       {!loading && !error && models && models.length > 0 && (
         <ul className="py-1" role="listbox" aria-label="Available models">
           {showInherit && (
@@ -430,7 +465,15 @@ export function ModelPicker({
               </button>
             </li>
           )}
-          {models.map((m) => {
+          {visibleModels.length === 0 && (
+            <li
+              data-testid="model-picker-no-match"
+              className="px-3 py-2 text-[11px] text-[var(--muted)]"
+            >
+              No models match
+            </li>
+          )}
+          {visibleModels.map((m) => {
             // CC 2.1.316 — the row `activeModel` resolved to (identity, so
             // only one row is checked even if two would match loosely).
             const isCurrent = activeModel !== null && m === activeModel;
