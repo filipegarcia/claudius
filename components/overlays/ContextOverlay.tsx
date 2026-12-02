@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Overlay } from "./Overlay";
 import { isContextWindowExceeded } from "@/lib/shared/context-overflow";
+import { buildContextBar, classifyContextCategory } from "@/lib/shared/context-bar";
 
 type ContextResponse = {
   categories: {
@@ -25,7 +26,7 @@ type ContextResponse = {
      * 'deferred' rows are out-of-window tool schemas. The SDK's own doc
      * comment says to classify on this, never on `name` (which is
      * English/localizable prose). Optional so a CLI that predates the field
-     * still round-trips — StackedBar falls back to the old `name` check.
+     * still round-trips — `classifyContextCategory` falls back to `id`/`name`.
      */
     kind?: "used" | "free" | "buffer" | "deferred";
   }[];
@@ -243,21 +244,41 @@ export function ContextOverlay({ sessionId, onClose }: Props) {
           </div>
           <Section title="Categories">
             <ul className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
-              {data.categories.map((c) => (
-                <li
-                  key={c.id ?? c.name}
-                  data-testid="context-category-row"
-                  data-category-id={c.id}
-                  className="flex items-center gap-2 rounded-md bg-[var(--panel-2)]/40 px-2 py-1"
-                >
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-sm"
-                    style={{ background: colorForCategory(c.name, c.color) }}
-                  />
-                  <span className="flex-1 truncate">{c.name}</span>
-                  <span className="font-mono text-[var(--muted)]">{fmtTokens(c.tokens)}</span>
-                </li>
-              ))}
+              {data.categories.map((c) => {
+                // CC 2.1.334 parity — the compaction reserve is not used
+                // space: tag it "reserved" with the bar's hatched swatch
+                // (likewise "free" / "deferred") so the legend agrees with
+                // the bar instead of listing it like a used row.
+                const kind = classifyContextCategory(c);
+                return (
+                  <li
+                    key={c.id ?? c.name}
+                    data-testid="context-category-row"
+                    data-category-id={c.id}
+                    data-kind={kind}
+                    className="flex items-center gap-2 rounded-md bg-[var(--panel-2)]/40 px-2 py-1"
+                  >
+                    {kind === "buffer" ? (
+                      <span className="h-2 w-2 shrink-0 rounded-sm border border-[var(--border)] bg-[repeating-linear-gradient(-45deg,rgba(107,114,128,0.6)_0_1px,transparent_1px_3px)]" />
+                    ) : (
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-sm"
+                        style={{ background: colorForCategory(c.name, c.color) }}
+                      />
+                    )}
+                    <span className={`flex-1 truncate ${kind === "used" ? "" : "text-[var(--muted)]"}`}>{c.name}</span>
+                    {kind !== "used" && (
+                      <span
+                        data-testid="context-category-kind"
+                        className="shrink-0 rounded bg-[var(--panel-2)] px-1 text-[9px] uppercase tracking-wide text-[var(--muted)]"
+                      >
+                        {kind === "buffer" ? "reserved" : kind}
+                      </span>
+                    )}
+                    <span className="font-mono text-[var(--muted)]">{fmtTokens(c.tokens)}</span>
+                  </li>
+                );
+              })}
             </ul>
           </Section>
           {data.memoryFiles.length > 0 && (
@@ -431,32 +452,36 @@ function StackedBar({
 }) {
   const denom = Math.max(maxTokens, totalTokens, 1);
   const used = Math.min(1, totalTokens / denom);
-  const freeTokens = Math.max(0, maxTokens - totalTokens);
-  // The SDK includes "Free space" in the categories list with the full
-  // remaining budget. We render that as the diagonal-stripe filler below, so
-  // skip it here to avoid double-counting (and to keep the colored portion
-  // representing *used* context only). SDK 0.3.268 added `kind` so this no
-  // longer has to string-match the (English, localizable) `name` — classify
-  // on `kind` when present, falling back to the old name check for a CLI
-  // that predates the field.
-  const usedCategories = categories.filter((c) =>
-    c.kind ? c.kind !== "free" : c.id ? c.id !== "free_space" : c.name !== "Free space",
+  // CC 2.1.334 parity — "Fixed /context drawing the compact buffer as used
+  // space when auto-compact is off." Classify rows on `kind` (SDK 0.3.268;
+  // id/name fallbacks for an older CLI): only `used` rows get colored
+  // segments, the compaction reserve ('autocompact_buffer' when auto-compact
+  // is on, 'compact_buffer' when off) becomes one trailing reserved segment
+  // after the free filler — the CLI draws it there in both modes — and
+  // `deferred` rows stay out of the bar entirely. Free comes from the
+  // `kind: 'free'` row, so the label no longer counts the reserve as free.
+  const { used: usedCategories, buffer, bufferTokens, freeTokens } = buildContextBar(
+    categories,
+    totalTokens,
+    maxTokens,
   );
-  // Sort biggest first so the bar's widest segments lead.
-  const sorted = [...usedCategories].sort((a, b) => b.tokens - a.tokens);
+  const bufferName = buffer.map((c) => c.name).join(" + ");
   return (
     <div className="rounded-md border border-[var(--border)] bg-[var(--panel)]/40 p-4">
       <div
+        data-testid="context-bar"
         className="relative flex h-12 w-full overflow-hidden rounded-md bg-[var(--panel-2)]/40"
         role="img"
         aria-label={`${Math.round(used * 100)} percent of context used`}
       >
-        {sorted.map((c) => {
+        {usedCategories.map((c) => {
           const share = c.tokens / denom;
-          if (share <= 0) return null;
           return (
             <div
               key={c.id ?? c.name}
+              data-testid="context-bar-segment"
+              data-kind={classifyContextCategory(c)}
+              data-category-id={c.id}
               title={`${c.name} · ${c.tokens.toLocaleString()} tok (${Math.round((c.tokens / Math.max(totalTokens, 1)) * 100)}% of used)`}
               style={{ background: colorForCategory(c.name, c.color), width: `${share * 100}%` }}
               className="h-full hover:brightness-125 transition"
@@ -465,8 +490,17 @@ function StackedBar({
         })}
         {freeTokens > 0 && (
           <div
+            data-testid="context-bar-free"
             title={`Free space · ${freeTokens.toLocaleString()} tok`}
             className="h-full flex-1 bg-[repeating-linear-gradient(45deg,transparent_0_6px,rgba(255,255,255,0.04)_6px_12px)]"
+          />
+        )}
+        {bufferTokens > 0 && (
+          <div
+            data-testid="context-bar-buffer"
+            title={`${bufferName} · ${bufferTokens.toLocaleString()} tok (reserved)`}
+            style={{ width: `${(bufferTokens / denom) * 100}%` }}
+            className="h-full shrink-0 border-l border-[var(--border)] bg-[repeating-linear-gradient(-45deg,rgba(107,114,128,0.35)_0_3px,rgba(107,114,128,0.12)_3px_6px)]"
           />
         )}
       </div>
@@ -475,7 +509,14 @@ function StackedBar({
           <span className="text-[var(--foreground)] font-mono">{Math.round(used * 100)}%</span> used &middot;{" "}
           {fmtTokens(totalTokens)} / {fmtTokens(maxTokens)} tokens
         </span>
-        <span>{fmtTokens(freeTokens)} free</span>
+        <span>
+          {bufferTokens > 0 && (
+            <span data-testid="context-bar-buffer-label">
+              {fmtTokens(bufferTokens)} reserved &middot;{" "}
+            </span>
+          )}
+          <span data-testid="context-bar-free-label">{fmtTokens(freeTokens)} free</span>
+        </span>
       </div>
     </div>
   );
