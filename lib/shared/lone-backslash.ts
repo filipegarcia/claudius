@@ -136,6 +136,16 @@ function preserveInProse(text: string): string {
         // A Windows path separator before `.claude` / `_build`: keep it.
         out += "\\\\";
         i += 1;
+        // CC 2.1.334 parity — "Fixed Windows paths in replies and plans losing
+        // the backslash before folders such as .claude or __tests__". With the
+        // separator now literal, a folder like `__tests__` or `__init__.py`
+        // would open strong emphasis (`src\<strong>tests</strong>\a.ts`), so
+        // the leading `_` / `*` run is escaped too and no opener remains.
+        while (text[i] === "_" || text[i] === "*") {
+          out += "\\" + text[i];
+          lastPlain = i;
+          i += 1;
+        }
         continue;
       }
       // Any other backslash escape stays a pair.
