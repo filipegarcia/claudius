@@ -105,6 +105,35 @@ export function currentOptionValue(
 }
 
 /**
+ * CC 2.1.334 parity — "Fixed saving a plugin's options turning an untouched
+ * list option into one string". An `array` (list) option is edited as one
+ * comma-separated text field. These two helpers are its round trip:
+ * `formatArrayOption` renders the current value (stored list or manifest
+ * default) as `"a, b"`, and `parseArrayOptionInput` turns the edited text back
+ * into a `string[]`. The form compares the field against
+ * `formatArrayOption(current)` on blur so an untouched field never writes.
+ *
+ * Anything that isn't a string array (unset, or a plain string left behind by
+ * the old bug) renders as `""`.
+ */
+export function formatArrayOption(v: unknown): string {
+  return Array.isArray(v) && v.every((x) => typeof x === "string") ? v.join(", ") : "";
+}
+
+/**
+ * Split comma-separated input into a list: trim each item and drop empty ones.
+ * Returns `undefined` when nothing is left, so clearing the field clears the
+ * option (back to the manifest default) rather than saving `[]`.
+ */
+export function parseArrayOptionInput(s: string): string[] | undefined {
+  const items = s
+    .split(",")
+    .map((x) => x.trim())
+    .filter((x) => x !== "");
+  return items.length > 0 ? items : undefined;
+}
+
+/**
  * Set (or, with `value === undefined`, clear) one option for a plugin,
  * preserving every other plugin entry, this plugin's `mcpServers` sub-key and
  * any other fields, and pruning emptied containers. Returns the next
