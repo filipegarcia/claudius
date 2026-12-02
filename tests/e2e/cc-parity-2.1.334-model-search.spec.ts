@@ -115,8 +115,8 @@ test("a list of more than 25 models gets a search box matching names and ids", a
   await expect(search).toHaveAttribute("placeholder", "Search models");
   await expect(search).toBeFocused();
 
-  // Model-id fragment: `gw/haiku-v1` .. `gw/haiku-v4`.
-  await search.pressSequentially("haiku-v");
+  // Model-id fragment (with the gateway `/`): `gw/haiku-v1` .. `gw/haiku-v4`.
+  await search.pressSequentially("gw/haiku");
   await expect(rows).toHaveCount(4);
   await expect(rows.first()).toHaveAttribute("data-model", "gw/haiku-v1");
   await expect(panel.locator('[data-testid="model-picker-option"][data-model="opus"]')).toHaveCount(0);
