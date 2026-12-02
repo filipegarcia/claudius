@@ -40,8 +40,10 @@ import {
 } from "@/lib/shared/invisible-unicode";
 import { slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
 import {
+  appendToDraft,
   canRestoreClearedDraft,
   ordinalFloorAfterRestore,
+  resolveInjectionMerge,
   shouldStashClearedDraft,
   stashClearedDraft,
   type ClearedDraft,
@@ -131,6 +133,15 @@ type Props = {
      * highlighted menu item. Replace mode only.
      */
     recalled?: boolean;
+    /**
+     * CC 2.1.334 parity — "[VSCode] Fixed 'Edit prompt and retry' on a
+     * paused response replacing the text in the message box." A replace
+     * injection flagged `keepDraft` (Edit & retry on a refusal pill) keeps a
+     * non-empty draft — text and images — and appends the recalled text
+     * below it instead of overwriting it. An empty composer is filled as
+     * before. See `resolveInjectionMerge`.
+     */
+    keepDraft?: boolean;
   };
   /**
    * Previously sent user prompts for the current session, oldest → newest.
@@ -597,13 +608,23 @@ export function PromptInput({
     // chain of right-clicks accumulates context into one prompt. The
     // existing image-attachment fields stay replace-only — appending images
     // would require ordinal reconciliation we don't need yet.
-    if (draftInjection.mode === "append") {
-      const next =
-        value.length > 0
-          ? `${value}${value.endsWith("\n") ? "" : "\n"}${draftInjection.text}`
-          : draftInjection.text;
+    //
+    // CC 2.1.334 parity — "[VSCode] Fixed 'Edit prompt and retry' on a paused
+    // response replacing the text in the message box." A `keepDraft` replace
+    // (Edit & retry) that lands on a non-empty draft takes this same append
+    // path, so the draft stays put — nothing is overwritten, so nothing is
+    // stashed for ↑. When the draft already is the recalled text it's left
+    // as-is ("keep") rather than duplicated.
+    const merge = resolveInjectionMerge(draftInjection, value, images.length);
+    if (merge === "keep") {
+      if (draftInjection.recalled) closePickers();
+    } else if (merge === "append") {
+      const next = appendToDraft(value, draftInjection.text);
       setValue(next);
-      refreshPickerState(next, next.length);
+      // A recalled prompt opens no menu over it (CC 2.1.300) — even when it
+      // was appended after a draft.
+      if (draftInjection.recalled) closePickers();
+      else refreshPickerState(next, next.length);
       // Append doesn't touch images/ordinals — the existing attachments
       // belong to the user's in-progress prompt and stay as-is. The
       // per-session draft GET that fires on sessionId change can't

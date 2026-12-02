@@ -68,3 +68,45 @@ export function stashClearedDraft<I extends { ordinal: number }>(
 export function ordinalFloorAfterRestore(counter: number, images: { ordinal: number }[]): number {
   return images.reduce((m, im) => Math.max(m, im.ordinal), counter);
 }
+
+/*
+ * CC 2.1.334 parity — "[VSCode] Fixed 'Edit prompt and retry' on a paused
+ * response replacing the text in the message box." Edit & retry on a
+ * refusal pill used to drop the refused prompt into the composer in replace
+ * mode, so whatever the user was already typing vanished from view (it was
+ * only recoverable via the 2.1.295 ↑ stash). Now a retry that lands on a
+ * non-empty composer keeps the draft (text + images) and appends the
+ * recalled prompt below it; an empty composer is still simply filled.
+ */
+
+/** Join `text` onto `draft` the way append-mode injections do: one separator newline when both sides are non-empty. */
+export function appendToDraft(draft: string, text: string): string {
+  if (draft.length === 0) return text;
+  return `${draft}${draft.endsWith("\n") ? "" : "\n"}${text}`;
+}
+
+/** How an incoming injection lands on the composer. */
+export type InjectionMerge = "replace" | "append" | "keep";
+
+/**
+ * Decide how an incoming draft injection meets the composer's current draft:
+ * - `"append"` — keep the draft (text + images) and join the injected text
+ *   below it. Explicit append mode always does this; a `keepDraft` replace
+ *   (Edit & retry) does it when there's a draft worth keeping —
+ *   whitespace-only text with no images counts as empty.
+ * - `"keep"` — the draft already *is* the recalled text (a second click on
+ *   Edit & retry): leave it, images included, rather than stack a duplicate.
+ * - `"replace"` — everything else, including every injection without
+ *   `keepDraft` (the queued-message Edit lift keeps its 2.1.295 replace +
+ *   ↑-stash behaviour).
+ */
+export function resolveInjectionMerge(
+  injection: { text: string; mode?: "replace" | "append"; keepDraft?: boolean },
+  value: string,
+  imageCount: number,
+): InjectionMerge {
+  if (injection.mode === "append") return "append";
+  if (!injection.keepDraft) return "replace";
+  if (value.trim() === "" && imageCount === 0) return "replace";
+  return value === injection.text ? "keep" : "append";
+}
