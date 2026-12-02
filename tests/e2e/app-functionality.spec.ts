@@ -287,7 +287,6 @@ test.describe("App functionality — buttons, navigation, workspace, settings", 
     // It lives inside the workspace rail. Click → form mounts.
     const newWorkspaceBtn = page.locator('button[title="New workspace"]').first();
     await expect(newWorkspaceBtn).toBeVisible({ timeout: 30_000 });
-    await newWorkspaceBtn.click();
 
     // The Overlay renders a heading "New workspace" — that's the form
     // mount marker. If the click did nothing the heading never appears
@@ -296,7 +295,13 @@ test.describe("App functionality — buttons, navigation, workspace, settings", 
     // `<h1>/<h2>`, so getByRole("heading") misses it. The form's "Name"
     // label is the most stable structural marker of "the modal mounted".
     const formNameLabel = page.getByText("Name", { exact: true });
-    await expect(formNameLabel).toBeVisible({ timeout: 10_000 });
+    // The server-rendered button is visible before React hydrates, so a
+    // click right after `toBeVisible` can land on a handler-less node under
+    // load. Retry the click until the form actually mounts.
+    await expect(async () => {
+      await newWorkspaceBtn.click();
+      await expect(formNameLabel).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     const formHeading = formNameLabel; // alias kept for the close-assertion below
 
     // Fill the two required fields.
