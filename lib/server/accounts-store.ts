@@ -1,7 +1,8 @@
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
+import { userClaudeDir } from "./claude-config-dir";
 import {
   describeBedrockConfig,
   isAccountKind,
@@ -167,9 +168,24 @@ function profileConfigDir(profileId: string): string {
  * contents (minus `.credentials.json`) into the per-profile dir via
  * symlinks so plugins/settings/MCP-servers/history etc. still apply
  * to the session.
+ *
+ * CC 2.1.334 parity — "Fixed /memory naming ~/.claude/CLAUDE.md when
+ * CLAUDE_CONFIG_DIR points elsewhere": honours the host's
+ * CLAUDE_CONFIG_DIR (via `userClaudeDir`) so a profile session mirrors the
+ * same dir a no-profile session reads, and the Memory page's user
+ * CLAUDE.md matches in both modes. Exception: when that env var already
+ * points inside our own profiles root (Claudius started from a Claudius
+ * agent's shell inherits a profile's CLAUDE_CONFIG_DIR) we fall back to
+ * `~/.claude` rather than mirror a mirror — or symlink a profile dir into
+ * itself.
  */
-function realClaudeDir(): string {
-  return join(homedir(), ".claude");
+export function realClaudeDir(): string {
+  const dir = userClaudeDir();
+  const profilesRoot = resolve(accountsDir(), "profiles");
+  if (dir === profilesRoot || dir.startsWith(profilesRoot + sep)) {
+    return join(homedir(), ".claude");
+  }
+  return dir;
 }
 
 /**

@@ -2,6 +2,7 @@ import { constants as fsConstants, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { assertWithin } from "./safe-path";
+import { userClaudeDir } from "./claude-config-dir";
 
 export type ClaudeMdScope = "user" | "project" | "project-claude" | "local";
 
@@ -27,6 +28,14 @@ export type ScopeFile = {
    * for every other scope and for "project" when CLAUDE.md exists.
    */
   usingAgentsFallback?: boolean;
+  /**
+   * `path` abbreviated with `~` when under the home dir — set on the "user"
+   * scope only, so the Memory page can name the real user CLAUDE.md (which
+   * follows CLAUDE_CONFIG_DIR) without knowing the server's home dir. CC
+   * 2.1.334 parity — "Fixed /memory naming ~/.claude/CLAUDE.md when
+   * CLAUDE_CONFIG_DIR points elsewhere".
+   */
+  displayPath?: string;
 };
 
 export type ResolvedSegment = {
@@ -43,7 +52,10 @@ export function pathFor(scope: ClaudeMdScope, projectCwd: string): string {
   // assertWithin acts as the path-injection barrier on the projectCwd →
   // fs.* flow. The relative segment is always a constant string, so the
   // check is effectively a "this is inside the workspace" guard.
-  if (scope === "user") return assertWithin(join(homedir(), ".claude"), "CLAUDE.md");
+  // CC 2.1.334 parity — "Fixed /memory naming ~/.claude/CLAUDE.md when
+  // CLAUDE_CONFIG_DIR points elsewhere": the user scope follows the same
+  // config dir the engine loads it from.
+  if (scope === "user") return assertWithin(userClaudeDir(), "CLAUDE.md");
   if (scope === "project") return assertWithin(projectCwd, "CLAUDE.md");
   if (scope === "project-claude") return assertWithin(projectCwd, join(".claude", "CLAUDE.md"));
   return assertWithin(projectCwd, "CLAUDE.local.md");
@@ -77,6 +89,13 @@ async function isWritable(path: string, exists: boolean): Promise<boolean> {
 }
 
 export async function readScope(scope: ClaudeMdScope, projectCwd: string): Promise<ScopeFile> {
+  const file = await readScopeFile(scope, projectCwd);
+  // CC 2.1.334 parity — the user scope can live outside ~/.claude now
+  // (CLAUDE_CONFIG_DIR), so hand the Memory page a ready-to-show label.
+  return scope === "user" ? { ...file, displayPath: relativeFromHome(file.path) } : file;
+}
+
+async function readScopeFile(scope: ClaudeMdScope, projectCwd: string): Promise<ScopeFile> {
   const path = pathFor(scope, projectCwd);
   try {
     const content = await fs.readFile(path, "utf8");

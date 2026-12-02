@@ -13,6 +13,8 @@ export type ScopeFile = {
   writable: boolean;
   /** Mirrors `lib/server/claudemd.ts` — set when "project" resolved to AGENTS.md. */
   usingAgentsFallback?: boolean;
+  /** Mirrors `lib/server/claudemd.ts` — `~`-abbreviated path, "user" scope only. */
+  displayPath?: string;
 };
 
 export type ResolvedSegment = {
