@@ -134,7 +134,7 @@ test("a list of more than 25 models gets a search box matching names and ids", a
   // Nothing matches.
   await search.fill("mythos");
   await expect(rows).toHaveCount(0);
-  await expect(panel.getByTestId("model-picker-no-match")).toHaveText("No models match");
+  await expect(panel.getByTestId("model-picker-no-match")).toHaveText("No models match.");
 
   // Escape from the search box still closes the picker; reopening starts clean.
   await search.press("Escape");

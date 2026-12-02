@@ -50,6 +50,17 @@ describe("filterModels (CC 2.1.334)", () => {
   });
 });
 
+describe("filterModels — alias rows", () => {
+  test("an alias row matches the full model id it resolves to", () => {
+    const rows = [
+      { value: "opus", displayName: "Opus", resolvedModel: "claude-opus-5-5" },
+      { value: "sonnet", displayName: "Sonnet", resolvedModel: "claude-sonnet-4-6" },
+    ];
+    expect(filterModels(rows, "claude-opus").map((m) => m.value)).toEqual(["opus"]);
+    expect(filterModels(rows, "4-6").map((m) => m.value)).toEqual(["sonnet"]);
+  });
+});
+
 describe("needsModelSearch (CC 2.1.334)", () => {
   test("only lists of more than 25 models get a search box", () => {
     expect(MODEL_SEARCH_THRESHOLD).toBe(25);

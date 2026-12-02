@@ -8,9 +8,12 @@ type Props = {
   /**
    * The row's message. The boundary resets when this object changes, so a
    * message that failed mid-stream renders again once a later delta (or the
-   * finalized message) replaces it. Unchanged messages keep their identity
-   * across renders (the session reducer replaces only the message it
-   * touched), so a failed row doesn't retry on every unrelated update.
+   * finalized message) replaces it. Note the object is not always stable:
+   * `filterMessagesByVerbose` rebuilds `{ ...m, blocks }` wrappers whenever
+   * the message list changes, so a failed row may retry on unrelated updates.
+   * That's harmless — a row that still throws just shows the placeholder
+   * again. A throw caused only by the row's other props (`tasks`,
+   * `toolProgress`) is not retried until the message object changes.
    */
   message: DisplayMessage;
   children: ReactNode;

@@ -472,7 +472,11 @@ function StackedBar({
         data-testid="context-bar"
         className="relative flex h-12 w-full overflow-hidden rounded-md bg-[var(--panel-2)]/40"
         role="img"
-        aria-label={`${Math.round(used * 100)} percent of context used`}
+        aria-label={
+          bufferTokens > 0
+            ? `${Math.round(used * 100)} percent of context used, ${bufferTokens.toLocaleString()} tokens reserved`
+            : `${Math.round(used * 100)} percent of context used`
+        }
       >
         {usedCategories.map((c) => {
           const share = c.tokens / denom;

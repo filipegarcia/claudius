@@ -470,7 +470,7 @@ export function ModelPicker({
               data-testid="model-picker-no-match"
               className="px-3 py-2 text-[11px] text-[var(--muted)]"
             >
-              No models match
+              No models match.
             </li>
           )}
           {visibleModels.map((m) => {

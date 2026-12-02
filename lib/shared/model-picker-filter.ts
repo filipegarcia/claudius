@@ -14,13 +14,16 @@ export function needsModelSearch(count: number): boolean {
 }
 
 /**
- * Case-insensitive substring match on a row's display name OR its model id
- * (`value`). An empty / whitespace-only query returns the input unchanged
+ * Case-insensitive substring match on a row's display name OR its model id —
+ * the row's `value`, or for an alias row (`opus`, `sonnet`) the full id it
+ * resolves to (`resolvedModel`, e.g. `claude-opus-5-5`). An empty / whitespace-only query returns the input unchanged
  * (same array reference), so callers can filter unconditionally.
  *
  * Plain `includes` — never a RegExp — so a query like `(a+)+$` is literal.
  */
-export function filterModels<T extends { value: string; displayName?: string | null }>(
+export function filterModels<
+  T extends { value: string; displayName?: string | null; resolvedModel?: string | null },
+>(
   models: readonly T[],
   query: string,
 ): readonly T[] {
@@ -29,6 +32,7 @@ export function filterModels<T extends { value: string; displayName?: string | n
   return models.filter(
     (m) =>
       (m.displayName ?? "").toLowerCase().includes(q) ||
-      m.value.toLowerCase().includes(q),
+      m.value.toLowerCase().includes(q) ||
+      (m.resolvedModel ?? "").toLowerCase().includes(q),
   );
 }
