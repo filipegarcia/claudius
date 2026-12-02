@@ -9,9 +9,10 @@ import { cn } from "@/lib/utils/cn";
 
 /**
  * Browser-only pref for the chat-side context-window warning banner. When
- * the active session's transcript grows past this share of the model's
- * context window, the chat surfaces a warning with a one-click Compact
- * button (mirroring the CLI's nudge toward `/compact`).
+ * the active session's transcript grows past this share of the room before
+ * auto-compact (or of the context window, with auto-compact off — CC
+ * 2.1.334), the chat surfaces a warning with a one-click Compact button
+ * (mirroring the CLI's nudge toward `/compact`).
  *
  * Distinct from Claude Code's `autoCompactEnabled` / `autoCompactWindow`
  * (the SDK-side automatic compaction surfaced in the catalog below) — this
@@ -26,7 +27,7 @@ export function ContextWarningSection() {
     presetMatch?.description ??
     (value >= 100
       ? "The context warning is hidden."
-      : `Custom: warn once the context window is ${value}% full or more.`);
+      : `Custom: warn at ${value}% of the way to auto-compact (or of the window, with auto-compact off).`);
 
   return (
     <section className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40 p-4">
@@ -35,9 +36,10 @@ export function ContextWarningSection() {
         <div>
           <h2 className="text-sm font-medium">Context-window warning</h2>
           <p className="mt-0.5 text-[11px] text-[var(--muted)]">
-            Controls when the &ldquo;Context window is filling up&rdquo; banner
-            appears in chat, with a one-click Compact button. Separate from
-            Claude Code&rsquo;s automatic compaction. Stored per browser.
+            Controls when the context banner appears in chat, with a one-click
+            Compact button. The percentage counts toward the point where
+            auto-compact runs (on 1M models that can be near 400K), or toward the full
+            window when auto-compact is off. Stored per browser.
           </p>
         </div>
       </div>

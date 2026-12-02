@@ -133,6 +133,7 @@ import {
   useContextWarningPct,
 } from "@/lib/client/useContextWarning";
 import { ContextWarningBanner } from "@/components/chat/ContextWarningBanner";
+import { contextWarningReading } from "@/lib/shared/context-warning-reading";
 import { ResumeFromSummaryPanel } from "@/components/chat/ResumeFromSummaryPanel";
 import { useResumeFromSummaryEnabled } from "@/lib/client/useResumeFromSummary";
 import { lastActivityAt, staleResumeOffer } from "@/lib/shared/resume-from-summary";
@@ -2656,11 +2657,15 @@ export default function ChatSurface({
   const resumeOffer =
     resumeOfferCandidate && resumeOfferKey !== resumeOfferAnswered ? resumeOfferCandidate : null;
 
+  // CC 2.1.334 — the nudge measures toward the auto-compact threshold when
+  // auto-compact is on (auto now compacts near 400K on 1M models), not the
+  // full window.
+  const ctxWarningReading = useMemo(() => contextWarningReading(ctxSummary), [ctxSummary]);
   const showContextWarning =
     !ctxSettling &&
     // The offer already carries a Compact action; don't stack two.
     !resumeOffer &&
-    shouldShowContextWarning(ctxSummary?.percentage, contextWarningPct);
+    shouldShowContextWarning(ctxWarningReading, contextWarningPct);
 
   const onRenameSubmit = useCallback(
     async (title: string) => {
@@ -3615,6 +3620,7 @@ export default function ChatSurface({
           {(showContextWarning || compacting) && (
             <ContextWarningBanner
               percentage={ctxSummary?.percentage ?? 0}
+              reading={ctxWarningReading}
               compacting={compacting}
               pending={session.pending}
               onCompact={startCompaction}
