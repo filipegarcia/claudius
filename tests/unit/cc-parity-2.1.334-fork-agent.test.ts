@@ -33,7 +33,7 @@ vi.mock("@/lib/server/session-manager", () => ({
 const { openDb } = await import("@/lib/server/db");
 const { encodeProjectDir } = await import("@/lib/server/auto-memory");
 const { getSessionState, mergeSessionState } = await import("@/lib/server/sessions-db");
-const { forkAgentStateCwd, getOrResumeSession, persistedForkAgent, resumeAgent } = await import(
+const { forkAgentStateCwd, getOrResumeSession, persistedForkAgent, recordSessionAgent, resumeAgent } = await import(
   "@/lib/server/session-resume"
 );
 const { POST: forkPOST } = await import("@/app/api/sessions/fork/route");
@@ -118,6 +118,11 @@ describe("pickResumeAgent", () => {
     expect(pickResumeAgent({ requested: undefined, recorded: undefined, fallback: "c" })).toBe("c");
     expect(pickResumeAgent({ requested: undefined, recorded: undefined, fallback: undefined })).toBeUndefined();
   });
+
+  test("an explicitly cleared agent (null) beats the workspace default but not a request", () => {
+    expect(pickResumeAgent({ requested: undefined, recorded: null, fallback: "c" })).toBeUndefined();
+    expect(pickResumeAgent({ requested: "a", recorded: null, fallback: "c" })).toBe("a");
+  });
 });
 
 describe("forkAgentRecord / readForkAgentRecord", () => {
@@ -126,6 +131,12 @@ describe("forkAgentRecord / readForkAgentRecord", () => {
     expect(readForkAgentRecord({})).toBeUndefined();
     expect(readForkAgentRecord({ agent: "  " })).toBeUndefined();
     expect(readForkAgentRecord({ agent: 42 })).toBeUndefined();
+  });
+
+  test("a cleared agent round-trips as null", () => {
+    expect(forkAgentRecord(null)).toEqual({ agent: null });
+    expect(forkAgentRecord("  ")).toEqual({ agent: null });
+    expect(readForkAgentRecord(forkAgentRecord(null))).toBeNull();
   });
 });
 
@@ -182,5 +193,24 @@ describe("a /fork keeps the source session's agent", () => {
     expect(await forkAgentStateCwd(forkId)).toBe(CWD);
     await mergeSessionState(CWD, forkId, forkAgentRecord("reviewer"));
     expect(await persistedForkAgent(forkId)).toBe("reviewer");
+  });
+
+  test("a loaded source with its agent cleared doesn't fall back to a stale record", async () => {
+    writeTranscript(SRC);
+    // SRC was itself forked with "reviewer"; the user then cleared it live.
+    await mergeSessionState(CWD, SRC, forkAgentRecord("reviewer"));
+    live.set(SRC, {});
+    const forkId = await fork({ sessionId: SRC, dir: CWD });
+    expect(await getSessionState(CWD, forkId)).not.toHaveProperty("agent");
+  });
+
+  test("switching or clearing the agent keeps the record current for the next resume", async () => {
+    writeTranscript(SRC);
+    live.set(SRC, { agent: "reviewer" });
+    const forkId = await fork({ sessionId: SRC, dir: CWD });
+    await recordSessionAgent(forkId, "planner");
+    expect(await resumeAgent(forkId, undefined, "ws-default")).toBe("planner");
+    await recordSessionAgent(forkId, null);
+    expect(await resumeAgent(forkId, undefined, "ws-default")).toBeUndefined();
   });
 });

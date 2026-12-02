@@ -3,13 +3,13 @@ import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { projectRoot } from "./db";
-import { getSessionState } from "./sessions-db";
+import { getSessionState, mergeSessionState } from "./sessions-db";
 import {
   pickRecordedPermissionMode,
   readPermissionModeRecord,
 } from "@/lib/shared/permission-mode-record";
 import { resumeGapNotice } from "@/lib/shared/resume-gap-notice";
-import { pickResumeAgent, readForkAgentRecord } from "@/lib/shared/fork-agent";
+import { forkAgentRecord, pickResumeAgent, readForkAgentRecord } from "@/lib/shared/fork-agent";
 import { forkWorktreeCwd } from "./fork-worktrees";
 import { jsonlLines } from "./jsonl-lines";
 import { sessionManager } from "./session-manager";
@@ -266,8 +266,11 @@ export async function forkAgentStateCwd(id: string): Promise<string | null> {
   return info?.cwd ?? null;
 }
 
-/** The agent recorded in a session's state bag (see `lib/shared/fork-agent.ts`). */
-export async function persistedForkAgent(id: string): Promise<string | undefined> {
+/**
+ * The agent recorded in a session's state bag (see `lib/shared/fork-agent.ts`):
+ * a name, `null` when the user cleared it, or `undefined` when unrecorded.
+ */
+export async function persistedForkAgent(id: string): Promise<string | null | undefined> {
   const cwd = await forkAgentStateCwd(id);
   if (!cwd) return undefined;
   const state = await getSessionState(cwd, id).catch(() => ({}) as Record<string, unknown>);
@@ -285,8 +288,22 @@ export async function resumeAgent(
   requested: string | undefined,
   fallback: string | undefined,
 ): Promise<string | undefined> {
-  if (requested !== undefined) return requested;
-  return pickResumeAgent({ requested, recorded: await persistedForkAgent(id), fallback });
+  return pickResumeAgent({
+    requested,
+    recorded: requested !== undefined ? undefined : await persistedForkAgent(id),
+    fallback,
+  });
+}
+
+/**
+ * Keep a session's agent record current when the user switches or clears it
+ * (`Session.setAgent`), so a later resume — or a fork of this session — gets
+ * the agent it actually had, not the one it started with. Best-effort.
+ */
+export async function recordSessionAgent(id: string, agent: string | null): Promise<void> {
+  const cwd = await forkAgentStateCwd(id).catch(() => null);
+  if (!cwd) return;
+  await mergeSessionState(cwd, id, forkAgentRecord(agent)).catch(() => {});
 }
 
 /**

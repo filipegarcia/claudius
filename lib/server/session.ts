@@ -6668,6 +6668,13 @@ export class Session {
     await this.query.applyFlagSettings({ agent: name as string | null }).catch(() => {});
     this.agent = name ?? undefined;
     this.broadcast({ type: "agent_changed", agent: name });
+    // CC 2.1.334 parity — keep the agent record current so a resume (or a
+    // `/fork` of this session) gets the agent the user switched to or
+    // cleared, not the one it started with. Dynamic import: session-resume
+    // depends on the session manager, which depends on this module.
+    void import("./session-resume")
+      .then((m) => m.recordSessionAgent(this.id, name))
+      .catch(() => {});
   }
 
   /**

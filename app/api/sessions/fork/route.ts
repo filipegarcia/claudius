@@ -55,9 +55,12 @@ export async function POST(req: Request) {
     // every resume path reads it back. Written after the worktree exists so
     // `forkAgentStateCwd` resolves the SOURCE repo's DB, as the reads do.
     // Best-effort — a failure leaves the fork on the workspace default.
-    const sourceAgent =
-      sessionManager.get(body.sessionId)?.agent ??
-      (await persistedForkAgent(body.sessionId).catch(() => undefined));
+    // A loaded source is authoritative — its `agent` is undefined after the
+    // user cleared it, and that must not fall through to a stale record.
+    const live = sessionManager.get(body.sessionId);
+    const sourceAgent = live
+      ? live.agent
+      : await persistedForkAgent(body.sessionId).catch(() => undefined);
     if (sourceAgent) {
       const stateCwd = await forkAgentStateCwd(result.sessionId).catch(() => null);
       if (stateCwd) {

@@ -10,17 +10,28 @@
  *
  * The fork route now records the source's agent in the fork's state bag
  * (`mergeSessionState`, key `agent`), and every resume path reads it back
- * ahead of the workspace default.
+ * ahead of the workspace default. `Session.setAgent` keeps the record current
+ * (like the permission-mode record), so switching or clearing the agent
+ * inside a session survives a reap/resume too. A cleared agent is recorded as
+ * `null`, which beats the workspace default — the user turned it off.
  */
 
-/** The state-bag patch recording the agent a forked session should run as. */
-export function forkAgentRecord(agent: string): { agent: string } {
-  return { agent };
+/**
+ * The state-bag patch recording the agent a session should resume as;
+ * `null` records that the user cleared it.
+ */
+export function forkAgentRecord(agent: string | null): { agent: string | null } {
+  return { agent: agent && agent.trim() ? agent : null };
 }
 
-/** Read a record written by {@link forkAgentRecord} back out of a state bag. */
-export function readForkAgentRecord(state: Record<string, unknown>): string | undefined {
+/**
+ * Read a record written by {@link forkAgentRecord} back out of a state bag:
+ * the agent name, `null` when it was explicitly cleared, or `undefined` when
+ * nothing (valid) was recorded.
+ */
+export function readForkAgentRecord(state: Record<string, unknown>): string | null | undefined {
   const agent = state.agent;
+  if (agent === null) return null;
   return typeof agent === "string" && agent.trim() ? agent : undefined;
 }
 
@@ -31,8 +42,11 @@ export function readForkAgentRecord(state: Record<string, unknown>): string | un
  */
 export function pickResumeAgent(opts: {
   requested: string | undefined;
-  recorded: string | undefined;
+  recorded: string | null | undefined;
   fallback: string | undefined;
 }): string | undefined {
-  return opts.requested ?? opts.recorded ?? opts.fallback;
+  if (opts.requested !== undefined) return opts.requested;
+  // Explicitly cleared: don't fall back to the workspace default.
+  if (opts.recorded === null) return undefined;
+  return opts.recorded ?? opts.fallback;
 }
