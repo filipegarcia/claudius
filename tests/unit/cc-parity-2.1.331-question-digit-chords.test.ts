@@ -37,3 +37,27 @@ describe("answerDigitIndex", () => {
     expect(answerDigitIndex({ key: "a", ...bare }, 3)).toBeNull();
   });
 });
+
+/**
+ * CC 2.1.334 parity — "Fixed full-width digits not choosing an option in
+ * questions with previews". A CJK layout in full-width mode sends `１`–`９`.
+ */
+describe("answerDigitIndex — full-width digits", () => {
+  test("a full-width digit picks that option", () => {
+    expect(answerDigitIndex({ key: "\uFF11", ...bare }, 3)).toBe(0);
+    expect(answerDigitIndex({ key: "\uFF13", ...bare }, 3)).toBe(2);
+  });
+
+  test("a full-width digit past the last option picks nothing", () => {
+    expect(answerDigitIndex({ key: "\uFF19", ...bare }, 3)).toBeNull();
+  });
+
+  test("a full-width digit chord picks nothing", () => {
+    expect(answerDigitIndex({ key: "\uFF11", ...bare, ctrlKey: true }, 3)).toBeNull();
+  });
+
+  test("full-width zero and look-alike digits pick nothing", () => {
+    expect(answerDigitIndex({ key: "\uFF10", ...bare }, 3)).toBeNull();
+    expect(answerDigitIndex({ key: "\u2460", ...bare }, 3)).toBeNull(); // ①
+  });
+});

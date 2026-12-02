@@ -179,3 +179,32 @@ describe("extractUserContent", () => {
     expect(r.images.map((i) => i.ordinal)).toEqual([1, 2]);
   });
 });
+
+/**
+ * CC 2.1.334 — "Fixed raw <pasted_content> tags showing in prompts after
+ * forking or rewinding a session." A disk-replayed user record carries the
+ * CLI's paste wrapper; the bubble shows only the paste.
+ */
+describe("extractUserContent strips <pasted_content> wrappers (CC 2.1.334)", () => {
+  const wrapped = 'Review:\n\n<pasted_content id="9f3c">\nconst a = 1;\nconst b = 2;\n</pasted_content id="9f3c">';
+
+  test("string content", () => {
+    expect(extractUserContent(wrapped).text).toBe("Review:\nconst a = 1;\nconst b = 2;");
+  });
+
+  test("string content after a leading system-reminder", () => {
+    const r = extractUserContent(`<system-reminder>todos</system-reminder>\n${wrapped}`);
+    expect(r.reminderBodies).toEqual(["todos"]);
+    expect(r.text).toBe("Review:\nconst a = 1;\nconst b = 2;");
+  });
+
+  test("array content strips per text block, keeping image tokens in place", () => {
+    const r = extractUserContent([
+      { type: "text", text: wrapped },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: PNG_DATA } },
+      { type: "text", text: '\n<pasted_content id="0001">\nsecond\n</pasted_content id="0001">\n' },
+    ]);
+    expect(r.text).toBe("Review:\nconst a = 1;\nconst b = 2;[Image #1]second");
+    expect(r.text).not.toContain("pasted_content");
+  });
+});

@@ -29,7 +29,7 @@ import {
 } from "@/lib/client/useRateLimitWarning";
 import { formatResetClock, useResetCountdown } from "@/lib/client/use-countdown";
 import { PURCHASE_CREDITS_URL, RateLimitUpgradeLinks } from "./RateLimitHitPanel";
-import { LIMIT_RESET_NOTICE, offersGetMoreUsage } from "@/lib/client/rate-limit-cta";
+import { LIMIT_RESET_NOTICE, offersGetMoreUsage, rateLimitTierLabel } from "@/lib/client/rate-limit-cta";
 import { OPUS_OVERLOAD_NUDGE_SONNET_TARGET } from "./OpusOverloadNudgePanel";
 import { extraUsageState } from "@/lib/shared/rate-limit-extra-usage";
 import { rateLimitEventPct } from "@/lib/shared/usage-pct";
@@ -492,15 +492,6 @@ function ConversationResetDivider({ entry }: { entry: SystemEntry }) {
 // Rate-limit pill — live countdown + billing hint
 // ---------------------------------------------------------------------------
 
-const RATE_LIMIT_TYPE_LABEL: Record<string, string> = {
-  five_hour: "5-hour limit",
-  seven_day: "Weekly limit",
-  seven_day_opus: "Weekly Opus limit",
-  seven_day_sonnet: "Weekly Sonnet limit",
-  seven_day_overage_included: "Weekly limit (overage incl.)",
-  overage: "Extra-usage limit",
-};
-
 // Human copy keyed off SDKRateLimitInfo.overageDisabledReason. Strings mirror
 // the CLI wording so users who've seen the terminal warning recognise this UI.
 const OVERAGE_DISABLED_COPY: Record<string, string> = {
@@ -575,7 +566,10 @@ function RateLimitPill({
   // reveals previously hidden events without needing a replay.
   if (!shouldShowRateLimitPill(info, warningThresholdPct)) return null;
 
-  const tierLabel = info.rateLimitType ? RATE_LIMIT_TYPE_LABEL[info.rateLimitType] ?? "limit" : "limit";
+  // CC 2.1.334 parity — "[VSCode] Fixed the limit-reached banner calling the
+  // weekly limit 'weekly Sonnet limit' on Pro and Enterprise plans".
+  const tierLabel =
+    rateLimitTierLabel(info.rateLimitType, levers?.subscriptionType, { capitalized: true }) ?? "limit";
 
   const tone =
     status === "rejected"

@@ -88,7 +88,10 @@ function isUnsafeSpot(text: string, i: number): boolean {
  * Known gaps, left as before: a path with a space in it (`C:\Program
  * Files\App\.config`) is two tokens, so the second half isn't recognised; and
  * a UNC path's leading `\\` is still read as one escaped backslash (only its
- * later separators are kept).
+ * later separators are kept). A relative path with no root (`src\__tests__\x`)
+ * isn't recognised either — it has the same shape as an author's
+ * `snake\_case` escape — and quote lines are skipped, so both keep the old
+ * CommonMark rendering.
  */
 const PATH_SEGMENT_LEADS = new Set([".", "_", "-", "$", "#", "@", "~", "!", "+", "&", "%", "="]);
 const WINDOWS_PATH_START = /^[*_("'[<]*(?:[A-Za-z]:\\|\\\\[^\\\s]|%[A-Za-z_][A-Za-z0-9_()]*%\\|~\\|\.{1,2}\\)/;
@@ -136,6 +139,18 @@ function preserveInProse(text: string): string {
         // A Windows path separator before `.claude` / `_build`: keep it.
         out += "\\\\";
         i += 1;
+        // CC 2.1.334 parity — "Fixed Windows paths in replies and plans losing
+        // the backslash before folders such as .claude or __tests__". With the
+        // separator now literal, a folder like `__tests__` or `__init__.py`
+        // would open strong emphasis (`src\<strong>tests</strong>\a.ts`), so
+        // the leading `_` run is escaped too and no opener remains. Only `_`:
+        // `*` can't be in a Windows file name, so an asterisk here is always
+        // the author's markdown (`*D:\repo\_*` must stay emphasis).
+        while (text[i] === "_") {
+          out += "\\" + text[i];
+          lastPlain = i;
+          i += 1;
+        }
         continue;
       }
       // Any other backslash escape stays a pair.

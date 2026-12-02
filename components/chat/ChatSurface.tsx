@@ -516,6 +516,8 @@ export default function ChatSurface({
       images?: AttachedImage[];
       mode?: "replace" | "append";
       recalled?: boolean;
+      // CC 2.1.334 — keep a non-empty draft and append (Edit & retry).
+      keepDraft?: boolean;
     } | undefined
   >(undefined);
   const draftTokenRef = useRef(0);
@@ -3526,6 +3528,11 @@ export default function ChatSurface({
                   text,
                   mode: "replace",
                   recalled: true,
+                  // CC 2.1.334 parity — "[VSCode] Fixed 'Edit prompt and
+                  // retry' on a paused response replacing the text in the
+                  // message box." A draft already in the composer stays;
+                  // the refused prompt is appended below it.
+                  keepDraft: true,
                 });
               },
             }}

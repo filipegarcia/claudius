@@ -67,6 +67,32 @@ describe("costFromOverrideRate", () => {
     expect(usd).toBeCloseTo(5, 10);
   });
 
+  test("SDK 0.3.334: separate cacheWrite5m / cacheWrite1h rates price each lifetime", () => {
+    const usd = applyModelPricing(
+      99,
+      "claude-opus-4-8",
+      { input: 0, output: 0, cacheRead: 0, cacheWrite: 1_000_000, cacheWrite1h: 400_000 },
+      {
+        overrides: {
+          "claude-opus-4-8": { input: 4, output: 20, cacheRead: 0.4, cacheWrite5m: 5, cacheWrite1h: 8 },
+        },
+      },
+    );
+    // 600k 5m tokens @ $5/MT + 400k 1h tokens @ $8/MT = 3 + 3.2
+    expect(usd).toBeCloseTo(6.2, 10);
+  });
+
+  test("SDK 0.3.334: legacy cacheWrite fills whichever of 5m / 1h is unset", () => {
+    const usd = applyModelPricing(
+      99,
+      "m",
+      { input: 0, output: 0, cacheRead: 0, cacheWrite: 1_000_000, cacheWrite1h: 500_000 },
+      { overrides: { m: { input: 0, output: 0, cacheRead: 0, cacheWrite: 4, cacheWrite1h: 10 } } },
+    );
+    // 500k 5m @ legacy $4 + 500k 1h @ explicit $10
+    expect(usd).toBeCloseTo(7, 10);
+  });
+
   test("treats missing rate fields as zero", () => {
     const usd = costFromOverrideRate(
       { input: 3 },

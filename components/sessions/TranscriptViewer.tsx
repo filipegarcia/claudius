@@ -7,6 +7,9 @@ import { SystemPill } from "@/components/chat/SystemPill";
 import type { SystemEntry } from "@/lib/client/types";
 import type { HistoryMessage } from "@/lib/shared/history-message";
 import { COMPACT_SUMMARY_PREFIX } from "@/lib/shared/user-prompt";
+import { stripPastedContentTags } from "@/lib/shared/large-paste";
+import { coerceToolInput } from "@/lib/shared/tool-input";
+import { safePrettyJson } from "@/lib/shared/json-syntax";
 
 type Props = {
   messages: HistoryMessage[];
@@ -33,7 +36,7 @@ function blocks(content: unknown): Block[] {
         kind: "tool_use",
         id: String(c.id ?? ""),
         name: String(c.name ?? ""),
-        input: (c.input as Record<string, unknown>) ?? {},
+        input: coerceToolInput(c.input),
       });
     else if (c.type === "tool_result") {
       let text = "";
@@ -152,11 +155,15 @@ export function TranscriptViewer({ messages, onRewind, rewinding }: Props) {
           return null;
         }
         if (isUser) {
+          // CC 2.1.334 parity — "Fixed raw <pasted_content> tags showing in
+          // prompts after forking or rewinding a session": the JSONL keeps the
+          // CLI's paste wrapper; show only the paste itself.
+          const shownText = stripPastedContentTags(userText);
           return (
             <div key={m.uuid} data-message-uuid={m.uuid} data-message-role="user" className="group flex justify-end">
               <div className="max-w-[80%] rounded-2xl border border-[var(--border)] bg-[var(--panel-2)] px-4 py-2 text-sm leading-6">
-                {userText === "" ? (
-                  userText
+                {shownText === "" ? (
+                  shownText
                 ) : (
                   // Claude Code 2.1.234 parity, applied to the historic
                   // transcript view too (found in adversarial review — the
@@ -171,7 +178,7 @@ export function TranscriptViewer({ messages, onRewind, rewinding }: Props) {
                   // model-authored, so the `!`-mode Execute button doesn't
                   // apply.
                   <Markdown breaks literalAsterisks allowExecute={false}>
-                    {userText}
+                    {shownText}
                   </Markdown>
                 )}
                 {onRewind && (
@@ -221,7 +228,7 @@ export function TranscriptViewer({ messages, onRewind, rewinding }: Props) {
                         <Wrench className="inline h-3 w-3 align-middle text-[var(--accent)]" /> {b.name}
                       </summary>
                       <pre className="max-h-60 overflow-auto rounded-b bg-[var(--panel-2)] p-2 font-mono text-xs scroll-thin">
-                        {JSON.stringify(b.input, null, 2)}
+                        {safePrettyJson(b.input)}
                       </pre>
                     </details>
                   );

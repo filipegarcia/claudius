@@ -104,7 +104,13 @@ export function userMcpJsonPath(): string {
 
 async function readJson<T>(p: string): Promise<T | null> {
   try {
-    const buf = await fs.readFile(p, "utf8");
+    let buf = await fs.readFile(p, "utf8");
+    // CC 2.1.334 parity — "Fixed files that start with a UTF-8 byte-order
+    // mark being misread: `.mcp.json` …". Node keeps U+FEFF when decoding,
+    // and `JSON.parse` rejects it, so a BOM-prefixed file (Windows Notepad)
+    // 500'd GET /api/mcp and failed every add/remove into it. Same strip as
+    // `readSettings` in settings.ts; our writes emit no BOM.
+    if (buf.charCodeAt(0) === 0xfeff) buf = buf.slice(1);
     // CC 2.1.299 parity — "Fixed claude mcp list, claude doctor and /status
     // reporting an empty .mcp.json as invalid". An empty (or whitespace-only)
     // file is a missing file, not a parse error: `JSON.parse("")` throws,

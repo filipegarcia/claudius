@@ -78,6 +78,7 @@ import {
 import { taskNotificationNotice } from "./task-notification-notice";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import { splitLeadingSystemReminders, stripGoalReminder } from "@/lib/shared/user-prompt";
+import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import { parseWorkflowMeta } from "@/lib/shared/workflow-meta";
 import { dropPrompt, enqueuePrompt, mergeServerPrompts } from "./prompt-queue";
 import { parseTaskListResult } from "@/lib/shared/parse-tasklist-result";
@@ -134,6 +135,7 @@ import {
 } from "./stream-recovery";
 import { stripSubagentHandBackFrame } from "@/lib/shared/subagent-handback";
 import { isSessionUrlPath } from "@/lib/shared/chat-window-path";
+import { coerceToolInput } from "@/lib/shared/tool-input";
 
 type SDKContentBlock =
   | { type: "text"; text: string }
@@ -351,6 +353,13 @@ export const STARTUP_FAILURE_REASON_LABELS: Record<string, string> = {
   // SDK 0.3.331 — managed `disableSideloadFlags` refused a launch that names its own plugins, agents or MCP servers.
   sideload_flags_disabled:
     "your organization's managed settings (disableSideloadFlags) don't allow this session to load its own plugins, agents or MCP servers — remove them or ask your administrator",
+  // SDK 0.3.334 — the updated Consumer Terms wait for an answer; the start ends instead of prompting.
+  consumer_terms_review_in_terminal:
+    "the updated Consumer Terms need to be reviewed in a terminal — run Claude Code there once to review them, then restart the session",
+  consumer_terms_accept_on_web:
+    "the updated Consumer Terms need to be accepted on the web — accept them at claude.ai, then restart the session",
+  // SDK 0.3.334 — `--resume` found no conversation to load.
+  resume_target_not_found: "the conversation to resume could not be found — it may have been deleted or belong to another project",
   // `satisfies` makes a reason the SDK adds (or renames) a type error here, so an
   // SDK bump can't leave the banner showing a raw reason code.
 } satisfies Record<SDKStartupFailureReason, string>;
@@ -546,7 +555,9 @@ function blocksFromSDKContent(content: unknown): DisplayBlock[] {
       // replayed/completed block: its `result` is attached immediately
       // after by the caller, so `startedAt` never drives a visible elapsed
       // reading once `!result` is false.
-      out.push({ kind: "tool_use", id: tu.id, name: tu.name, input: tu.input ?? {}, startedAt: Date.now() });
+      // CC 2.1.334 — a non-object input (string, array, null) is coerced
+      // for rendering; see coerceToolInput.
+      out.push({ kind: "tool_use", id: tu.id, name: tu.name, input: coerceToolInput(tu.input), startedAt: Date.now() });
     }
   }
   return out;
@@ -659,7 +670,7 @@ export function extractUserContent(content: unknown): {
   if (typeof content === "string") {
     const goalStripped = stripGoalReminder(content);
     const { reminders, rest } = splitLeadingSystemReminders(goalStripped);
-    return { text: rest, images: [], reminderBodies: reminders };
+    return { text: stripPastedContentTags(rest), images: [], reminderBodies: reminders };
   }
   if (!Array.isArray(content)) return { text: "", images: [], reminderBodies: [] };
   let text = "";
@@ -670,7 +681,11 @@ export function extractUserContent(content: unknown): {
     const type = (raw as { type?: unknown }).type;
     if (type === "text") {
       const t = (raw as { text?: unknown }).text;
-      if (typeof t === "string") text += t;
+      // CC 2.1.334 parity — "Fixed raw <pasted_content> tags showing in
+      // prompts after forking or rewinding a session". The JSONL keeps the
+      // CLI's wrapper around each large paste; strip it per text block (as
+      // the CLI does) so the wrapper's newlines never eat into a neighbour.
+      if (typeof t === "string") text += stripPastedContentTags(t);
     } else if (type === "image") {
       const src = (raw as { source?: unknown }).source as
         | { type?: unknown; media_type?: unknown; data?: unknown }
@@ -3657,7 +3672,7 @@ export function useSession(opts?: {
             else if (slot.kind === "tool_use") {
               let parsed: Record<string, unknown> = {};
               try {
-                parsed = slot.partialJson ? JSON.parse(slot.partialJson) : {};
+                parsed = slot.partialJson ? coerceToolInput(JSON.parse(slot.partialJson)) : {};
               } catch {
                 parsed = { __partial: slot.partialJson ?? "" };
               }
@@ -4182,7 +4197,9 @@ export function useSession(opts?: {
             // CC 2.1.285 — a user message that leads with a quoted CC/IDE tag
             // still has its real text after the wrapper. Render that as a normal
             // user bubble instead of dropping it with the pill.
-            if (cli.trailing) {
+            // CC 2.1.334 — the trailing text can hold a paste wrapper too.
+            const trailing = cli.trailing ? stripPastedContentTags(cli.trailing) : "";
+            if (trailing.trim()) {
               // CC 2.1.295 — display-only id; Rewind maps it back to `uuid`
               // (the JSONL record) via forkableUuid before forking.
               const trailUuid = trailingBubbleUuid(uuid);
@@ -4190,7 +4207,7 @@ export function useSession(opts?: {
                 if (prev.some((m) => m.uuid === trailUuid)) return prev;
                 return [
                   ...prev,
-                  { uuid: trailUuid, role: "user", blocks: [{ kind: "text", text: cli.trailing }] },
+                  { uuid: trailUuid, role: "user", blocks: [{ kind: "text", text: trailing }] },
                 ];
               });
             }
@@ -4782,6 +4799,8 @@ export function useSession(opts?: {
             summary?: string;
             output_file?: string;
             usage?: { total_tokens?: number; tool_uses?: number; duration_ms?: number };
+            // SDK 0.3.334 — how long a shell task's command ran (shell tasks carry no `usage`).
+            duration_ms?: number;
             ambient?: boolean;
             // SDK 0.3.257 — files an auto-backgrounded MCP tool call returned
             // by reference, joined to this notification via tool_use_id.
@@ -4813,7 +4832,7 @@ export function useSession(opts?: {
                 summary: t.summary ?? base.summary,
                 totalTokens: t.usage?.total_tokens ?? base.totalTokens,
                 toolUses: t.usage?.tool_uses ?? base.toolUses,
-                durationMs: t.usage?.duration_ms ?? base.durationMs,
+                durationMs: t.usage?.duration_ms ?? t.duration_ms ?? base.durationMs,
                 // SDK 0.3.247: task_notification carries the authoritative
                 // late/final ambient value — prefer it, but keep whatever
                 // task_started already seeded when this notification omits it.

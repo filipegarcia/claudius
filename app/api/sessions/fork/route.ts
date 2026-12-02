@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { fork } from "@/lib/server/sessions-store";
 import { createForkWorktree } from "@/lib/server/fork-worktrees";
 import { resolveTrustedCwd } from "@/lib/server/trusted-cwd";
+import { sessionManager } from "@/lib/server/session-manager";
+import { mergeSessionState } from "@/lib/server/sessions-db";
+import { forkAgentStateCwd, persistedForkAgent } from "@/lib/server/session-resume";
+import { forkAgentRecord } from "@/lib/shared/fork-agent";
 
 export const runtime = "nodejs";
 
@@ -42,6 +46,27 @@ export async function POST(req: Request) {
         const created = await createForkWorktree(sourceCwd, result.sessionId).catch(() => null);
         if (created?.ok) worktree = created.worktree;
         else if (created?.reason) worktreeError = created.reason;
+      }
+    }
+    // CC 2.1.334 parity — "Fixed a branch made with /branch under --agent
+    // losing the agent when resumed". `forkSession` records nothing about
+    // the main-thread agent, so carry the source's (live, or recorded when
+    // the source is itself a reaped fork) into the fork's state bag, where
+    // every resume path reads it back. Written after the worktree exists so
+    // `forkAgentStateCwd` resolves the SOURCE repo's DB, as the reads do.
+    // Best-effort — a failure leaves the fork on the workspace default.
+    // A loaded source is authoritative — its `agent` is undefined after the
+    // user cleared it, and that must not fall through to a stale record.
+    const live = sessionManager.get(body.sessionId);
+    const sourceAgent = live
+      ? live.agent
+      : await persistedForkAgent(body.sessionId).catch(() => undefined);
+    if (sourceAgent) {
+      const stateCwd = await forkAgentStateCwd(result.sessionId).catch(() => null);
+      if (stateCwd) {
+        await mergeSessionState(stateCwd, result.sessionId, forkAgentRecord(sourceAgent)).catch(
+          () => {},
+        );
       }
     }
     return NextResponse.json({ ...result, worktree, ...(worktreeError ? { worktreeError } : {}) });

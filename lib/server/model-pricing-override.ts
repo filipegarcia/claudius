@@ -47,7 +47,25 @@ export type ModelPricingOverrideRate = {
   input: number;
   output: number;
   cacheRead: number;
-  cacheWrite: number;
+  /** SDK 0.3.334 — 5-minute cache-write rate. */
+  cacheWrite5m?: number;
+  /** SDK 0.3.334 — 1-hour cache-write rate. */
+  cacheWrite1h?: number;
+  /** Legacy single rate: prices whichever of the 5m / 1h rates is not set. */
+  cacheWrite?: number;
+  /**
+   * SDK 0.3.334 — a different price tier for long prompts. Accepted for
+   * type fidelity but NOT applied: the Cost page aggregates tokens per
+   * session/day, and the tier switches on a single request's prompt size.
+   */
+  longPrompt?: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    abovePromptTokens: number;
+    cacheWrite5m: number;
+    cacheWrite1h: number;
+  };
 };
 
 export type ModelPricingSettings = {
@@ -75,10 +93,9 @@ export type ModelPricingSettings = {
 
 /**
  * Collapse the SDK `overrides` and the legacy `rates` into the internal
- * `ModelPricingRate` shape `costFromOverrideRate` consumes. The SDK's single
- * `cacheWrite` maps to the internal `cacheWrite5m` slot; with no `cacheWrite1h`
- * set, `costFromOverrideRate` prices the 1h slice at that same rate — matching
- * the SDK, where one `cacheWrite` covers both lifetimes. `overrides` wins over
+ * `ModelPricingRate` shape `costFromOverrideRate` consumes. Per SDK 0.3.334 a
+ * row names `cacheWrite5m` and/or `cacheWrite1h`; the legacy `cacheWrite` prices
+ * whichever of the two is not set. `overrides` wins over
  * legacy `rates`.
  */
 export function effectiveOverrideRates(
@@ -87,7 +104,17 @@ export function effectiveOverrideRates(
   if (pricing.overrides && Object.keys(pricing.overrides).length > 0) {
     const out: Record<string, ModelPricingRate> = {};
     for (const [key, r] of Object.entries(pricing.overrides)) {
-      out[key] = { input: r.input, output: r.output, cacheRead: r.cacheRead, cacheWrite5m: r.cacheWrite };
+      // SDK 0.3.334: `cacheWrite5m` / `cacheWrite1h` win; the legacy `cacheWrite`
+      // fills whichever is unset. A 1h slot is only set when the row names one
+      // (or a legacy `cacheWrite`), so `costFromOverrideRate`'s 1h→5m fallback
+      // still covers a row with only `cacheWrite5m`.
+      out[key] = {
+        input: r.input,
+        output: r.output,
+        cacheRead: r.cacheRead,
+        cacheWrite5m: r.cacheWrite5m ?? r.cacheWrite,
+        cacheWrite1h: r.cacheWrite1h ?? r.cacheWrite,
+      };
     }
     return out;
   }

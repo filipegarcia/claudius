@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -40,6 +40,8 @@ import type {
 } from "@/lib/shared/marketplace-settings";
 import {
   currentOptionValue,
+  formatArrayOption,
+  parseArrayOptionInput,
   readPluginOptions,
   type PluginConfigOption,
   type PluginOptionValue,
@@ -924,11 +926,13 @@ function PluginRow({
 
 /**
  * CC 2.1.285 (G3) — the plugin options form. Renders each `userConfig` option
- * by type (text / number / checkbox / enum select), prefilled with the current
- * value or the manifest default, and persists non-sensitive edits to
- * `pluginConfigs.<id>.options` in the active scope. Sensitive options are
- * shown read-only — the CLI stores those in secure storage, which Claudius's
- * plaintext settings.json intentionally won't do.
+ * by type (text / number / checkbox / enum select / comma-separated list),
+ * prefilled with the current value or the manifest default, and persists
+ * non-sensitive edits to `pluginConfigs.<id>.options` in the active scope.
+ * Text-style fields only write on blur when their value actually changed
+ * (CC 2.1.334 parity). Sensitive options are shown read-only — the CLI stores
+ * those in secure storage, which Claudius's plaintext settings.json
+ * intentionally won't do.
  */
 function PluginOptionsForm({
   options,
@@ -947,6 +951,8 @@ function PluginOptionsForm({
   // CC 2.1.295 parity — a refused write (e.g. the 422 for a settings file
   // that doesn't load) is shown here instead of the edit silently reverting.
   const [error, setError] = useState<string | null>(null);
+  // Several plugins' forms can be open at once; keeps hint ids unique.
+  const formId = useId();
   const setOption = async (name: string, value: PluginOptionValue | undefined) => {
     const r = await onSetOption(name, value);
     setError(r.ok ? null : (r.error ?? "Failed to update plugin option."));
@@ -1021,11 +1027,46 @@ function PluginOptionsForm({
                 data-testid={`plugin-option-${o.name}`}
                 type="number"
                 defaultValue={typeof val === "number" ? val : ""}
-                onBlur={(e) =>
-                  void setOption(o.name, e.target.value === "" ? undefined : Number(e.target.value))
-                }
+                onBlur={(e) => {
+                  // Untouched → no write (don't pin the default into settings).
+                  if (e.target.value === (typeof val === "number" ? String(val) : "")) return;
+                  void setOption(o.name, e.target.value === "" ? undefined : Number(e.target.value));
+                }}
                 className="w-40 shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
               />
+            );
+          } else if (o.type === "array") {
+            // CC 2.1.334 parity — "Fixed saving a plugin's options turning an
+            // untouched list option into one string". List options used to fall
+            // into the plain text input: a stored list rendered blank, a blur
+            // without typing deleted it, and "a, b" saved as the single string
+            // "a, b". Now: a comma-separated field that renders the list, skips
+            // the write when untouched, and saves a real string[].
+            control = (
+              <div className="flex w-40 shrink-0 flex-col gap-0.5">
+                <input
+                  // Remount when the effective value changes, so clearing a
+                  // list shows the manifest default it falls back to instead
+                  // of a blank field that no longer matches what's saved.
+                  key={`${o.name}:${formatArrayOption(val)}`}
+                  data-testid={`plugin-option-${o.name}`}
+                  aria-describedby={`${formId}-${o.name}-hint`}
+                  defaultValue={formatArrayOption(val)}
+                  placeholder="a, b"
+                  onBlur={(e) => {
+                    if (e.target.value === formatArrayOption(val)) return;
+                    void setOption(o.name, parseArrayOptionInput(e.target.value));
+                  }}
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
+                />
+                <span
+                  id={`${formId}-${o.name}-hint`}
+                  data-testid={`plugin-option-${o.name}-hint`}
+                  className="text-[10px] text-[var(--muted)]"
+                >
+                  Comma-separated list
+                </span>
+              </div>
             );
           } else {
             control = (
@@ -1033,7 +1074,11 @@ function PluginOptionsForm({
                 data-testid={`plugin-option-${o.name}`}
                 defaultValue={typeof val === "string" ? val : ""}
                 placeholder="(default)"
-                onBlur={(e) => void setOption(o.name, e.target.value === "" ? undefined : e.target.value)}
+                onBlur={(e) => {
+                  // Untouched → no write (don't pin the default into settings).
+                  if (e.target.value === (typeof val === "string" ? val : "")) return;
+                  void setOption(o.name, e.target.value === "" ? undefined : e.target.value);
+                }}
                 className="w-40 shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
               />
             );

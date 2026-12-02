@@ -3,12 +3,14 @@ import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { projectRoot } from "./db";
-import { getSessionState } from "./sessions-db";
+import { getSessionState, mergeSessionState } from "./sessions-db";
 import {
   pickRecordedPermissionMode,
   readPermissionModeRecord,
 } from "@/lib/shared/permission-mode-record";
 import { resumeGapNotice } from "@/lib/shared/resume-gap-notice";
+import { forkAgentRecord, pickResumeAgent, readForkAgentRecord } from "@/lib/shared/fork-agent";
+import { forkWorktreeCwd } from "./fork-worktrees";
 import { jsonlLines } from "./jsonl-lines";
 import { sessionManager } from "./session-manager";
 import { info as sessionFileInfo } from "./sessions-store";
@@ -251,6 +253,60 @@ export async function resumePermissionMode(
 }
 
 /**
+ * CC 2.1.334 parity — the cwd whose per-project DB holds a session's state
+ * bag for the agent carried across `/fork`. A worktree fork resumes under its
+ * worktree, but its record is keyed by the SOURCE repo (`wt.sourceCwd`); any
+ * other session by the cwd its transcript records. The fork route writes and
+ * every resume path reads through this one lookup so the two always agree.
+ */
+export async function forkAgentStateCwd(id: string): Promise<string | null> {
+  const wt = await forkWorktreeCwd(id).catch(() => null);
+  if (wt) return wt.sourceCwd;
+  const info = await sessionFileInfo(id).catch(() => undefined);
+  return info?.cwd ?? null;
+}
+
+/**
+ * The agent recorded in a session's state bag (see `lib/shared/fork-agent.ts`):
+ * a name, `null` when the user cleared it, or `undefined` when unrecorded.
+ */
+export async function persistedForkAgent(id: string): Promise<string | null | undefined> {
+  const cwd = await forkAgentStateCwd(id);
+  if (!cwd) return undefined;
+  const state = await getSessionState(cwd, id).catch(() => ({}) as Record<string, unknown>);
+  return readForkAgentRecord(state);
+}
+
+/**
+ * CC 2.1.334 parity — "Fixed a branch made with /branch under --agent losing
+ * the agent when resumed". The agent a resumed session runs as: the
+ * request's own, else the one recorded for it across `/fork`, else
+ * `fallback` (the workspace default).
+ */
+export async function resumeAgent(
+  id: string,
+  requested: string | undefined,
+  fallback: string | undefined,
+): Promise<string | undefined> {
+  return pickResumeAgent({
+    requested,
+    recorded: requested !== undefined ? undefined : await persistedForkAgent(id),
+    fallback,
+  });
+}
+
+/**
+ * Keep a session's agent record current when the user switches or clears it
+ * (`Session.setAgent`), so a later resume — or a fork of this session — gets
+ * the agent it actually had, not the one it started with. Best-effort.
+ */
+export async function recordSessionAgent(id: string, agent: string | null): Promise<void> {
+  const cwd = await forkAgentStateCwd(id).catch(() => null);
+  if (!cwd) return;
+  await mergeSessionState(cwd, id, forkAgentRecord(agent)).catch(() => {});
+}
+
+/**
  * Look up a Session by id; if it's been reaped from the in-memory map (idle
  * window elapsed with zero SSE subscribers — see `session-manager.ts`), try
  * to rebuild it from the JSONL on disk via `sessionManager.create({ resume:
@@ -307,10 +363,14 @@ export async function getOrResumeSession(id: string): Promise<Session | null> {
     const originWs = all.find((w) => w.rootPath === fileInfo.cwd) ?? null;
     const defaults = originWs?.defaults ?? {};
     const permissionMode = await resumePermissionMode(id, fileInfo.cwd, defaults.permissionMode);
+    // CC 2.1.334 parity — a reaped `/fork` keeps the agent it was branched
+    // under (recorded by the fork route) instead of the workspace default.
+    const agent = await resumeAgent(id, undefined, defaults.agent);
     const session = await sessionManager.create({
       resume: id,
       cwd: fileInfo.cwd,
       model: defaults.model,
+      agent,
       permissionMode,
     });
     // Reconcile: an in-memory hit (idempotent resume) doesn't pick up a

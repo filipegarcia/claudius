@@ -78,3 +78,45 @@ export function limitHasReset(resetsAtSec: number | null | undefined, nowMs: num
 
 /** Muted line shown in place of the upgrade/credits row once the limit has reset (CC 2.1.326). */
 export const LIMIT_RESET_NOTICE = "This limit has reset.";
+
+const RATE_LIMIT_TIER_LABEL: Record<string, string> = {
+  five_hour: "5-hour limit",
+  seven_day: "weekly limit",
+  seven_day_opus: "weekly Opus limit",
+  seven_day_sonnet: "weekly Sonnet limit",
+  seven_day_overage_included: "weekly limit (overage incl.)",
+  overage: "extra-usage limit",
+};
+
+/**
+ * Plans whose `seven_day_sonnet` window is the account's weekly limit, so the
+ * CLI calls it just "weekly limit" there.
+ */
+function sonnetWindowIsWeeklyLimit(subscriptionType: string | null | undefined): boolean {
+  return subscriptionType === "pro" || subscriptionType === "enterprise";
+}
+
+/**
+ * Human label for an SDK `rateLimitType` ("weekly limit", "5-hour limit", …),
+ * shared by the inline `RateLimitHitPanel` and the event-driven
+ * `RateLimitPill`. `undefined` for a missing / unknown type — each caller
+ * keeps its own generic fallback.
+ *
+ * CC 2.1.334 parity — "[VSCode] Fixed the limit-reached banner calling the
+ * weekly limit 'weekly Sonnet limit' on Pro and Enterprise plans". On those
+ * plans the CLI names `seven_day_sonnet` "weekly limit"; every other plan
+ * (Max, Team, unknown) keeps "weekly Sonnet limit".
+ */
+export function rateLimitTierLabel(
+  rateLimitType: string | null | undefined,
+  subscriptionType: string | null | undefined,
+  opts: { capitalized?: boolean } = {},
+): string | undefined {
+  if (!rateLimitType) return undefined;
+  const label =
+    rateLimitType === "seven_day_sonnet" && sonnetWindowIsWeeklyLimit(subscriptionType)
+      ? RATE_LIMIT_TIER_LABEL.seven_day
+      : RATE_LIMIT_TIER_LABEL[rateLimitType];
+  if (!label) return undefined;
+  return opts.capitalized ? label.charAt(0).toUpperCase() + label.slice(1) : label;
+}

@@ -32,6 +32,7 @@ import {
   type SessionLoopListResponse,
 } from "@/lib/shared/session-loops";
 import { cn } from "@/lib/utils/cn";
+import { useConfirmBackWhenDirty } from "@/lib/client/useConfirmBackWhenDirty";
 
 /**
  * `attached` is server-computed ephemeral state (SSE subscriber count for
@@ -81,6 +82,15 @@ export default function SchedulePage() {
     setFormDirty(false);
     setCreating(false);
   }, [formDirty]);
+  // CC 2.1.334 parity — "[Claude Code on the web] Fixed the browser's Back
+  // button dropping unsaved changes in the scheduled task dialog without
+  // asking." Back is a client-side route change, so it bypassed
+  // discardCreate; the hook asks the same question before leaving.
+  const discardOnBack = useCallback(() => {
+    setFormDirty(false);
+    setCreating(false);
+  }, []);
+  useConfirmBackWhenDirty(creating && formDirty, discardOnBack);
   // CC 2.1.286 (H11) — a ticking "now" (read in render, not Date.now(), which
   // the React compiler forbids as impure) so a job's next-run flips to "Due"
   // once its time passes.
