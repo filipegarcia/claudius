@@ -7,6 +7,7 @@ import { useStreamDisconnected } from "@/lib/client/stream-status-context";
 import { useAutoContinueAtUsageLimit } from "@/lib/client/useAutoContinueAtUsageLimit";
 import { AssistantMessage } from "./AssistantMessage";
 import { UserMessage } from "./UserMessage";
+import { MessageRowErrorBoundary } from "./MessageRowErrorBoundary";
 import { AskUserQuestionPrompt } from "./AskUserQuestionPrompt";
 import type { AskAnswer, AskUserQuestionEvent } from "@/lib/shared/events";
 import { SystemPill, type SystemPillLevers } from "./SystemPill";
@@ -679,32 +680,37 @@ export function MessageList({
                           "sticky top-0 z-10 -mx-2 max-h-[20vh] overflow-y-auto scroll-thin border-b border-[var(--border)] bg-[var(--background)]/90 px-2 py-2 shadow-[0_2px_4px_rgba(0,0,0,0.04)] backdrop-blur sm:-mx-4 sm:px-4",
                       )}
                     >
-                      {m.role === "user" ? (
-                        <UserMessage
-                          message={m}
-                          onRewind={onRewind}
-                          // onRewind receives the forkable (record) uuid —
-                          // CC 2.1.295, see lib/shared/forkable-uuid.ts.
-                          rewinding={rewindingUuid != null && rewindingUuid === forkableUuid(m.uuid)}
-                          sessionId={sessionId}
-                          onJumpTo={() => jumpToMessageTop(m.uuid)}
-                          suggested={!!suggestedUuids?.has(m.uuid)}
-                          fromGoal={!!goalUuids?.has(m.uuid)}
-                          verbose={verbose}
-                        />
-                      ) : (
-                        <AssistantMessage
-                          message={m}
-                          tasks={tasks}
-                          subagentMessages={subagentMessages}
-                          pendingAskToolUseId={pendingAskToolUseId}
-                          onReopenAsk={onReopenAsk}
-                          verbose={verbose}
-                          toolProgress={toolProgress}
-                          autoContinueAtUsageLimit={autoContinueAtUsageLimit}
-                          onCancelAutoContinue={onCancelAutoContinue}
-                        />
-                      )}
+                      {/* CC 2.1.334 parity — a row that throws while
+                          rendering shows a placeholder instead of taking
+                          the whole app down to global-error. */}
+                      <MessageRowErrorBoundary message={m}>
+                        {m.role === "user" ? (
+                          <UserMessage
+                            message={m}
+                            onRewind={onRewind}
+                            // onRewind receives the forkable (record) uuid —
+                            // CC 2.1.295, see lib/shared/forkable-uuid.ts.
+                            rewinding={rewindingUuid != null && rewindingUuid === forkableUuid(m.uuid)}
+                            sessionId={sessionId}
+                            onJumpTo={() => jumpToMessageTop(m.uuid)}
+                            suggested={!!suggestedUuids?.has(m.uuid)}
+                            fromGoal={!!goalUuids?.has(m.uuid)}
+                            verbose={verbose}
+                          />
+                        ) : (
+                          <AssistantMessage
+                            message={m}
+                            tasks={tasks}
+                            subagentMessages={subagentMessages}
+                            pendingAskToolUseId={pendingAskToolUseId}
+                            onReopenAsk={onReopenAsk}
+                            verbose={verbose}
+                            toolProgress={toolProgress}
+                            autoContinueAtUsageLimit={autoContinueAtUsageLimit}
+                            onCancelAutoContinue={onCancelAutoContinue}
+                          />
+                        )}
+                      </MessageRowErrorBoundary>
                       {(grouped.get(m.uuid) ?? []).map((e) => (
                         <SystemPill key={e.uuid} entry={e} levers={systemPillLevers} />
                       ))}
