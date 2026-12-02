@@ -13,8 +13,6 @@
 // pin. The functions are pure on raw SDK content shapes — no Node-specific
 // or browser-specific dependencies, so they live in `lib/shared/`.
 
-import { stripPastedContentTags } from "./large-paste";
-
 /**
  * Test whether a content body is the SDK-synthesized `<task-notification>`
  * wrapper. These arrive as user-role SDK messages so the model can react
@@ -179,7 +177,7 @@ export function extractUserPromptText(content: unknown): string | null {
     if (isTaskNotificationText(content)) return null;
     if (isCompactSummaryText(content)) return null;
     if (isCliPlumbingText(content)) return null;
-    const stripped = stripPastedContentTags(stripLeadingReminders(content));
+    const stripped = stripLeadingReminders(content);
     if (stripped.length === 0) return null;
     return stripped;
   }
@@ -195,10 +193,7 @@ export function extractUserPromptText(content: unknown): string | null {
   if (isTaskNotificationText(text)) return null;
   if (isCompactSummaryText(text)) return null;
   if (isCliPlumbingText(text)) return null;
-  // CC 2.1.334 parity — "Fixed raw <pasted_content> tags showing in prompts
-  // after forking or rewinding a session": a disk record carries the CLI's
-  // paste wrapper, which the snapshot bubble / replayed prompt must not show.
-  const stripped = stripPastedContentTags(stripLeadingReminders(text));
+  const stripped = stripLeadingReminders(text);
   if (stripped.length === 0) return null;
   return stripped;
 }

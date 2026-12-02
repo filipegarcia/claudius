@@ -134,6 +134,7 @@ import {
 } from "./queued-messages-db";
 import type { QueuedMessageMeta } from "@/lib/shared/events";
 import { extractUserPromptText, isAnchorableUserPrompt } from "@/lib/shared/user-prompt";
+import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import {
   planThinkingReplayRecovery,
   thinkingReplayErrorFrom,
@@ -9280,7 +9281,12 @@ export class Session {
         if (at >= prevAt) {
           this.latestUserPromptSnapshot = {
             uuid: m.uuid,
-            text,
+            // CC 2.1.334 parity — "Fixed raw <pasted_content> tags showing in
+            // prompts after forking or rewinding a session". This text is
+            // re-injected as a user bubble, so unwrap the CLI's paste tags a
+            // disk-replayed record carries. Display only: extractUserPromptText
+            // keeps them, so a re-sent prompt still marks the paste.
+            text: stripPastedContentTags(text),
             at,
           };
         }

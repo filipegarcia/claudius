@@ -70,5 +70,6 @@ test("a replayed prompt shows its paste without the <pasted_content> wrapper", a
     expect(await bubble.innerHTML()).not.toContain("pasted_content");
   }
 
+  await first.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: resolve(SHOTS_DIR, "pasted-content-tags.png"), fullPage: false });
 });

@@ -45,10 +45,13 @@ describe("stripGoalReminder", () => {
   });
 });
 
-describe("extractUserPromptText strips <pasted_content> wrappers (CC 2.1.334)", () => {
-  it("returns the unwrapped prompt for the snapshot bubble", () => {
+describe("extractUserPromptText keeps <pasted_content> wrappers (CC 2.1.334)", () => {
+  // Display paths unwrap them (extractUserContent, the session snapshot); this
+  // one also feeds the thinking-replay re-send, where the wrapper is the
+  // model's signal that the span was pasted, not typed.
+  it("returns the wrapped paste untouched", () => {
     const content = 'Look:\n\n<pasted_content id="4e5f">\nfirst\nsecond\n</pasted_content id="4e5f">\n\nok?';
-    expect(extractUserPromptText(content)).toBe("Look:\nfirst\nsecond\nok?");
-    expect(extractUserPromptText([{ type: "text", text: content }])).toBe("Look:\nfirst\nsecond\nok?");
+    expect(extractUserPromptText(content)).toBe(content);
+    expect(extractUserPromptText([{ type: "text", text: content }])).toBe(content);
   });
 });
