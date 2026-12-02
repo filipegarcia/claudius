@@ -4197,7 +4197,9 @@ export function useSession(opts?: {
             // CC 2.1.285 — a user message that leads with a quoted CC/IDE tag
             // still has its real text after the wrapper. Render that as a normal
             // user bubble instead of dropping it with the pill.
-            if (cli.trailing) {
+            // CC 2.1.334 — the trailing text can hold a paste wrapper too.
+            const trailing = cli.trailing ? stripPastedContentTags(cli.trailing) : "";
+            if (trailing.trim()) {
               // CC 2.1.295 — display-only id; Rewind maps it back to `uuid`
               // (the JSONL record) via forkableUuid before forking.
               const trailUuid = trailingBubbleUuid(uuid);
@@ -4205,7 +4207,7 @@ export function useSession(opts?: {
                 if (prev.some((m) => m.uuid === trailUuid)) return prev;
                 return [
                   ...prev,
-                  { uuid: trailUuid, role: "user", blocks: [{ kind: "text", text: cli.trailing }] },
+                  { uuid: trailUuid, role: "user", blocks: [{ kind: "text", text: trailing }] },
                 ];
               });
             }

@@ -35,6 +35,12 @@ describe("resolveInjectionMerge", () => {
     expect(resolveInjectionMerge(RETRY, "refused prompt", 1)).toBe("keep");
   });
 
+  it("a second Edit & retry after the prompt was appended doesn't stack another copy", () => {
+    expect(resolveInjectionMerge(RETRY, "my draft\nrefused prompt", 0)).toBe("keep");
+    // …but a draft that merely mentions the prompt mid-text still gets it appended.
+    expect(resolveInjectionMerge(RETRY, "refused prompt was bad\nmy draft", 0)).toBe("append");
+  });
+
   it("still replaces for injections without keepDraft (queued-message Edit lift)", () => {
     const lift = { text: "queued", recalled: true };
     expect(resolveInjectionMerge(lift, "my draft", 1)).toBe("replace");

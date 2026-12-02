@@ -10,7 +10,7 @@ import { preserveLoneBackslashes } from "@/lib/shared/lone-backslash";
  *
  * The 2.1.326 fix keeps the separator (`\\`), but a folder that starts with
  * `__` then opened strong emphasis: `src\__tests__\a.ts` rendered as
- * `src\<strong>tests</strong>\a.ts`. The leading `_` / `*` run is escaped too.
+ * `src\<strong>tests</strong>\a.ts`. The leading `_` run is escaped too.
  */
 
 const render = (text: string, math = true): string =>
@@ -72,5 +72,10 @@ describe("Markdown renders dunder folders in Windows paths as written", () => {
     const out = visible(render("C:\\Users\\me\\.claude and D:\\repo\\_build."));
     expect(out).toContain("C:\\Users\\me\\.claude");
     expect(out).toContain("D:\\repo\\_build");
+  });
+
+  test("an author's asterisk emphasis around a path ending in _ still renders", () => {
+    expect(render("see *D:\\repo\\_* now")).toContain("<em>");
+    expect(render("see **D:\\out\\_** now")).toContain("<strong>");
   });
 });

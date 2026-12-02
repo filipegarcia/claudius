@@ -94,8 +94,9 @@ export type InjectionMerge = "replace" | "append" | "keep";
  *   below it. Explicit append mode always does this; a `keepDraft` replace
  *   (Edit & retry) does it when there's a draft worth keeping —
  *   whitespace-only text with no images counts as empty.
- * - `"keep"` — the draft already *is* the recalled text (a second click on
- *   Edit & retry): leave it, images included, rather than stack a duplicate.
+ * - `"keep"` — the draft already is, or already ends with, the recalled text
+ *   (a second click on Edit & retry): leave it, images included, rather than
+ *   stack a duplicate.
  * - `"replace"` — everything else, including every injection without
  *   `keepDraft` (the queued-message Edit lift keeps its 2.1.295 replace +
  *   ↑-stash behaviour).
@@ -108,5 +109,7 @@ export function resolveInjectionMerge(
   if (injection.mode === "append") return "append";
   if (!injection.keepDraft) return "replace";
   if (value.trim() === "" && imageCount === 0) return "replace";
-  return value === injection.text ? "keep" : "append";
+  const recalled = injection.text;
+  if (recalled && (value === recalled || value.endsWith(`\n${recalled}`))) return "keep";
+  return "append";
 }

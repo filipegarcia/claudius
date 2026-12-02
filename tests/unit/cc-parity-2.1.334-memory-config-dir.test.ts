@@ -9,13 +9,13 @@ import { join, resolve } from "node:path";
  *
  * With no account profile active Claudius passes the host env (including
  * CLAUDE_CONFIG_DIR) to the engine, which then loads
- * `<CLAUDE_CONFIG_DIR>/CLAUDE.md`. The Memory page's user scope and the
- * account-profile mirror source must follow the same dir.
+ * `<CLAUDE_CONFIG_DIR>/CLAUDE.md`. The Memory page's user scope must follow
+ * the same dir. (The account-profile mirror deliberately still sources
+ * `~/.claude`, like every other Claudius reader — out of scope here.)
  */
 
 const { userClaudeDir } = await import("@/lib/server/claude-config-dir");
 const { pathFor, readScope, relativeFromHome } = await import("@/lib/server/claudemd");
-const { realClaudeDir } = await import("@/lib/server/accounts-store");
 
 const ENV_KEYS = ["CLAUDE_CONFIG_DIR", "CLAUDIUS_ACCOUNTS_DIR"] as const;
 
@@ -88,19 +88,5 @@ describe("user CLAUDE.md follows CLAUDE_CONFIG_DIR", () => {
       "~/.config/claude/CLAUDE.md",
     );
     expect(relativeFromHome("/opt/claude/CLAUDE.md")).toBe("/opt/claude/CLAUDE.md");
-  });
-
-  test("profile mirror source follows CLAUDE_CONFIG_DIR", () => {
-    process.env.CLAUDIUS_ACCOUNTS_DIR = join(tmp, "accounts");
-    delete process.env.CLAUDE_CONFIG_DIR;
-    expect(realClaudeDir()).toBe(join(homedir(), ".claude"));
-    process.env.CLAUDE_CONFIG_DIR = join(tmp, "cfg");
-    expect(realClaudeDir()).toBe(join(tmp, "cfg"));
-  });
-
-  test("profile mirror never mirrors one of our own profile dirs", () => {
-    process.env.CLAUDIUS_ACCOUNTS_DIR = join(tmp, "accounts");
-    process.env.CLAUDE_CONFIG_DIR = join(tmp, "accounts", "profiles", "abc");
-    expect(realClaudeDir()).toBe(join(homedir(), ".claude"));
   });
 });
