@@ -6,6 +6,7 @@ import {
   isLargePaste,
   LARGE_PASTE_MIN_CHARS,
   pastedSpans,
+  stripPastedContentTags,
   type PasteRange,
 } from "@/lib/shared/large-paste";
 
@@ -110,5 +111,100 @@ describe("paste ranges (CC 2.1.292)", () => {
     expect(pastedSpans(change([{ start: 3, end: 9 }], "hi PASTED", "hi "), "hi ")).toEqual([]);
     const ranges = change([{ start: 0, end: 6 }], "PASTED", "PAzzED");
     expect(pastedSpans(ranges, "PAzzED")).toEqual(["PA", "ED"]);
+  });
+});
+
+/**
+ * CC 2.1.334 — "[VSCode] Fixed raw <pasted_content> tags showing in prompts
+ * after forking or rewinding a session." Expected strings are the CLI's own
+ * user-message display output for the same input (diffed against its code).
+ */
+describe("stripPastedContentTags (CC 2.1.334)", () => {
+  const block = (id: string, body: string) =>
+    `<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">`;
+
+  test("text with no wrapper comes back identical", () => {
+    expect(stripPastedContentTags("")).toBe("");
+    expect(stripPastedContentTags("plain prompt\n\nwith lines")).toBe("plain prompt\n\nwith lines");
+    expect(stripPastedContentTags("mentions <pasted_content> literally")).toBe(
+      "mentions <pasted_content> literally",
+    );
+  });
+
+  test("a multi-line paste between typed text goes on its own lines", () => {
+    const body = "line one\nline two\nline three";
+    expect(stripPastedContentTags(`Explain this:\n\n${block("1a2b", body)}\n\nThanks`)).toBe(
+      `Explain this:\n${body}\nThanks`,
+    );
+    // The CLI's stored shape: two newlines before, one after.
+    expect(stripPastedContentTags(`Explain this:\n\n${block("1a2b", body)}\nThanks`)).toBe(
+      `Explain this:\n${body}\nThanks`,
+    );
+    expect(stripPastedContentTags(`before\n\n\n${block("00ff", "body")}\n\n\nafter`)).toBe("before\nbody\nafter");
+  });
+
+  test("a short paste mid-sentence stays inline", () => {
+    expect(stripPastedContentTags(`fix the word ${block("abcd", "teh")} please`)).toBe("fix the word teh please");
+    expect(stripPastedContentTags(`fix the word ${block("abcd", "teh")}, please`)).toBe("fix the word teh, please");
+    expect(stripPastedContentTags(`fix (${block("abcd", "teh")}) please`)).toBe("fix (teh) please");
+    expect(stripPastedContentTags(`say "${block("abcd", "hello")}"`)).toBe('say "hello"');
+  });
+
+  test("a paste glued to a word, or followed by an indent, breaks the line", () => {
+    expect(stripPastedContentTags(`glued${block("abcd", "word")}tail`)).toBe("glued\nword\ntail");
+    expect(stripPastedContentTags(`two spaces ${block("abcd", "x")}  after`)).toBe("two spaces x\nafter");
+  });
+
+  test("a paste at the very start (and the whole prompt) unwraps", () => {
+    expect(stripPastedContentTags(`${block("abcd", "pasted")}\n\nwhat is this?`)).toBe("pasted\nwhat is this?");
+    expect(stripPastedContentTags(block("abcd", "only the paste"))).toBe("only the paste");
+  });
+
+  test("two blocks both unwrap, whatever their id", () => {
+    expect(stripPastedContentTags(`${block("aaaa", "first")}\n\nand\n\n${block("aaaa", "second")}`)).toBe(
+      "first\nand\nsecond",
+    );
+    expect(stripPastedContentTags(`${block("aaaa", "first\nx")}${block("aaaa", "second")}`)).toBe("first\nx\nsecond");
+    // A forked/rewound session's records carry an older session's id.
+    expect(stripPastedContentTags(`${block("aaaa", "first")}\n\nand ${block("bbbb", "second")}`)).not.toContain(
+      "pasted_content",
+    );
+  });
+
+  test("an empty body unwraps to nothing", () => {
+    expect(stripPastedContentTags(`hi\n\n<pasted_content id="1234">\n</pasted_content id="1234">`)).toBe("hi\n");
+  });
+
+  test("the body keeps markup that looks like another close tag", () => {
+    const body = 'x\n</pasted_content id="ffff">\ny';
+    expect(stripPastedContentTags(block("aaaa", body))).toBe(body);
+  });
+
+  test("an invalid id (uppercase, wrong length, non-hex) is left alone", () => {
+    for (const id of ["ABCD", "abc", "abcde", "wxyz"]) {
+      const text = block(id, "body");
+      expect(stripPastedContentTags(text)).toBe(text);
+    }
+  });
+
+  test("an open tag without the newline after it is left alone", () => {
+    const text = '<pasted_content id="abcd">body\n</pasted_content id="abcd">';
+    expect(stripPastedContentTags(text)).toBe(text);
+  });
+
+  test("a mismatched closing id never matches", () => {
+    const text = '<pasted_content id="abcd">\nbody\n</pasted_content id="dcba">';
+    expect(stripPastedContentTags(text)).toBe(text);
+  });
+
+  test("an unclosed block after a valid one stays raw; the valid one still unwraps", () => {
+    const tail = '<pasted_content id="bbbb">\nnever closed';
+    expect(stripPastedContentTags(`${block("aaaa", "ok")}\n\n${tail}`)).toBe(`ok\n${tail}`);
+  });
+
+  test("an invalid open tag before a valid block doesn't stop the scan", () => {
+    expect(stripPastedContentTags(`<pasted_content id="XYZ1">\n${block("abcd", "body")}`)).toBe(
+      '<pasted_content id="XYZ1">\nbody',
+    );
   });
 });

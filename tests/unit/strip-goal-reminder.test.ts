@@ -44,3 +44,11 @@ describe("stripGoalReminder", () => {
     ).toBe(goal);
   });
 });
+
+describe("extractUserPromptText strips <pasted_content> wrappers (CC 2.1.334)", () => {
+  it("returns the unwrapped prompt for the snapshot bubble", () => {
+    const content = 'Look:\n\n<pasted_content id="4e5f">\nfirst\nsecond\n</pasted_content id="4e5f">\n\nok?';
+    expect(extractUserPromptText(content)).toBe("Look:\nfirst\nsecond\nok?");
+    expect(extractUserPromptText([{ type: "text", text: content }])).toBe("Look:\nfirst\nsecond\nok?");
+  });
+});

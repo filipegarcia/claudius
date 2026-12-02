@@ -78,6 +78,7 @@ import {
 import { taskNotificationNotice } from "./task-notification-notice";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import { splitLeadingSystemReminders, stripGoalReminder } from "@/lib/shared/user-prompt";
+import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import { parseWorkflowMeta } from "@/lib/shared/workflow-meta";
 import { dropPrompt, enqueuePrompt, mergeServerPrompts } from "./prompt-queue";
 import { parseTaskListResult } from "@/lib/shared/parse-tasklist-result";
@@ -669,7 +670,7 @@ export function extractUserContent(content: unknown): {
   if (typeof content === "string") {
     const goalStripped = stripGoalReminder(content);
     const { reminders, rest } = splitLeadingSystemReminders(goalStripped);
-    return { text: rest, images: [], reminderBodies: reminders };
+    return { text: stripPastedContentTags(rest), images: [], reminderBodies: reminders };
   }
   if (!Array.isArray(content)) return { text: "", images: [], reminderBodies: [] };
   let text = "";
@@ -680,7 +681,11 @@ export function extractUserContent(content: unknown): {
     const type = (raw as { type?: unknown }).type;
     if (type === "text") {
       const t = (raw as { text?: unknown }).text;
-      if (typeof t === "string") text += t;
+      // CC 2.1.334 parity — "Fixed raw <pasted_content> tags showing in
+      // prompts after forking or rewinding a session". The JSONL keeps the
+      // CLI's wrapper around each large paste; strip it per text block (as
+      // the CLI does) so the wrapper's newlines never eat into a neighbour.
+      if (typeof t === "string") text += stripPastedContentTags(t);
     } else if (type === "image") {
       const src = (raw as { source?: unknown }).source as
         | { type?: unknown; media_type?: unknown; data?: unknown }
