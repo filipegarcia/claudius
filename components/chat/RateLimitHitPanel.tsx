@@ -8,6 +8,7 @@ import {
   LIMIT_RESET_NOTICE,
   offersGetMoreUsage,
   rateLimitCtaKind,
+  rateLimitTierLabel,
 } from "@/lib/client/rate-limit-cta";
 import { autoContinueNotice } from "@/lib/client/auto-continue";
 
@@ -33,15 +34,6 @@ export const PURCHASE_CREDITS_URL = "https://claude.ai/settings/usage";
  * links for credits.
  */
 export const GET_MORE_USAGE_URL = PURCHASE_CREDITS_URL;
-
-const RATE_LIMIT_TYPE_LABEL: Record<string, string> = {
-  five_hour: "5-hour limit",
-  seven_day: "weekly limit",
-  seven_day_opus: "weekly Opus limit",
-  seven_day_sonnet: "weekly Sonnet limit",
-  seven_day_overage_included: "weekly limit (overage incl.)",
-  overage: "extra-usage limit",
-};
 
 export type RateLimitHit = NonNullable<DisplayMessage["rateLimitHit"]>;
 
@@ -111,9 +103,9 @@ export function RateLimitHitPanel({
   onCancelAutoContinue?: () => void;
 }) {
   const { countdown, hasReset } = useResetCountdown(hit.resetsAt);
-  const tierLabel = hit.rateLimitType
-    ? RATE_LIMIT_TYPE_LABEL[hit.rateLimitType] ?? "usage limit"
-    : "usage limit";
+  // CC 2.1.334 parity — "[VSCode] Fixed the limit-reached banner calling the
+  // weekly limit 'weekly Sonnet limit' on Pro and Enterprise plans".
+  const tierLabel = rateLimitTierLabel(hit.rateLimitType, hit.subscriptionType) ?? "usage limit";
   const resetClock = hit.resetsAt ? formatResetClock(hit.resetsAt) : null;
   const cta = rateLimitCtaKind(hit);
   // CC 2.1.326 — once the reset time has passed this message is history: drop
