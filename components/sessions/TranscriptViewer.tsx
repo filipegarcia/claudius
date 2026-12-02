@@ -7,6 +7,8 @@ import { SystemPill } from "@/components/chat/SystemPill";
 import type { SystemEntry } from "@/lib/client/types";
 import type { HistoryMessage } from "@/lib/shared/history-message";
 import { COMPACT_SUMMARY_PREFIX } from "@/lib/shared/user-prompt";
+import { coerceToolInput } from "@/lib/shared/tool-input";
+import { safePrettyJson } from "@/lib/shared/json-syntax";
 
 type Props = {
   messages: HistoryMessage[];
@@ -33,7 +35,7 @@ function blocks(content: unknown): Block[] {
         kind: "tool_use",
         id: String(c.id ?? ""),
         name: String(c.name ?? ""),
-        input: (c.input as Record<string, unknown>) ?? {},
+        input: coerceToolInput(c.input),
       });
     else if (c.type === "tool_result") {
       let text = "";
@@ -221,7 +223,7 @@ export function TranscriptViewer({ messages, onRewind, rewinding }: Props) {
                         <Wrench className="inline h-3 w-3 align-middle text-[var(--accent)]" /> {b.name}
                       </summary>
                       <pre className="max-h-60 overflow-auto rounded-b bg-[var(--panel-2)] p-2 font-mono text-xs scroll-thin">
-                        {JSON.stringify(b.input, null, 2)}
+                        {safePrettyJson(b.input)}
                       </pre>
                     </details>
                   );

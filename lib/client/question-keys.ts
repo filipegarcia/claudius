@@ -18,11 +18,19 @@ export type DigitKeyLike = {
  * answering an open dialog". Any keydown whose `key` was a digit used to pick
  * that option, so a chord meant for the app (Ctrl+Alt+N "Go to workspace N",
  * Ctrl+1 on macOS) silently changed the answer. Only a bare digit counts now.
+ *
+ * CC 2.1.334 — "Fixed full-width digits not choosing an option in questions
+ * with previews". A Japanese/Chinese keyboard layout left in full-width mode
+ * sends `１`–`９` (U+FF11–U+FF19), which never matched. Those nine are mapped
+ * to ASCII; nothing else is (no NFKC, which would also turn `①` into `1`).
  */
 export function answerDigitIndex(e: DigitKeyLike, optionCount: number): number | null {
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
-  if (!/^[1-9]$/.test(e.key)) return null;
-  const idx = Number(e.key) - 1;
+  const key = /^[１-９]$/.test(e.key)
+    ? String.fromCharCode(e.key.charCodeAt(0) - 0xfee0)
+    : e.key;
+  if (!/^[1-9]$/.test(key)) return null;
+  const idx = Number(key) - 1;
   return idx < optionCount ? idx : null;
 }
 

@@ -23,6 +23,7 @@ import {
   type OverviewDay,
   type OverviewProject,
 } from "@/lib/shared/cost-overview";
+import { trailingDays } from "@/lib/shared/trailing-days";
 
 /**
  * Spend across every project and every account on this machine — the
@@ -309,8 +310,10 @@ export async function aggregateOverview(): Promise<CostOverview> {
   const today = dayKey(now);
   const weekDays = new Set<string>();
   const monthDays = new Set<string>();
-  for (let i = 0; i < 7; i++) weekDays.add(dayKey(now - i * 86_400_000));
-  for (let i = 0; i < 30; i++) monthDays.add(dayKey(now - i * 86_400_000));
+  // CC 2.1.334 — calendar-date windows (DST-safe); `now - i*24h` skipped
+  // or repeated a day across a DST change.
+  for (const d of trailingDays(now, 7)) weekDays.add(d);
+  for (const d of trailingDays(now, 30)) monthDays.add(d);
   let todayUsd = 0;
   let weekUsd = 0;
   let monthUsd = 0;

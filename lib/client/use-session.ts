@@ -134,6 +134,7 @@ import {
 } from "./stream-recovery";
 import { stripSubagentHandBackFrame } from "@/lib/shared/subagent-handback";
 import { isSessionUrlPath } from "@/lib/shared/chat-window-path";
+import { coerceToolInput } from "@/lib/shared/tool-input";
 
 type SDKContentBlock =
   | { type: "text"; text: string }
@@ -553,7 +554,9 @@ function blocksFromSDKContent(content: unknown): DisplayBlock[] {
       // replayed/completed block: its `result` is attached immediately
       // after by the caller, so `startedAt` never drives a visible elapsed
       // reading once `!result` is false.
-      out.push({ kind: "tool_use", id: tu.id, name: tu.name, input: tu.input ?? {}, startedAt: Date.now() });
+      // CC 2.1.334 — a non-object input (string, array, null) is coerced
+      // for rendering; see coerceToolInput.
+      out.push({ kind: "tool_use", id: tu.id, name: tu.name, input: coerceToolInput(tu.input), startedAt: Date.now() });
     }
   }
   return out;
@@ -3664,7 +3667,7 @@ export function useSession(opts?: {
             else if (slot.kind === "tool_use") {
               let parsed: Record<string, unknown> = {};
               try {
-                parsed = slot.partialJson ? JSON.parse(slot.partialJson) : {};
+                parsed = slot.partialJson ? coerceToolInput(JSON.parse(slot.partialJson)) : {};
               } catch {
                 parsed = { __partial: slot.partialJson ?? "" };
               }

@@ -20,6 +20,7 @@ import type { TaskResourceLink } from "@/lib/shared/events";
 import { webFetchOutcome, type WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
 import { Markdown } from "./Markdown";
 import { FilePreview } from "./FilePreview";
+import { safePrettyJson } from "@/lib/shared/json-syntax";
 
 /**
  * CC 2.1.239 (F5) — a tool-row file path that keeps its filename visible under
@@ -511,7 +512,7 @@ export function ToolCall({
               ))}
               {(inputTextFields.length === 0 || Object.keys(restInput).length > 0) && (
                 <pre className="max-h-60 overflow-auto rounded bg-[var(--panel-2)] p-2 font-mono text-xs scroll-thin">
-                  {JSON.stringify(restInput, null, 2)}
+                  {safePrettyJson(restInput)}
                 </pre>
               )}
             </div>

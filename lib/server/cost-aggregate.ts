@@ -18,6 +18,7 @@ import { costFromTokens, inferenceGeoMultiplier } from "@/lib/shared/cost-pricin
 import { lookupSessionAccount, resolveSessionAccounts } from "./session-accounts";
 import { readSettings, type ModelPricingSettings } from "./settings";
 import type { SessionUsageTotals } from "@/lib/shared/events";
+import { trailingDays } from "@/lib/shared/trailing-days";
 
 export type ByDay = {
   date: string; // YYYY-MM-DD (server local tz)
@@ -516,8 +517,10 @@ export async function aggregate(cwd: string): Promise<CostReport> {
   const today = dayKey(Date.now());
   const weekDays = new Set<string>();
   const monthDays = new Set<string>();
-  for (let i = 0; i < 7; i++) weekDays.add(dayKey(Date.now() - i * 86_400_000));
-  for (let i = 0; i < 30; i++) monthDays.add(dayKey(Date.now() - i * 86_400_000));
+  // CC 2.1.334 — calendar-date windows (DST-safe); `now - i*24h` skipped
+  // or repeated a day across a DST change.
+  for (const d of trailingDays(Date.now(), 7)) weekDays.add(d);
+  for (const d of trailingDays(Date.now(), 30)) monthDays.add(d);
 
   let todayUsd = 0;
   let weekUsd = 0;
