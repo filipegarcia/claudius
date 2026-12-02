@@ -10,7 +10,7 @@ import {
 } from "@/lib/server/customizations-store";
 import { getWorkspace, listWorkspaces, type Workspace } from "@/lib/server/workspaces-store";
 import { info as sessionFileInfo } from "@/lib/server/sessions-store";
-import { resumePermissionMode } from "@/lib/server/session-resume";
+import { resumeAgent, resumePermissionMode } from "@/lib/server/session-resume";
 import { forkWorktreeCwd } from "@/lib/server/fork-worktrees";
 import { setPromptDraft } from "@/lib/server/prompt-drafts-db";
 import type { CreateSessionRequest } from "@/lib/shared/events";
@@ -159,6 +159,14 @@ export async function POST(req: Request) {
     typeof body.resume === "string" && body.permissionMode === undefined && cwd
       ? await resumePermissionMode(body.resume, cwd, permissionMode)
       : permissionMode;
+  // CC 2.1.334 parity — "Fixed a branch made with /branch under --agent
+  // losing the agent when resumed". A resumed `/fork` runs as the agent the
+  // fork route recorded for it unless the request names one; the workspace
+  // default only applies when neither does.
+  const effectiveAgent =
+    typeof body.resume === "string"
+      ? await resumeAgent(body.resume, body.agent, agent)
+      : agent;
 
   // Surface the underlying error to the renderer. Without this, an
   // unhandled throw in Session construction / start (DB, SDK spawn,
@@ -172,7 +180,7 @@ export async function POST(req: Request) {
     session = await sessionManager.create({
       cwd,
       model,
-      agent,
+      agent: effectiveAgent,
       maxBudgetUsd,
       taskBudgetTokens,
       maxTurns,
