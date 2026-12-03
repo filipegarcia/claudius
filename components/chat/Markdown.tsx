@@ -10,7 +10,7 @@ import remarkMath from "remark-math";
 import { ChevronDown, ChevronRight, ExternalLink, Globe, ImageIcon } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useFileLink } from "@/lib/client/file-link-context";
-import { filesHref, isLocalFileRef, linkHrefWorkspacePath, looksLikeFilePath, normalizeLocalPath, stripLineSuffix, toWorkspaceRelative } from "@/lib/client/file-paths";
+import { filesHref, isLocalFileRef, linkHrefWorkspaceTarget, looksLikeFilePath, normalizeLocalPath, parseLineSuffix, stripLineSuffix, toWorkspaceRelative } from "@/lib/client/file-paths";
 import { IMAGE_EXTS, HTML_EXTS } from "@/lib/shared/file-types";
 import { isMarkdownTooCostly, isMarkdownTooDeep } from "@/lib/shared/markdown-nesting";
 import { hasPathologicalDollarRuns, normalizeMathDelimiters } from "@/lib/shared/math-delimiters";
@@ -40,15 +40,15 @@ const PROSE_CAP = "max-w-[var(--prose-max-width)] me-auto";
 function InlineCode({ children, rest }: { children?: ReactNode; rest: Record<string, unknown> }) {
   const fileLink = useFileLink();
   const text = String(children ?? "");
-  const rel =
-    fileLink && looksLikeFilePath(text)
-      ? toWorkspaceRelative(stripLineSuffix(text), fileLink.cwd)
-      : null;
+  // CC 2.1.335 parity — keep the line a `src/a.ts:42` / `src/a.ts#L42` span
+  // names, so the Files view opens scrolled to it with the line highlighted.
+  const target = fileLink && looksLikeFilePath(text) ? parseLineSuffix(text) : null;
+  const rel = target && fileLink ? toWorkspaceRelative(target.path, fileLink.cwd) : null;
   if (rel && fileLink) {
     return (
       <Link
-        href={filesHref(fileLink.workspaceId, rel)}
-        title="Open in Files"
+        href={filesHref(fileLink.workspaceId, rel, target?.line)}
+        title={target?.line ? `Open in Files at line ${target.line}` : "Open in Files"}
         // CC 2.1.216 (F2) — inline code/paths are LTR; pin direction so a
         // code span inside an RTL (Arabic/Hebrew/Persian) sentence keeps its
         // punctuation order (the `dir` attribute also applies the UA's
@@ -72,7 +72,8 @@ const LINK_CLASS = "text-[var(--accent)] underline-offset-2 hover:underline";
 /**
  * Markdown anchor renderer. Two branches:
  *
- *  1. The href is a relative path (no scheme, query or fragment), or a local
+ *  1. The href is a relative path (no scheme, query or fragment other than a
+ *     `#L42` line anchor), or a local
  *     `file://` / `C:\…` ref, that resolves inside the active
  *     workspace → route through `/<workspaceId>/files?path=…`, same-tab, as a
  *     normal Next route. Critically, this catches `[…](site/og.png)` (and
@@ -102,10 +103,13 @@ function MarkdownLink({
   // (`Makefile`, `src/lib/`, `./LICENSE:3`) is a workspace path, not only one
   // with a known file extension; the Files view opens the file or reveals the
   // folder.
-  const rel = fileLink && raw ? linkHrefWorkspacePath(raw, fileLink.cwd) : null;
-  if (rel && fileLink) {
+  // CC 2.1.335 parity — the line a `:42` / `#L42` suffix names rides along as
+  // `&line=42`; `[x](src/a.ts#L42)` used to fall through to the external
+  // `<a target="_blank">` branch below (a broken new window).
+  const target = fileLink && raw ? linkHrefWorkspaceTarget(raw, fileLink.cwd) : null;
+  if (target && fileLink) {
     return (
-      <Link href={filesHref(fileLink.workspaceId, rel)} className={LINK_CLASS}>
+      <Link href={filesHref(fileLink.workspaceId, target.path, target.line)} className={LINK_CLASS}>
         {children}
       </Link>
     );

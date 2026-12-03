@@ -1136,6 +1136,12 @@ export type QueueUpdatedEvent = {
  */
 export type PlanUsageWindow = {
   utilization: number | null;
+  /**
+   * SDK 0.3.335 — the same percentage to one decimal, for display only.
+   * Absent/null when the server didn't send it. Reached-limit logic must keep
+   * reading `utilization` (a blocked account can read just under 100 here).
+   */
+  utilizationPrecise?: number | null;
   resetsAt: string | null;
 };
 
@@ -1166,7 +1172,7 @@ export type PlanUsageEvent = {
    * when the server emits them. Each entry carries the server-supplied
    * `displayName` (e.g. "Fable") for labeling the usage bar in CostOverlay.
    */
-  modelScoped?: Array<{ displayName: string; utilization: number | null; resetsAt: string | null }>;
+  modelScoped?: Array<{ displayName: string; utilization: number | null; utilizationPrecise?: number | null; resetsAt: string | null }>;
   /**
    * CC parity 2.1.251: a dollar-denominated cap for sessions running behind
    * a Claude apps gateway with an org-configured spend limit (distinct from

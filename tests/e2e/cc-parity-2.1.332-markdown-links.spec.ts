@@ -48,7 +48,7 @@ test("links to an extensionless file, a folder and a file:line point at the File
   const reply = await openChat(page);
   await expect(reply.getByRole("link", { name: "Makefile" })).toHaveAttribute("href", /\/files\?path=Makefile$/);
   await expect(reply.getByRole("link", { name: "lib/shared" })).toHaveAttribute("href", /\/files\?path=lib%2Fshared$/);
-  await expect(reply.getByRole("link", { name: "LICENSE:3" })).toHaveAttribute("href", /\/files\?path=LICENSE$/);
+  await expect(reply.getByRole("link", { name: "LICENSE:3" })).toHaveAttribute("href", /\/files\?path=LICENSE&line=3$/);
   for (const name of ["Makefile", "lib/shared", "LICENSE:3"]) {
     await expect(reply.getByRole("link", { name })).not.toHaveAttribute("target", "_blank");
   }

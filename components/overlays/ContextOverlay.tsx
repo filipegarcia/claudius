@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Overlay } from "./Overlay";
 import { isContextWindowExceeded } from "@/lib/shared/context-overflow";
-import { buildContextBar, classifyContextCategory } from "@/lib/shared/context-bar";
+import { buildContextBar, classifyContextCategory, mcpToolLabel } from "@/lib/shared/context-bar";
 
 type ContextResponse = {
   categories: {
@@ -297,17 +297,20 @@ export function ContextOverlay({ sessionId, onClose }: Props) {
           )}
           {data.mcpTools.length > 0 && (
             <Section title={`MCP tools (${data.mcpTools.length})`}>
-              <ul className="space-y-1 text-xs">
+              <ul className="space-y-1 text-xs" data-testid="context-mcp-tools">
                 {data.mcpTools.map((t) => (
                   <li
                     key={`${t.serverName}/${t.name}`}
+                    data-testid="context-mcp-tool-row"
                     className="flex items-baseline justify-between gap-2 rounded-md bg-[var(--panel-2)]/40 px-2 py-1"
                   >
                     <span className="truncate font-mono">
                       {t.serverName}.{t.name}
                     </span>
                     <span className="text-[var(--muted)]">
-                      {t.isLoaded ? "loaded" : "deferred"} · {fmtTokens(t.tokens)}
+                      {/* CC 2.1.335 — "deferred" only while MCP deferral is active. */}
+                      <span data-testid="context-mcp-tool-label">{mcpToolLabel(t, data.categories)}</span> ·{" "}
+                      {fmtTokens(t.tokens)}
                     </span>
                   </li>
                 ))}

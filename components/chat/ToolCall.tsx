@@ -220,7 +220,12 @@ export function ToolCall({
   // context yet or the path lives outside the workspace root.
   const fileLink = useFileLink();
   const fileRel = fileTarget && fileLink ? toWorkspaceRelative(fileTarget.path, fileLink.cwd) : null;
-  const filesUrl = fileRel && fileLink ? filesHref(fileLink.workspaceId, fileRel) : null;
+  // CC 2.1.335 parity — carry the tool's line so the Files view opens
+  // scrolled to it with the line highlighted. Only for tools whose
+  // `offset` / `line` IS a file line (Read's 1-based start line, LSP's
+  // position): Grep's `offset` skips result entries, so it names no line.
+  const linkLine = name === "Read" || name === "LSP" ? fileTarget?.line : undefined;
+  const filesUrl = fileRel && fileLink ? filesHref(fileLink.workspaceId, fileRel, linkLine) : null;
   // Determine if an inline preview should be shown. Only shown when:
   //   1. The user has previews enabled.
   //   2. The tool completed without error.

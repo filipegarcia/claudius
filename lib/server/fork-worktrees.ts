@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
@@ -36,22 +37,63 @@ function indexFile(): string {
 type Association = { cwd: string; branch: string; sourceCwd: string };
 type IndexShape = { version: 1; forks: Record<string, Association> };
 
+/**
+ * CC 2.1.335 parity — "Fixed `~/.claude.json` being replaced with default
+ * settings at startup when the drive returned an I/O error or timed out".
+ * This index had the same shape of bug: any read failure (EIO, a timed-out
+ * network home, EACCES) or a parse error came back as an empty index, and the
+ * next `createForkWorktree` wrote that back, wiping every fork→worktree
+ * record. Only a missing file is an empty index now; any other read error
+ * throws, so nothing can write over a file it couldn't read. A file that was
+ * read but doesn't parse is moved aside (never overwritten) and starts fresh.
+ */
 async function readIndex(): Promise<IndexShape> {
+  let raw: string;
   try {
-    const raw = await fs.readFile(indexFile(), "utf8");
-    const parsed = JSON.parse(raw) as Partial<IndexShape>;
-    if (parsed && typeof parsed === "object" && parsed.forks) {
-      return { version: 1, forks: parsed.forks };
-    }
-  } catch {
-    // Missing or corrupt index — start fresh.
+    raw = await fs.readFile(indexFile(), "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, forks: {} };
+    throw err;
   }
+  let parsed: Partial<IndexShape> | null = null;
+  try {
+    parsed = JSON.parse(raw) as Partial<IndexShape> | null;
+  } catch {
+    /* handled below */
+  }
+  if (parsed && typeof parsed === "object" && parsed.forks && typeof parsed.forks === "object") {
+    return { version: 1, forks: parsed.forks };
+  }
+  // A file that was read but isn't an index (torn by the old non-atomic
+  // write, hand-edited) can't be recovered — but throwing would block every
+  // worktree fork until the user found and deleted it. Move it aside so its
+  // bytes survive, and start a fresh index.
+  const file = indexFile();
+  const aside = `${file}.corrupt-${Date.now()}`;
+  await fs.rename(file, aside);
+  console.warn(`[fork-worktrees] ${file} is not a fork worktree index; moved it to ${aside}`);
   return { version: 1, forks: {} };
 }
 
+/** Atomic (temp file in the same dir + rename), so a crash mid-write can't tear the index. */
 async function writeIndex(idx: IndexShape): Promise<void> {
-  await fs.mkdir(forkWorktreesRoot(), { recursive: true });
-  await fs.writeFile(indexFile(), JSON.stringify(idx, null, 2), "utf8");
+  const root = forkWorktreesRoot();
+  await fs.mkdir(root, { recursive: true });
+  const file = indexFile();
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(tmp, JSON.stringify(idx, null, 2), "utf8");
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => {});
+    throw err;
+  }
+}
+
+/** Short reason for the fork toast when the index can't be read (kept under 120 chars). */
+function indexReadFailureReason(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return `couldn't read the fork worktree index${typeof code === "string" ? ` (${code})` : ""}`;
 }
 
 /**
@@ -160,6 +202,15 @@ export async function createForkWorktree(
     // I/O): `worktree add` below reports its own error.
   }
 
+  // CC 2.1.335 — check the index is readable BEFORE making the worktree: if
+  // it isn't, recording the association would mean overwriting it, so don't
+  // leave an orphan worktree + branch behind either.
+  try {
+    await readIndex();
+  } catch (err) {
+    return { ok: false, reason: indexReadFailureReason(err) };
+  }
+
   await fs.mkdir(root, { recursive: true });
   try {
     await execFileP("git", ["-C", repoRoot, "worktree", "add", "-b", branch, target, "HEAD"], {
@@ -172,9 +223,21 @@ export async function createForkWorktree(
     return { ok: false, reason: worktreeFailureReason(typeof stderr === "string" ? stderr : "") };
   }
 
-  const idx = await readIndex();
-  idx.forks[forkId] = { cwd: target, branch, sourceCwd: repoRoot };
-  await writeIndex(idx);
+  // Re-read right before writing (another fork may have landed meanwhile). A
+  // read failure here skips the record rather than writing an index that
+  // would drop every other fork: the worktree exists and this fork runs in
+  // it, it just won't be remembered for a later resume.
+  try {
+    const idx = await readIndex();
+    idx.forks[forkId] = { cwd: target, branch, sourceCwd: repoRoot };
+    await writeIndex(idx);
+  } catch (err) {
+    console.warn(
+      `[fork-worktrees] worktree ${target} created but not recorded: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
 
   return { ok: true, worktree: { path: target, branch, dirty } };
 }
@@ -287,6 +350,8 @@ export async function worktreeWriteEscape(
 export async function forkWorktreeCwd(
   sessionId: string,
 ): Promise<{ cwd: string; sourceCwd: string } | null> {
+  // Throws when the index can't be read (see `readIndex`); every caller
+  // degrades that to "no worktree" for this lookup. Reads never write.
   const idx = await readIndex();
   const assoc = idx.forks[sessionId];
   if (!assoc) return null;

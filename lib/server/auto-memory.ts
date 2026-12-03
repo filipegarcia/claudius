@@ -2,6 +2,51 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { assertWithin } from "./safe-path";
+import {
+  decodePreview,
+  decodeText,
+  detectTextEncoding,
+  encodeText,
+  type EditableTextEncoding,
+} from "@/lib/shared/text-encoding";
+
+/**
+ * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
+ * that isn't saved as UTF-8". MEMORY.md and the memory files are rewritten
+ * whole on every edit, so reading them as UTF-8 turned a UTF-16LE file into
+ * U+FFFD soup and a Windows-1252 `é` into `ef bf bd` on the next save.
+ * Read with the sniffed encoding and write back in it (BOM included); an
+ * encoding that can't be round-tripped comes back `unsupported` and the
+ * caller refuses the write (409) before touching anything.
+ */
+type ReadEncoded =
+  | { ok: true; text: string; encoding: EditableTextEncoding }
+  | { ok: false; reason: string };
+
+async function readEncoded(path: string): Promise<ReadEncoded> {
+  const bytes = await fs.readFile(path);
+  const detected = detectTextEncoding(bytes);
+  if (!detected.editable) return { ok: false, reason: detected.reason };
+  return { ok: true, text: decodeText(bytes, detected.encoding), encoding: detected.encoding };
+}
+
+/**
+ * Why MEMORY.md can't be written back (its text-encoding `reason`), or `null`
+ * when it can — including when it doesn't exist yet (it'd be created as
+ * UTF-8). Every op that would edit the index checks this *before* touching the
+ * memory file, so an index it can't update fails the whole op with 409 instead
+ * of leaving a memory file the index doesn't list (invisible to Claude) or an
+ * index line pointing at stale / deleted content.
+ */
+async function memoryIndexUnwritableReason(projectCwd: string): Promise<string | null> {
+  try {
+    const read = await readEncoded(join(autoMemoryDir(projectCwd), "MEMORY.md"));
+    return read.ok ? null : read.reason;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
 
 /**
  * Mirrors Claude Code's encoding of project paths into the
@@ -53,7 +98,9 @@ export async function readMemoryFile(projectCwd: string, name: string): Promise<
   if (!/^[\w.\-]+\.md$/.test(name)) return null;
   const p = join(autoMemoryDir(projectCwd), name);
   try {
-    return await fs.readFile(p, "utf8");
+    const bytes = await fs.readFile(p);
+    const detected = detectTextEncoding(bytes);
+    return detected.editable ? decodeText(bytes, detected.encoding) : decodePreview(bytes, detected.guess);
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") return null;
@@ -118,6 +165,11 @@ export async function writeMemoryFile(
   if (!["user", "feedback", "project", "reference"].includes(input.type)) {
     return { ok: false, status: 400, error: "invalid type" };
   }
+  // CC 2.1.335 — refuse up front when MEMORY.md is in an encoding we can't
+  // write back: the new memory could never be indexed, so writing it would
+  // leave a file Claude never sees. Nothing is written.
+  const indexBlocked = await memoryIndexUnwritableReason(projectCwd);
+  if (indexBlocked) return { ok: false, status: 409, error: indexBlocked };
   const dir = autoMemoryDir(projectCwd);
   await fs.mkdir(dir, { recursive: true });
   // assertWithin is the path-injection barrier on the projectCwd → fs.*
@@ -147,9 +199,10 @@ export async function writeMemoryFile(
   const indexed = await appendMemoryIndex(projectCwd, input.filename, input.name, input.description);
   if (!indexed.ok) {
     // Roll back the memory file we just wrote so a rejected index entry
-    // never leaves an unindexed file behind — the write as a whole fails,
-    // matching upstream's "explicit error instead of silent truncation"
-    // (the index isn't silently left inconsistent with what's on disk).
+    // (over the size limit, or MEMORY.md's encoding changed under us since
+    // the pre-check above) never leaves an unindexed file behind — the write
+    // as a whole fails, matching upstream's "explicit error instead of silent
+    // truncation" (the index isn't silently left inconsistent with disk).
     // Inline path-injection barrier: CodeQL's js/path-injection sanitizer
     // doesn't propagate through the await + branch above, so re-derive and
     // re-assert right at the fs.unlink call site (mirrors writeAgent in
@@ -219,7 +272,7 @@ export type PatchMemoryInput = {
 
 export type PatchMemoryResult =
   | { ok: true; path: string; parsed: ParsedMemory }
-  | { ok: false; status: 400 | 404 | 500; error: string };
+  | { ok: false; status: 400 | 404 | 409 | 500; error: string };
 
 /**
  * Rewrite an existing memory file in place. `name` is identity and is
@@ -239,8 +292,13 @@ export async function patchMemoryFile(
   }
   const target = join(autoMemoryDir(projectCwd), input.filename);
   let raw: string;
+  let encoding: EditableTextEncoding;
   try {
-    raw = await fs.readFile(target, "utf8");
+    const read = await readEncoded(target);
+    // An encoding we can't write back: refuse rather than convert it.
+    if (!read.ok) return { ok: false, status: 409, error: read.reason };
+    raw = read.text;
+    encoding = read.encoding;
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") return { ok: false, status: 404, error: "not found" };
@@ -249,6 +307,13 @@ export async function patchMemoryFile(
   const parsed = parseMemoryFrontmatter(raw);
   if (!parsed) {
     return { ok: false, status: 400, error: "unparseable frontmatter" };
+  }
+  const descriptionChanged = input.description !== undefined && input.description !== parsed.description;
+  if (descriptionChanged) {
+    // The index line carries the description — refuse before rewriting the
+    // memory file if MEMORY.md can't be written back, so it never goes stale.
+    const indexBlocked = await memoryIndexUnwritableReason(projectCwd);
+    if (indexBlocked) return { ok: false, status: 409, error: indexBlocked };
   }
   const modified = new Date().toISOString();
   const next: ParsedMemory = {
@@ -267,12 +332,12 @@ export async function patchMemoryFile(
     `---\n\n` +
     next.body;
   try {
-    await fs.writeFile(target, content, { encoding: "utf8" });
+    await fs.writeFile(target, encodeText(content, encoding));
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     return { ok: false, status: 500, error: e.message };
   }
-  if (input.description !== undefined && input.description !== parsed.description) {
+  if (descriptionChanged) {
     await replaceMemoryIndexLine(projectCwd, input.filename, next.name, next.description);
   }
   return { ok: true, path: target, parsed: next };
@@ -280,11 +345,13 @@ export async function patchMemoryFile(
 
 export type DeleteMemoryResult =
   | { ok: true }
-  | { ok: false; status: 400 | 404 | 500; error: string };
+  | { ok: false; status: 400 | 404 | 409 | 500; error: string };
 
 /**
  * Removes the memory file and its matching `(<filename>)` line in MEMORY.md
- * (other index lines untouched). Returns 404 if the file is already absent.
+ * (other index lines untouched). Returns 404 if the file is already absent,
+ * and 409 (nothing deleted) when MEMORY.md is in an encoding that can't be
+ * written back — deleting anyway would leave a dangling index line.
  */
 export async function deleteMemoryFile(
   projectCwd: string,
@@ -294,6 +361,15 @@ export async function deleteMemoryFile(
     return { ok: false, status: 400, error: "invalid filename" };
   }
   const target = join(autoMemoryDir(projectCwd), filename);
+  try {
+    await fs.access(target);
+  } catch (err) {
+    const e = err as NodeJS.ErrnoException;
+    if (e.code === "ENOENT") return { ok: false, status: 404, error: "not found" };
+    return { ok: false, status: 500, error: e.message };
+  }
+  const indexBlocked = await memoryIndexUnwritableReason(projectCwd);
+  if (indexBlocked) return { ok: false, status: 409, error: indexBlocked };
   try {
     await fs.unlink(target);
   } catch (err) {
@@ -312,16 +388,10 @@ async function replaceMemoryIndexLine(
   description: string,
 ): Promise<void> {
   const indexPath = join(autoMemoryDir(projectCwd), "MEMORY.md");
-  let existing = "";
-  try {
-    existing = await fs.readFile(indexPath, "utf8");
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException;
-    if (e.code === "ENOENT") return;
-    throw err;
-  }
+  const read = await readMemoryIndexForEdit(indexPath);
+  if (!read) return;
   const marker = `(${filename})`;
-  const lines = existing.split("\n");
+  const lines = read.text.split("\n");
   let touched = false;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].includes(marker)) {
@@ -331,24 +401,42 @@ async function replaceMemoryIndexLine(
     }
   }
   if (!touched) return;
-  await fs.writeFile(indexPath, lines.join("\n"), "utf8");
+  await fs.writeFile(indexPath, encodeText(lines.join("\n"), read.encoding));
+}
+
+/**
+ * MEMORY.md for an in-place line edit: `null` when it's missing, or when its
+ * encoding can't be written back. Callers already refused the op up front
+ * (`memoryIndexUnwritableReason`) in the latter case, so that branch only
+ * covers the file changing in between — skip (with a warning) rather than
+ * convert it.
+ */
+async function readMemoryIndexForEdit(
+  indexPath: string,
+): Promise<{ text: string; encoding: EditableTextEncoding } | null> {
+  let read: ReadEncoded;
+  try {
+    read = await readEncoded(indexPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  if (!read.ok) {
+    console.warn(`[auto-memory] not updating ${indexPath}: ${read.reason}`);
+    return null;
+  }
+  return read;
 }
 
 async function removeMemoryIndexLine(projectCwd: string, filename: string): Promise<void> {
   const indexPath = join(autoMemoryDir(projectCwd), "MEMORY.md");
-  let existing: string;
-  try {
-    existing = await fs.readFile(indexPath, "utf8");
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException;
-    if (e.code === "ENOENT") return;
-    throw err;
-  }
+  const read = await readMemoryIndexForEdit(indexPath);
+  if (!read) return;
   const marker = `(${filename})`;
-  const lines = existing.split("\n");
+  const lines = read.text.split("\n");
   const filtered = lines.filter((l) => !l.includes(marker));
   if (filtered.length === lines.length) return;
-  await fs.writeFile(indexPath, filtered.join("\n"), "utf8");
+  await fs.writeFile(indexPath, encodeText(filtered.join("\n"), read.encoding));
 }
 
 /**
@@ -422,7 +510,8 @@ function stripHtmlComments(text: string): string {
 
 export type AppendMemoryIndexResult =
   | { ok: true }
-  | { ok: false; status: 413; error: string };
+  /** 413 — over the read limit; 409 — MEMORY.md is in an encoding that can't be written back. */
+  | { ok: false; status: 409 | 413; error: string };
 
 /**
  * Idempotent: if any line in MEMORY.md already references `(<filename>)`, do
@@ -430,9 +519,10 @@ export type AppendMemoryIndexResult =
  * MEMORY.md if missing.
  *
  * Refuses (rather than silently truncating) when the append would push
- * MEMORY.md over `MEMORY_INDEX_READ_LIMIT_BYTES` — the caller's memory file
- * itself has already been written to disk by this point, so this only
- * blocks the index entry, never the underlying memory content.
+ * MEMORY.md over `MEMORY_INDEX_READ_LIMIT_BYTES` (413), or when MEMORY.md is
+ * in an encoding that can't be written back (409, CC 2.1.335) — the caller
+ * (`writeMemoryFile`) rolls its memory file back on either, so a memory is
+ * never left on disk without an index entry.
  */
 export async function appendMemoryIndex(
   projectCwd: string,
@@ -443,8 +533,13 @@ export async function appendMemoryIndex(
   const dir = autoMemoryDir(projectCwd);
   const indexPath = join(dir, "MEMORY.md");
   let existing = "";
+  let encoding: EditableTextEncoding = "utf-8"; // a new MEMORY.md
   try {
-    existing = await fs.readFile(indexPath, "utf8");
+    const read = await readEncoded(indexPath);
+    // Refuse rather than convert the file; `writeMemoryFile` rolls back.
+    if (!read.ok) return { ok: false, status: 409, error: read.reason };
+    existing = read.text;
+    encoding = read.encoding;
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code !== "ENOENT") throw err;
@@ -463,6 +558,6 @@ export async function appendMemoryIndex(
       error: `MEMORY.md index would exceed its ${MEMORY_INDEX_READ_LIMIT_BYTES}-byte read limit — trim older entries before adding more`,
     };
   }
-  await fs.writeFile(indexPath, next, "utf8");
+  await fs.writeFile(indexPath, encodeText(next, encoding));
   return { ok: true };
 }

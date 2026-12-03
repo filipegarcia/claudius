@@ -23,6 +23,7 @@ import {
 import { SideNav } from "@/components/nav/SideNav";
 import { useActiveCwd } from "@/lib/client/useActiveCwd";
 import { enabledPluginState, VERSION_LIST_NOT_ENABLED_MESSAGE, versionListNote } from "@/lib/shared/enabled-plugin-value";
+import { pluginRowState } from "@/lib/shared/managed-plugins";
 import { usePlugins, type InstalledPlugin } from "@/lib/client/usePlugins";
 import type { AvailablePlugin } from "@/lib/server/plugins";
 import type { SettingsScope } from "@/lib/server/settings";
@@ -112,8 +113,14 @@ export default function PluginsPage() {
         map.set(pid, ex);
       }
     }
+    // CC 2.1.335 — a plugin the org requires gets a row even when nothing
+    // else mentions it. An org-disabled one only badges a row that already
+    // exists (a blocklist of uninstalled plugins isn't "installed").
+    for (const [pid, decision] of Object.entries(plugins.managedPlugins)) {
+      if (decision === true && !map.has(pid)) map.set(pid, { id: pid, enabledIn: [], versionListIn: [] });
+    }
     return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
-  }, [plugins.installed, plugins.scopes]);
+  }, [plugins.installed, plugins.scopes, plugins.managedPlugins]);
 
   const active = plugins.scopes.find((s) => s.scope === scope);
   // A refused toggle belongs to this workspace's settings file: drop it when
@@ -252,6 +259,9 @@ export default function PluginsPage() {
                       enabledInScope={enabledPluginState(active?.enabledPlugins?.[row.id]) === "on"}
                       enabledInAnyScope={row.enabledIn}
                       versionListIn={row.versionListIn}
+                      orgDecision={
+                        Object.hasOwn(plugins.managedPlugins, row.id) ? plugins.managedPlugins[row.id] : undefined
+                      }
                       onToggle={async (enabled) => {
                         const r = await plugins.toggle(scope, row.id, enabled);
                         setToggleError(r.ok ? null : (r.error ?? "Failed to update plugin."));
@@ -808,6 +818,7 @@ function PluginRow({
   enabledInScope,
   enabledInAnyScope,
   versionListIn,
+  orgDecision,
   onToggle,
   scope,
   optionValues,
@@ -818,6 +829,8 @@ function PluginRow({
   enabledInScope: boolean;
   enabledInAnyScope: SettingsScope[];
   versionListIn: SettingsScope[];
+  /** CC 2.1.335 — true/false when managed settings decide this plugin. */
+  orgDecision?: boolean;
   onToggle: (enabled: boolean) => Promise<void> | void;
   scope: SettingsScope;
   optionValues: Record<string, PluginOptionValue>;
@@ -827,9 +840,18 @@ function PluginRow({
   ) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const note = versionListNote(versionListIn, enabledInAnyScope, scope);
+  // The toggle points its aria-describedby at the org badge.
+  const orgBadgeId = useId();
+  // CC 2.1.335 — managed settings override every file scope: show the org's
+  // state and lock the toggle (it would change nothing the engine loads).
+  const rowState = pluginRowState({ enabledInScope, enabledIn: enabledInAnyScope, orgDecision });
+  const note = rowState.allowVersionNote ? versionListNote(versionListIn, enabledInAnyScope, scope) : null;
   return (
-    <li className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40">
+    <li
+      data-testid="plugin-row"
+      data-plugin-id={id}
+      className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40"
+    >
       <div className="flex items-center gap-3 px-3 py-2">
         <button onClick={() => setOpen((o) => !o)} className="flex flex-1 items-center gap-2 text-left">
           {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -847,9 +869,32 @@ function PluginRow({
           {installed?.source && installed.source !== installed.name && (
             <span className="font-mono text-[10px] text-[var(--muted)]">{installed.source}</span>
           )}
-          {enabledInAnyScope.length > 0 && (
+          {rowState.orgBadge && (
+            <span
+              id={orgBadgeId}
+              data-testid="plugin-org-badge"
+              data-decision={rowState.orgBadge.decision ? "required" : "disabled"}
+              title={rowState.orgBadge.title}
+              className={cn(
+                "ml-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px]",
+                // Amber, not red — red is for errors; this is a policy lock
+                // (matches the page's managed-lock text).
+                rowState.orgBadge.decision
+                  ? "border-sky-500/30 bg-sky-500/10 text-sky-200"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-200",
+              )}
+            >
+              {rowState.orgBadge.decision ? (
+                <ShieldCheck className="h-3 w-3" />
+              ) : (
+                <ShieldAlert className="h-3 w-3" />
+              )}
+              {rowState.orgBadge.label}
+            </span>
+          )}
+          {rowState.enabledBadges.length > 0 && (
             <span className="ml-2 inline-flex gap-1">
-              {enabledInAnyScope.map((s) => (
+              {rowState.enabledBadges.map((s) => (
                 <span
                   key={s}
                   className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-200"
@@ -861,20 +906,37 @@ function PluginRow({
           )}
           {/* Only for a plugin turned on but not loaded. A version-list entry
               (CC 2.1.323) is off, which its own note below explains. */}
-          {!installed && enabledInAnyScope.length > 0 && (
+          {!installed && rowState.effectiveOn && (
             <span className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
               configured but not installed
             </span>
           )}
         </button>
-        <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px]">
+        <label
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 text-[11px]",
+            rowState.toggleDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+          )}
+          title={rowState.orgBadge?.title}
+        >
           <input
             type="checkbox"
-            checked={enabledInScope}
+            data-testid="plugin-enabled-toggle"
+            checked={rowState.checked}
+            disabled={rowState.toggleDisabled}
+            aria-describedby={rowState.orgBadge ? orgBadgeId : undefined}
             onChange={(e) => void onToggle(e.target.checked)}
             className="h-3.5 w-3.5"
           />
-          <span>enabled here</span>
+          {/* "enabled here" means this scope's file; an org-decided row shows
+              the organization's effective state instead, so say so. */}
+          <span>
+            {rowState.orgBadge
+              ? rowState.checked
+                ? "on (organization)"
+                : "off (organization)"
+              : "enabled here"}
+          </span>
         </label>
       </div>
       {note && (

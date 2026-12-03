@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  ClaudeMdEncodingError,
   readScope,
   readAllScopes,
   resolveHierarchy,
@@ -53,6 +54,11 @@ export async function PUT(req: Request) {
     const { path } = await writeScope(body.scope, cwd, body.content);
     return NextResponse.json({ ok: true, path });
   } catch (err) {
+    // CC 2.1.335 parity — the file is in an encoding we'd have to convert to
+    // save (Windows-1252, UTF-16BE, …): refuse, leaving it untouched.
+    if (err instanceof ClaudeMdEncodingError) {
+      return NextResponse.json({ error: err.message, encoding: "unsupported" }, { status: 409 });
+    }
     // EACCES / EROFS / … — name the file and errno so the Memory page can
     // keep the draft and say why (CC 2.1.326 parity), instead of a bare 500.
     return NextResponse.json({ error: formatClaudeMdWriteError(err) }, { status: 500 });

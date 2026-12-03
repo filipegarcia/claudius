@@ -14,8 +14,9 @@
  *   added it to the default trust store at startup, so we leave the socket
  *   alone.
  * - otherwise, `env.NODE_EXTRA_CA_CERTS` in **user** settings → the bundled
- *   roots plus that file's PEM. Passing `ca` *replaces* the default store, so
- *   the bundled roots must be included too.
+ *   roots plus that file's certificates, one cleaned PEM per certificate
+ *   (see `splitPemCertificates`). Passing `ca` *replaces* the default store,
+ *   so the bundled roots must be included too.
  * - otherwise, or when the file can't be read → `undefined` (default trust).
  *
  * Only user scope is consulted, matching the changelog ("set only in
@@ -88,9 +89,52 @@ export async function resolveExtraCaCerts(deps: ExtraCaDeps = {}): Promise<strin
     );
     return undefined;
   }
-  if (!pem.includes("-----BEGIN CERTIFICATE-----")) {
+  const certs = splitPemCertificates(pem);
+  if (certs.length === 0) {
     console.warn(`[extra-ca-certs] ${path} has no PEM certificates — ignoring`);
     return undefined;
   }
-  return [...(deps.roots ?? rootCertificates), pem];
+  return [...(deps.roots ?? rootCertificates), ...certs];
+}
+
+/**
+ * Certificate PEM labels Node's TLS `ca` accepts (it reads PEM as X509_AUX):
+ * plain `CERTIFICATE`, OpenSSL's `TRUSTED CERTIFICATE` (e.g. Fedora/RHEL
+ * `ca-bundle.trust.crt`) and the legacy `X509 CERTIFICATE`.
+ */
+const CERT_LABELS = new Set(["CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CERTIFICATE"]);
+
+/** The label of a `-----BEGIN <label>-----` / `-----END <label>-----` line, or null. */
+function pemLabel(line: string, kind: "BEGIN" | "END"): string | null {
+  const head = `-----${kind} `;
+  if (!line.startsWith(head) || !line.endsWith("-----")) return null;
+  const label = line.slice(head.length, line.length - 5);
+  return CERT_LABELS.has(label) ? label : null;
+}
+
+export function splitPemCertificates(pem: string): string[] {
+  const out: string[] = [];
+  let body: string[] | null = null;
+  let label = "";
+  for (const rawLine of pem.split(/\r?\n|\r/)) {
+    const line = rawLine.trim();
+    const begin = pemLabel(line, "BEGIN");
+    if (body === null) {
+      if (begin) {
+        body = [];
+        label = begin;
+      }
+      continue;
+    }
+    if (pemLabel(line, "END") === label) {
+      if (body.length > 0) out.push(`-----BEGIN ${label}-----\n${body.join("\n")}\n-----END ${label}-----\n`);
+      body = null;
+    } else if (begin) {
+      body = []; // a BEGIN without an END — restart at the new block
+      label = begin;
+    } else if (line !== "") {
+      body.push(line);
+    }
+  }
+  return out;
 }

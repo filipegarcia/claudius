@@ -5,6 +5,7 @@ import {
   listAll,
   removeExtraMarketplace,
   removePolicyMarketplaceEntry,
+  resolveManagedPluginDecisions,
   setEnabled,
   setPluginOptionValue,
 } from "@/lib/server/plugins";
@@ -13,6 +14,7 @@ import type { PluginOptionValue } from "@/lib/shared/plugin-config";
 import { sessionManager } from "@/lib/server/session-manager";
 import { SettingsParseError, type SettingsScope } from "@/lib/server/settings";
 import { pluginSettingsWriteBlockedMessage } from "@/lib/shared/settings-load-error";
+import { orgDecisionToggleError } from "@/lib/shared/managed-plugins";
 import { resolveTrustedCwd } from "@/lib/server/trusted-cwd";
 
 export const runtime = "nodejs";
@@ -24,7 +26,7 @@ export async function GET(req: Request) {
   const cwd = await resolveTrustedCwd(url.searchParams.get("cwd"));
   if (!cwd) return NextResponse.json({ error: "unknown cwd" }, { status: 400 });
   const sessionId = url.searchParams.get("sessionId");
-  const scopes = await listAll(cwd);
+  const [scopes, managedPlugins] = await Promise.all([listAll(cwd), resolveManagedPluginDecisions(cwd)]);
 
   // Active plugin info comes from the live SDK session if one was passed.
   let installed: unknown[] = [];
@@ -56,7 +58,9 @@ export async function GET(req: Request) {
     }
   }
 
-  return NextResponse.json({ cwd, scopes, installed, installedError, pluginErrors });
+  // CC 2.1.335 — `managedPlugins`: plugin id → true (required by the org) /
+  // false (disabled by the org), from managed settings' `enabledPlugins`.
+  return NextResponse.json({ cwd, scopes, managedPlugins, installed, installedError, pluginErrors });
 }
 
 type PostBody =
@@ -118,6 +122,12 @@ async function applyPost(body: PostBody, cwd: string): Promise<NextResponse> {
   if (body.kind === "toggle") {
     if (!body.pluginId)
       return NextResponse.json({ error: "pluginId required" }, { status: 400 });
+    // CC 2.1.335 — managed settings override every file scope for this key,
+    // so writing it would change nothing the engine loads.
+    const managed = await resolveManagedPluginDecisions(cwd);
+    const decision = Object.hasOwn(managed, body.pluginId) ? managed[body.pluginId] : undefined;
+    if (decision !== undefined)
+      return NextResponse.json({ error: orgDecisionToggleError(body.pluginId, decision) }, { status: 409 });
     await setEnabled(body.scope, cwd, body.pluginId, !!body.enabled);
     return NextResponse.json({ ok: true });
   }

@@ -13,6 +13,7 @@ export const HOOK_EVENT_NAMES = [
   "SessionEnd",
   "Stop",
   "StopFailure",
+  "Interrupt",
   "SubagentStart",
   "SubagentStop",
   "PreCompact",
@@ -74,6 +75,11 @@ export const HOOK_EVENTS: HookEventSpec[] = [
   { name: "Setup", category: "session", description: "First-run setup before a session begins." },
   { name: "Stop", category: "session", description: "When the assistant finishes a turn (idle).", canBlock: true },
   { name: "StopFailure", category: "session", description: "When the assistant fails mid-turn (timeout/error)." },
+  // SDK 0.3.335 — `HOOK_EVENTS` gained it (CC 2.1.335: "Added the `Interrupt`
+  // hook event"). Input carries `source` (user | session | system), `reason`
+  // (stop | permission_denied | rewind | other) and optional `via`
+  // (terminal | client). Output is ignored, so it can't block.
+  { name: "Interrupt", category: "session", description: "When an interrupt ends the main conversation's turn (Esc, Ctrl+C, a denied permission, a rewind). Input says who stopped it (source: user | session | system), why (reason) and how it arrived (via). Doesn't fire where the work goes on by itself or Claude Code is exiting. Output is ignored." },
 
   // User input
   { name: "UserPromptSubmit", category: "user", description: "When the user submits a prompt. Can rewrite or block.", canBlock: true },

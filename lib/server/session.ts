@@ -151,7 +151,7 @@ import { selectTips, type SpinnerTipOverrideEntry } from "@/lib/shared/tips";
 import { extractWeeklyUsedSkills } from "@/lib/shared/skill-usage";
 import { extractUsageBehaviors, type UsageBehaviors } from "@/lib/shared/usage-behaviors";
 import { buildEffortFlagSettings, parseAppliedEffort, type EffortTier } from "@/lib/shared/effort-flags";
-import { normalizeExtraUsage, type ExtraUsage } from "@/lib/shared/plan-usage";
+import { normalizeExtraUsage, preciseField, type ExtraUsage } from "@/lib/shared/plan-usage";
 import {
   isForkedCopy,
   readCronMaxAgeMs,
@@ -10152,19 +10152,19 @@ export class Session {
                 rateLimits: rl
                   ? {
                       fiveHour: rl.five_hour
-                        ? { utilization: rl.five_hour.utilization, resetsAt: rl.five_hour.resets_at }
+                        ? { utilization: rl.five_hour.utilization, ...preciseField(rl.five_hour), resetsAt: rl.five_hour.resets_at }
                         : rl.five_hour,
                       sevenDay: rl.seven_day
-                        ? { utilization: rl.seven_day.utilization, resetsAt: rl.seven_day.resets_at }
+                        ? { utilization: rl.seven_day.utilization, ...preciseField(rl.seven_day), resetsAt: rl.seven_day.resets_at }
                         : rl.seven_day,
                       sevenDayOauthApps: rl.seven_day_oauth_apps
-                        ? { utilization: rl.seven_day_oauth_apps.utilization, resetsAt: rl.seven_day_oauth_apps.resets_at }
+                        ? { utilization: rl.seven_day_oauth_apps.utilization, ...preciseField(rl.seven_day_oauth_apps), resetsAt: rl.seven_day_oauth_apps.resets_at }
                         : rl.seven_day_oauth_apps,
                       sevenDayOpus: rl.seven_day_opus
-                        ? { utilization: rl.seven_day_opus.utilization, resetsAt: rl.seven_day_opus.resets_at }
+                        ? { utilization: rl.seven_day_opus.utilization, ...preciseField(rl.seven_day_opus), resetsAt: rl.seven_day_opus.resets_at }
                         : rl.seven_day_opus,
                       sevenDaySonnet: rl.seven_day_sonnet
-                        ? { utilization: rl.seven_day_sonnet.utilization, resetsAt: rl.seven_day_sonnet.resets_at }
+                        ? { utilization: rl.seven_day_sonnet.utilization, ...preciseField(rl.seven_day_sonnet), resetsAt: rl.seven_day_sonnet.resets_at }
                         : rl.seven_day_sonnet,
                     }
                   : null,
@@ -10175,6 +10175,7 @@ export class Session {
                       modelScoped: rl.model_scoped.map((ms) => ({
                         displayName: ms.display_name,
                         utilization: ms.utilization,
+                        ...preciseField(ms),
                         resetsAt: ms.resets_at,
                       })),
                     }

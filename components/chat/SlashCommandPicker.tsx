@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Wrench, Cpu, Zap, ExternalLink } from "lucide-react";
+import { Check, Wrench, Cpu, Zap, ExternalLink } from "lucide-react";
 import {
   CATEGORY_LABELS,
   descriptionWordPrefixScore,
@@ -11,6 +11,7 @@ import {
   type SdkSlashCommandInfo,
   type SlashSuggestion,
 } from "@/lib/shared/slash-commands";
+import type { SlashArgOption } from "@/lib/shared/slash-args";
 import { cn } from "@/lib/utils/cn";
 import { isImeComposing } from "@/lib/client/key-match";
 import { isHeldRepeat } from "@/lib/client/composer-keys";
@@ -314,6 +315,180 @@ export function SlashCommandPicker({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+type ArgPickerProps = {
+  /** Canonical command whose argument is being completed (for the header). */
+  command: string;
+  /** The argument typed so far — a change drops any arrowed selection. */
+  partial: string;
+  /** Already filtered by `slashArgOptions`. */
+  options: SlashArgOption[];
+  /**
+   * Insert `value` as the argument. `submit` is true for an arrowed Enter —
+   * the command runs with that row; Tab and click only insert.
+   */
+  onPick: (value: string, opts: { submit: boolean }) => void;
+  onClose: () => void;
+};
+
+/**
+ * CC 2.1.335 parity — the argument menu for `/model`, `/effort`, `/advisor`
+ * and `/color`, in the same popover as the command picker. Unlike the command
+ * picker, nothing is selected until the user arrows: "Enter runs what you
+ * typed unless you arrow to a row". So:
+ *   - ↑/↓ move the selection (from none to the last/first row);
+ *   - Tab inserts the selected row, or the first match when none is selected;
+ *   - Enter with no selection is left to the composer, which runs the typed
+ *     text as-is; with an arrowed selection it runs the command with that row;
+ *   - Escape closes the menu.
+ */
+export function SlashArgPicker({ command, partial, options, onPick, onClose }: ArgPickerProps) {
+  const visible = options.slice(0, 16);
+  // -1 = nothing arrowed to yet.
+  const [hi, setHi] = useState(-1);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Typing more of the argument (or a different result set) drops the arrowed
+  // row back to "none" — Enter must again run what's typed. Same "store
+  // previous props" pattern as the command picker.
+  const shape = { filter: `${command} ${partial}`, count: visible.length };
+  const [lastShape, setLastShape] = useState(shape);
+  if (shouldResetHighlight(lastShape, shape)) {
+    setLastShape(shape);
+    setHi(-1);
+  }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (isImeComposing(e)) return; // the IME owns a composing key
+      if (visible.length === 0) return;
+      // Cmd/Ctrl+↑/↓ is prompt-history recall — leave it to the composer.
+      if ((e.metaKey || e.ctrlKey) && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
+      // Modifier chords (Ctrl+Enter send-all-queued, …) stay the composer's.
+      const modified = e.ctrlKey || e.metaKey || e.altKey;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        setHi((h) => (h + 1) % visible.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        setHi((h) => (h <= 0 ? visible.length - 1 : h - 1));
+      } else if (e.key === "Tab" && !e.shiftKey && !modified) {
+        e.preventDefault();
+        e.stopPropagation();
+        // A held Tab's auto-repeat never inserts (CC 2.1.330).
+        if (isHeldRepeat(e)) return;
+        onPick(visible[hi >= 0 ? hi : 0].value, { submit: false });
+      } else if (e.key === "Enter" && !e.shiftKey && !modified && hi >= 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isHeldRepeat(e)) return;
+        onPick(visible[hi].value, { submit: true });
+      } else if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+      // Enter with nothing arrowed falls through to the composer: it runs
+      // exactly what was typed.
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [hi, visible, onPick, onClose]);
+
+  useEffect(() => {
+    if (hi >= 0) itemRefs.current[hi]?.scrollIntoView({ block: "nearest" });
+  }, [hi]);
+
+  if (visible.length === 0) return null;
+
+  return (
+    <div
+      data-testid="slash-arg-picker"
+      className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-96 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--panel)] p-1 shadow-2xl scroll-thin"
+    >
+      <div className="truncate px-2 pb-1 pt-1.5 text-[10px] uppercase tracking-wide text-[var(--muted)]">
+        <span className="font-mono normal-case">/{command}</span> · Tab to insert · Enter runs as typed
+      </div>
+      <div role="listbox" aria-label={`/${command} arguments`}>
+        {visible.map((o, i) => {
+          const selected = i === hi;
+          // Nothing arrowed yet: row 0 is what Tab inserts. A muted ghost
+          // pointer + "Tab" hint says so without the selected tint/pointer —
+          // Enter would still run the typed text, not this row.
+          const tabTarget = hi === -1 && i === 0;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.current === true}
+              data-testid="slash-arg-option"
+              data-value={o.value}
+              data-selected={selected ? "true" : undefined}
+              data-current={o.current ? "true" : undefined}
+              ref={(el) => {
+                itemRefs.current[i] = el;
+              }}
+              // No onMouseEnter → setHi, unlike the command picker: hovering
+              // must not select, or a plain Enter would run the hovered row
+              // instead of what was typed.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onPick(o.value, { submit: false });
+              }}
+              className={cn(
+                "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[var(--panel-2)]/60",
+                selected ? "bg-[var(--panel-2)]" : "",
+              )}
+            >
+              {/* The ghost pointer is CSS content, not text, so the row's text
+                  stays just its label (and screen readers don't read it). */}
+              <span
+                aria-hidden
+                data-testid={selected ? "picker-selected-pointer" : tabTarget ? "slash-arg-tab-pointer" : undefined}
+                className={cn(
+                  "mt-0.5 w-2.5 shrink-0 text-center text-[11px] leading-4",
+                  selected ? "text-[var(--accent)]" : "text-[var(--muted)]/50",
+                  tabTarget && "before:content-['❯']",
+                )}
+              >
+                {selected ? "❯" : ""}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="truncate font-mono text-sm">{o.label}</span>
+                  {o.label !== o.value && (
+                    <span className="truncate font-mono text-[10px] text-[var(--muted)]">{o.value}</span>
+                  )}
+                </div>
+                {o.description && o.description !== o.value && (
+                  <div className="line-clamp-1 text-[11px] text-[var(--muted)]">{o.description}</div>
+                )}
+              </div>
+              {o.current && (
+                <Check
+                  aria-label="Current"
+                  data-testid="slash-arg-current"
+                  className="mt-1 h-3 w-3 shrink-0 text-[var(--accent)]"
+                />
+              )}
+              {tabTarget && (
+                <kbd
+                  aria-hidden
+                  data-testid="slash-arg-tab-hint"
+                  className="mt-0.5 shrink-0 rounded border border-[var(--border)] px-1 font-mono text-[9px] leading-4 text-[var(--muted)]/70"
+                >
+                  Tab
+                </kbd>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

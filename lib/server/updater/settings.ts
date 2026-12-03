@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -144,12 +145,11 @@ const DEFAULT_SETTINGS: UpdaterSettings = {
   intervalHours: 24,
 };
 
-const SETTINGS_PATH = join(
-  homedir(),
-  ".claude",
-  ".claudius",
-  "updater.json",
-);
+// Resolved lazily (not baked at module load) so tests that redirect $HOME via
+// `makeTempHome()` take effect — see tests/unit/helpers/tmp-home.ts.
+function settingsPath(): string {
+  return join(homedir(), ".claude", ".claudius", "updater.json");
+}
 
 function defaultFile(): UpdaterFile {
   return { ...DEFAULT_SETTINGS, state: { status: { kind: "idle" } } };
@@ -195,22 +195,56 @@ function normalize(parsed: Partial<UpdaterFile> | null | undefined): UpdaterFile
   return { mode, remote, branch, intervalHours, state };
 }
 
+/**
+ * CC 2.1.335 parity — "Fixed `~/.claude.json` being replaced with default
+ * settings at startup when the drive returned an I/O error or timed out".
+ *
+ * This file had the same bug: any read failure (EIO, a timed-out network
+ * home, EACCES, a torn write) fell back to `defaultFile()`, and the next
+ * `patchUpdaterState` / `patchUpdaterSettings` (the boot check stamping
+ * `lastCheckAt`, a Settings import) wrote those defaults back — turning a
+ * user's `mode: "disabled"` into the default `cc-merge`, after which the
+ * scheduler auto-applied updates they had switched off.
+ *
+ * Only a missing file means "use the defaults". Any other read error throws,
+ * so no caller can write defaults over a file it couldn't read. Callers
+ * already contain the throw: the scheduler's `tick` / `clearStaleRecovery`
+ * catch and retry later, and the `/api/updater/*` routes surface it as a 500.
+ *
+ * A file that was read but doesn't parse keeps the old behaviour (defaults,
+ * so the Updater UI can still save over it): its content is unrecoverable
+ * anyway, and writes are now atomic so a torn write can't produce one.
+ */
+
 export async function readUpdaterFile(): Promise<UpdaterFile> {
+  const path = settingsPath();
+  let raw: string;
   try {
-    const raw = await fs.readFile(SETTINGS_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Partial<UpdaterFile>;
-    return normalize(parsed);
+    raw = await fs.readFile(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return defaultFile();
-    // Bad JSON: don't blow up, just fall back to defaults so the app boots.
-    console.warn("[updater] settings file unreadable, using defaults:", err);
+    throw err;
+  }
+  try {
+    return normalize(JSON.parse(raw) as Partial<UpdaterFile>);
+  } catch (err) {
+    console.warn("[updater] settings file doesn't parse, using defaults:", err);
     return defaultFile();
   }
 }
 
+/** Atomic (temp file in the same dir + rename), so a crash mid-write can't leave a torn file. */
 async function writeUpdaterFile(file: UpdaterFile): Promise<void> {
-  await fs.mkdir(dirname(SETTINGS_PATH), { recursive: true });
-  await fs.writeFile(SETTINGS_PATH, JSON.stringify(file, null, 2) + "\n", "utf8");
+  const path = settingsPath();
+  await fs.mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(tmp, JSON.stringify(file, null, 2) + "\n", "utf8");
+    await fs.rename(tmp, path);
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => {});
+    throw err;
+  }
 }
 
 export async function getUpdaterSettings(): Promise<UpdaterSettings> {
@@ -261,4 +295,6 @@ export async function clearUpdaterConflicts(): Promise<void> {
   await patchUpdaterState({ conflicts: undefined });
 }
 
-export const updaterSettingsPath = SETTINGS_PATH;
+export function updaterSettingsPath(): string {
+  return settingsPath();
+}

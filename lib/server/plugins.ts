@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
+import { resolveSettings } from "@anthropic-ai/claude-agent-sdk";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { managedPluginDecisions, type ManagedPluginDecisions } from "@/lib/shared/managed-plugins";
 import { mergePluginMeta, pluginSubdirFromSource, type PluginManifest } from "@/lib/shared/plugin-metadata";
 import {
   parseUserConfig,
@@ -155,6 +157,30 @@ export async function listAll(cwd: string): Promise<PluginsByScope[]> {
     });
   }
   return out;
+}
+
+/**
+ * CC 2.1.335 parity — the org's on/off decision per plugin, from the managed
+ * (policy) tier's `enabledPlugins` (via `resolveSettings`, alpha — same
+ * approach as `managed-model-policy.ts`). Best-effort: a resolution error
+ * yields no decisions.
+ */
+export async function resolveManagedPluginDecisions(cwd: string): Promise<ManagedPluginDecisions> {
+  try {
+    const resolved = await resolveSettings({ cwd });
+    // SDK 0.3.323 `machinePolicy.didNotLoad` — same signal managed-model-policy
+    // logs: a machine-policy source that may exist didn't load, so an org
+    // plugin decision could be missing from what /plugins shows.
+    const didNotLoad = resolved.machinePolicy?.didNotLoad ?? false;
+    if (didNotLoad) {
+      console.warn(
+        `[plugins] machine policy source(s) did not load (${didNotLoad.join(", ")}); managed enabledPlugins decisions may be incomplete`,
+      );
+    }
+    return managedPluginDecisions(resolved.sources);
+  } catch {
+    return {};
+  }
 }
 
 export type InstalledPluginInfo = {

@@ -69,7 +69,12 @@ export const USER_SCOPE_WINS_SETTING_KEYS: ReadonlySet<string> = new Set([
  * Keys the engine honors only from managed (policy) settings, so no
  * user/project/local file "takes precedence" — none of them applies.
  */
-const MANAGED_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set(["forceLoginGatewayUrl"]);
+const MANAGED_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set([
+  "forceLoginGatewayUrl",
+  // CC 2.1.335 — sdk.d.ts: "Only honored from managed settings; ignored in
+  // user, project, local and --settings sources."
+  "disableWindowsBashCommandSplit",
+]);
 
 export type SettingOverride = { scope: SettingScope; path: string };
 
