@@ -220,7 +220,9 @@ export function ToolCall({
   // context yet or the path lives outside the workspace root.
   const fileLink = useFileLink();
   const fileRel = fileTarget && fileLink ? toWorkspaceRelative(fileTarget.path, fileLink.cwd) : null;
-  const filesUrl = fileRel && fileLink ? filesHref(fileLink.workspaceId, fileRel) : null;
+  // CC 2.1.335 parity — carry the tool's line (`offset` / `line`) so the
+  // Files view opens scrolled to it with the line highlighted.
+  const filesUrl = fileRel && fileLink ? filesHref(fileLink.workspaceId, fileRel, fileTarget?.line) : null;
   // Determine if an inline preview should be shown. Only shown when:
   //   1. The user has previews enabled.
   //   2. The tool completed without error.

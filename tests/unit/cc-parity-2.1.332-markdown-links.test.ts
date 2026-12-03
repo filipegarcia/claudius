@@ -71,7 +71,8 @@ describe("Markdown links", () => {
     const html = render("See [Makefile](Makefile), [lib](src/lib/) and [LICENSE](./LICENSE:3).");
     expect(html).toContain('href="/wks_1/files?path=Makefile"');
     expect(html).toContain('href="/wks_1/files?path=src%2Flib"');
-    expect(html).toContain('href="/wks_1/files?path=LICENSE"');
+    // CC 2.1.335 — the named line is carried to the Files view.
+    expect(html).toContain('href="/wks_1/files?path=LICENSE&amp;line=3"');
     expect(html).not.toContain('target="_blank"');
   });
 

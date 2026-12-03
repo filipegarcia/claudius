@@ -23,6 +23,7 @@ import { HighlightedEditor } from "@/components/files/HighlightedEditor";
 import { BinaryFilePlaceholder, saveButtonTitle } from "@/components/files/BinaryFilePlaceholder";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { isLetterKey } from "@/lib/client/key-match";
+import { parseLineParam } from "@/lib/client/file-paths";
 
 type FileContent = {
   /** Server-resolved root id (`primary` or `extra:<n>`). */
@@ -90,6 +91,9 @@ export default function FilesPage() {
   // tree key (trailing slash, like `Entry.relPath`) so the tree expands and
   // selects it instead of trying to open it as a file.
   const [linkedDir, setLinkedDir] = useState<string | null>(null);
+  // CC 2.1.335 parity — the line a chat link named (`?line=42`), tied to the
+  // file it was opened with so picking another file drops the highlight.
+  const [linkedLine, setLinkedLine] = useState<{ root: string; relPath: string; line: number } | null>(null);
 
   const wsId = active?.id ?? null;
 
@@ -129,7 +133,7 @@ export default function FilesPage() {
   const extraRoots = useMemo(() => (roots ?? []).filter((r) => r.id !== "primary"), [roots]);
 
   const onPick = useCallback(
-    async (e: Entry, rootId: string) => {
+    async (e: Entry, rootId: string, line?: number) => {
       if (!wsId || e.kind !== "file") return;
       setError(null);
       try {
@@ -165,13 +169,16 @@ export default function FilesPage() {
         setOpen(ref);
         setDraft(ref.content);
         setDirty(false);
+        setLinkedLine(line ? { root: ref.root, relPath: ref.relPath, line } : null);
         // Reflect the open file in the URL so it can be bookmarked / linked to
         // from chat. `replace` (not push) keeps the back button sane — each
         // file pick shouldn't add a history entry. Omit `root` for the primary
         // root so single-root URLs stay clean and backward-compatible with
         // pre-multi-root deep links.
         const rootQ = ref.root === "primary" ? "" : `&root=${encodeURIComponent(ref.root)}`;
-        router.replace(`${pathname}?path=${encodeURIComponent(ref.relPath)}${rootQ}`, {
+        // CC 2.1.335 — keep `&line=` for a deep link that named one.
+        const lineQ = line ? `&line=${line}` : "";
+        router.replace(`${pathname}?path=${encodeURIComponent(ref.relPath)}${rootQ}${lineQ}`, {
           scroll: false,
         });
       } catch (err) {
@@ -191,11 +198,13 @@ export default function FilesPage() {
     didDeepLink.current = true;
     const p = searchParams.get("path");
     const r = searchParams.get("root") ?? "primary";
+    // CC 2.1.335 parity — `?line=N` from a chat link: open at that line.
+    const line = parseLineParam(searchParams.get("line"));
     if (p) {
       // The setState inside onPick is the deep-link data load itself, not an
       // effect chain — it runs once (ref-guarded) on first mount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      void onPick({ name: p.split("/").pop() ?? p, relPath: p, kind: "file" }, r);
+      void onPick({ name: p.split("/").pop() ?? p, relPath: p, kind: "file" }, r, line);
       // Auto-expand the group the deep-linked file lives in so it's visible
       // in the sidebar without an extra click.
       if (r !== "primary") {
@@ -213,6 +222,12 @@ export default function FilesPage() {
   // A file whose encoding can't be written back losslessly opens read-only
   // (CC 2.1.299 parity). Missing `editable` = older server → editable.
   const readOnly = open?.editable === false;
+
+  // CC 2.1.335 — highlight the linked line only while its file is the open one.
+  const highlightLine =
+    open && linkedLine && linkedLine.root === open.root && linkedLine.relPath === open.relPath
+      ? linkedLine.line
+      : undefined;
 
   async function onSave() {
     // Guard here too, not just on the button — ⌘S calls this directly.
@@ -576,6 +591,7 @@ export default function FilesPage() {
                     <div className="flex-1 overflow-hidden">
                       <HighlightedEditor
                         path={open.relPath}
+                        highlightLine={highlightLine}
                         readOnly={readOnly}
                         value={draft}
                         onChange={(next) => {
