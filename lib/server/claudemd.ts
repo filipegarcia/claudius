@@ -1,8 +1,17 @@
 import { constants as fsConstants, promises as fs } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { assertWithin } from "./safe-path";
 import { userClaudeDir } from "./claude-config-dir";
+import {
+  decodePreview,
+  decodeText,
+  detectTextEncoding,
+  encodeText,
+  type DetectedTextEncoding,
+  type EditableTextEncoding,
+  type TextEncodingKind,
+} from "@/lib/shared/text-encoding";
 
 export type ClaudeMdScope = "user" | "project" | "project-claude" | "local";
 
@@ -36,7 +45,75 @@ export type ScopeFile = {
    * CLAUDE_CONFIG_DIR points elsewhere".
    */
   displayPath?: string;
+  /**
+   * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
+   * that isn't saved as UTF-8". The file's sniffed encoding (`utf-8` for a
+   * file that doesn't exist yet). UTF-8, UTF-8 with BOM and UTF-16LE are
+   * decoded properly and saved back in the same encoding; anything else is
+   * `unsupported`, shown as a lossy preview, and refused on save.
+   */
+  encoding: TextEncodingKind;
+  /** Human label for `encoding`, e.g. "UTF-16LE". */
+  encodingLabel: string;
+  /** False when the encoding can't be round-tripped — the editor must open read-only. */
+  editable: boolean;
+  /** Why `editable` is false, ready to show above the editor. */
+  readOnlyReason?: string;
 };
+
+/**
+ * Thrown by `writeScope` when the target file exists in an encoding Claudius
+ * can't write back without converting it (Windows-1252, Shift-JIS, UTF-16BE,
+ * …). The route maps it to a 409; the file is left untouched.
+ */
+export class ClaudeMdEncodingError extends Error {
+  readonly path: string;
+  constructor(path: string, reason: string) {
+    super(reason);
+    this.name = "ClaudeMdEncodingError";
+    this.path = path;
+  }
+}
+
+/** The read-only notice for a memory file whose encoding can't be round-tripped. */
+export function encodingReadOnlyReason(
+  fileName: string,
+  detected: Extract<DetectedTextEncoding, { editable: false }>,
+): string {
+  const what =
+    detected.guess === "legacy"
+      ? `isn't saved as UTF-8 (likely Windows-1252, Shift-JIS or GBK)`
+      : detected.guess === "binary"
+        ? "contains NUL bytes (binary, or UTF-16 without a byte-order mark)"
+        : `is saved as ${detected.label}`;
+  return `This ${fileName} ${what}. Claudius opens it read-only so saving can't corrupt it.`;
+}
+
+/** Decode a memory file's bytes, keeping the encoding so a save can write it back the same way. */
+function decodeScopeBytes(
+  path: string,
+  bytes: Uint8Array,
+): Pick<ScopeFile, "content" | "encoding" | "encodingLabel" | "editable" | "readOnlyReason"> {
+  const detected = detectTextEncoding(bytes);
+  if (detected.editable) {
+    return {
+      content: decodeText(bytes, detected.encoding),
+      encoding: detected.encoding,
+      encodingLabel: detected.label,
+      editable: true,
+    };
+  }
+  return {
+    content: decodePreview(bytes, detected.guess),
+    encoding: detected.encoding,
+    encodingLabel: detected.label,
+    editable: false,
+    readOnlyReason: encodingReadOnlyReason(basename(path), detected),
+  };
+}
+
+/** Fields for a scope whose file doesn't exist yet — a save creates it as UTF-8. */
+const NEW_FILE_ENCODING = { encoding: "utf-8", encodingLabel: "UTF-8", editable: true } as const;
 
 export type ResolvedSegment = {
   scope: ClaudeMdScope | "import";
@@ -98,33 +175,33 @@ export async function readScope(scope: ClaudeMdScope, projectCwd: string): Promi
 async function readScopeFile(scope: ClaudeMdScope, projectCwd: string): Promise<ScopeFile> {
   const path = pathFor(scope, projectCwd);
   try {
-    const content = await fs.readFile(path, "utf8");
-    return { scope, path, exists: true, content, writable: await isWritable(path, true) };
+    const bytes = await fs.readFile(path);
+    return { scope, path, exists: true, ...decodeScopeBytes(path, bytes), writable: await isWritable(path, true) };
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code !== "ENOENT") throw err;
   }
   if (scope !== "project") {
-    return { scope, path, exists: false, content: "", writable: await isWritable(path, false) };
+    return { scope, path, exists: false, content: "", ...NEW_FILE_ENCODING, writable: await isWritable(path, false) };
   }
   // No CLAUDE.md — Claude Code 2.1.277's AGENTS.md fallback. Only the
   // "project" scope is ambiguous this way (user/project-claude/local all
   // have one canonical file); see the ScopeFile.usingAgentsFallback doc.
   const agentsPath = agentsPathFor(projectCwd);
   try {
-    const content = await fs.readFile(agentsPath, "utf8");
+    const bytes = await fs.readFile(agentsPath);
     return {
       scope,
       path: agentsPath,
       exists: true,
-      content,
+      ...decodeScopeBytes(agentsPath, bytes),
       writable: await isWritable(agentsPath, true),
       usingAgentsFallback: true,
     };
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") {
-      return { scope, path, exists: false, content: "", writable: await isWritable(path, false) };
+      return { scope, path, exists: false, content: "", ...NEW_FILE_ENCODING, writable: await isWritable(path, false) };
     }
     throw err;
   }
@@ -162,8 +239,26 @@ export async function writeScope(
 ): Promise<{ path: string }> {
   const path =
     scope === "project" ? await resolveProjectWritePath(projectCwd) : pathFor(scope, projectCwd);
+  // CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
+  // that isn't saved as UTF-8". Write back in the file's existing encoding
+  // (BOM included); refuse one we'd have to convert. A missing file is new
+  // and written as UTF-8.
+  let encoding: EditableTextEncoding = "utf-8";
+  let existing: Buffer | null = null;
+  try {
+    existing = await fs.readFile(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  if (existing) {
+    const detected = detectTextEncoding(existing);
+    if (!detected.editable) {
+      throw new ClaudeMdEncodingError(path, encodingReadOnlyReason(basename(path), detected));
+    }
+    encoding = detected.encoding;
+  }
   await fs.mkdir(dirname(path), { recursive: true });
-  await fs.writeFile(path, content, "utf8");
+  await fs.writeFile(path, encodeText(content, encoding));
   return { path };
 }
 

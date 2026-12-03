@@ -15,6 +15,15 @@ export type ScopeFile = {
   usingAgentsFallback?: boolean;
   /** Mirrors `lib/server/claudemd.ts` — `~`-abbreviated path, "user" scope only. */
   displayPath?: string;
+  /**
+   * Mirrors `lib/server/claudemd.ts` (CC 2.1.335) — the file's encoding.
+   * UTF-8 / UTF-8+BOM / UTF-16LE round-trip; "unsupported" can't be saved.
+   */
+  encoding?: "utf-8" | "utf-8-bom" | "utf-16le" | "unsupported";
+  encodingLabel?: string;
+  /** False when the encoding can't be round-tripped — open read-only, show `readOnlyReason`. */
+  editable?: boolean;
+  readOnlyReason?: string;
 };
 
 export type ResolvedSegment = {

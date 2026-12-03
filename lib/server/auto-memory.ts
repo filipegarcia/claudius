@@ -2,6 +2,33 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { assertWithin } from "./safe-path";
+import {
+  decodePreview,
+  decodeText,
+  detectTextEncoding,
+  encodeText,
+  type EditableTextEncoding,
+} from "@/lib/shared/text-encoding";
+
+/**
+ * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
+ * that isn't saved as UTF-8". MEMORY.md and the memory files are rewritten
+ * whole on every edit, so reading them as UTF-8 turned a UTF-16LE file into
+ * U+FFFD soup and a Windows-1252 `é` into `ef bf bd` on the next save.
+ * Read with the sniffed encoding and write back in it (BOM included); an
+ * encoding that can't be round-tripped comes back `unsupported` and the
+ * caller skips or refuses the write.
+ */
+type ReadEncoded =
+  | { ok: true; text: string; encoding: EditableTextEncoding }
+  | { ok: false; reason: string };
+
+async function readEncoded(path: string): Promise<ReadEncoded> {
+  const bytes = await fs.readFile(path);
+  const detected = detectTextEncoding(bytes);
+  if (!detected.editable) return { ok: false, reason: detected.reason };
+  return { ok: true, text: decodeText(bytes, detected.encoding), encoding: detected.encoding };
+}
 
 /**
  * Mirrors Claude Code's encoding of project paths into the
@@ -53,7 +80,9 @@ export async function readMemoryFile(projectCwd: string, name: string): Promise<
   if (!/^[\w.\-]+\.md$/.test(name)) return null;
   const p = join(autoMemoryDir(projectCwd), name);
   try {
-    return await fs.readFile(p, "utf8");
+    const bytes = await fs.readFile(p);
+    const detected = detectTextEncoding(bytes);
+    return detected.editable ? decodeText(bytes, detected.encoding) : decodePreview(bytes, detected.guess);
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") return null;
@@ -219,7 +248,7 @@ export type PatchMemoryInput = {
 
 export type PatchMemoryResult =
   | { ok: true; path: string; parsed: ParsedMemory }
-  | { ok: false; status: 400 | 404 | 500; error: string };
+  | { ok: false; status: 400 | 404 | 409 | 500; error: string };
 
 /**
  * Rewrite an existing memory file in place. `name` is identity and is
@@ -239,8 +268,13 @@ export async function patchMemoryFile(
   }
   const target = join(autoMemoryDir(projectCwd), input.filename);
   let raw: string;
+  let encoding: EditableTextEncoding;
   try {
-    raw = await fs.readFile(target, "utf8");
+    const read = await readEncoded(target);
+    // An encoding we can't write back: refuse rather than convert it.
+    if (!read.ok) return { ok: false, status: 409, error: read.reason };
+    raw = read.text;
+    encoding = read.encoding;
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") return { ok: false, status: 404, error: "not found" };
@@ -267,7 +301,7 @@ export async function patchMemoryFile(
     `---\n\n` +
     next.body;
   try {
-    await fs.writeFile(target, content, { encoding: "utf8" });
+    await fs.writeFile(target, encodeText(content, encoding));
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     return { ok: false, status: 500, error: e.message };
@@ -312,16 +346,10 @@ async function replaceMemoryIndexLine(
   description: string,
 ): Promise<void> {
   const indexPath = join(autoMemoryDir(projectCwd), "MEMORY.md");
-  let existing = "";
-  try {
-    existing = await fs.readFile(indexPath, "utf8");
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException;
-    if (e.code === "ENOENT") return;
-    throw err;
-  }
+  const read = await readMemoryIndexForEdit(indexPath);
+  if (!read) return;
   const marker = `(${filename})`;
-  const lines = existing.split("\n");
+  const lines = read.text.split("\n");
   let touched = false;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].includes(marker)) {
@@ -331,24 +359,40 @@ async function replaceMemoryIndexLine(
     }
   }
   if (!touched) return;
-  await fs.writeFile(indexPath, lines.join("\n"), "utf8");
+  await fs.writeFile(indexPath, encodeText(lines.join("\n"), read.encoding));
+}
+
+/**
+ * MEMORY.md for an in-place line edit: `null` when it's missing, or when its
+ * encoding can't be written back — the index edit is skipped (with a warning)
+ * rather than converting the file or failing the user's memory write.
+ */
+async function readMemoryIndexForEdit(
+  indexPath: string,
+): Promise<{ text: string; encoding: EditableTextEncoding } | null> {
+  let read: ReadEncoded;
+  try {
+    read = await readEncoded(indexPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  if (!read.ok) {
+    console.warn(`[auto-memory] not updating ${indexPath}: ${read.reason}`);
+    return null;
+  }
+  return read;
 }
 
 async function removeMemoryIndexLine(projectCwd: string, filename: string): Promise<void> {
   const indexPath = join(autoMemoryDir(projectCwd), "MEMORY.md");
-  let existing: string;
-  try {
-    existing = await fs.readFile(indexPath, "utf8");
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException;
-    if (e.code === "ENOENT") return;
-    throw err;
-  }
+  const read = await readMemoryIndexForEdit(indexPath);
+  if (!read) return;
   const marker = `(${filename})`;
-  const lines = existing.split("\n");
+  const lines = read.text.split("\n");
   const filtered = lines.filter((l) => !l.includes(marker));
   if (filtered.length === lines.length) return;
-  await fs.writeFile(indexPath, filtered.join("\n"), "utf8");
+  await fs.writeFile(indexPath, encodeText(filtered.join("\n"), read.encoding));
 }
 
 /**
@@ -421,7 +465,8 @@ function stripHtmlComments(text: string): string {
 }
 
 export type AppendMemoryIndexResult =
-  | { ok: true }
+  /** `skipped` — MEMORY.md is in an encoding that can't be written back, so no entry was added. */
+  | { ok: true; skipped?: string }
   | { ok: false; status: 413; error: string };
 
 /**
@@ -443,8 +488,17 @@ export async function appendMemoryIndex(
   const dir = autoMemoryDir(projectCwd);
   const indexPath = join(dir, "MEMORY.md");
   let existing = "";
+  let encoding: EditableTextEncoding = "utf-8"; // a new MEMORY.md
   try {
-    existing = await fs.readFile(indexPath, "utf8");
+    const read = await readEncoded(indexPath);
+    if (!read.ok) {
+      // Skip the index entry rather than convert the file — and report
+      // success, so `writeMemoryFile` doesn't roll back the memory itself.
+      console.warn(`[auto-memory] not updating ${indexPath}: ${read.reason}`);
+      return { ok: true, skipped: read.reason };
+    }
+    existing = read.text;
+    encoding = read.encoding;
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code !== "ENOENT") throw err;
@@ -463,6 +517,6 @@ export async function appendMemoryIndex(
       error: `MEMORY.md index would exceed its ${MEMORY_INDEX_READ_LIMIT_BYTES}-byte read limit — trim older entries before adding more`,
     };
   }
-  await fs.writeFile(indexPath, next, "utf8");
+  await fs.writeFile(indexPath, encodeText(next, encoding));
   return { ok: true };
 }
