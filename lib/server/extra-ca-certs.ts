@@ -14,8 +14,9 @@
  *   added it to the default trust store at startup, so we leave the socket
  *   alone.
  * - otherwise, `env.NODE_EXTRA_CA_CERTS` in **user** settings → the bundled
- *   roots plus that file's PEM. Passing `ca` *replaces* the default store, so
- *   the bundled roots must be included too.
+ *   roots plus that file's certificates, one cleaned PEM per certificate
+ *   (see `splitPemCertificates`). Passing `ca` *replaces* the default store,
+ *   so the bundled roots must be included too.
  * - otherwise, or when the file can't be read → `undefined` (default trust).
  *
  * Only user scope is consulted, matching the changelog ("set only in
@@ -88,9 +89,53 @@ export async function resolveExtraCaCerts(deps: ExtraCaDeps = {}): Promise<strin
     );
     return undefined;
   }
-  if (!pem.includes("-----BEGIN CERTIFICATE-----")) {
+  const certs = splitPemCertificates(pem);
+  if (certs.length === 0) {
     console.warn(`[extra-ca-certs] ${path} has no PEM certificates — ignoring`);
     return undefined;
   }
-  return [...(deps.roots ?? rootCertificates), pem];
+  return [...(deps.roots ?? rootCertificates), ...certs];
+}
+
+const PEM_BEGIN = "-----BEGIN CERTIFICATE-----";
+const PEM_END = "-----END CERTIFICATE-----";
+
+/**
+ * CC 2.1.335 parity — "Fixed sandboxed `git` on macOS failing on every HTTPS
+ * host when a certificate in `NODE_EXTRA_CA_CERTS` has blank lines in it".
+ *
+ * Handing the bundle to Node TLS `ca` as one raw string fails closed in the
+ * worst way: a blank line inside ONE certificate's base64 body makes Node
+ * silently trust none of the certificates in the bundle. Blank lines between
+ * certificates (and CRLF line endings) are harmless, which is why such files
+ * look fine at a glance.
+ *
+ * Split the bundle into its `BEGIN CERTIFICATE` … `END CERTIFICATE` blocks,
+ * drop blank / whitespace-only lines inside each (normalizing CRLF and
+ * surrounding whitespace), and return one clean PEM string per certificate.
+ * Text outside the blocks (comments, `subject=` lines from `openssl x509
+ * -text`) is ignored; an unterminated trailing block is dropped.
+ *
+ * A line scan rather than a lazy `[\s\S]*?` regex, so a crafted bundle can't
+ * make this quadratic.
+ */
+export function splitPemCertificates(pem: string): string[] {
+  const out: string[] = [];
+  let body: string[] | null = null;
+  for (const rawLine of pem.split(/\r?\n|\r/)) {
+    const line = rawLine.trim();
+    if (body === null) {
+      if (line === PEM_BEGIN) body = [];
+      continue;
+    }
+    if (line === PEM_END) {
+      if (body.length > 0) out.push(`${PEM_BEGIN}\n${body.join("\n")}\n${PEM_END}\n`);
+      body = null;
+    } else if (line === PEM_BEGIN) {
+      body = []; // a BEGIN without an END — restart at the new block
+    } else if (line !== "") {
+      body.push(line);
+    }
+  }
+  return out;
 }
