@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { assertAbsoluteUserPath, PathInjectionError } from "./safe-path";
+import { decodePreview, decodeText, detectTextEncoding, encodeText } from "@/lib/shared/text-encoding";
 
 /**
  * Lean plain-text CRUD for Claude Code rule files under `.claude/rules/*.md`.
@@ -10,6 +11,13 @@ import { assertAbsoluteUserPath, PathInjectionError } from "./safe-path";
  * the raw markdown the user typed — NO frontmatter injection, NO type field,
  * NO MEMORY.md index. We list/create/edit/delete the files; the Claude Code CLI
  * is what consumes them at runtime (the bundled SDK does not auto-load them).
+ *
+ * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
+ * that isn't saved as UTF-8". Rule files sit next to CLAUDE.md on the same
+ * Memory page, so they get the same treatment as `claudemd.ts`: UTF-8, UTF-8
+ * with BOM and UTF-16LE are decoded properly and saved back in their own
+ * encoding (BOM included); anything else reads as a lossy, read-only preview
+ * and an overwrite is refused with 409, leaving the file byte-identical.
  */
 
 export type RuleScope = "user" | "project";
@@ -77,6 +85,23 @@ export async function readRule(
   name: string,
   projectCwd?: string | null,
 ): Promise<string | null> {
+  return (await readRuleDetailed(scope, name, projectCwd))?.content ?? null;
+}
+
+export type RuleContent = {
+  content: string;
+  /** False when the file's encoding can't be written back — a save is refused (409). */
+  editable: boolean;
+  /** The text-encoding helper's reason, set when `editable` is false. */
+  readOnlyReason?: string;
+};
+
+/** `readRule` plus whether the file can be saved back without converting its encoding. */
+export async function readRuleDetailed(
+  scope: RuleScope,
+  name: string,
+  projectCwd?: string | null,
+): Promise<RuleContent | null> {
   if (!isValidRuleFilename(name)) return null;
   // Inline path-injection barrier (CodeQL `js/path-injection`). The taint
   // source is the API route's request (app/api/memory/rules/route.ts), and
@@ -89,7 +114,10 @@ export async function readRule(
   const target = resolve(base, name);
   if (!target.startsWith(base + sep)) return null;
   try {
-    return await fs.readFile(target, "utf8");
+    const bytes = await fs.readFile(target);
+    const detected = detectTextEncoding(bytes);
+    if (detected.editable) return { content: decodeText(bytes, detected.encoding), editable: true };
+    return { content: decodePreview(bytes, detected.guess), editable: false, readOnlyReason: detected.reason };
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") return null;
@@ -105,7 +133,9 @@ export type WriteRuleResult =
  * Write a rule file with the raw body verbatim. With `overwrite` false (the
  * default) this is a create: O_EXCL means an existing file returns 409. With
  * `overwrite` true this is an edit of an existing file — it requires the file
- * to already exist (404 otherwise) so PATCH never silently creates.
+ * to already exist (404 otherwise) so PATCH never silently creates, and it is
+ * written back in the file's existing encoding (409 when that encoding can't
+ * be round-tripped — the file is left untouched). A new file is UTF-8.
  */
 export async function writeRule(
   scope: RuleScope,
@@ -129,16 +159,20 @@ export async function writeRule(
   }
   if (overwrite) {
     // Edit semantics: the file must already exist or this is a 404. (A plain
-    // overwrite write would otherwise create the file silently.)
+    // overwrite write would otherwise create the file silently.) Read it to
+    // sniff its encoding so the save doesn't convert it (CC 2.1.335).
+    let existing: Buffer;
     try {
-      await fs.access(target);
+      existing = await fs.readFile(target);
     } catch (err) {
       const e = err as NodeJS.ErrnoException;
       if (e.code === "ENOENT") return { ok: false, status: 404, error: "not found" };
       return { ok: false, status: 500, error: e.message };
     }
+    const detected = detectTextEncoding(existing);
+    if (!detected.editable) return { ok: false, status: 409, error: detected.reason };
     try {
-      await fs.writeFile(target, body, { encoding: "utf8" });
+      await fs.writeFile(target, encodeText(body, detected.encoding));
     } catch (err) {
       return { ok: false, status: 500, error: (err as Error).message };
     }

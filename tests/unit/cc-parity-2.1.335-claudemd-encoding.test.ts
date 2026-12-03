@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
 import { ClaudeMdEncodingError, readScope, writeScope } from "@/lib/server/claudemd";
@@ -123,7 +123,6 @@ describe("MEMORY.md / memory files keep their encoding", () => {
     await fs.mkdir(mdir, { recursive: true });
   });
   afterEach(() => {
-    vi.restoreAllMocks();
     tmp.restore();
   });
 
@@ -148,23 +147,48 @@ describe("MEMORY.md / memory files keep their encoding", () => {
     expect((await fs.readFile(indexPath)).equals(utf16le("- [B](b.md) — second\n"))).toBe(true);
   });
 
-  test("a Windows-1252 MEMORY.md is never rewritten — the memory write still succeeds", async () => {
+  test("a Windows-1252 MEMORY.md refuses new memories (409) — nothing is written, the index untouched", async () => {
     const original = Buffer.from("- [Caf\xe9](cafe.md) \x97 old\n", "latin1");
     await fs.writeFile(indexPath, original);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const res = await writeMemoryFile(cwd, { filename: "new.md", type: "user", name: "New", description: "d", body: "b" });
-    expect(res.ok).toBe(true);
-    // The memory file itself is kept (not rolled back)…
-    expect(await readMemoryFile(cwd, "new.md")).toContain("name: New");
+    expect(res).toMatchObject({ ok: false, status: 409 });
+    expect(!res.ok && res.error).toMatch(/^Read-only: .*Windows-1252/);
+    // No memory file was created (it could never be indexed, so Claude would never see it)…
+    expect(await readMemoryFile(cwd, "new.md")).toBeNull();
+    await expect(fs.access(join(mdir, "new.md"))).rejects.toMatchObject({ code: "ENOENT" });
     // …and the index is byte-for-byte untouched.
     expect((await fs.readFile(indexPath)).equals(original)).toBe(true);
-    expect(warn).toHaveBeenCalled();
 
-    const skipped = await appendMemoryIndex(cwd, "other.md", "Other", "d");
-    expect(skipped.ok && skipped.skipped).toMatch(/Read-only/);
-    expect(await deleteMemoryFile(cwd, "new.md")).toEqual({ ok: true });
+    const appended = await appendMemoryIndex(cwd, "other.md", "Other", "d");
+    expect(appended).toMatchObject({ ok: false, status: 409 });
     expect((await fs.readFile(indexPath)).equals(original)).toBe(true);
+  });
+
+  test("with a Windows-1252 MEMORY.md, editing a description or deleting is refused (409) before the memory changes", async () => {
+    const original = Buffer.from("- [Caf\xe9](cafe.md) \x97 old\n", "latin1");
+    await fs.writeFile(indexPath, original);
+    const memPath = join(mdir, "cafe.md");
+    const mem = Buffer.from("---\nname: Café\ndescription: old\ntype: user\n---\n\nbody\n", "utf8");
+    await fs.writeFile(memPath, mem);
+
+    const patched = await patchMemoryFile(cwd, { filename: "cafe.md", description: "new" });
+    expect(patched).toMatchObject({ ok: false, status: 409 });
+    expect(!patched.ok && patched.error).toMatch(/^Read-only: /);
+    expect((await fs.readFile(memPath)).equals(mem)).toBe(true);
+
+    const deleted = await deleteMemoryFile(cwd, "cafe.md");
+    expect(deleted).toMatchObject({ ok: false, status: 409 });
+    expect((await fs.readFile(memPath)).equals(mem)).toBe(true);
+    expect((await fs.readFile(indexPath)).equals(original)).toBe(true);
+
+    // A body-only edit doesn't touch the index, so it still goes through.
+    const bodyOnly = await patchMemoryFile(cwd, { filename: "cafe.md", body: "body v2\n" });
+    expect(bodyOnly.ok).toBe(true);
+    expect(await readMemoryFile(cwd, "cafe.md")).toContain("body v2");
+    expect((await fs.readFile(indexPath)).equals(original)).toBe(true);
+    // A missing file is still a 404, not masked by the index check.
+    expect(await deleteMemoryFile(cwd, "ghost.md")).toMatchObject({ ok: false, status: 404 });
   });
 
   test("patching a Windows-1252 memory file is refused (409) and leaves it untouched", async () => {
