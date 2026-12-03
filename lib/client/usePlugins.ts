@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AvailablePlugin, PluginsByScope } from "@/lib/server/plugins";
 import type { SettingsScope } from "@/lib/server/settings";
 import type { PluginLoadError } from "@/lib/shared/parse-init";
+import type { ManagedPluginDecisions } from "@/lib/shared/managed-plugins";
 import type { PluginConfigOption, PluginOptionValue } from "@/lib/shared/plugin-config";
 
 /**
@@ -34,6 +35,8 @@ export type InstalledPlugin = {
 
 export function usePlugins(cwd: string | null, sessionId: string | null) {
   const [scopes, setScopes] = useState<PluginsByScope[]>([]);
+  // CC 2.1.335 — plugin id → true/false decided by managed settings.
+  const [managedPlugins, setManagedPlugins] = useState<ManagedPluginDecisions>({});
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [installedError, setInstalledError] = useState<string | null>(null);
   const [pluginErrors, setPluginErrors] = useState<PluginLoadError[]>([]);
@@ -55,11 +58,13 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = (await res.json()) as {
         scopes: PluginsByScope[];
+        managedPlugins?: ManagedPluginDecisions;
         installed: InstalledPlugin[];
         installedError: string | null;
         pluginErrors?: PluginLoadError[];
       };
       setScopes(d.scopes);
+      setManagedPlugins(d.managedPlugins ?? {});
       setInstalled(d.installed ?? []);
       setInstalledError(d.installedError);
       setPluginErrors(d.pluginErrors ?? []);
@@ -247,6 +252,7 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
 
   return {
     scopes,
+    managedPlugins,
     installed,
     installedError,
     pluginErrors,
