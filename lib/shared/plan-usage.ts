@@ -57,3 +57,35 @@ export function normalizeExtraUsage(raw: ExtraUsageRaw): ExtraUsage | null {
     currency: raw.currency ?? null,
   };
 }
+
+/**
+ * SDK 0.3.335 — `utilization_precise` on `get_usage`'s rate-limit windows: the
+ * same percentage to one decimal, "when the server sends it". Spread this into
+ * a window object so the field is omitted (not `undefined`/`null`) when
+ * absent. Display only — the SDK doc warns a blocked account can read just
+ * under 100 here, so limit-reached logic keeps using `utilization`.
+ */
+export function preciseField(w: { utilization_precise?: number | null } | null | undefined): {
+  utilizationPrecise?: number;
+} {
+  const v = w?.utilization_precise;
+  return typeof v === "number" && Number.isFinite(v) ? { utilizationPrecise: v } : {};
+}
+
+/**
+ * Format a plan-usage percentage for display. Prefers the one-decimal
+ * `utilizationPrecise` ("42.7%") and falls back to the rounded whole
+ * `utilization`. Clamped to 0-100 like the rest of the usage text (CC 2.1.299
+ * parity); null utilization with no precise value reads "—".
+ */
+export function formatPlanUtilization(
+  utilization: number | null | undefined,
+  precise?: number | null,
+): string {
+  if (typeof precise === "number" && Number.isFinite(precise)) {
+    const c = Math.min(100, Math.max(0, precise));
+    return `${c.toFixed(1)}%`;
+  }
+  if (typeof utilization !== "number" || !Number.isFinite(utilization)) return "—";
+  return `${Math.min(100, Math.max(0, Math.round(utilization)))}%`;
+}

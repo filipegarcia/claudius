@@ -5,8 +5,7 @@ import Link from "next/link";
 import { Overlay } from "./Overlay";
 import type { PlanRateLimits, SessionUsage } from "@/lib/client/types";
 import { computePromptCacheStats } from "@/lib/shared/prompt-cache";
-import { clampPct } from "@/lib/shared/usage-pct";
-import { creditsToMajorUnits, extraUsageAtMonthlyLimit } from "@/lib/shared/plan-usage";
+import { creditsToMajorUnits, extraUsageAtMonthlyLimit, formatPlanUtilization } from "@/lib/shared/plan-usage";
 import {
   USAGE_FLAG_THRESHOLD_PCT,
   filterUsageFlags,
@@ -60,11 +59,11 @@ function fmtTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(2)}M`;
 }
 
-function fmtUtilization(pct: number | null): string {
-  if (pct === null) return "—";
-  // CC 2.1.299 parity — "Fixed /usage … sometimes showing more than 100%
-  // used": the text clamps like the bar below already did.
-  return `${clampPct(Math.round(pct))}%`;
+// CC 2.1.299 parity clamps the text at 100; SDK 0.3.335 prefers the server's
+// one-decimal `utilization_precise` when sent (display only — the bar below
+// keeps reading the whole-number `utilization`). See formatPlanUtilization.
+function fmtUtilization(pct: number | null, precise?: number | null): string {
+  return formatPlanUtilization(pct, precise);
 }
 
 function fmtResetsAt(iso: string | null): string {
@@ -137,7 +136,7 @@ export function CostOverlay({
       ? (
           Object.entries(planUsage.rateLimits) as [
             string,
-            { utilization: number | null; resetsAt: string | null } | null | undefined,
+            { utilization: number | null; utilizationPrecise?: number | null; resetsAt: string | null } | null | undefined,
           ][]
         ).filter(([, v]) => v !== null && v !== undefined)
       : [];
@@ -237,7 +236,7 @@ export function CostOverlay({
                       {WINDOW_LABELS[key] ?? key}
                     </span>
                     <span className="font-mono text-[var(--foreground)]">
-                      {fmtUtilization(w?.utilization ?? null)}
+                      {fmtUtilization(w?.utilization ?? null, w?.utilizationPrecise)}
                       <span className="text-[var(--muted)]">
                         {fmtResetsAt(w?.resetsAt ?? null)}
                       </span>
@@ -253,7 +252,7 @@ export function CostOverlay({
                       7-day ({ms.displayName})
                     </span>
                     <span className="font-mono text-[var(--foreground)]">
-                      {fmtUtilization(ms.utilization)}
+                      {fmtUtilization(ms.utilization, ms.utilizationPrecise)}
                       <span className="text-[var(--muted)]">
                         {fmtResetsAt(ms.resetsAt)}
                       </span>

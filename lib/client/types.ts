@@ -794,6 +794,8 @@ export type SessionUsage = SessionUsageTotals;
  */
 export type PlanUsageWindow = {
   utilization: number | null;
+  /** SDK 0.3.335 — one-decimal display percentage; see lib/shared/events.ts. */
+  utilizationPrecise?: number | null;
   resetsAt: string | null;
 };
 
@@ -823,7 +825,7 @@ export type PlanRateLimits = {
    * emits them. Each entry carries a server-supplied `displayName` (e.g.
    * "Fable") for labeling the usage bar in CostOverlay.
    */
-  modelScoped?: Array<{ displayName: string; utilization: number | null; resetsAt: string | null }>;
+  modelScoped?: Array<{ displayName: string; utilization: number | null; utilizationPrecise?: number | null; resetsAt: string | null }>;
   /**
    * CC parity 2.1.251: dollar-denominated cap from a Claude apps gateway's
    * org-configured spend limit. A sibling of `rateLimits`/`modelScoped`
