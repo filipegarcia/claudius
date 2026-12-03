@@ -11,6 +11,7 @@ import {
   type SdkSlashCommandInfo,
   type SlashSuggestion,
 } from "@/lib/shared/slash-commands";
+import type { SlashArgOption } from "@/lib/shared/slash-args";
 import { cn } from "@/lib/utils/cn";
 import { isImeComposing } from "@/lib/client/key-match";
 import { isHeldRepeat } from "@/lib/client/composer-keys";
@@ -314,6 +315,143 @@ export function SlashCommandPicker({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+type ArgPickerProps = {
+  /** Canonical command whose argument is being completed (for the header). */
+  command: string;
+  /** The argument typed so far — a change drops any arrowed selection. */
+  partial: string;
+  /** Already filtered by `slashArgOptions`. */
+  options: SlashArgOption[];
+  /**
+   * Insert `value` as the argument. `submit` is true for an arrowed Enter —
+   * the command runs with that row; Tab and click only insert.
+   */
+  onPick: (value: string, opts: { submit: boolean }) => void;
+  onClose: () => void;
+};
+
+/**
+ * CC 2.1.335 parity — the argument menu for `/model`, `/effort`, `/advisor`
+ * and `/color`, in the same popover as the command picker. Unlike the command
+ * picker, nothing is selected until the user arrows: "Enter runs what you
+ * typed unless you arrow to a row". So:
+ *   - ↑/↓ move the selection (from none to the last/first row);
+ *   - Tab inserts the selected row, or the first match when none is selected;
+ *   - Enter with no selection is left to the composer, which runs the typed
+ *     text as-is; with an arrowed selection it runs the command with that row;
+ *   - Escape closes the menu.
+ */
+export function SlashArgPicker({ command, partial, options, onPick, onClose }: ArgPickerProps) {
+  const visible = options.slice(0, 16);
+  // -1 = nothing arrowed to yet.
+  const [hi, setHi] = useState(-1);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Typing more of the argument (or a different result set) drops the arrowed
+  // row back to "none" — Enter must again run what's typed. Same "store
+  // previous props" pattern as the command picker.
+  const shape = { filter: `${command} ${partial}`, count: visible.length };
+  const [lastShape, setLastShape] = useState(shape);
+  if (shouldResetHighlight(lastShape, shape)) {
+    setLastShape(shape);
+    setHi(-1);
+  }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (isImeComposing(e)) return; // the IME owns a composing key
+      if (visible.length === 0) return;
+      // Cmd/Ctrl+↑/↓ is prompt-history recall — leave it to the composer.
+      if ((e.metaKey || e.ctrlKey) && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
+      // Modifier chords (Ctrl+Enter send-all-queued, …) stay the composer's.
+      const modified = e.ctrlKey || e.metaKey || e.altKey;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        setHi((h) => (h + 1) % visible.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        setHi((h) => (h <= 0 ? visible.length - 1 : h - 1));
+      } else if (e.key === "Tab" && !e.shiftKey && !modified) {
+        e.preventDefault();
+        e.stopPropagation();
+        // A held Tab's auto-repeat never inserts (CC 2.1.330).
+        if (isHeldRepeat(e)) return;
+        onPick(visible[hi >= 0 ? hi : 0].value, { submit: false });
+      } else if (e.key === "Enter" && !e.shiftKey && !modified && hi >= 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isHeldRepeat(e)) return;
+        onPick(visible[hi].value, { submit: true });
+      } else if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+      // Enter with nothing arrowed falls through to the composer: it runs
+      // exactly what was typed.
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [hi, visible, onPick, onClose]);
+
+  useEffect(() => {
+    if (hi >= 0) itemRefs.current[hi]?.scrollIntoView({ block: "nearest" });
+  }, [hi]);
+
+  if (visible.length === 0) return null;
+
+  return (
+    <div
+      data-testid="slash-arg-picker"
+      className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-96 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--panel)] p-1 shadow-2xl scroll-thin"
+    >
+      <div className="px-2 pb-1 pt-1.5 text-[10px] uppercase tracking-wide text-[var(--muted)]">
+        /{command} · Tab to complete · ↑↓ then Enter to run
+      </div>
+      {visible.map((o, i) => (
+        <button
+          key={o.value}
+          type="button"
+          data-testid="slash-arg-option"
+          data-value={o.value}
+          data-selected={i === hi ? "true" : undefined}
+          ref={(el) => {
+            itemRefs.current[i] = el;
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onPick(o.value, { submit: false });
+          }}
+          className={cn(
+            "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[var(--panel-2)]/60",
+            i === hi ? "bg-[var(--panel-2)]" : "",
+          )}
+        >
+          <span
+            aria-hidden
+            data-testid={i === hi ? "picker-selected-pointer" : undefined}
+            className="mt-0.5 w-2.5 shrink-0 text-center text-[11px] leading-4 text-[var(--accent)]"
+          >
+            {i === hi ? "❯" : ""}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline gap-2">
+              <span className="font-mono text-sm">{o.label}</span>
+              {o.label !== o.value && (
+                <span className="font-mono text-[10px] text-[var(--muted)]">{o.value}</span>
+              )}
+            </div>
+            {o.description && o.description !== o.value && (
+              <div className="line-clamp-1 text-[11px] text-[var(--muted)]">{o.description}</div>
+            )}
+          </div>
+        </button>
+      ))}
     </div>
   );
 }

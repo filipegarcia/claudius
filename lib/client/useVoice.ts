@@ -61,6 +61,10 @@ export interface UseVoiceResult {
    * the final transcript that follows would otherwise be written back into
    * the composer the send just cleared. CC 2.1.332 — pass `notice` to say
    * why dictation stopped (e.g. `{ kind: "edited" }` when the user typed).
+   * CC 2.1.335 — without `discardTranscript`, `listening` stays true until
+   * the upstream's final transcript has been delivered and it closed, so a
+   * caller that waits for `listening` to turn false sees the whole dictation
+   * (the composer holds a Send until then — see `voice-send-tail.ts`).
    */
   stop: (opts?: { discardTranscript?: boolean; notice?: VoiceSelfStop }) => void;
 }
@@ -481,12 +485,16 @@ export function useVoice(
       return;
     }
     // Flush any tail audio before asking the upstream to finalize —
-    // otherwise the last word might be missing.
+    // otherwise the last word might be missing. CC 2.1.335 — the close is
+    // sent only once that tail POST has settled: fired side by side, the
+    // close could reach the proxy first and the upstream finalized without
+    // the last ~200 ms of speech.
+    let tail: Promise<void> = Promise.resolve();
     if (stateRef.current.uploadFill > 0) {
       const out = new Uint8Array(stateRef.current.uploadFill);
       out.set(stateRef.current.uploadBuffer.subarray(0, stateRef.current.uploadFill));
       stateRef.current.uploadFill = 0;
-      void flushUpload(sid, out);
+      tail = flushUpload(sid, out);
     }
     // Stop microphone capture immediately so the OS indicator clears
     // even if the upstream finalize takes a moment. We keep the SSE
@@ -499,11 +507,13 @@ export function useVoice(
         try { track.stop(); } catch { /* ignore */ }
       }
     }
-    void fetch(`/api/voice/close?id=${sid}`, { method: "POST" }).catch(() => {
-      // The session may have already been torn down server-side
-      // (upstream close raced). Either way, the SSE will fire its
-      // own close and `cleanup()` will run.
-    });
+    void tail.then(() =>
+      fetch(`/api/voice/close?id=${sid}`, { method: "POST" }).catch(() => {
+        // The session may have already been torn down server-side
+        // (upstream close raced). Either way, the SSE will fire its
+        // own close and `cleanup()` will run.
+      }),
+    );
   }, [cleanup, flushUpload]);
 
   // CC 2.1.332 — "[VSCode] … stop, and say why, when … the panel stays

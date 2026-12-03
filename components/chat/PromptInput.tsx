@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 import { ArrowUp, Hourglass, Image as ImageIcon, Mic, MicOff, Paperclip, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { SlashCommandPicker } from "./SlashCommandPicker";
+import { SlashArgPicker, SlashCommandPicker } from "./SlashCommandPicker";
 import { AtMentionPicker } from "./AtMentionPicker";
 import { EmojiShortcodePicker } from "./EmojiShortcodePicker";
 import { filterEmojiShortcodes, lookupEmojiShortcode, parseEmojiTrigger } from "@/lib/shared/emoji-shortcodes";
@@ -39,6 +39,20 @@ import {
   stripInvisibleUnicode,
 } from "@/lib/shared/invisible-unicode";
 import { slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
+import {
+  applySlashArg,
+  slashArgNeedsModels,
+  slashArgOptions,
+  slashArgTokenBeforeCaret,
+  type SlashArgToken,
+} from "@/lib/shared/slash-args";
+import { useSessionModelCatalog } from "@/lib/client/use-session-model-catalog";
+import {
+  heldVoiceSendStep,
+  voiceSendAction,
+  VOICE_SEND_TAIL_TIMEOUT_MS,
+  type PendingVoiceSend,
+} from "@/lib/client/voice-send-tail";
 import {
   appendToDraft,
   canRestoreClearedDraft,
@@ -220,6 +234,12 @@ type Props = {
    * holds the send, it just has no surface to announce why.
    */
   onNotice?: (message: string) => void;
+  /**
+   * CC 2.1.335 — the session's current model, so the `/effort` argument menu
+   * offers the levels that model supports. Optional: without it the menu
+   * offers the standard tiers.
+   */
+  currentModel?: string | null;
 };
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20MB
@@ -297,6 +317,7 @@ export function PromptInput({
   onSendAllQueuedNow,
   wideDropTarget = false,
   onNotice,
+  currentModel = null,
 }: Props) {
   const [value, setValue] = useState("");
   // Keyword hints (see KEYWORD_HINTS) the user has dismissed for the current
@@ -337,6 +358,20 @@ export function PromptInput({
   const [atNoRowsFor, setAtNoRowsFor] = useState<string | null>(null);
   /** Active `:shortcode` token (leading `:` stripped), or null. Same update-site model as atQuery above. */
   const [emojiQuery, setEmojiQuery] = useState<string | null>(null);
+  /**
+   * CC 2.1.335 — the argument of `/model`, `/effort`, `/advisor` or `/color`
+   * under the caret (the argument menu's token), or null. Same update-site
+   * model as the queries above; Escape and a pick set it null until the next
+   * edit recomputes it.
+   */
+  const [slashArg, setSlashArg] = useState<SlashArgToken | null>(null);
+  const modelCatalog = useSessionModelCatalog(
+    sessionId,
+    slashArg != null && slashArgNeedsModels(slashArg.command),
+  );
+  const slashArgOpts = slashArg
+    ? slashArgOptions(slashArg.command, slashArg.partial, { models: modelCatalog, currentModel })
+    : [];
   // Hydration marker — `mounted` reads true on the client, false during SSR
   // (or the very first paint). Sourced from `useSyncExternalStore` rather
   // than a `useEffect(setMounted(true))` so we don't trip the
@@ -865,6 +900,70 @@ export function PromptInput({
   }
 
   /**
+   * CC 2.1.335 parity — "[VSCode] Fixed voice dictation dropping the last
+   * words spoken just before you … pressed Send". A Send while dictating is
+   * held here instead of leaving with a half-transcribed box: dictation is
+   * stopped the keeping way (`stop()` flushes the tail audio and waits for
+   * the upstream's final transcript), and the effect below sends once
+   * `voice.listening` turns false — the final transcript is in `value` by that
+   * render. If the upstream stalls, the timeout drops the tail
+   * (`discardTranscript`), which ends dictation and sends what's in the box,
+   * so Send never hangs. The held send is pinned to its session.
+   */
+  const heldVoiceSendRef = useRef<PendingVoiceSend | null>(null);
+  const heldVoiceSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [voiceSendHeld, setVoiceSendHeld] = useState(false);
+  const submitRef = useRef<() => void>(() => {});
+  const { listening: voiceListening, stop: stopVoice } = voice;
+  // Declared before the dispatch effect so it has this commit's `submit`.
+  useEffect(() => {
+    submitRef.current = () => submit();
+  });
+
+  function holdSendForDictation() {
+    heldVoiceSendRef.current = { sessionId };
+    setVoiceSendHeld(true);
+    stopVoice();
+    if (heldVoiceSendTimerRef.current != null) clearTimeout(heldVoiceSendTimerRef.current);
+    heldVoiceSendTimerRef.current = setTimeout(() => {
+      heldVoiceSendTimerRef.current = null;
+      if (heldVoiceSendRef.current) stopVoice({ discardTranscript: true });
+    }, VOICE_SEND_TAIL_TIMEOUT_MS);
+  }
+
+  useEffect(() => {
+    const step = heldVoiceSendStep({
+      pending: heldVoiceSendRef.current,
+      listening: voiceListening,
+      sessionId,
+    });
+    if (step === "wait") return;
+    // Clear the hold before sending, so the double-send guard in `submit`
+    // doesn't swallow the real dispatch.
+    heldVoiceSendRef.current = null;
+    if (heldVoiceSendTimerRef.current != null) {
+      clearTimeout(heldVoiceSendTimerRef.current);
+      heldVoiceSendTimerRef.current = null;
+    }
+    // Switched sessions mid-hold: the held message stays the other session's
+    // draft, and the rest of the dictation must not land in this box.
+    if (step === "drop" && voiceListening) stopVoice({ discardTranscript: true });
+    // This commit's `submit` — it closes over the `value` that already holds
+    // the final transcript.
+    const dispatch = submitRef.current;
+    queueMicrotask(() => {
+      setVoiceSendHeld(false);
+      if (step === "dispatch") dispatch();
+    });
+  }, [voiceListening, stopVoice, sessionId, voiceSendHeld]);
+
+  useEffect(() => {
+    return () => {
+      if (heldVoiceSendTimerRef.current != null) clearTimeout(heldVoiceSendTimerRef.current);
+    };
+  }, []);
+
+  /**
    * CC 2.1.311 parity ([VSCode] "Fixed voice dictation continuing to record
    * after a message was sent with the Send button; sending now stops
    * dictation first, as pressing Enter already did"). In Claudius neither
@@ -999,6 +1098,7 @@ export function PromptInput({
     setPickerOpen(false);
     setSlashQuery(null);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
     ordinalCounterRef.current = 0;
@@ -1069,6 +1169,7 @@ export function PromptInput({
     setPickerOpen(false);
     setSlashQuery(null);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
     ordinalCounterRef.current = 0;
@@ -1125,8 +1226,18 @@ export function PromptInput({
     return true;
   }
 
-  function submit() {
+  /**
+   * `override` sends that text instead of `value` — the argument menu's
+   * arrowed Enter (CC 2.1.335), which inserts a row and runs it on the same
+   * keystroke, before `value` has re-rendered.
+   */
+  function submit(override?: string) {
     if (sendDisabled) return;
+    const current = override ?? value;
+    // CC 2.1.335 — a Send while dictating is held until dictation ends (see
+    // `holdSendForDictation`); a second Send while held does nothing.
+    const voiceAction = voiceSendAction({ listening: voice.listening, pending: heldVoiceSendRef.current });
+    if (voiceAction === "ignore") return;
     // The dictation self-stop notice is about the draft being sent now —
     // once it's gone, so is the notice's point.
     voice.dismissNotice();
@@ -1134,8 +1245,9 @@ export function PromptInput({
     // time (rather than during onKeyDown) so any code path that calls
     // submit() — Enter, Send button click, IME flush — routes to bash
     // when appropriate.
-    if (value.startsWith("!")) {
-      submitBash();
+    if (current.startsWith("!")) {
+      if (voiceAction === "defer") holdSendForDictation();
+      else submitBash();
       return;
     }
     // Strip invisible Unicode formatting/tag characters before anything is
@@ -1163,7 +1275,7 @@ export function PromptInput({
     // raw value — after leading whitespace (` !ls`) or a leading invisible
     // character (`​!ls`, which cleans to `!ls`, so the next Send routes
     // it to bash) — holding it lets the user see what it really is first.
-    const { cleaned: strippedValue, removedCount, bidiCount } = stripInvisibleUnicode(value);
+    const { cleaned: strippedValue, removedCount, bidiCount } = stripInvisibleUnicode(current);
     if (
       removedCount > 0 &&
       invisibleStripNeedsReview(strippedValue, bidiCount, { hasAttachments: images.length > 0 })
@@ -1179,6 +1291,13 @@ export function PromptInput({
     }
     const text = strippedValue.trim();
     if (!text && images.length === 0) return;
+    // Checked after the bounces above, so a send that bounces keeps dictating.
+    // The held send re-runs every check on the box as it is at dispatch time.
+    if (voiceAction === "defer") {
+      if (override !== undefined) setValue(override);
+      holdSendForDictation();
+      return;
+    }
     // The composer renders bullets as `•` so the textarea has something
     // nicer to look at than `*`, but the wire format / Claude rendering
     // expect standard markdown — convert back here so what Claude sees is
@@ -1192,7 +1311,7 @@ export function PromptInput({
     // against the raw `value`) are carried over to the cleaned text that is
     // actually sent, so spans and a failed-send restore line up with it.
     const rawRanges = [...pasteRangesRef.current];
-    const sentRanges = removedCount > 0 ? rebaseRangesThroughStrip(rawRanges, value) : rawRanges;
+    const sentRanges = removedCount > 0 ? rebaseRangesThroughStrip(rawRanges, current) : rawRanges;
     const inlinePastes = inlinePastesInText(
       pastedSpans(sentRanges, strippedValue).map((span) => {
         const md = bulletsToMarkdown(span);
@@ -1239,6 +1358,7 @@ export function PromptInput({
     setPickerOpen(false);
     setSlashQuery(null);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
     // Each prompt is its own ordinal namespace.
@@ -1366,6 +1486,9 @@ export function PromptInput({
     // only trigger). Only then does Enter run the command; mid-prompt Enter
     // submits the message.
     setSlashAtStart(slashTok != null && /^\s*\/\S*$/.test(nextValue));
+    // CC 2.1.335 — once the command name is followed by a space, the argument
+    // menu takes over for `/model`, `/effort`, `/advisor` and `/color`.
+    setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(nextValue, caret));
     // @-mention: capture the active token if it starts with @
     const atMatch = /(^|\s)@([^\s@]*)$/.exec(before);
     setAtQuery(atMatch ? atMatch[2] : null);
@@ -1391,6 +1514,7 @@ export function PromptInput({
     setSlashQuery(null);
     setPickerOpen(false);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
   }
@@ -1685,10 +1809,35 @@ export function PromptInput({
     setSlashQuery(null);
     setSlashAtStart(false);
     setPickerOpen(false);
+    // CC 2.1.335 — completing `/mo` to `/model ` opens its argument menu.
+    setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(next, replaced.length));
     requestAnimationFrame(() => {
       el?.focus();
       const pos = replaced.length;
       el?.setSelectionRange(pos, pos);
+      autosize();
+    });
+  }
+
+  /**
+   * CC 2.1.335 — argument-menu pick: replace the typed argument with `arg`.
+   * Tab/click only insert; an arrowed Enter (`submit`) runs the command with
+   * that row on the same keystroke.
+   */
+  function insertSlashArg(arg: string, opts: { submit: boolean }) {
+    if (!slashArg) return;
+    const next = applySlashArg(value, slashArg, arg);
+    setValue(next);
+    setSlashArg(null);
+    userTypedRef.current = true;
+    if (opts.submit) {
+      submit(next);
+      return;
+    }
+    const el = taRef.current;
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(next.length, next.length);
       autosize();
     });
   }
@@ -2229,7 +2378,14 @@ export function PromptInput({
               // or deleted while dictating was lost on the next one. An edit
               // now stops dictation, drops the transcript still in flight, and
               // keeps the text as it is (the footer notice says so).
-              if (voice.listening) voice.stop({ discardTranscript: true, notice: { kind: "edited" } });
+              // CC 2.1.335 — while a Send is held for dictation to finish, the
+              // edit just ends the wait (no notice): what's in the box goes.
+              if (voice.listening) {
+                voice.stop({
+                  discardTranscript: true,
+                  notice: heldVoiceSendRef.current ? undefined : { kind: "edited" },
+                });
+              }
               // CC 2.1.332 — editing a recalled prompt no longer exits history
               // browsing: re-stashing the edit on the next Cmd/Ctrl+↑ lost the
               // unsent draft, and Cmd/Ctrl+↓ couldn't bring it back. The next
@@ -2371,8 +2527,8 @@ export function PromptInput({
           {pending && (
             <button
               type="button"
-              onClick={submit}
-              disabled={!ready || sendDisabled || (!value.trim() && images.length === 0)}
+              onClick={() => submit()}
+              disabled={!ready || sendDisabled || voiceSendHeld || (!value.trim() && images.length === 0)}
               className={cn(
                 "flex h-8 shrink-0 items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-3 text-xs text-[var(--accent)]",
                 "hover:bg-[var(--accent)]/25 active:scale-95 transition",
@@ -2399,14 +2555,14 @@ export function PromptInput({
           ) : (
             <button
               data-testid={`${testIdPrefix}-send`}
-              onClick={submit}
-              disabled={!ready || sendDisabled || (!value.trim() && images.length === 0)}
+              onClick={() => submit()}
+              disabled={!ready || sendDisabled || voiceSendHeld || (!value.trim() && images.length === 0)}
               className={cn(
                 "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white",
                 "hover:opacity-90 active:scale-95 transition",
                 "disabled:opacity-40 disabled:cursor-not-allowed",
               )}
-              title="Send"
+              title={voiceSendHeld ? "Sending once dictation finishes…" : "Send"}
             >
               <ArrowUp className="h-4 w-4" />
             </button>
@@ -2426,6 +2582,16 @@ export function PromptInput({
               setSlashQuery(null);
               setSlashAtStart(false);
             }}
+          />
+        )}
+
+        {!disableSlash && slashArg != null && !pickerOpen && atQuery == null && emojiQuery == null && (
+          <SlashArgPicker
+            command={slashArg.command}
+            partial={slashArg.partial}
+            options={slashArgOpts}
+            onPick={insertSlashArg}
+            onClose={() => setSlashArg(null)}
           />
         )}
 

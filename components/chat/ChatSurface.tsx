@@ -3652,6 +3652,8 @@ export default function ChatSurface({
               queuedCount={session.queue.length}
               onSendQueuedNow={session.queue.length > 0 ? () => session.sendQueuedNow(session.queue[0].id) : undefined}
               onSendAllQueuedNow={session.sendAllQueuedNow}
+              // CC 2.1.335 — the `/effort` argument menu offers this model's levels.
+              currentModel={session.model}
               // Capture file drops across the whole chat-area pane (message
               // list, banners, tabs, gutters) — not just the composer row.
               // GoalBanner's PromptInput intentionally leaves this off so the
