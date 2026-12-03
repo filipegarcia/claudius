@@ -3654,6 +3654,10 @@ export default function ChatSurface({
               onSendAllQueuedNow={session.sendAllQueuedNow}
               // CC 2.1.335 — the `/effort` argument menu offers this model's levels.
               currentModel={session.model}
+              // …and checks the current effort / advisor / colour in theirs.
+              currentEffort={session.effort}
+              currentAdvisor={session.advisorModel}
+              currentColor={activePromptColor}
               // Capture file drops across the whole chat-area pane (message
               // list, banners, tabs, gutters) — not just the composer row.
               // GoalBanner's PromptInput intentionally leaves this off so the

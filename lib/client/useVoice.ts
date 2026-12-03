@@ -8,6 +8,7 @@ import {
   VOICE_HIDDEN_STOP_MS,
   type VoiceSelfStop,
 } from "@/lib/shared/voice-stop-notice";
+import { createUploadTracker, VOICE_CLOSE_DRAIN_TIMEOUT_MS } from "./voice-send-tail";
 
 /**
  * Voice dictation client.
@@ -214,28 +215,36 @@ export function useVoice(
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  const flushUpload = useCallback(async (sessionId: string, bytes: Uint8Array) => {
-    if (bytes.byteLength === 0) return;
-    try {
-      const res = await fetch(`/api/voice/chunk?id=${sessionId}`, {
-        method: "POST",
-        body: new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }),
-        headers: {
-          "Content-Type": "application/octet-stream",
-        },
-      });
-      // Only act on a 410 for the *current* session — a straggler chunk
-      // from a previous one mustn't tear down (or notice-flag) a new start.
-      if (res.status === 410 && stateRef.current.sessionId === sessionId) {
-        // Upstream is gone (timeout / network drop). The SSE handler
-        // will also notice; tearing down here saves one round-trip.
-        endOnItsOwn({ kind: "gone" });
-      }
-    } catch {
-      // Network failure on a single chunk is recoverable — the next
-      // one may succeed. Don't tear down here.
-    }
-  }, [endOnItsOwn]);
+  // CC 2.1.335 — every chunk upload in flight, so a keeping `stop()` posts
+  // the close only after all of them (see `createUploadTracker`).
+  const [uploads] = useState(createUploadTracker);
+
+  const flushUpload = useCallback((sessionId: string, bytes: Uint8Array): Promise<void> => {
+    if (bytes.byteLength === 0) return Promise.resolve();
+    return uploads.track(
+      (async () => {
+        try {
+          const res = await fetch(`/api/voice/chunk?id=${sessionId}`, {
+            method: "POST",
+            body: new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }),
+            headers: {
+              "Content-Type": "application/octet-stream",
+            },
+          });
+          // Only act on a 410 for the *current* session — a straggler chunk
+          // from a previous one mustn't tear down (or notice-flag) a new start.
+          if (res.status === 410 && stateRef.current.sessionId === sessionId) {
+            // Upstream is gone (timeout / network drop). The SSE handler
+            // will also notice; tearing down here saves one round-trip.
+            endOnItsOwn({ kind: "gone" });
+          }
+        } catch {
+          // Network failure on a single chunk is recoverable — the next
+          // one may succeed. Don't tear down here.
+        }
+      })(),
+    );
+  }, [endOnItsOwn, uploads]);
 
   const start = useCallback(() => {
     if (stateRef.current.sessionId) return; // already running
@@ -486,16 +495,22 @@ export function useVoice(
     }
     // Flush any tail audio before asking the upstream to finalize —
     // otherwise the last word might be missing. CC 2.1.335 — the close is
-    // sent only once that tail POST has settled: fired side by side, the
+    // sent only once every chunk POST still in flight (the earlier ~200 ms
+    // batches as well as this tail) has settled: fired side by side, the
     // close could reach the proxy first and the upstream finalized without
-    // the last ~200 ms of speech.
-    let tail: Promise<void> = Promise.resolve();
+    // that speech. A stalled upload can't hold the close back for more than
+    // VOICE_CLOSE_DRAIN_TIMEOUT_MS (otherwise dictation would stay "on" until
+    // the server's idle reaper); a held Send has its own longer fallback.
     if (stateRef.current.uploadFill > 0) {
       const out = new Uint8Array(stateRef.current.uploadFill);
       out.set(stateRef.current.uploadBuffer.subarray(0, stateRef.current.uploadFill));
       stateRef.current.uploadFill = 0;
-      tail = flushUpload(sid, out);
+      void flushUpload(sid, out);
     }
+    const uploaded = Promise.race([
+      uploads.drain(),
+      new Promise<void>((resolve) => setTimeout(resolve, VOICE_CLOSE_DRAIN_TIMEOUT_MS)),
+    ]);
     // Stop microphone capture immediately so the OS indicator clears
     // even if the upstream finalize takes a moment. We keep the SSE
     // open until the server pushes the final TranscriptText + close.
@@ -507,14 +522,14 @@ export function useVoice(
         try { track.stop(); } catch { /* ignore */ }
       }
     }
-    void tail.then(() =>
+    void uploaded.then(() =>
       fetch(`/api/voice/close?id=${sid}`, { method: "POST" }).catch(() => {
         // The session may have already been torn down server-side
         // (upstream close raced). Either way, the SSE will fire its
         // own close and `cleanup()` will run.
       }),
     );
-  }, [cleanup, flushUpload]);
+  }, [cleanup, flushUpload, uploads]);
 
   // CC 2.1.332 — "[VSCode] … stop, and say why, when … the panel stays
   // hidden". Dictating into a page the user can't see (background tab,

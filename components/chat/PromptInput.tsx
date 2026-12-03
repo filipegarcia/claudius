@@ -47,6 +47,7 @@ import {
   type SlashArgToken,
 } from "@/lib/shared/slash-args";
 import { useSessionModelCatalog } from "@/lib/client/use-session-model-catalog";
+import { useMaxEffortLevel } from "@/lib/client/useMaxEffortLevel";
 import {
   heldVoiceSendStep,
   voiceSendAction,
@@ -240,6 +241,15 @@ type Props = {
    * offers the standard tiers.
    */
   currentModel?: string | null;
+  /**
+   * CC 2.1.335 — the session's current effort pick, advisor model and prompt
+   * colour, checked in the `/effort`, `/advisor` and `/color` argument menus.
+   * Omitted (undefined) → nothing is checked; null → the "none" row
+   * (`off` advisor, `default` colour).
+   */
+  currentEffort?: string | null;
+  currentAdvisor?: string | null;
+  currentColor?: string | null;
 };
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20MB
@@ -318,6 +328,9 @@ export function PromptInput({
   wideDropTarget = false,
   onNotice,
   currentModel = null,
+  currentEffort,
+  currentAdvisor,
+  currentColor,
 }: Props) {
   const [value, setValue] = useState("");
   // Keyword hints (see KEYWORD_HINTS) the user has dismissed for the current
@@ -369,8 +382,18 @@ export function PromptInput({
     sessionId,
     slashArg != null && slashArgNeedsModels(slashArg.command),
   );
+  // CC 2.1.267 — `/effort` hides tiers above the `maxEffortLevel` cap, like
+  // the ModelPicker's effort row.
+  const maxEffortLevel = useMaxEffortLevel(cwd);
   const slashArgOpts = slashArg
-    ? slashArgOptions(slashArg.command, slashArg.partial, { models: modelCatalog, currentModel })
+    ? slashArgOptions(slashArg.command, slashArg.partial, {
+        models: modelCatalog,
+        currentModel,
+        maxEffortLevel,
+        currentEffort,
+        currentAdvisor,
+        currentColor,
+      })
     : [];
   // Hydration marker — `mounted` reads true on the client, false during SSR
   // (or the very first paint). Sourced from `useSyncExternalStore` rather
@@ -964,6 +987,20 @@ export function PromptInput({
   }, []);
 
   /**
+   * Abandon a held Send (an edit, Ctrl+C or double-Esc while dictation is
+   * finishing): the message must not go out. Clears the hold before the
+   * caller stops dictation, so `listening` turning false can't dispatch it.
+   */
+  function cancelHeldVoiceSend() {
+    heldVoiceSendRef.current = null;
+    if (heldVoiceSendTimerRef.current != null) {
+      clearTimeout(heldVoiceSendTimerRef.current);
+      heldVoiceSendTimerRef.current = null;
+    }
+    setVoiceSendHeld(false);
+  }
+
+  /**
    * CC 2.1.311 parity ([VSCode] "Fixed voice dictation continuing to record
    * after a message was sent with the Send button; sending now stops
    * dictation first, as pressing Enter already did"). In Claudius neither
@@ -1138,6 +1175,13 @@ export function PromptInput({
 
   /** Wipe the composer: text, attached images, picker state. */
   function clearInput() {
+    // CC 2.1.335 — a clear abandons a Send held for dictation, and ends the
+    // dictation with its transcript dropped: otherwise the final transcript
+    // refilled the box (`baseRef + text`) and the held Send went out anyway.
+    cancelHeldVoiceSend();
+    baseRef.current = "";
+    interimRef.current = "";
+    if (voice.listening) voice.stop({ discardTranscript: true });
     // CC 2.1.288 — stash a non-empty draft so plain ↑ can bring it back.
     if (shouldStashClearedDraft(value, images.length)) {
       clearedDraftRef.current = stashClearedDraft(value, images, pasteRangesRef.current);
@@ -1294,7 +1338,13 @@ export function PromptInput({
     // Checked after the bounces above, so a send that bounces keeps dictating.
     // The held send re-runs every check on the box as it is at dispatch time.
     if (voiceAction === "defer") {
-      if (override !== undefined) setValue(override);
+      if (override !== undefined) {
+        setValue(override);
+        // The final transcript is appended to `baseRef`, not to `value` — an
+        // arrowed argument pick has to be the base, or it would be overwritten.
+        baseRef.current = override;
+        interimRef.current = "";
+      }
       holdSendForDictation();
       return;
     }
@@ -2378,14 +2428,12 @@ export function PromptInput({
               // or deleted while dictating was lost on the next one. An edit
               // now stops dictation, drops the transcript still in flight, and
               // keeps the text as it is (the footer notice says so).
-              // CC 2.1.335 — while a Send is held for dictation to finish, the
-              // edit just ends the wait (no notice): what's in the box goes.
-              if (voice.listening) {
-                voice.stop({
-                  discardTranscript: true,
-                  notice: heldVoiceSendRef.current ? undefined : { kind: "edited" },
-                });
-              }
+              // CC 2.1.335 — an edit while a Send is held for dictation to
+              // finish cancels that Send: the hold is cleared first (so
+              // dictation ending can't dispatch the half-edited text), and the
+              // box stays as a draft.
+              if (heldVoiceSendRef.current) cancelHeldVoiceSend();
+              if (voice.listening) voice.stop({ discardTranscript: true, notice: { kind: "edited" } });
               // CC 2.1.332 — editing a recalled prompt no longer exits history
               // browsing: re-stashing the edit on the next Cmd/Ctrl+↑ lost the
               // unsent draft, and Cmd/Ctrl+↓ couldn't bring it back. The next
@@ -2618,7 +2666,18 @@ export function PromptInput({
         )}
 
         <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-[var(--muted)]/70">
-          {sendFailedNotice ? (
+          {voiceSendHeld ? (
+            // CC 2.1.335 — a Send held until dictation's final transcript
+            // lands (see `holdSendForDictation`); says why nothing left yet.
+            <span
+              role="status"
+              data-testid={`${testIdPrefix}-voice-send-held`}
+              className="flex items-center gap-1.5 text-[var(--accent)]"
+            >
+              <Mic className="h-3 w-3 shrink-0" aria-hidden />
+              <span>Finishing dictation…</span>
+            </span>
+          ) : sendFailedNotice ? (
             <span
               role="status"
               data-testid={`${testIdPrefix}-send-failed-notice`}

@@ -16,6 +16,13 @@
 /** How long a held Send waits for dictation to finish before going out anyway. */
 export const VOICE_SEND_TAIL_TIMEOUT_MS = 2500;
 
+/**
+ * The longest a keeping `stop()` waits for in-flight audio uploads before
+ * asking the upstream to finalize anyway. Shorter than the held-Send fallback,
+ * so a stalled upload still leaves time for the final transcript.
+ */
+export const VOICE_CLOSE_DRAIN_TIMEOUT_MS = 1500;
+
 /** A Send held until dictation ends, pinned to the session it was pressed in. */
 export type PendingVoiceSend = { sessionId: string | null };
 
@@ -50,4 +57,32 @@ export function heldVoiceSendStep(state: {
   if (state.pending.sessionId !== state.sessionId) return "drop";
   if (state.listening) return "wait";
   return "dispatch";
+}
+
+/**
+ * The audio uploads (`/api/voice/chunk`) still in flight. Dictation posts its
+ * ~200 ms batches fire-and-forget, so when it's stopped the keeping way the
+ * close (`/api/voice/close`) has to wait for ALL of them, not just the tail
+ * batch — an earlier batch overtaken by the close would be finalized without.
+ * `track` registers an upload (and returns it); `drain` settles once every
+ * upload tracked so far has (a rejected one counts as settled).
+ */
+export function createUploadTracker() {
+  const inflight = new Set<Promise<unknown>>();
+  return {
+    track<T>(p: Promise<T>): Promise<T> {
+      inflight.add(p);
+      const done = () => {
+        inflight.delete(p);
+      };
+      p.then(done, done);
+      return p;
+    },
+    drain(): Promise<void> {
+      return Promise.allSettled([...inflight]).then(() => undefined);
+    },
+    get size(): number {
+      return inflight.size;
+    },
+  };
 }

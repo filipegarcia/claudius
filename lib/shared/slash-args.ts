@@ -18,6 +18,7 @@ import { findSlashCommand } from "./slash-commands";
 import { PROMPT_COLOR_NAMES, PROMPT_COLOR_RESET_WORDS } from "./prompt-colors";
 import { advisorOptions, hasFableModel } from "./advisor";
 import { findModelEntry } from "./model-id";
+import { capEffortLevels, type EffortTier } from "./effort-flags";
 
 export const SLASH_ARG_COMMANDS = ["model", "effort", "advisor", "color"] as const;
 export type SlashArgCommand = (typeof SLASH_ARG_COMMANDS)[number];
@@ -37,6 +38,8 @@ export type SlashArgOption = {
   /** Row label (defaults to the value). */
   label: string;
   description?: string;
+  /** The session's current value for this argument (checked in the menu). */
+  current?: boolean;
 };
 
 /** Shape of a `GET /api/sessions/:id/model` row this module reads. */
@@ -46,6 +49,8 @@ export type SlashArgModel = {
   displayName?: string;
   description?: string;
   supportedEffortLevels?: string[];
+  supportsEffort?: boolean;
+  supportsAdaptiveThinking?: boolean;
 };
 
 export type SlashArgContext = {
@@ -53,6 +58,14 @@ export type SlashArgContext = {
   models?: readonly SlashArgModel[] | null;
   /** The session's current model id/alias — picks the effort levels it supports. */
   currentModel?: string | null;
+  /** The `maxEffortLevel` cap (CC 2.1.267) — `/effort` hides tiers above it. */
+  maxEffortLevel?: string;
+  /** The session's effort pick (`auto` included), checked in the `/effort` menu. */
+  currentEffort?: string | null;
+  /** The session's advisor model id (null = no advisor), checked in `/advisor`. */
+  currentAdvisor?: string | null;
+  /** The prompt colour name (null = theme default), checked in `/color`. */
+  currentColor?: string | null;
 };
 
 const HEAD_AND_ARG = /^\/([a-zA-Z0-9][a-zA-Z0-9:_-]*)([ \t]+)([^\n]*)$/;
@@ -86,17 +99,20 @@ function words(s: string): string[] {
 }
 
 /**
- * Rank 0 = the value itself starts with the query, 1 = the label does, 2 = a
- * word of the value/label does (so `op` finds `claude-opus-5-5` and `son`
- * finds "Sonnet 5"), -1 = no match. An empty query matches everything.
+ * Rank 0 = the value or label IS the query (so Tab on a fully typed `sonnet`
+ * keeps `sonnet`, not `sonnet[1m]` listed before it), 1 = the value starts
+ * with the query, 2 = the label does, 3 = a word of the value/label does (so
+ * `op` finds `claude-opus-5-5` and `son` finds "Sonnet 5"), -1 = no match. An
+ * empty query matches everything.
  */
 function matchRank(opt: SlashArgOption, q: string): number {
   if (!q) return 0;
   const v = opt.value.toLowerCase();
   const l = opt.label.toLowerCase();
-  if (v.startsWith(q)) return 0;
-  if (l.startsWith(q)) return 1;
-  if ([...words(v), ...words(l)].some((w) => w.startsWith(q))) return 2;
+  if (v === q || l === q) return 0;
+  if (v.startsWith(q)) return 1;
+  if (l.startsWith(q)) return 2;
+  if ([...words(v), ...words(l)].some((w) => w.startsWith(q))) return 3;
   return -1;
 }
 
@@ -114,18 +130,42 @@ function filterOptions(options: SlashArgOption[], partial: string): SlashArgOpti
   return ranked.map((r) => r.opt);
 }
 
+const EFFORT_TIERS = new Set<string>(FALLBACK_EFFORT_LEVELS);
+function isEffortTier(l: string): l is EffortTier {
+  return EFFORT_TIERS.has(l);
+}
+
+/**
+ * The `/effort` rows, gated the way the ModelPicker's effort row is
+ * (`components/panels/widgets/ModelPicker.tsx`): nothing for a model that
+ * doesn't support effort (or lists no levels), `auto` only when the model can
+ * think adaptively, tiers capped by `maxEffortLevel` (`capEffortLevels`), and
+ * ultracode only on an xhigh-capable model (the uncapped levels — ultracode
+ * is a toggle, not a tier). While the catalog hasn't loaded or doesn't list
+ * the current model, the standard tiers stand in (still capped).
+ */
 function effortOptions(ctx: SlashArgContext): SlashArgOption[] {
-  const entry = findModelEntry(ctx.models ?? null, ctx.currentModel);
-  const levels =
-    entry?.supportedEffortLevels && entry.supportedEffortLevels.length > 0
-      ? entry.supportedEffortLevels
-      : [...FALLBACK_EFFORT_LEVELS];
-  return [
-    ...levels.map((l) => ({ value: l, label: l })),
-    { value: "auto", label: "auto", description: "Let the model pick (clears the override)" },
-    { value: "ultracode on", label: "ultracode on", description: "Turn ultracode on" },
-    { value: "ultracode off", label: "ultracode off", description: "Turn ultracode off" },
-  ];
+  const entry = ctx.models ? findModelEntry(ctx.models, ctx.currentModel) : null;
+  let levels: EffortTier[];
+  let auto = true;
+  if (entry) {
+    levels = (entry.supportedEffortLevels ?? []).filter(isEffortTier);
+    if (!entry.supportsEffort || levels.length === 0) return [];
+    auto = entry.supportsAdaptiveThinking !== false;
+  } else {
+    levels = [...FALLBACK_EFFORT_LEVELS];
+  }
+  const ultracode = levels.includes("xhigh");
+  const rows: SlashArgOption[] = capEffortLevels(levels, ctx.maxEffortLevel).map((l) => ({ value: l, label: l }));
+  if (auto) rows.push({ value: "auto", label: "auto", description: "Let the model pick (clears the override)" });
+  if (ultracode) {
+    rows.push(
+      { value: "ultracode on", label: "ultracode on", description: "Turn ultracode on" },
+      { value: "ultracode off", label: "ultracode off", description: "Turn ultracode off" },
+    );
+  }
+  const current = ctx.currentEffort;
+  return current ? rows.map((r) => (r.value === current ? { ...r, current: true } : r)) : rows;
 }
 
 function advisorArgOptions(ctx: SlashArgContext): SlashArgOption[] {
@@ -138,23 +178,39 @@ function advisorArgOptions(ctx: SlashArgContext): SlashArgOption[] {
     rows.push({ value: o.value, label: o.label, description: o.recommended ? "Recommended" : undefined });
   }
   rows.push({ value: "off", label: "off", description: "No advisor" });
-  return rows;
+  if (ctx.currentAdvisor === undefined) return rows;
+  const current = ctx.currentAdvisor ?? "off";
+  return rows.map((r) => (r.value === current ? { ...r, current: true } : r));
 }
 
-function colorOptions(): SlashArgOption[] {
-  return [
+/**
+ * The palette plus ONE reset row: the five reset words all do the same thing,
+ * so the row reads `default` — or, once the query prefixes another reset word
+ * (`re`, `of`, `cl`, `n`), that word, so the typed word still completes.
+ */
+function colorOptions(ctx: SlashArgContext, partial: string): SlashArgOption[] {
+  const q = partial.trim().toLowerCase();
+  const reset = (q && PROMPT_COLOR_RESET_WORDS.find((w) => w.startsWith(q))) || "default";
+  const rows: SlashArgOption[] = [
     ...PROMPT_COLOR_NAMES.map((c) => ({ value: c, label: c })),
-    ...PROMPT_COLOR_RESET_WORDS.map((w) => ({ value: w, label: w, description: "Reset to the theme default" })),
+    { value: reset, label: reset, description: "Reset to the theme default" },
   ];
+  if (ctx.currentColor === undefined) return rows;
+  const current = ctx.currentColor ?? reset;
+  return rows.map((r) => (r.value === current ? { ...r, current: true } : r));
 }
 
 function modelOptions(ctx: SlashArgContext): SlashArgOption[] {
+  // The row the current model resolves to — by identity, so a `[1m]`-tagged
+  // current model checks one row (same rule as the ModelPicker).
+  const active = findModelEntry(ctx.models ?? null, ctx.currentModel);
   return (ctx.models ?? [])
     .filter((m) => typeof m.value === "string" && m.value)
     .map((m) => ({
       value: m.value,
       label: m.displayName || m.value,
       description: m.description || undefined,
+      ...(m === active ? { current: true } : {}),
     }));
 }
 
@@ -169,7 +225,7 @@ export function slashArgOptions(
 ): SlashArgOption[] {
   switch (command) {
     case "color":
-      return filterOptions(colorOptions(), partial);
+      return filterOptions(colorOptions(ctx, partial), partial);
     case "effort":
       return filterOptions(effortOptions(ctx), partial);
     case "advisor":

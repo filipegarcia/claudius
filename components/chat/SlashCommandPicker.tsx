@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Wrench, Cpu, Zap, ExternalLink } from "lucide-react";
+import { Check, Wrench, Cpu, Zap, ExternalLink } from "lucide-react";
 import {
   CATEGORY_LABELS,
   descriptionWordPrefixScore,
@@ -410,48 +410,85 @@ export function SlashArgPicker({ command, partial, options, onPick, onClose }: A
       data-testid="slash-arg-picker"
       className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-96 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--panel)] p-1 shadow-2xl scroll-thin"
     >
-      <div className="px-2 pb-1 pt-1.5 text-[10px] uppercase tracking-wide text-[var(--muted)]">
-        /{command} · Tab to complete · ↑↓ then Enter to run
+      <div className="truncate px-2 pb-1 pt-1.5 text-[10px] uppercase tracking-wide text-[var(--muted)]">
+        <span className="font-mono normal-case">/{command}</span> · Tab to insert · Enter runs as typed
       </div>
-      {visible.map((o, i) => (
-        <button
-          key={o.value}
-          type="button"
-          data-testid="slash-arg-option"
-          data-value={o.value}
-          data-selected={i === hi ? "true" : undefined}
-          ref={(el) => {
-            itemRefs.current[i] = el;
-          }}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            onPick(o.value, { submit: false });
-          }}
-          className={cn(
-            "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[var(--panel-2)]/60",
-            i === hi ? "bg-[var(--panel-2)]" : "",
-          )}
-        >
-          <span
-            aria-hidden
-            data-testid={i === hi ? "picker-selected-pointer" : undefined}
-            className="mt-0.5 w-2.5 shrink-0 text-center text-[11px] leading-4 text-[var(--accent)]"
-          >
-            {i === hi ? "❯" : ""}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2">
-              <span className="font-mono text-sm">{o.label}</span>
-              {o.label !== o.value && (
-                <span className="font-mono text-[10px] text-[var(--muted)]">{o.value}</span>
+      <div role="listbox" aria-label={`/${command} arguments`}>
+        {visible.map((o, i) => {
+          const selected = i === hi;
+          // Nothing arrowed yet: row 0 is what Tab inserts. A muted ghost
+          // pointer + "Tab" hint says so without the selected tint/pointer —
+          // Enter would still run the typed text, not this row.
+          const tabTarget = hi === -1 && i === 0;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.current === true}
+              data-testid="slash-arg-option"
+              data-value={o.value}
+              data-selected={selected ? "true" : undefined}
+              data-current={o.current ? "true" : undefined}
+              ref={(el) => {
+                itemRefs.current[i] = el;
+              }}
+              // No onMouseEnter → setHi, unlike the command picker: hovering
+              // must not select, or a plain Enter would run the hovered row
+              // instead of what was typed.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onPick(o.value, { submit: false });
+              }}
+              className={cn(
+                "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[var(--panel-2)]/60",
+                selected ? "bg-[var(--panel-2)]" : "",
               )}
-            </div>
-            {o.description && o.description !== o.value && (
-              <div className="line-clamp-1 text-[11px] text-[var(--muted)]">{o.description}</div>
-            )}
-          </div>
-        </button>
-      ))}
+            >
+              {/* The ghost pointer is CSS content, not text, so the row's text
+                  stays just its label (and screen readers don't read it). */}
+              <span
+                aria-hidden
+                data-testid={selected ? "picker-selected-pointer" : tabTarget ? "slash-arg-tab-pointer" : undefined}
+                className={cn(
+                  "mt-0.5 w-2.5 shrink-0 text-center text-[11px] leading-4",
+                  selected ? "text-[var(--accent)]" : "text-[var(--muted)]/50",
+                  tabTarget && "before:content-['❯']",
+                )}
+              >
+                {selected ? "❯" : ""}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="truncate font-mono text-sm">{o.label}</span>
+                  {o.label !== o.value && (
+                    <span className="truncate font-mono text-[10px] text-[var(--muted)]">{o.value}</span>
+                  )}
+                </div>
+                {o.description && o.description !== o.value && (
+                  <div className="line-clamp-1 text-[11px] text-[var(--muted)]">{o.description}</div>
+                )}
+              </div>
+              {o.current && (
+                <Check
+                  aria-label="Current"
+                  data-testid="slash-arg-current"
+                  className="mt-1 h-3 w-3 shrink-0 text-[var(--accent)]"
+                />
+              )}
+              {tabTarget && (
+                <kbd
+                  aria-hidden
+                  data-testid="slash-arg-tab-hint"
+                  className="mt-0.5 shrink-0 rounded border border-[var(--border)] px-1 font-mono text-[9px] leading-4 text-[var(--muted)]/70"
+                >
+                  Tab
+                </kbd>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

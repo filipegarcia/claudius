@@ -160,6 +160,8 @@ test("clicking Send stops dictation and the late transcript doesn't refill the c
   await expect.poll(() => closes.length).toBeGreaterThan(0);
   expect(backend.inputs).toEqual([]);
   await expect(page.getByTestId("prompt-send")).toBeDisabled();
+  // The footer says why nothing has left yet.
+  await expect(page.getByTestId("prompt-voice-send-held")).toHaveText("Finishing dictation…");
 
   // The upstream's final transcript for that utterance, then its close.
   await emitVoice(page, "message", { type: "TranscriptText", data: "to formatInvoice" });
@@ -168,6 +170,7 @@ test("clicking Send stops dictation and the late transcript doesn't refill the c
   // The message left with the tail words, and the composer is clear.
   await expect.poll(() => backend.inputs).toEqual(["Rename the billing helper to formatInvoice"]);
   await expect(composer).toHaveValue("");
+  await expect(page.getByTestId("prompt-voice-send-held")).toHaveCount(0);
   await expect(mic).not.toHaveClass(/bg-red-500/);
   await expect(mic).toHaveAttribute("title", "Voice dictation");
   // A send-stop is a stop the user asked for: no "stopped by itself" notice.
@@ -253,4 +256,51 @@ test("a send that bounces keeps dictating", async ({ page }) => {
   await expect(composer).toHaveValue("hello");
   expect(backend.inputs).toEqual([]);
   await expect(mic).toHaveClass(/bg-red-500/);
+});
+
+test("editing while a send is held cancels the send and keeps the edit as a draft", async ({ page }) => {
+  const { closes } = await mockVoice(page);
+  await page.goto("/");
+
+  const { composer, mic } = await startDictating(page, "Bump the version");
+  await page.getByTestId("prompt-send").click();
+  await expect.poll(() => closes.length).toBeGreaterThan(0);
+  await expect(page.getByTestId("prompt-voice-send-held")).toBeVisible();
+
+  // The user changes their mind and keeps typing.
+  await composer.press("End");
+  await composer.pressSequentially(" to 2.0");
+  await expect(composer).toHaveValue("Bump the version to 2.0");
+
+  // The upstream finishes anyway — neither its transcript nor its close sends
+  // the half-edited text, and the fallback timer is gone too.
+  await emitVoice(page, "message", { type: "TranscriptText", data: "now" });
+  await emitVoice(page, "close", { code: 1000, reason: "" });
+  await page.waitForTimeout(3_000);
+  expect(backend.inputs).toEqual([]);
+  await expect(composer).toHaveValue("Bump the version to 2.0");
+  await expect(page.getByTestId("prompt-voice-send-held")).toHaveCount(0);
+  await expect(page.getByTestId("prompt-send")).toBeEnabled();
+  await expect(mic).not.toHaveClass(/bg-red-500/);
+});
+
+test("Ctrl+C while a send is held clears the composer and sends nothing", async ({ page }) => {
+  const { closes } = await mockVoice(page);
+  await page.goto("/");
+
+  const { composer, mic } = await startDictating(page, "Delete the cache");
+  await page.getByTestId("prompt-send").click();
+  await expect.poll(() => closes.length).toBeGreaterThan(0);
+
+  await composer.press("Control+c");
+  await expect(composer).toHaveValue("");
+
+  // The final transcript doesn't refill the box, and nothing is sent.
+  await emitVoice(page, "message", { type: "TranscriptText", data: "folder" });
+  await emitVoice(page, "close", { code: 1000, reason: "" });
+  await page.waitForTimeout(3_000);
+  expect(backend.inputs).toEqual([]);
+  await expect(composer).toHaveValue("");
+  await expect(page.getByTestId("prompt-voice-send-held")).toHaveCount(0);
+  await expect(mic).not.toHaveClass(/bg-red-500/);
 });

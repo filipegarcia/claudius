@@ -31,6 +31,15 @@ const MODELS = [
     supportsEffort: true,
     supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
   },
+  // Listed before `sonnet`, so a fully typed `sonnet` must rank its exact
+  // row first for Tab to keep it.
+  {
+    value: "sonnet[1m]",
+    displayName: "Sonnet 5.5 (1M context)",
+    description: "Sonnet with a 1M-token context window.",
+    supportsEffort: true,
+    supportedEffortLevels: ["low", "medium", "high"],
+  },
   {
     value: "sonnet",
     displayName: "Sonnet 5.5",
@@ -42,15 +51,34 @@ const MODELS = [
 
 const PRELUDE: SdkEvent[] = [
   { type: "ready", sessionId: FAKE_SESSION_ID },
-  { type: "sdk", message: { type: "system", subtype: "init", uuid: "sys-init-335sa", model: "opus" } },
+  { type: "sdk", message: { type: "system", subtype: "init", uuid: "sys-init-335sa", model: "opus", cwd: "/workspace/claudius" } },
   userText("u-1", "Let's tidy up the release notes."),
   { type: "replay_done", hasMoreAbove: false },
 ];
 
-async function mockBackend(page: Page): Promise<{ effortPosts: string[]; inputs: string[] }> {
+async function mockBackend(
+  page: Page,
+  opts: { maxEffortLevel?: string } = {},
+): Promise<{ effortPosts: string[]; inputs: string[] }> {
   const effortPosts: string[] = [];
   const inputs: string[] = [];
   await mockChatBackend(page, FAKE_SESSION_ID, PRELUDE);
+  // The init carries a cwd (the effort cap is read per cwd), which turns on
+  // the cwd-keyed limits fetch: answer it with the full shape it reads.
+  await page.route("**/api/limits*", async (route: Route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ limits: { sessionUsd: 0, projectDailyUsd: 0 }, overrides: {} }),
+    }),
+  );
+  // The `/effort` menu caps tiers at the user's `maxEffortLevel` — pin it so
+  // the real user settings can't change what the menu offers.
+  await page.route(/\/api\/settings(\?|$)/, async (route: Route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const settings = opts.maxEffortLevel ? { maxEffortLevel: opts.maxEffortLevel } : {};
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ settings }) });
+  });
   await page.route(`**/api/sessions/${FAKE_SESSION_ID}/model`, async (route: Route) => {
     if (route.request().method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ models: MODELS }) });
@@ -106,8 +134,12 @@ test("/color arguments complete with Tab", async ({ page }) => {
   const rows = picker.getByTestId("slash-arg-option");
   await expect(rows.filter({ hasText: /^red/ })).toBeVisible();
   await expect(rows).toHaveText([/^red/, /^reset/]);
-  // Nothing is selected until the user arrows.
+  // Nothing is selected until the user arrows — row 0 only carries a muted
+  // "Tab" hint (what Tab would insert), not the selected pointer.
   await expect(picker.getByTestId("picker-selected-pointer")).toHaveCount(0);
+  await expect(rows.first().getByTestId("slash-arg-tab-hint")).toBeVisible();
+  await expect(picker.getByTestId("slash-arg-tab-hint")).toHaveCount(1);
+  await expect(picker).toContainText("/color · Tab to insert · Enter runs as typed");
   // The command-name picker is closed once the argument starts.
   await expect(page.getByTestId("slash-command-row")).toHaveCount(0);
 
@@ -131,6 +163,10 @@ test("completing the command name opens its argument menu", async ({ page }) => 
   const picker = page.getByTestId("slash-arg-picker");
   await expect(picker).toBeVisible();
   await expect(picker.getByTestId("slash-arg-option").first()).toHaveText(/^red/);
+  // One reset row (not five), checked since no colour is set.
+  const reset = picker.locator('[data-testid="slash-arg-option"][data-value="default"]');
+  await expect(reset).toHaveAttribute("aria-selected", "true");
+  await expect(picker.getByText("Reset to the theme default")).toHaveCount(1);
 
   // Escape closes it without touching the text.
   await composer.press("Escape");
@@ -150,6 +186,10 @@ test("/effort offers the current model's levels and ultracode", async ({ page })
   for (const level of ["low", "medium", "high", "xhigh", "max", "auto", "ultracode on", "ultracode off"]) {
     await expect(rows.filter({ hasText: new RegExp(`^${level}`) }).first()).toBeVisible();
   }
+
+  // The current pick (auto, the default) is checked.
+  await expect(picker.locator('[data-value="auto"]')).toHaveAttribute("aria-selected", "true");
+  await expect(picker.locator('[data-value="high"]')).toHaveAttribute("aria-selected", "false");
 
   // Multi-word arguments complete too.
   await composer.fill("/effort ultracode of");
@@ -193,4 +233,32 @@ test("Enter runs what was typed unless a row was arrowed to", async ({ page }) =
   await expect(composer).toHaveValue("/effort me");
 
   expect(inputs).toEqual([]);
+});
+
+test("/effort follows the ModelPicker's gates: maxEffortLevel cap, ultracode on xhigh models", async ({ page }) => {
+  await mockBackend(page, { maxEffortLevel: "high" });
+  const composer = await openComposer(page);
+  await expect(page.getByTestId("model-picker-trigger")).toContainText("opus", { timeout: 30_000 });
+
+  await composer.fill("/effort ");
+  const rows = page.getByTestId("slash-arg-picker").getByTestId("slash-arg-option");
+  // Tiers above the cap are hidden; ultracode stays (opus supports xhigh).
+  await expect(rows).toHaveText([/^low/, /^medium/, /^high/, /^auto/, /^ultracode on/, /^ultracode off/]);
+});
+
+test("/model checks the current model and Tab keeps an exact match", async ({ page }) => {
+  await mockBackend(page);
+  const composer = await openComposer(page);
+  await expect(page.getByTestId("model-picker-trigger")).toContainText("opus", { timeout: 30_000 });
+
+  await composer.fill("/model ");
+  const picker = page.getByTestId("slash-arg-picker");
+  await expect(picker.locator('[data-value="opus"]')).toHaveAttribute("aria-selected", "true");
+  await expect(picker.locator('[data-value="opus"]').getByTestId("slash-arg-current")).toBeVisible();
+  await expect(picker.locator('[data-value="sonnet"]')).toHaveAttribute("aria-selected", "false");
+
+  await composer.fill("/model sonnet");
+  await expect(picker.getByTestId("slash-arg-option").first()).toHaveAttribute("data-value", "sonnet");
+  await composer.press("Tab");
+  await expect(composer).toHaveValue("/model sonnet");
 });
