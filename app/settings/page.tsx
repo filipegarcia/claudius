@@ -1406,11 +1406,12 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     desc: "Default shell for input-box ! commands. Defaults to 'bash' on all platforms (no Windows auto-flip).",
   },
   {
-    // SDK 0.3.319
+    // SDK 0.3.319. CC 2.1.335 — managed-only (sdk.d.ts), so the row says so
+    // and `MANAGED_ONLY_SETTING_KEYS` skips the override note.
     key: "disableWindowsBashCommandSplit",
     type: "boolean",
     section: "Shell",
-    desc: "Windows only. Keep every Bash command in a single argument to bash so endpoint security tools that match text in process command lines see it whole. Otherwise Claude Code may split a long command over several arguments. With true, a command of about 7,000 characters or more (fewer if full of quotes) may reach bash cut short and usually fails with a syntax error.",
+    desc: "Windows only. Keep every Bash command in a single argument to bash so endpoint security tools that match text in process command lines see it whole. Otherwise Claude Code may split a long command over several arguments. With true, a command of about 7,000 characters or more (fewer if full of quotes) may reach bash cut short and usually fails with a syntax error. Only honored from managed settings; ignored in user, project, local and --settings sources.",
   },
   {
     // SDK 0.3.319
