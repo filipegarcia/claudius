@@ -51,6 +51,21 @@ function withBlankLines(pem: string): string {
 }
 
 describe("splitPemCertificates (CC 2.1.335 — blank lines in an extra CA bundle)", () => {
+  it("keeps TRUSTED CERTIFICATE / X509 CERTIFICATE blocks with their own label", () => {
+    const trusted = CERT_1.replace(/BEGIN CERTIFICATE/, "BEGIN TRUSTED CERTIFICATE").replace(/END CERTIFICATE/, "END TRUSTED CERTIFICATE");
+    const legacy = CERT_2.replace(/BEGIN CERTIFICATE/, "BEGIN X509 CERTIFICATE").replace(/END CERTIFICATE/, "END X509 CERTIFICATE");
+    const out = splitPemCertificates(`${trusted}\n${legacy}`);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatch(/^-----BEGIN TRUSTED CERTIFICATE-----\n[\s\S]+\n-----END TRUSTED CERTIFICATE-----\n$/);
+    expect(out[1]).toMatch(/^-----BEGIN X509 CERTIFICATE-----\n[\s\S]+\n-----END X509 CERTIFICATE-----\n$/);
+  });
+
+  it("ignores non-certificate blocks and a mismatched END label", () => {
+    const key = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n";
+    const mismatched = CERT_1.replace(/END CERTIFICATE/, "END TRUSTED CERTIFICATE");
+    expect(splitPemCertificates(`${key}${mismatched}`)).toEqual([]);
+  });
+
   it("a blank line inside a certificate body is what breaks Node's PEM parse", () => {
     expect(() => new X509Certificate(withBlankLines(CERT_1))).toThrow();
   });

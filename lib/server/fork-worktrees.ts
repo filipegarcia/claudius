@@ -43,8 +43,9 @@ type IndexShape = { version: 1; forks: Record<string, Association> };
  * This index had the same shape of bug: any read failure (EIO, a timed-out
  * network home, EACCES) or a parse error came back as an empty index, and the
  * next `createForkWorktree` wrote that back, wiping every fork→worktree
- * record. Only a missing file is an empty index now; anything else throws,
- * so nothing can write over a file it couldn't read.
+ * record. Only a missing file is an empty index now; any other read error
+ * throws, so nothing can write over a file it couldn't read. A file that was
+ * read but doesn't parse is moved aside (never overwritten) and starts fresh.
  */
 async function readIndex(): Promise<IndexShape> {
   let raw: string;
@@ -54,11 +55,24 @@ async function readIndex(): Promise<IndexShape> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, forks: {} };
     throw err;
   }
-  const parsed = JSON.parse(raw) as Partial<IndexShape> | null; // throws on a corrupt index
+  let parsed: Partial<IndexShape> | null = null;
+  try {
+    parsed = JSON.parse(raw) as Partial<IndexShape> | null;
+  } catch {
+    /* handled below */
+  }
   if (parsed && typeof parsed === "object" && parsed.forks && typeof parsed.forks === "object") {
     return { version: 1, forks: parsed.forks };
   }
-  throw new Error(`${indexFile()} is not a fork worktree index`);
+  // A file that was read but isn't an index (torn by the old non-atomic
+  // write, hand-edited) can't be recovered — but throwing would block every
+  // worktree fork until the user found and deleted it. Move it aside so its
+  // bytes survive, and start a fresh index.
+  const file = indexFile();
+  const aside = `${file}.corrupt-${Date.now()}`;
+  await fs.rename(file, aside);
+  console.warn(`[fork-worktrees] ${file} is not a fork worktree index; moved it to ${aside}`);
+  return { version: 1, forks: {} };
 }
 
 /** Atomic (temp file in the same dir + rename), so a crash mid-write can't tear the index. */

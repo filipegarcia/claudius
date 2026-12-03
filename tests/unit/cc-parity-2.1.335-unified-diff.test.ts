@@ -280,7 +280,31 @@ describe("parseUnifiedDiff (CC 2.1.335 parity)", () => {
     expect(rows[rows.length - 1]).toEqual({ kind: "context", text: "", oldLine: 3, newLine: 3 });
   });
 
-  test("combined (`diff --cc`) hunks don't crash and become meta", () => {
+  test("combined (`diff --cc`) hunks of a merge are parsed against the first parent and the result", () => {
+    // Real `git diff-files -p` output for an unmerged path (both sides edited line 2).
+    const cc = [
+      "diff --cc f",
+      "index af70335,f794161..0000000",
+      "--- a/f",
+      "+++ b/f",
+      "@@@ -1,3 -1,3 +1,7 @@@",
+      "  a",
+      "++<<<<<<< HEAD",
+      " +MAIN",
+      "++=======",
+      "+ SIDE",
+      "++>>>>>>> side",
+      "  c",
+      "",
+    ].join("\n");
+    const rows = parseUnifiedDiff(cc);
+    expect(rows.filter((r) => r.kind === "add").map((r) => (r.kind === "add" ? r.newLine : 0))).toEqual([2, 3, 4, 5, 6]);
+    expect(rows.find((r) => r.kind === "add" && r.text === "MAIN")).toBeTruthy();
+    expect(rows[rows.length - 1]).toEqual({ kind: "context", text: "c", oldLine: 3, newLine: 7 });
+    expect(countDiffLines(cc)).toEqual({ added: 5, removed: 0 });
+  });
+
+  test("combined hunk lines dropped from a parent become del rows", () => {
     const cc = [
       "diff --cc f.txt",
       "index 1,2..3",
@@ -293,8 +317,9 @@ describe("parseUnifiedDiff (CC 2.1.335 parity)", () => {
       "",
     ].join("\n");
     const rows = parseUnifiedDiff(cc);
-    expect(rows.every((r) => r.kind === "meta")).toBe(true);
-    expect(rows).toHaveLength(8);
+    expect(rows.map((r) => r.kind)).toEqual(["meta", "meta", "meta", "meta", "hunk", "del", "del", "add"]);
+    expect(rows[5]).toEqual({ kind: "del", text: "ours", oldLine: 1 });
+    expect(rows[7]).toEqual({ kind: "add", text: "merged", newLine: 1 });
   });
 
   test("empty input yields no rows", () => {

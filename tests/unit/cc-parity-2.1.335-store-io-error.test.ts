@@ -187,14 +187,20 @@ describe("fork worktree index — an I/O error never wipes the records", () => {
     expect(readFileSync(indexPath, "utf8")).toBe(before);
   });
 
-  test("a corrupt index is not overwritten", async () => {
+  test("a corrupt index is moved aside (bytes kept) and forks keep working", async () => {
     const repo = await makeRepo();
     repos.push(repo);
-    await fs.mkdir(join(home.home, ".claude", ".claudius", "fork-worktrees"), { recursive: true });
+    const dir = join(home.home, ".claude", ".claudius", "fork-worktrees");
+    await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(indexPath, '{"version":1,"forks":{"x":', "utf8");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const res = await mod.createForkWorktree(repo, "eeee4444-corrupt");
-    expect(res.ok).toBe(false);
-    expect(readFileSync(indexPath, "utf8")).toBe('{"version":1,"forks":{"x":');
+    vi.restoreAllMocks();
+    expect(res.ok).toBe(true);
+    const aside = (await fs.readdir(dir)).find((f) => f.startsWith("index.json.corrupt-"));
+    expect(aside).toBeDefined();
+    expect(readFileSync(join(dir, aside!), "utf8")).toBe('{"version":1,"forks":{"x":');
+    expect(Object.keys(JSON.parse(readFileSync(indexPath, "utf8")).forks)).toEqual(["eeee4444-corrupt"]);
   });
 
   test("a missing index is still an empty one, and writes leave no temp files", async () => {

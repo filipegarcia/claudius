@@ -43,6 +43,13 @@ export type DiffRow =
   | { kind: "del"; text: string; oldLine: number };
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+/**
+ * Combined-diff hunk (`diff --cc`, what `git diff-files -p` prints for an
+ * unmerged path): `@@@ -a,b -c,d +e,f @@@` — one `-` range per parent and N-1
+ * prefix columns per body line for N `@` signs. Group 1 is the `@` run, 2 the
+ * first parent's start, 3 its count, 4/5 the result's start/count.
+ */
+const COMBINED_HUNK_HEADER = /^(@{3,}) -(\d+)(?:,(\d+))? (?:-\d+(?:,\d+)? )*\+(\d+)(?:,(\d+))? \1/;
 
 export function parseUnifiedDiff(diff: string): DiffRow[] {
   const rows: DiffRow[] = [];
@@ -51,8 +58,48 @@ export function parseUnifiedDiff(diff: string): DiffRow[] {
   let newLine = 0;
   let oldLeft = 0;
   let newLeft = 0;
+  // Prefix columns of the combined hunk being read (0 = a plain hunk).
+  let cols = 0;
   for (const raw of diff.split("\n")) {
-    if (oldLeft > 0 || newLeft > 0) {
+    if (cols > 0 && (oldLeft > 0 || newLeft > 0)) {
+      // Combined hunk: a `+` in any column means the line is in the result
+      // only; otherwise a `-` in any column means it was dropped from a
+      // parent; all spaces is context. Line numbers follow the first parent
+      // (old side) and the result (new side), like `git diff --cc`'s header.
+      const prefix = raw.slice(0, cols);
+      const blank = raw === "";
+      if (blank || /^[ +-]+$/.test(prefix)) {
+        const text = raw.slice(cols);
+        // A line kept in the result is in parent i when column i is ` `; a
+        // dropped line (any `-`) is in parent i when column i is `-`.
+        const dropped = !blank && prefix.includes("-") && !prefix.includes("+");
+        const inFirstParent = blank || (dropped ? prefix.charAt(0) === "-" : prefix.charAt(0) === " ");
+        if (!blank && prefix.includes("+")) {
+          rows.push({ kind: "add", text, newLine });
+          newLine++;
+          newLeft = Math.max(0, newLeft - 1);
+        } else if (!blank && prefix.includes("-")) {
+          rows.push({ kind: "del", text, oldLine });
+        } else {
+          rows.push({ kind: "context", text, oldLine, newLine });
+          newLine++;
+          newLeft = Math.max(0, newLeft - 1);
+        }
+        if (inFirstParent) {
+          oldLine++;
+          oldLeft = Math.max(0, oldLeft - 1);
+        }
+        continue;
+      }
+      if (raw.charAt(0) === "\\") {
+        rows.push({ kind: "meta", text: raw });
+        continue;
+      }
+      oldLeft = 0;
+      newLeft = 0;
+      cols = 0;
+    }
+    if (cols === 0 && (oldLeft > 0 || newLeft > 0)) {
       const c = raw.charAt(0);
       if (raw === "" || c === " ") {
         rows.push({ kind: "context", text: raw.slice(1), oldLine, newLine });
@@ -83,6 +130,21 @@ export function parseUnifiedDiff(diff: string): DiffRow[] {
       oldLeft = 0;
       newLeft = 0;
     }
+    const combined = COMBINED_HUNK_HEADER.exec(raw);
+    if (combined) {
+      cols = combined[1].length - 1;
+      const oldStart = Number(combined[2]);
+      const oldCount = combined[3] === undefined ? 1 : Number(combined[3]);
+      const newStart = Number(combined[4]);
+      const newCount = combined[5] === undefined ? 1 : Number(combined[5]);
+      rows.push({ kind: "hunk", text: raw, oldStart, oldCount, newStart, newCount });
+      oldLine = oldStart;
+      newLine = newStart;
+      oldLeft = oldCount;
+      newLeft = newCount;
+      continue;
+    }
+    cols = 0;
     const hunk = HUNK_HEADER.exec(raw);
     if (hunk) {
       const oldStart = Number(hunk[1]);
