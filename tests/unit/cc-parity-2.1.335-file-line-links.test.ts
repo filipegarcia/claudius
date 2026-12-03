@@ -165,8 +165,13 @@ describe("markLine", () => {
       '<span class="line" data-highlighted-line="2" data-testid="files-highlighted-line"><span>two</span></span>',
     );
     expect(out.match(/data-highlighted-line/g)).toHaveLength(1);
-    // Same text, same line count — nothing that moves the caret.
-    expect(out.replace(/<[^>]+>/g, "")).toBe(html.replace(/<[^>]+>/g, ""));
+    // Attributes only: dropping them gives the input back byte for byte, so
+    // the text and line count are unchanged — nothing that moves the caret.
+    // (Not a `/<[^>]+>/g` tag strip: CodeQL flags that as incomplete
+    // multi-character sanitization, js/incomplete-multi-character-sanitization.)
+    expect(
+      out.replace(' data-highlighted-line="2" data-testid="files-highlighted-line"', ""),
+    ).toBe(html);
   });
 
   test("no-op for no line, a line past the end, or output without line spans", () => {
