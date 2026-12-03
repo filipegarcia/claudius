@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { cn } from "@/lib/utils/cn";
+import { parseUnifiedDiff, type DiffRow } from "@/lib/shared/unified-diff";
 
 type Props = {
   /** Unified-diff text from `git diff`. */
@@ -12,56 +13,15 @@ type Props = {
   error?: string | null;
 };
 
-type Line =
-  | { kind: "hunk"; text: string }
-  | { kind: "add"; text: string; n: number }
-  | { kind: "del"; text: string; n: number }
-  | { kind: "ctx"; text: string; ln: number; rn: number }
-  | { kind: "meta"; text: string };
-
 /**
- * Parse a unified diff into rows tagged for rendering. We intentionally keep
- * the @@ hunk header as its own row (collapsed gutter, neutral colour) so
- * users can see file structure jumps.
+ * Rows come from the shared hunk-aware parser (`lib/shared/unified-diff.ts`).
+ * We intentionally keep the @@ hunk header as its own row (collapsed gutter,
+ * neutral colour) so users can see file structure jumps. CC 2.1.335 parity —
+ * the parser honours the hunk counts, so blank context lines printed as `""`
+ * (git's `diff.suppressBlankEmpty`) keep their row and line numbers, and
+ * `--`/`++` content lines are no longer mistaken for `---`/`+++` headers.
  */
-function parseUnifiedDiff(diff: string): Line[] {
-  const out: Line[] = [];
-  if (!diff) return out;
-  let leftLine = 0;
-  let rightLine = 0;
-  for (const raw of diff.split("\n")) {
-    if (raw.startsWith("diff --git ") || raw.startsWith("index ") || raw.startsWith("--- ") || raw.startsWith("+++ ") || raw.startsWith("new file") || raw.startsWith("deleted file") || raw.startsWith("rename ") || raw.startsWith("similarity ") || raw.startsWith("Binary files ")) {
-      out.push({ kind: "meta", text: raw });
-      continue;
-    }
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      leftLine = Number(hunk[1]);
-      rightLine = Number(hunk[2]);
-      out.push({ kind: "hunk", text: raw });
-      continue;
-    }
-    if (raw.startsWith("+")) {
-      out.push({ kind: "add", text: raw.slice(1), n: rightLine });
-      rightLine++;
-      continue;
-    }
-    if (raw.startsWith("-")) {
-      out.push({ kind: "del", text: raw.slice(1), n: leftLine });
-      leftLine++;
-      continue;
-    }
-    if (raw.startsWith(" ")) {
-      out.push({ kind: "ctx", text: raw.slice(1), ln: leftLine, rn: rightLine });
-      leftLine++;
-      rightLine++;
-      continue;
-    }
-    if (raw === "") continue;
-    out.push({ kind: "meta", text: raw });
-  }
-  return out;
-}
+type Line = DiffRow;
 
 export function DiffViewer({ diff, binary, loading, error }: Props) {
   const lines = useMemo(() => parseUnifiedDiff(diff), [diff]);
@@ -96,7 +56,14 @@ export function DiffViewer({ diff, binary, loading, error }: Props) {
       <table className="min-w-full border-collapse">
         <tbody>
           {lines.map((l, i) => (
-            <tr key={i} className={rowClass(l)}>
+            <tr
+              key={i}
+              className={rowClass(l)}
+              data-testid="diff-row"
+              data-kind={l.kind}
+              data-old-line={gutterLeft(l) || undefined}
+              data-new-line={gutterRight(l) || undefined}
+            >
               <td className="select-none border-r border-[var(--border)]/40 px-2 text-right text-[10px] text-[var(--muted)]">
                 {gutterLeft(l)}
               </td>
@@ -129,14 +96,14 @@ function rowClass(l: Line): string {
 }
 
 function gutterLeft(l: Line): string {
-  if (l.kind === "del") return String(l.n);
-  if (l.kind === "ctx") return String(l.ln);
+  if (l.kind === "del") return String(l.oldLine);
+  if (l.kind === "context") return String(l.oldLine);
   return "";
 }
 
 function gutterRight(l: Line): string {
-  if (l.kind === "add") return String(l.n);
-  if (l.kind === "ctx") return String(l.rn);
+  if (l.kind === "add") return String(l.newLine);
+  if (l.kind === "context") return String(l.newLine);
   return "";
 }
 
