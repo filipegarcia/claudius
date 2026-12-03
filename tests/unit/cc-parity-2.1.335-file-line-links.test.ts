@@ -39,6 +39,11 @@ describe("parseLineSuffix", () => {
     expect(parseLineSuffix("src/a.ts#L10C2-L20C5")).toEqual({ path: "src/a.ts", line: 10, col: 2 });
   });
 
+  test("a compiler-style range :42-50 names its first line", () => {
+    expect(parseLineSuffix("src/a.ts:42-50")).toEqual({ path: "src/a.ts", line: 42 });
+    expect(looksLikeFilePath("src/a.ts:42-50")).toBe(true);
+  });
+
   test("a path without a suffix is returned as-is", () => {
     expect(parseLineSuffix("src/a.ts")).toEqual({ path: "src/a.ts" });
     expect(parseLineSuffix("README.md#install")).toEqual({ path: "README.md#install" });

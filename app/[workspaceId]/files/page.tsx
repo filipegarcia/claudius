@@ -597,6 +597,14 @@ export default function FilesPage() {
                         onChange={(next) => {
                           setDraft(next);
                           setDirty(next !== open.content);
+                          // CC 2.1.335 — an edit can move the linked line, so the
+                          // highlight (and `&line=` in the URL) would land on other
+                          // code. Drop both on the first change.
+                          if (highlightLine !== undefined) {
+                            setLinkedLine(null);
+                            const rootQ = open.root === "primary" ? "" : `&root=${encodeURIComponent(open.root)}`;
+                            router.replace(`${pathname}?path=${encodeURIComponent(open.relPath)}${rootQ}`, { scroll: false });
+                          }
                         }}
                         onKeyDown={(e) => {
                           // ⌘S / Ctrl+S to save — matches the FileEditor on /git

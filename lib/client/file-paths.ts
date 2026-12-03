@@ -132,11 +132,11 @@ function boundedPositive(digits: string | undefined): number | undefined {
 }
 
 /**
- * Trailing location suffix: `:N` / `:N:C` (compiler style) or `#LN` /
+ * Trailing location suffix: `:N` / `:N:C` / `:N-M` (compiler style) or `#LN` /
  * `#LNCM` / `#LN-LM` (GitHub style). `$`-anchored, so a drive letter's `C:`
  * is never read as one.
  */
-const LINE_SUFFIX_RE = /(?::(\d+)(?::(\d+))?|#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?)$/;
+const LINE_SUFFIX_RE = /(?::(\d+)(?::(\d+)|-\d+)?|#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?)$/;
 
 /**
  * CC 2.1.335 parity — "click a file path in a reply or tool row to see the
