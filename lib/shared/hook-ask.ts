@@ -68,3 +68,37 @@ export function safetyAskReason(decisionReason: unknown, decisionReasonType: unk
   if (!clean) return undefined;
   return clean.length > HOOK_ASK_REASON_MAX ? `${clean.slice(0, HOOK_ASK_REASON_MAX - 1)}…` : clean;
 }
+
+/**
+ * CC 2.1.336 — "[VSCode] Improved permission prompts to warn before a worktree
+ * removal discards work".
+ *
+ * The engine asks before `ExitWorktree` removes a worktree. Its warning (for
+ * example "Worktree has 3 uncommitted files and 2 commits not on main", or
+ * that the state could not be verified) arrives only as `decisionReason`,
+ * tagged `decisionReasonType: "other"`. Claudius mapped hook and safety-check
+ * reasons only, so the card read "Claude wants to use ExitWorktree" over raw
+ * JSON with nothing about losing work. For a removal ask the card now always
+ * says that removing may discard work, and quotes the engine's reason when it
+ * gave one. Same cleaning as the other reasons; display only.
+ */
+export type WorktreeRemoval = {
+  /** The engine's reason, cleaned for display; absent when it gave none. */
+  reason?: string;
+};
+
+export function worktreeRemovalAsk(
+  toolName: unknown,
+  input: unknown,
+  decisionReason: unknown,
+  decisionReasonType: unknown,
+): WorktreeRemoval | undefined {
+  if (toolName !== "ExitWorktree") return undefined;
+  if (!input || typeof input !== "object" || (input as { action?: unknown }).action !== "remove") return undefined;
+  if (decisionReasonType !== "other") return {};
+  const clean = typeof decisionReason === "string" ? stripAnsi(decisionReason).trim() : "";
+  if (!clean) return {};
+  return {
+    reason: clean.length > HOOK_ASK_REASON_MAX ? `${clean.slice(0, HOOK_ASK_REASON_MAX - 1)}…` : clean,
+  };
+}

@@ -5,6 +5,7 @@ import { join, resolve, sep } from "node:path";
 import { managedPluginDecisions, type ManagedPluginDecisions } from "@/lib/shared/managed-plugins";
 import { mergePluginMeta, pluginSubdirFromSource, type PluginManifest } from "@/lib/shared/plugin-metadata";
 import {
+  hooksHaveCommand,
   parseUserConfig,
   setPluginOption,
   type PluginConfigOption,
@@ -193,7 +194,46 @@ export type InstalledPluginInfo = {
   displayName?: string;
   /** CC 2.1.285 (G3) — the plugin's `userConfig` option schema, when declared. */
   userConfig?: PluginConfigOption[];
+  /**
+   * CC 2.1.336 — the plugin ships at least one `type: "command"` hook (in its
+   * manifest's `hooks` or in `hooks/hooks.json`). Only computed for plugins
+   * that declare options, since it only decides which options are offered.
+   */
+  hasCommandHooks?: boolean;
 };
+
+/**
+ * CC 2.1.336 — best-effort: does the plugin at `root` ship a command hook?
+ * Reads the manifest's inline `hooks`, the hook files it names (a path or a
+ * list of paths, relative to the plugin root), and the conventional
+ * `hooks/hooks.json`. Every file is inline-guarded to stay inside `root`.
+ */
+async function pluginHasCommandHooks(root: string, manifest: PluginManifest | null): Promise<boolean> {
+  const declared = (manifest as { hooks?: unknown } | null)?.hooks;
+  if (declared && typeof declared === "object" && !Array.isArray(declared) && hooksHaveCommand(declared)) {
+    return true;
+  }
+  const rels = [
+    "hooks/hooks.json",
+    ...(typeof declared === "string" ? [declared] : []),
+    ...(Array.isArray(declared) ? declared.filter((d): d is string => typeof d === "string") : []),
+  ];
+  for (const rel of rels) {
+    const target = resolve(root, rel);
+    if (!target.startsWith(root + sep)) continue;
+    try {
+      const parsed: unknown = JSON.parse(stripBom(await fs.readFile(target, "utf8")));
+      if (hooksHaveCommand(parsed)) return true;
+    } catch {
+      // Missing or malformed: try the next candidate.
+    }
+  }
+  return false;
+}
+
+function stripBom(s: string): string {
+  return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s;
+}
 
 /**
  * CC 2.1.265 (G2) — enrich the SDK's `reload_plugins` objects (name / path /
@@ -216,6 +256,8 @@ export async function enrichInstalled(raw: unknown[]): Promise<InstalledPluginIn
     const manifest = path ? await readPluginManifest(path, ".") : null;
     const meta = mergePluginMeta(o, manifest ?? undefined);
     const userConfig = manifest ? parseUserConfig(manifest) : [];
+    const hasCommandHooks =
+      path && userConfig.length > 0 ? await pluginHasCommandHooks(resolve(path), manifest) : undefined;
     out.push({
       name,
       path,
@@ -223,6 +265,7 @@ export async function enrichInstalled(raw: unknown[]): Promise<InstalledPluginIn
       version: str(o.version),
       ...meta,
       userConfig: userConfig.length > 0 ? userConfig : undefined,
+      ...(hasCommandHooks ? { hasCommandHooks } : {}),
     });
   }
   return out;

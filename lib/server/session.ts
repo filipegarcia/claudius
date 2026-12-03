@@ -100,7 +100,7 @@ import {
   type TaskResourceLink,
   type TaskSnapshotEntry,
 } from "@/lib/shared/events";
-import { hookAsk, safetyAskReason } from "@/lib/shared/hook-ask";
+import { hookAsk, safetyAskReason, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
 import { resolveManagedRulesOnly } from "@/lib/server/managed-permission-policy";
 import { interpretFeedbackResponse } from "@/lib/shared/feedback-refusal";
 import { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } from "@/lib/shared/rename-warning";
@@ -179,6 +179,7 @@ import {
 } from "./settings";
 import { readLimits, type Limits } from "./limits-store";
 import { checkToolBudget, resolveCap, toolBudgetKindFor } from "@/lib/shared/tool-budget";
+import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { hasUltrathinkKeyword, resolveUltrathinkDisabled } from "@/lib/shared/ultrathink-keyword";
 import { permissionModeRecord } from "@/lib/shared/permission-mode-record";
 import {
@@ -4123,6 +4124,13 @@ export class Session {
         ),
         // CC 2.1.329 — "… not showing why a safety check asks".
         safetyReason: safetyAskReason(
+          ctx.decisionReason,
+          (ctx as { decisionReasonType?: unknown }).decisionReasonType,
+        ),
+        // CC 2.1.336 — "warn before a worktree removal discards work".
+        worktreeRemoval: worktreeRemovalAsk(
+          toolName,
+          input,
           ctx.decisionReason,
           (ctx as { decisionReasonType?: unknown }).decisionReasonType,
         ),
@@ -9534,8 +9542,11 @@ export class Session {
 
       // TodoWrite — full snapshot replacement (legacy; kept for backward compat).
       if (block.name === "TodoWrite") {
-        const raw = (block.input as { todos?: unknown } | null)?.todos;
-        if (Array.isArray(raw)) {
+        const rawTodos = (block.input as { todos?: unknown } | null)?.todos;
+        if (Array.isArray(rawTodos)) {
+          // CC 2.1.336 — drop non-object items (`todos: [null, …]`) so a
+          // malformed write can't crash `start()` on the next resume.
+          const raw = objectTodoItems(rawTodos);
           if (at >= this.latestTodosSnapshotAt) {
             this.latestTodosSnapshot = raw;
             this.latestTodosSnapshotAt = at;
@@ -9545,8 +9556,8 @@ export class Session {
             // implicitly deleted by the model and survive as overrides
             // harmlessly (the snapshot doesn't contain them, so the
             // override is moot until the model re-emits the same id).
-            for (const entry of raw as Array<Record<string, unknown>>) {
-              const id = typeof entry?.id === "string" ? entry.id : null;
+            for (const entry of raw) {
+              const id = typeof entry.id === "string" ? entry.id : null;
               if (id) this.clearManualTodoOverrideFor(id);
             }
           }

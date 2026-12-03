@@ -18,6 +18,7 @@ import { splitPathForTruncation } from "@/lib/shared/truncate-path";
 import { toolInputMatches, toolInputTextFields, toolInputTextKeys } from "@/lib/shared/tool-input-search";
 import type { TaskResourceLink } from "@/lib/shared/events";
 import { webFetchOutcome, type WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
+import { SEARCH_FOUND_PREVIEW, searchFoundLabel, type SearchFound } from "@/lib/shared/search-found";
 import { Markdown } from "./Markdown";
 import { FilePreview } from "./FilePreview";
 import { safePrettyJson } from "@/lib/shared/json-syntax";
@@ -73,6 +74,8 @@ type Props = {
     notRun?: boolean;
     rejected?: boolean;
     fetchStatus?: WebFetchStatus;
+    /** CC 2.1.336 — Grep/Glob's found files and counts. */
+    found?: SearchFound;
   };
   /**
    * Client-stamped wall-clock start (epoch ms) for this tool_use, from
@@ -213,6 +216,12 @@ export function ToolCall({
     name === "WebFetch" && result && !result.isError && !detached
       ? webFetchOutcome(result.fetchStatus, result.content)
       : null;
+  // CC 2.1.336 — "[VSCode] Improved Grep and Glob rows: found files open as
+  // links under the row, and counts say what they count". From the engine's
+  // structured output, so it never depends on the result text's layout.
+  const found = (name === "Grep" || name === "Glob") && status === "ok" ? result?.found : undefined;
+  const foundLabel = found ? searchFoundLabel(name, found) : null;
+  const [showAllFound, setShowAllFound] = useState(false);
   const fileTarget = pathFromToolInput(input);
   // When the tool operates on a file inside the active workspace, link its
   // path to the in-app Files browser so the user can open it on our own file
@@ -399,6 +408,15 @@ export function ToolCall({
               <span className={cn("inline-block h-2 w-2 rounded-full bg-[var(--accent)]", disconnected ? "opacity-40" : "animate-pulse")} />
             </>
           )}
+          {foundLabel && (
+            <span
+              data-testid="tool-call-found-count"
+              className="tabular-nums text-[10px] text-[var(--muted)]"
+              title={name === "Glob" ? "Files matching the pattern" : "What this search found"}
+            >
+              {foundLabel}
+            </span>
+          )}
           {status === "ok" && !fetchOutcome && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
           {status === "ok" && fetchOutcome && (
             <span
@@ -462,6 +480,51 @@ export function ToolCall({
           workspaceId={fileLink.workspaceId}
           type={previewType}
         />
+      )}
+      {/* CC 2.1.336 — Grep/Glob's found files, under the row and outside the
+          expander like the file preview above. Files inside the workspace
+          open in the Files view; anything else is shown as plain text. */}
+      {found && found.filenames.length > 0 && (
+        <ul
+          data-testid="tool-call-found-files"
+          aria-label={`Files found by ${name}`}
+          className="space-y-0.5 border-t border-[var(--border)] px-3 py-1.5"
+        >
+          {(showAllFound ? found.filenames : found.filenames.slice(0, SEARCH_FOUND_PREVIEW)).map((f) => {
+            const rel = fileLink ? toWorkspaceRelative(f, fileLink.cwd) : null;
+            return (
+              <li key={f} className="flex min-w-0 items-center font-mono text-xs">
+                {rel && fileLink ? (
+                  <Link
+                    href={filesHref(fileLink.workspaceId, rel)}
+                    data-testid="tool-call-found-file"
+                    title={`Open ${rel} in Files`}
+                    draggable={false}
+                    className="flex min-w-0 text-[var(--foreground)]/85 hover:text-[var(--accent)] hover:underline"
+                  >
+                    <TruncatedPath path={rel} />
+                  </Link>
+                ) : (
+                  <span data-testid="tool-call-found-file-plain" title={f} className="flex min-w-0 text-[var(--muted)]">
+                    <TruncatedPath path={f} />
+                  </span>
+                )}
+              </li>
+            );
+          })}
+          {found.filenames.length > SEARCH_FOUND_PREVIEW && (
+            <li>
+              <button
+                type="button"
+                data-testid="tool-call-found-more"
+                onClick={() => setShowAllFound((v) => !v)}
+                className="text-[10px] text-[var(--muted)] hover:text-[var(--foreground)] hover:underline"
+              >
+                {showAllFound ? "Show fewer" : `Show ${found.filenames.length - SEARCH_FOUND_PREVIEW} more`}
+              </button>
+            </li>
+          )}
+        </ul>
       )}
       {open && (
         <div className="border-t border-[var(--border)]">

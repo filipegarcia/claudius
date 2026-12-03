@@ -42,6 +42,7 @@ import type {
 import {
   currentOptionValue,
   formatArrayOption,
+  offerableOptions,
   parseArrayOptionInput,
   readPluginOptions,
   type PluginConfigOption,
@@ -846,6 +847,7 @@ function PluginRow({
   // state and lock the toggle (it would change nothing the engine loads).
   const rowState = pluginRowState({ enabledInScope, enabledIn: enabledInAnyScope, orgDecision });
   const note = rowState.allowVersionNote ? versionListNote(versionListIn, enabledInAnyScope, scope) : null;
+  const offeredOptions = offerableOptions(installed?.userConfig, installed?.hasCommandHooks);
   return (
     <li
       data-testid="plugin-row"
@@ -969,12 +971,15 @@ function PluginRow({
               <code className="block break-all font-mono">{installed.path}</code>
             </>
           )}
-          {installed?.userConfig && installed.userConfig.length > 0 && (
+          {/* CC 2.1.336 — no Options section for an option whose one choice
+              is already its default (a no-op select), unless the plugin has
+              command hooks. */}
+          {offeredOptions.length > 0 && (
             <PluginOptionsForm
               // Remount per scope so a refused write's error doesn't follow
               // the user onto another scope's settings file.
               key={scope}
-              options={installed.userConfig}
+              options={offeredOptions}
               values={optionValues}
               scope={scope}
               onSetOption={onSetOption}

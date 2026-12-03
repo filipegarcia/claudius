@@ -119,6 +119,8 @@ import type {
   ToolProgressInfo,
 } from "./types";
 import { appendCoalescedSystemEntry } from "./system-entries";
+import { describeAutoCompactFailure, isAutoCompactFailure } from "@/lib/shared/compaction-stall";
+import { readSearchFound, type SearchFound } from "@/lib/shared/search-found";
 import { trailingBubbleUuid } from "@/lib/shared/forkable-uuid";
 import {
   NO_EFFORT_WAIT,
@@ -896,6 +898,7 @@ export function extractToolResult(
   notRun?: boolean;
   rejected?: boolean;
   fetchStatus?: WebFetchStatus;
+  found?: SearchFound;
 } | null {
   if (!Array.isArray(content)) return null;
   for (const raw of content as SDKContentBlock[]) {
@@ -915,6 +918,9 @@ export function extractToolResult(
         typeof tur?.code === "number" && typeof tur.codeText === "string"
           ? { code: tur.code, codeText: tur.codeText }
           : undefined;
+      // CC 2.1.336 — Grep/Glob's found files and counts (`GlobOutput` /
+      // `GrepOutput`), for the links and count on their row.
+      const found = tr.is_error === true ? undefined : readSearchFound(tur);
       const kind = tr.is_error === true ? notRunKind(toolResultMeta, tr.tool_use_id) : null;
       return {
         tool_use_id: tr.tool_use_id,
@@ -923,6 +929,7 @@ export function extractToolResult(
         ...(staged ? { staged } : {}),
         ...(detached ? { detached } : {}),
         ...(fetchStatus ? { fetchStatus } : {}),
+        ...(found ? { found } : {}),
         ...(kind ? { notRun: true } : {}),
         ...(kind === USER_REJECTED_KIND ? { rejected: true } : {}),
       };
@@ -3774,6 +3781,7 @@ export function useSession(opts?: {
             notRun: result.notRun,
             rejected: result.rejected,
             fetchStatus: result.fetchStatus,
+            found: result.found,
           };
           setMessages((prev) =>
             prev.map((m) => ({
@@ -4625,7 +4633,22 @@ export function useSession(opts?: {
           return;
         }
         if (sysAny.subtype === "status") {
-          const s = sysAny as { status?: string };
+          const s = sysAny as { status?: string; compact_result?: unknown; compact_error?: unknown };
+          // CC 2.1.336 — an automatic compaction that failed gets its own
+          // warning line (the CLI's "Could not compact · try /compact" is
+          // terminal-only). `info` rather than `status`, so compact verbosity
+          // keeps it; repeats fold onto one ×N pill.
+          if (isAutoCompactFailure(s, pendingCompactRef.current)) {
+            setSystemEntries((prev) =>
+              appendCoalescedSystemEntry(prev, {
+                ...baseEntry,
+                kind: "info",
+                infoLevel: "warning",
+                label: describeAutoCompactFailure(s.compact_error),
+              }),
+            );
+            return;
+          }
           setSystemEntries((prev) =>
             appendCoalescedSystemEntry(prev, {
               ...baseEntry,
@@ -7668,6 +7691,7 @@ export function synthesizeOlder(raw: Array<Record<string, unknown>>): {
             notRun: tr.notRun,
             rejected: tr.rejected,
             fetchStatus: tr.fetchStatus,
+            found: tr.found,
           },
         };
         const blocks = m.blocks.slice();

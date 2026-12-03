@@ -138,7 +138,7 @@ import { ResumeFromSummaryPanel } from "@/components/chat/ResumeFromSummaryPanel
 import { useResumeFromSummaryEnabled } from "@/lib/client/useResumeFromSummary";
 import { lastActivityAt, staleResumeOffer } from "@/lib/shared/resume-from-summary";
 import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
-import { findSlashCommand, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
+import { findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
 import { renameToastText } from "@/lib/shared/rename-warning";
 import { messageSubagentDraft } from "@/lib/client/open-task";
 
@@ -2484,7 +2484,10 @@ export default function ChatSurface({
         //  2. It's a typo or a command that doesn't exist anywhere — silently
         //     sending `/lkjasdf` to the model is the wrong default (it
         //     confuses the model AND eats the user's input). Toast and stop.
-        if (session.slashCommands.includes(head)) {
+        //  3. CC 2.1.336 — an MCP prompt (`/mcp__srv__prompt`) whose server is
+        //     still connecting isn't in that list yet. Forward it anyway: the
+        //     engine waits for the server, or reports an unknown prompt inline.
+        if (session.slashCommands.includes(head) || isMcpPromptHead(head)) {
           return delivered(session.send(text, undefined, { asSlashCommand: true, reportsFailureInline: true }));
         }
         showToast(`Unknown command: /${head} — type / to see what's available`);

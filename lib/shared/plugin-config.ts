@@ -157,3 +157,46 @@ export function setPluginOption(
   else delete base[pluginId];
   return Object.keys(base).length > 0 ? base : undefined;
 }
+
+/**
+ * CC 2.1.336 — "Improved `/plugin` to stop offering Configure options for
+ * plugin options whose one choice is already the default, unless the plugin
+ * has command hooks".
+ *
+ * An enum option with exactly one choice that is also its default can only be
+ * set to the value it already has, so the form offered a no-op select. It is
+ * still offered when the plugin has command hooks: a hook script can read the
+ * saved option from settings, so writing it explicitly can matter there.
+ */
+export function isOfferableOption(
+  option: PluginConfigOption,
+  ctx: { hasCommandHooks: boolean },
+): boolean {
+  if (ctx.hasCommandHooks) return true;
+  if (option.type !== "enum" || option.options?.length !== 1) return true;
+  return option.default !== option.options[0];
+}
+
+/** The options the Plugins page form should offer (see `isOfferableOption`). */
+export function offerableOptions(
+  options: readonly PluginConfigOption[] | undefined,
+  hasCommandHooks: boolean | undefined,
+): PluginConfigOption[] {
+  return (options ?? []).filter((o) => isOfferableOption(o, { hasCommandHooks: hasCommandHooks === true }));
+}
+
+const HOOK_WALK_MAX_DEPTH = 6;
+
+/**
+ * Whether a hooks config holds at least one `type: "command"` hook. Accepts the
+ * `hooks.json` file shape (`{ hooks: { Event: [{ matcher, hooks: [...] }] } }`)
+ * as well as an inline manifest `hooks` object, by walking the tree for a hook
+ * entry. Depth-capped; anything malformed reads as "no command hooks".
+ */
+export function hooksHaveCommand(config: unknown, depth = 0): boolean {
+  if (depth > HOOK_WALK_MAX_DEPTH || config === null || typeof config !== "object") return false;
+  if (Array.isArray(config)) return config.some((c) => hooksHaveCommand(c, depth + 1));
+  const o = config as Record<string, unknown>;
+  if (o.type === "command" && typeof o.command === "string") return true;
+  return Object.values(o).some((v) => hooksHaveCommand(v, depth + 1));
+}

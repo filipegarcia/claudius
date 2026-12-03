@@ -322,6 +322,30 @@ export function isSlashCommandHead(head: string): boolean {
 }
 
 /**
+ * CC 2.1.336 — "Fixed typed `/mcp__server__prompt` commands going out as plain
+ * text in headless sessions while the server was still connecting".
+ *
+ * Claudius checks a typed command against the session's command list before
+ * the engine sees it, and an MCP server's prompts join that list only once the
+ * server has connected. While it is still connecting, `/mcp__srv__prompt` was
+ * refused as "Unknown command" and the text was lost, so the engine never got
+ * the chance to wait for the server. An MCP prompt head is forwarded as a slash
+ * command even when it is not listed yet; the engine waits for the server or
+ * reports an unknown prompt inline.
+ *
+ * Shape: `mcp__<server>__<prompt>`, both parts non-empty. Plain string checks,
+ * no pattern built from input.
+ */
+const MCP_PROMPT_PREFIX = "mcp__";
+
+export function isMcpPromptHead(head: string): boolean {
+  if (!head.startsWith(MCP_PROMPT_PREFIX) || !SLASH_COMMAND_HEAD.test(head)) return false;
+  const rest = head.slice(MCP_PROMPT_PREFIX.length);
+  const sep = rest.indexOf("__");
+  return sep > 0 && sep + 2 < rest.length;
+}
+
+/**
  * CC 2.1.265 — the slash token under the caret for the mid-prompt command
  * picker: the `\S*` after a `/` that is itself preceded by the start of input
  * or whitespace. `before` is the text up to the caret. Returns the token with

@@ -5,7 +5,7 @@
 import type { SDKMessage, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { Tip } from "./tips";
 import type { SpinnerVerbs } from "./spinner-verbs";
-import type { HookAsk } from "./hook-ask";
+import type { HookAsk, WorktreeRemoval } from "./hook-ask";
 
 export type PermissionRequestEvent = {
   type: "permission_request";
@@ -71,6 +71,14 @@ export type PermissionRequestEvent = {
    * kind of ask.
    */
   safetyReason?: string;
+  /**
+   * CC 2.1.336 — this ask is `ExitWorktree` removing a worktree. The card warns
+   * that removing it may discard work; `reason` is the engine's own warning
+   * (`decisionReason` when `decisionReasonType` is `"other"`, e.g. uncommitted
+   * files or commits not on the base branch), cleaned by `worktreeRemovalAsk`.
+   * Display only. Absent for every other ask.
+   */
+  worktreeRemoval?: WorktreeRemoval;
   /**
    * CC 2.1.331 — managed settings set `allowManagedPermissionRulesOnly`, so
    * the engine ignores any allow rule an "Always" button would write (see

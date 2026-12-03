@@ -19,6 +19,7 @@ import type {
   TokenExpiringNudgeEvent,
 } from "@/lib/shared/events";
 import type { Tip } from "@/lib/shared/tips";
+import type { SearchFound } from "@/lib/shared/search-found";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 
@@ -60,6 +61,8 @@ export type DisplayBlock =
         rejected?: boolean;
         /** CC 2.1.332 — WebFetch's HTTP status (see `lib/shared/web-fetch-outcome.ts`). */
         fetchStatus?: { code: number; codeText: string };
+        /** CC 2.1.336 — Grep/Glob's found files and counts (see `lib/shared/search-found.ts`). */
+        found?: SearchFound;
       };
       /**
        * Client-stamped wall-clock start (epoch ms), set the first time this
