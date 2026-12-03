@@ -4649,11 +4649,14 @@ export function useSession(opts?: {
             );
             return;
           }
+          // A cleared status (`status: null`, e.g. the end of a compaction)
+          // has nothing to say; it used to leave an empty "Status:" pill.
+          if (!s.status) return;
           setSystemEntries((prev) =>
             appendCoalescedSystemEntry(prev, {
               ...baseEntry,
               kind: "status",
-              label: `Status: ${s.status ?? ""}`,
+              label: `Status: ${s.status}`,
             }),
           );
           return;
