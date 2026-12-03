@@ -360,6 +360,9 @@ export const STARTUP_FAILURE_REASON_LABELS: Record<string, string> = {
     "the updated Consumer Terms need to be accepted on the web — accept them at claude.ai, then restart the session",
   // SDK 0.3.334 — `--resume` found no conversation to load.
   resume_target_not_found: "the conversation to resume could not be found — it may have been deleted or belong to another project",
+  // SDK 0.3.336 — the organization sign-in ended and Claude Code removed it; this start must load that organization's managed settings.
+  org_signin_ended:
+    "your organization sign-in has ended — sign in again, then restart the session",
   // `satisfies` makes a reason the SDK adds (or renames) a type error here, so an
   // SDK bump can't leave the banner showing a raw reason code.
 } satisfies Record<SDKStartupFailureReason, string>;

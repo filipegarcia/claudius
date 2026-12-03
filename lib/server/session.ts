@@ -106,6 +106,7 @@ import { interpretFeedbackResponse } from "@/lib/shared/feedback-refusal";
 import { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } from "@/lib/shared/rename-warning";
 import { hasLiveBackgroundAgent } from "./background-agent-keepalive";
 import { bypassDangerousRmDenial } from "@/lib/shared/dangerous-rm-deny";
+import { hostDecided } from "@/lib/shared/host-permission-decision";
 import { getSessionUsage, saveSessionUsage } from "./session-usage-db";
 import { lastRecordedCostState, type SdkCumulativeUsage } from "./sdk-cost-state";
 import { estimateSessionUsageFromTranscripts } from "./cost-aggregate";
@@ -3955,7 +3956,7 @@ export class Session {
       // (and confuse the user with a tool they never installed). Resolve
       // straight to allow with the input untouched.
       if (toolName.startsWith("mcp__claudius_goal__")) {
-        resolve({ behavior: "allow", updatedInput: input as Record<string, unknown> });
+        resolve(hostDecided({ behavior: "allow", updatedInput: input as Record<string, unknown> }));
         return;
       }
 
@@ -3977,7 +3978,7 @@ export class Session {
             : resolveCap(this.toolBudgetLimits.maxSubagents, process.env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION);
         const decision = checkToolBudget(budgetKind, cap, this.toolBudgetUsed[budgetKind]);
         if (!decision.allowed) {
-          resolve({ behavior: "deny", message: decision.message });
+          resolve(hostDecided({ behavior: "deny", message: decision.message }));
           return;
         }
         this.toolBudgetUsed[budgetKind] += 1;
@@ -4001,7 +4002,7 @@ export class Session {
         matchedAskRule: ctx.matchedAskRule,
       });
       if (rmDenial) {
-        resolve({ behavior: "deny", message: rmDenial });
+        resolve(hostDecided({ behavior: "deny", message: rmDenial }));
         return;
       }
 
