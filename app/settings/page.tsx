@@ -1202,7 +1202,7 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     key: "idleCompaction",
     type: "boolean",
     section: "Context & compaction",
-    desc: "Set to false to stop Claude Code from compacting a long conversation while the session is idle. Defaults to true.",
+    desc: "Set to false to stop Claude Code from compacting a long conversation while the session is idle, or before your first message when you resume one whose prompt cache has expired. Defaults to true.",
   },
   {
     key: "promptCacheTtl",
