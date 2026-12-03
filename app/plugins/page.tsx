@@ -840,6 +840,8 @@ function PluginRow({
   ) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [open, setOpen] = useState(false);
+  // The toggle points its aria-describedby at the org badge.
+  const orgBadgeId = useId();
   // CC 2.1.335 — managed settings override every file scope: show the org's
   // state and lock the toggle (it would change nothing the engine loads).
   const rowState = pluginRowState({ enabledInScope, enabledIn: enabledInAnyScope, orgDecision });
@@ -869,14 +871,17 @@ function PluginRow({
           )}
           {rowState.orgBadge && (
             <span
+              id={orgBadgeId}
               data-testid="plugin-org-badge"
               data-decision={rowState.orgBadge.decision ? "required" : "disabled"}
               title={rowState.orgBadge.title}
               className={cn(
                 "ml-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px]",
+                // Amber, not red — red is for errors; this is a policy lock
+                // (matches the page's managed-lock text).
                 rowState.orgBadge.decision
                   ? "border-sky-500/30 bg-sky-500/10 text-sky-200"
-                  : "border-red-500/30 bg-red-500/10 text-red-200",
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-200",
               )}
             >
               {rowState.orgBadge.decision ? (
@@ -919,10 +924,19 @@ function PluginRow({
             data-testid="plugin-enabled-toggle"
             checked={rowState.checked}
             disabled={rowState.toggleDisabled}
+            aria-describedby={rowState.orgBadge ? orgBadgeId : undefined}
             onChange={(e) => void onToggle(e.target.checked)}
             className="h-3.5 w-3.5"
           />
-          <span>enabled here</span>
+          {/* "enabled here" means this scope's file; an org-decided row shows
+              the organization's effective state instead, so say so. */}
+          <span>
+            {rowState.orgBadge
+              ? rowState.checked
+                ? "on (organization)"
+                : "off (organization)"
+              : "enabled here"}
+          </span>
         </label>
       </div>
       {note && (

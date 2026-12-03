@@ -118,6 +118,9 @@ test("plugins decided by managed settings show an org badge, the effective state
   const requiredToggle = required.getByTestId("plugin-enabled-toggle");
   await expect(requiredToggle).toBeChecked();
   await expect(requiredToggle).toBeDisabled();
+  // The label names whose state the checkbox shows, and the badge describes it.
+  await expect(requiredToggle.locator("xpath=..")).toHaveText("on (organization)");
+  await expect(requiredToggle).toHaveAccessibleDescription("Required by organization");
 
   // Org disables it: badge, unchecked (although user settings say true), locked.
   const disabled = row(DISABLED_ID);
@@ -126,6 +129,8 @@ test("plugins decided by managed settings show an org badge, the effective state
   const disabledToggle = disabled.getByTestId("plugin-enabled-toggle");
   await expect(disabledToggle).not.toBeChecked();
   await expect(disabledToggle).toBeDisabled();
+  await expect(disabledToggle.locator("xpath=..")).toHaveText("off (organization)");
+  await expect(disabledToggle).toHaveAccessibleDescription("Disabled by organization");
   // The tooltip explains why the toggle is locked.
   await expect(disabledToggle.locator("xpath=..")).toHaveAttribute(
     "title",
@@ -137,6 +142,7 @@ test("plugins decided by managed settings show an org badge, the effective state
   await expect(free.getByTestId("plugin-org-badge")).toHaveCount(0);
   await expect(free.getByTestId("plugin-enabled-toggle")).toBeChecked();
   await expect(free.getByTestId("plugin-enabled-toggle")).toBeEnabled();
+  await expect(free.getByTestId("plugin-enabled-toggle").locator("xpath=..")).toHaveText("enabled here");
 
   // A forced click on a locked toggle sends nothing.
   await requiredToggle.click({ force: true });

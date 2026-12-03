@@ -168,6 +168,15 @@ export async function listAll(cwd: string): Promise<PluginsByScope[]> {
 export async function resolveManagedPluginDecisions(cwd: string): Promise<ManagedPluginDecisions> {
   try {
     const resolved = await resolveSettings({ cwd });
+    // SDK 0.3.323 `machinePolicy.didNotLoad` — same signal managed-model-policy
+    // logs: a machine-policy source that may exist didn't load, so an org
+    // plugin decision could be missing from what /plugins shows.
+    const didNotLoad = resolved.machinePolicy?.didNotLoad ?? false;
+    if (didNotLoad) {
+      console.warn(
+        `[plugins] machine policy source(s) did not load (${didNotLoad.join(", ")}); managed enabledPlugins decisions may be incomplete`,
+      );
+    }
     return managedPluginDecisions(resolved.sources);
   } catch {
     return {};
