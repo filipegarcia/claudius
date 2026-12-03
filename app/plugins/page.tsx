@@ -847,7 +847,7 @@ function PluginRow({
   // state and lock the toggle (it would change nothing the engine loads).
   const rowState = pluginRowState({ enabledInScope, enabledIn: enabledInAnyScope, orgDecision });
   const note = rowState.allowVersionNote ? versionListNote(versionListIn, enabledInAnyScope, scope) : null;
-  const offeredOptions = offerableOptions(installed?.userConfig, installed?.hasCommandHooks);
+  const offeredOptions = offerableOptions(installed?.userConfig, installed?.hasCommandHooks, optionValues);
   return (
     <li
       data-testid="plugin-row"

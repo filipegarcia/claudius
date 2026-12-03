@@ -133,6 +133,12 @@ type Props = {
    * instead of running forever with a live timer.
    */
   settledReason?: SettledToolReason | null;
+  /**
+   * CC 2.1.336 — list Grep/Glob's found files under the row (default). A
+   * subagent's inner rows (`TaskBlock`) pass false and keep only the count, so
+   * an Explore agent's many searches don't flood its transcript.
+   */
+  showFoundFiles?: boolean;
 };
 
 export function ToolCall({
@@ -146,6 +152,7 @@ export function ToolCall({
   resourceLinks,
   taskStatus,
   settledReason,
+  showFoundFiles = true,
 }: Props) {
   // CC 2.1.302 — a running call stops pulsing while the stream is reconnecting.
   const disconnected = useStreamDisconnected();
@@ -484,7 +491,7 @@ export function ToolCall({
       {/* CC 2.1.336 — Grep/Glob's found files, under the row and outside the
           expander like the file preview above. Files inside the workspace
           open in the Files view; anything else is shown as plain text. */}
-      {found && found.filenames.length > 0 && (
+      {showFoundFiles && found && found.filenames.length > 0 && (
         <ul
           data-testid="tool-call-found-files"
           aria-label={`Files found by ${name}`}
@@ -512,6 +519,13 @@ export function ToolCall({
               </li>
             );
           })}
+          {/* Paths past the per-row cap aren't kept; say how many. */}
+          {(showAllFound || found.filenames.length <= SEARCH_FOUND_PREVIEW) &&
+            found.numFiles > found.filenames.length && (
+              <li data-testid="tool-call-found-unlisted" className="text-[10px] text-[var(--muted)]">
+                and {found.numFiles - found.filenames.length} more not listed
+              </li>
+            )}
           {found.filenames.length > SEARCH_FOUND_PREVIEW && (
             <li>
               <button

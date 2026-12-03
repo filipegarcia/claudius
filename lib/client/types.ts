@@ -376,6 +376,12 @@ export type SystemEntry = {
    */
   infoLevel?: "notice" | "suggestion" | "warning";
   /**
+   * CC 2.1.336 — this `info` line reports a failed compaction ("Could not
+   * compact · try /compact"). Cleared when a later compaction succeeds, so a
+   * failure the engine recovered from on its next try doesn't linger.
+   */
+  compactFailure?: boolean;
+  /**
    * CC 2.1.284 — only for `kind === "model_refusal"` (SDK
    * `model_refusal_fallback` / `model_refusal_no_fallback`): the uuid of the
    * refused user message, the "Edit & retry" target. Absent when the refused

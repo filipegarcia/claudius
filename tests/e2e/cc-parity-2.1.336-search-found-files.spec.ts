@@ -71,11 +71,19 @@ const EVENTS: SdkEvent[] = [
     filenames: GLOB_FILES,
     truncated: false,
   }),
-  call("toolu_2336_grep", "Grep", { pattern: "nextFireAfter", output_mode: "count" }),
-  result("toolu_2336_grep", "lib/shared/cron.ts:9\nlib/server/scheduler.ts:4\ntests/unit/cron.test.ts:2", {
-    mode: "count",
+  // Count and content modes list no files (`filenames: []` from the engine);
+  // only files_with_matches does.
+  call("toolu_2336_grep", "Grep", { pattern: "nextFireAfter" }),
+  result("toolu_2336_grep", "Found 3 files\nlib/shared/cron.ts\nlib/server/scheduler.ts\ntests/unit/cron.test.ts", {
+    mode: "files_with_matches",
     numFiles: 3,
     filenames: ["lib/shared/cron.ts", "lib/server/scheduler.ts", "tests/unit/cron.test.ts"],
+  }),
+  call("toolu_2336_count", "Grep", { pattern: "nextFireAfter", output_mode: "count" }),
+  result("toolu_2336_count", "lib/shared/cron.ts:9\nlib/server/scheduler.ts:4\ntests/unit/cron.test.ts:2", {
+    mode: "count",
+    numFiles: 3,
+    filenames: [],
     numMatches: 15,
   }),
   { type: "replay_done", hasMoreAbove: false },
@@ -89,11 +97,15 @@ test.beforeEach(async ({ page }) => {
 test("Grep and Glob rows count what they found and link the files", async ({ page }) => {
   await page.goto("/");
   const glob = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Glob"]'));
-  const grep = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Grep"]'));
+  const greps = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Grep"]'));
+  const grep = greps.nth(0);
+  const count = greps.nth(1);
   await expect(glob).toHaveCount(1, { timeout: 15_000 });
 
   await expect(glob.getByTestId("tool-call-found-count")).toHaveText("10 files");
-  await expect(grep.getByTestId("tool-call-found-count")).toHaveText("15 matches in 3 files");
+  await expect(grep.getByTestId("tool-call-found-count")).toHaveText("3 files");
+  await expect(count.getByTestId("tool-call-found-count")).toHaveText("15 matches in 3 files");
+  await expect(count.getByTestId("tool-call-found-files")).toHaveCount(0);
 
   // Eight listed up front, the rest behind "Show 2 more"; the path outside
   // the workspace is plain text, not a link.
@@ -102,6 +114,9 @@ test("Grep and Glob rows count what they found and link the files", async ({ pag
   await expect(globList.getByTestId("tool-call-found-more")).toHaveText("Show 2 more");
   await expect(grep.getByTestId("tool-call-found-file")).toHaveCount(3);
 
+  // Bring the Glob row's header into view for the shot.
+  await glob.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(200);
   await page.screenshot({ path: resolve(SHOTS_DIR, "search-found-files.png") });
 
   await globList.getByTestId("tool-call-found-more").click();

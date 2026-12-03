@@ -5,8 +5,8 @@
  * The engine's `ExitWorktree` remove ask carries its warning only in
  * `decisionReason` (type "other"); Claudius's card showed "Claude wants to use
  * ExitWorktree" over raw JSON. The server now forwards it as
- * `worktreeRemoval`, and the card says removing may discard work, quoting the
- * engine's reason. The server half is unit-tested in
+ * `worktreeRemoval`, and the card asks "Remove this worktree?" over the
+ * engine's reason, or says removing may discard work when it gave none. The server half is unit-tested in
  * tests/unit/cc-parity-2.1.336-worktree-removal.test.ts.
  *
  * Screenshot target: docs/cc-parity/2.1.336/worktree-removal.png
@@ -22,7 +22,9 @@ const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.336");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 const SESSION = "aaaaaaaa-bbbb-cccc-dddd-000002336w01";
-const REASON = "Worktree has 3 uncommitted files and 2 commits not on main.";
+// The engine's own wording (ExitWorktree.checkPermissions in the 2.1.336 CLI).
+const REASON =
+  "Worktree has 3 uncommitted files and 2 commits not on main. Removing will discard this work permanently.";
 
 function ask(extra: Record<string, unknown>): SdkEvent {
   return {
@@ -32,6 +34,8 @@ function ask(extra: Record<string, unknown>): SdkEvent {
     toolUseId: "tu-2336-wt",
     input: { action: "remove", discard_changes: true },
     title: "Claude wants to use ExitWorktree",
+    // The engine always sets this on a removal ask: no standing grant.
+    suppressAlwaysAllowRule: true,
     ...extra,
   };
 }
@@ -55,8 +59,10 @@ test("a worktree removal card warns that work may be discarded", async ({ page }
 
   const row = card.getByTestId("permission-worktree-removal");
   await expect(row).toBeVisible();
-  await expect(row).toContainText("Removing this worktree may discard any work in it.");
+  await expect(row).toContainText("Remove this worktree?");
   await expect(row.getByTestId("permission-worktree-removal-reason")).toHaveText(REASON);
+  // A destructive removal offers no "Always" grant.
+  await expect(card.getByRole("button", { name: /^Always/ })).toHaveCount(0);
 
   await page.screenshot({ path: resolve(SHOTS_DIR, "worktree-removal.png") });
 });

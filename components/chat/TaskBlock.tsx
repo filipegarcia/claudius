@@ -349,6 +349,7 @@ const SubMessage = memo(function SubMessage({
                 result={b.result}
                 startedAt={b.startedAt}
                 settledReason={settledReason}
+                showFoundFiles={false}
               />
             );
           return null;

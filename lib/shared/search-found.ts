@@ -17,6 +17,8 @@ export type SearchFound = {
   /** Grep's output mode; absent for Glob (and for Grep's default mode). */
   mode?: "content" | "files_with_matches" | "count";
   numLines?: number;
+  /** Grep content mode: lines before `head_limit` cut `numLines`. */
+  totalLines?: number;
   numMatches?: number;
   /** Grep: files before `head_limit`/`offset` were applied. */
   totalFiles?: number;
@@ -29,7 +31,7 @@ export type SearchFound = {
 };
 
 /** Upper bound on the paths kept per row, so a huge result can't bloat state. */
-export const SEARCH_FOUND_MAX_FILES = 200;
+export const SEARCH_FOUND_MAX_FILES = 500;
 
 const num = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
@@ -50,7 +52,7 @@ export function readSearchFound(toolUseResult: unknown): SearchFound | undefined
     t.mode === "content" || t.mode === "files_with_matches" || t.mode === "count" ? t.mode : undefined;
   const out: SearchFound = { filenames, numFiles };
   if (mode) out.mode = mode;
-  for (const k of ["numLines", "numMatches", "totalFiles", "totalMatches"] as const) {
+  for (const k of ["numLines", "totalLines", "numMatches", "totalFiles", "totalMatches"] as const) {
     const v = num(t[k]);
     if (v !== undefined) out[k] = v;
   }
@@ -88,6 +90,7 @@ export function searchFoundLabel(toolName: string, f: SearchFound): string | nul
     if (mode === "content") {
       const lines = f.numLines ?? 0;
       if (lines === 0 && !floor) return "No matches";
+      if (f.totalLines !== undefined && f.totalLines > lines) return `${lines} of ${f.totalLines} lines`;
       return `${lines}${more} ${lines === 1 && !more ? "line" : "lines"}`;
     }
     if (mode === "count") {

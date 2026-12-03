@@ -170,19 +170,26 @@ export function setPluginOption(
  */
 export function isOfferableOption(
   option: PluginConfigOption,
-  ctx: { hasCommandHooks: boolean },
+  ctx: { hasCommandHooks: boolean; values?: Record<string, PluginOptionValue> },
 ): boolean {
   if (ctx.hasCommandHooks) return true;
   if (option.type !== "enum" || option.options?.length !== 1) return true;
-  return option.default !== option.options[0];
+  if (option.default !== option.options[0]) return true;
+  // A value already saved that isn't the default (say, a choice an older
+  // version offered) keeps the option, so it can still be reset here.
+  const saved = ctx.values && Object.hasOwn(ctx.values, option.name) ? ctx.values[option.name] : undefined;
+  return saved !== undefined && saved !== option.default;
 }
 
 /** The options the Plugins page form should offer (see `isOfferableOption`). */
 export function offerableOptions(
   options: readonly PluginConfigOption[] | undefined,
   hasCommandHooks: boolean | undefined,
+  values?: Record<string, PluginOptionValue>,
 ): PluginConfigOption[] {
-  return (options ?? []).filter((o) => isOfferableOption(o, { hasCommandHooks: hasCommandHooks === true }));
+  return (options ?? []).filter((o) =>
+    isOfferableOption(o, { hasCommandHooks: hasCommandHooks === true, values }),
+  );
 }
 
 const HOOK_WALK_MAX_DEPTH = 6;

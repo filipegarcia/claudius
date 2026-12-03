@@ -274,17 +274,21 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
               {worktreeRemoval && (
                 <div
                   data-testid="permission-worktree-removal"
-                  role="note"
                   title="Removing a worktree deletes its folder and branch checkout; uncommitted files and unmerged commits in it can be lost"
                   className="mt-1.5 flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200"
                 >
                   <GitBranch className="mt-0.5 h-3 w-3 shrink-0" />
+                  {/* The engine's reason already says what will be lost (and
+                      that it's permanent); the generic line stands in when
+                      it gave none. */}
                   <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    <span className="font-medium">Removing this worktree may discard any work in it.</span>
-                    {worktreeReasonVis && (
-                      <span data-testid="permission-worktree-removal-reason" className="block">
-                        {worktreeReasonVis.visualized}
-                      </span>
+                    {worktreeReasonVis ? (
+                      <>
+                        <span className="font-medium">Remove this worktree?</span>{" "}
+                        <span data-testid="permission-worktree-removal-reason">{worktreeReasonVis.visualized}</span>
+                      </>
+                    ) : (
+                      <span className="font-medium">Removing this worktree may discard any work in it.</span>
                     )}
                   </span>
                 </div>

@@ -14,8 +14,11 @@ describe("readSearchFound", () => {
   });
   test("reads a Grep output with its mode and counts", () => {
     expect(
-      readSearchFound({ mode: "count", numFiles: 3, filenames: ["a", "b", "c"], numMatches: 15, timedOut: true }),
-    ).toEqual({ mode: "count", numFiles: 3, filenames: ["a", "b", "c"], numMatches: 15, timedOut: true });
+      readSearchFound({ mode: "count", numFiles: 3, filenames: [], numMatches: 15, timedOut: true }),
+    ).toEqual({ mode: "count", numFiles: 3, filenames: [], numMatches: 15, timedOut: true });
+    expect(
+      readSearchFound({ mode: "files_with_matches", numFiles: 2, filenames: ["a", "b"], totalFiles: 9 }),
+    ).toEqual({ mode: "files_with_matches", numFiles: 2, filenames: ["a", "b"], totalFiles: 9 });
   });
   test("other tool outputs and junk are ignored", () => {
     expect(readSearchFound({ type: "text", file: { filePath: "/x" } })).toBeUndefined();
@@ -24,11 +27,14 @@ describe("readSearchFound", () => {
     expect(readSearchFound(null)).toBeUndefined();
     expect(readSearchFound("Found 2 files")).toBeUndefined();
   });
+  test("keeps at least Grep's default 250 paths", () => {
+    expect(SEARCH_FOUND_MAX_FILES).toBeGreaterThanOrEqual(250);
+  });
   test("drops non-string paths and caps the list", () => {
-    const many = Array.from({ length: 500 }, (_, i) => `f${i}`);
-    const f = readSearchFound({ numFiles: 500, filenames: [...many, 7, null, ""] });
+    const many = Array.from({ length: 900 }, (_, i) => `f${i}`);
+    const f = readSearchFound({ numFiles: 900, filenames: [...many, 7, null, ""] });
     expect(f?.filenames.length).toBe(SEARCH_FOUND_MAX_FILES);
-    expect(f?.numFiles).toBe(500);
+    expect(f?.numFiles).toBe(900);
   });
 });
 
@@ -52,6 +58,9 @@ describe("searchFoundLabel", () => {
     expect(searchFoundLabel("Grep", { ...base, numFiles: 250, totalFiles: 900 })).toBe("250 of 900 files");
     expect(searchFoundLabel("Grep", { ...base, mode: "content", numFiles: 0, numLines: 8 })).toBe("8 lines");
     expect(searchFoundLabel("Grep", { ...base, mode: "content", numFiles: 0, numLines: 1 })).toBe("1 line");
+    expect(
+      searchFoundLabel("Grep", { ...base, mode: "content", numFiles: 0, numLines: 250, totalLines: 1204 }),
+    ).toBe("250 of 1204 lines");
     expect(searchFoundLabel("Grep", { ...base, mode: "count", numFiles: 3, numMatches: 15 })).toBe(
       "15 matches in 3 files",
     );

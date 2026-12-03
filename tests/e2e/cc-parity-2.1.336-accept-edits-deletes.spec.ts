@@ -35,6 +35,10 @@ test("the Accept edits row says it also allows deletes", async ({ page }) => {
   await page.goto("/");
   const trigger = page.getByTestId("mode-selector-trigger");
   await expect(trigger).toBeVisible({ timeout: 15_000 });
+  // Collapse the Activity rail so the menu, which opens toward it, isn't
+  // covered by it in the screenshot.
+  await page.getByTestId("activity-panel-collapse").click();
+  await expect(page.getByTestId("activity-panel-collapsed")).toBeVisible();
   await trigger.click();
 
   const row = page.getByTestId("mode-selector-option-acceptEdits");

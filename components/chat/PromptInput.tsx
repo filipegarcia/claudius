@@ -38,7 +38,7 @@ import {
   rebaseRangesThroughStrip,
   stripInvisibleUnicode,
 } from "@/lib/shared/invisible-unicode";
-import { slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
+import { isMcpPromptHead, slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
 import {
   applySlashArg,
   slashArgNeedsModels,
@@ -1786,9 +1786,12 @@ export function PromptInput({
     // CC 2.1.331 — "Enter not sending a prompt that ends in an @word with no
     // matching file": an open `@token` (or `:token`) only holds Enter back
     // while its menu has something to pick.
+    // CC 2.1.336 — a leading `/mcp__server__prompt` the picker has no
+    // confident row for submits too (the picker leaves Enter alone for it):
+    // its server may still be connecting, and the engine waits for it.
     if (
       e.key === "Enter" &&
-      (!pickerOpen || !slashAtStart) &&
+      (!pickerOpen || !slashAtStart || isMcpPromptHead(slashQuery ?? "")) &&
       !atTokenBlocksEnter(atQuery, atNoRowsFor) &&
       (emojiQuery == null || filterEmojiShortcodes(emojiQuery).length === 0)
     ) {

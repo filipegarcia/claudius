@@ -115,3 +115,17 @@ describe("enrichInstalled hasCommandHooks", () => {
     expect(b.hasCommandHooks).toBeUndefined();
   });
 });
+
+describe("2.1.336 follow-ups", () => {
+  const [region] = parseUserConfig(MANIFEST);
+  test("a saved value that isn't the default keeps the option, so it can be reset", () => {
+    expect(isOfferableOption(region, { hasCommandHooks: false, values: { region: "eu-west-1" } })).toBe(true);
+    expect(isOfferableOption(region, { hasCommandHooks: false, values: { region: "us" } })).toBe(false);
+    expect(isOfferableOption(region, { hasCommandHooks: false, values: {} })).toBe(false);
+  });
+  test("inline hooks inside an array are found", () => {
+    expect(hooksHaveCommand(["./hooks/a.json", { Stop: [{ hooks: [{ type: "command", command: "x" }] }] }])).toBe(
+      true,
+    );
+  });
+});

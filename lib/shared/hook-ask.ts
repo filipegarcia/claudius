@@ -80,7 +80,8 @@ export function safetyAskReason(decisionReason: unknown, decisionReasonType: unk
  * reasons only, so the card read "Claude wants to use ExitWorktree" over raw
  * JSON with nothing about losing work. For a removal ask the card now always
  * says that removing may discard work, and quotes the engine's reason when it
- * gave one. Same cleaning as the other reasons; display only.
+ * gave one. Only for `discard_changes: true`, the one removal that can lose
+ * work. Same cleaning as the other reasons; display only.
  */
 export type WorktreeRemoval = {
   /** The engine's reason, cleaned for display; absent when it gave none. */
@@ -93,8 +94,11 @@ export function worktreeRemovalAsk(
   decisionReason: unknown,
   decisionReasonType: unknown,
 ): WorktreeRemoval | undefined {
-  if (toolName !== "ExitWorktree") return undefined;
-  if (!input || typeof input !== "object" || (input as { action?: unknown }).action !== "remove") return undefined;
+  if (toolName !== "ExitWorktree" || !input || typeof input !== "object") return undefined;
+  // Only a removal that discards work asks for this reason: without
+  // `discard_changes` the tool refuses (and lists the work) instead.
+  const i = input as { action?: unknown; discard_changes?: unknown };
+  if (i.action !== "remove" || i.discard_changes !== true) return undefined;
   if (decisionReasonType !== "other") return {};
   const clean = typeof decisionReason === "string" ? stripAnsi(decisionReason).trim() : "";
   if (!clean) return {};

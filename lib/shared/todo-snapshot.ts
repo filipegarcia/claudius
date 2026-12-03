@@ -9,8 +9,8 @@
  * code that reads `.id` on every item. One `null` there made `Session.start()`
  * throw, and the session could not be reopened.
  *
- * Only plain-object items are kept, which is also what the client's
- * `coerceTodos` can render as a to-do row.
+ * Only plain-object items are kept. The client's `coerceTodos` uses the same
+ * filter, so the live list and the list after a reload show the same rows.
  */
 export function objectTodoItems(raw: readonly unknown[]): Record<string, unknown>[] {
   return raw.filter(

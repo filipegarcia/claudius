@@ -45,6 +45,25 @@ test("a typed MCP prompt is forwarded while its server is still connecting", asy
   await expect(page.getByText("Unknown command: /mcp__github__review_pr")).toHaveCount(0);
 });
 
+test("Enter sends a bare MCP prompt head the picker has no row for", async ({ page }) => {
+  const posts: Array<Record<string, unknown>> = [];
+  await page.route(`**/api/sessions/${SESSION}/input`, async (route: Route) => {
+    posts.push(route.request().postDataJSON() as Record<string, unknown>);
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+  });
+  await page.goto("/");
+  const composer = page.getByTestId("prompt-input");
+  await expect(composer).toBeVisible({ timeout: 15_000 });
+
+  await composer.click();
+  await composer.pressSequentially("/mcp__fs__summarize");
+  await composer.press("Enter");
+
+  await expect.poll(() => posts.length, { timeout: 10_000 }).toBe(1);
+  expect(posts[0]).toMatchObject({ text: "/mcp__fs__summarize", slash: true });
+  await expect(page.getByText("Unknown command: /mcp__fs__summarize")).toHaveCount(0);
+});
+
 test("a typo that isn't an MCP prompt is still refused", async ({ page }) => {
   const posts: unknown[] = [];
   await page.route(`**/api/sessions/${SESSION}/input`, async (route: Route) => {

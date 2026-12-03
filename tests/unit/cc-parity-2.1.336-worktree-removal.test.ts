@@ -17,10 +17,12 @@ describe("worktreeRemovalAsk", () => {
   test("a removal without a usable reason still warns", () => {
     expect(worktreeRemovalAsk("ExitWorktree", REMOVE, undefined, "other")).toEqual({});
     expect(worktreeRemovalAsk("ExitWorktree", REMOVE, "  ", "other")).toEqual({});
-    expect(worktreeRemovalAsk("ExitWorktree", { action: "remove" }, "x", "mode")).toEqual({});
+    expect(worktreeRemovalAsk("ExitWorktree", REMOVE, "x", "mode")).toEqual({});
   });
-  test("keep, other tools and malformed input get no warning", () => {
+  test("keep, a removal that discards nothing, other tools and malformed input get no warning", () => {
     expect(worktreeRemovalAsk("ExitWorktree", { action: "keep" }, "x", "other")).toBeUndefined();
+    expect(worktreeRemovalAsk("ExitWorktree", { action: "remove" }, "x", "other")).toBeUndefined();
+    expect(worktreeRemovalAsk("ExitWorktree", { action: "remove", discard_changes: false }, "x", "other")).toBeUndefined();
     expect(worktreeRemovalAsk("Bash", REMOVE, "x", "other")).toBeUndefined();
     expect(worktreeRemovalAsk("ExitWorktree", null, "x", "other")).toBeUndefined();
   });

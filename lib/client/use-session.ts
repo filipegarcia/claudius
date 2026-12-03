@@ -121,6 +121,7 @@ import type {
 import { appendCoalescedSystemEntry } from "./system-entries";
 import { describeAutoCompactFailure, isAutoCompactFailure } from "@/lib/shared/compaction-stall";
 import { readSearchFound, type SearchFound } from "@/lib/shared/search-found";
+import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { trailingBubbleUuid } from "@/lib/shared/forkable-uuid";
 import {
   NO_EFFORT_WAIT,
@@ -526,8 +527,10 @@ export function rateLimitHitFromBlocks(
  * we want to keep the row instead of dropping it.
  */
 function coerceTodos(raw: unknown[]): AgentTodo[] {
-  return raw.map((t, i) => {
-    const o = (t as Record<string, unknown>) ?? {};
+  // CC 2.1.336 — non-object items (`todos: [null, …]`) are dropped, as the
+  // server's snapshot drops them, so the live list and a reload agree on the
+  // rows and their index-based ids.
+  return objectTodoItems(raw).map((o, i) => {
     const content =
       typeof o.content === "string"
         ? o.content
@@ -4644,10 +4647,17 @@ export function useSession(opts?: {
                 ...baseEntry,
                 kind: "info",
                 infoLevel: "warning",
+                compactFailure: true,
                 label: describeAutoCompactFailure(s.compact_error),
               }),
             );
             return;
+          }
+          // A compaction that then succeeds clears the earlier failure line:
+          // the engine retries, and only a failure it didn't recover from
+          // should stay in the chat.
+          if (s.compact_result === "success") {
+            setSystemEntries((prev) => (prev.some((e) => e.compactFailure) ? prev.filter((e) => !e.compactFailure) : prev));
           }
           // A cleared status (`status: null`, e.g. the end of a compaction)
           // has nothing to say; it used to leave an empty "Status:" pill.
@@ -4674,7 +4684,8 @@ export function useSession(opts?: {
           pendingCompactRef.current = false;
           setSystemEntries((prev) =>
             mergeCompactBoundary(
-              prev,
+              // CC 2.1.336 — a compaction landed: drop any earlier failure line.
+              prev.some((e) => e.compactFailure) ? prev.filter((e) => !e.compactFailure) : prev,
               baseEntry.uuid,
               baseEntry.afterMessageUuid,
               stats ? { compactStats: stats } : {},

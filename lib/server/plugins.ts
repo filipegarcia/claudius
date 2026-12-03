@@ -210,7 +210,9 @@ export type InstalledPluginInfo = {
  */
 async function pluginHasCommandHooks(root: string, manifest: PluginManifest | null): Promise<boolean> {
   const declared = (manifest as { hooks?: unknown } | null)?.hooks;
-  if (declared && typeof declared === "object" && !Array.isArray(declared) && hooksHaveCommand(declared)) {
+  // Inline hooks, alone or mixed with file paths in an array (strings are
+  // skipped by `hooksHaveCommand` and read as files below).
+  if (declared && typeof declared === "object" && hooksHaveCommand(declared)) {
     return true;
   }
   const rels = [
