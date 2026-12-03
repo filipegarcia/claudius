@@ -106,3 +106,31 @@ export function buildContextBar<C extends ContextBarCategory>(
     freeRowTokens ?? Math.max(0, maxTokens - totalTokens - bufferTokens);
   return { used, buffer, bufferTokens, freeTokens };
 }
+
+/**
+ * CC 2.1.335 parity — "Fixed `/context` listing MCP tools as deferred after
+ * the API endpoint had refused tool search".
+ *
+ * The engine adds an `mcp_tools_deferred` category only when MCP tool schemas
+ * are actually deferred (deferred tokens > 0); the CLI shows the loaded /
+ * deferred split only then. Claudius printed "deferred" for every MCP tool
+ * whose `isLoaded` wasn't true — including `undefined` and every tool of a
+ * session where tool search was refused and all schemas sit in the window.
+ *
+ * "deferred" only when deferral is active AND the tool is explicitly not
+ * loaded. `system_tools_deferred` (also `kind: 'deferred'`) is about built-in
+ * tools and does not count. A CLI that predates category ids falls back to
+ * any row classified deferred.
+ */
+export function mcpToolDeferralActive(categories: readonly ContextBarCategory[]): boolean {
+  if (categories.some((c) => c.id === "mcp_tools_deferred")) return true;
+  if (categories.some((c) => c.id)) return false;
+  return categories.some((c) => classifyContextCategory(c) === "deferred");
+}
+
+export function mcpToolLabel(
+  tool: { isLoaded?: boolean },
+  categories: readonly ContextBarCategory[],
+): "loaded" | "deferred" {
+  return tool.isLoaded === false && mcpToolDeferralActive(categories) ? "deferred" : "loaded";
+}
