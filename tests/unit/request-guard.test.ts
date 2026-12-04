@@ -86,6 +86,21 @@ describe("decide — local mode (no token)", () => {
     expect(decide(req({ pathname: "/api", secFetchSite: "cross-site" }), null)).toMatchObject({ code: "cross-site" });
   });
 
+  it("compares the Origin with X-Forwarded-Host behind a front door (the Rust server)", () => {
+    const viaRust = req({
+      method: "POST",
+      host: "127.0.0.1:3000",
+      forwardedHost: "192.168.0.185:3100",
+      origin: "http://192.168.0.185:3100",
+      secFetchSite: "same-origin",
+    });
+    expect(decide(viaRust, null).kind).toBe("allow");
+    expect(decide({ ...viaRust, forwardedHost: "192.168.0.185:3100, 10.0.0.1" }, null).kind).toBe("allow");
+    expect(decide({ ...viaRust, origin: "https://evil.example" }, null)).toMatchObject({ code: "cross-site" });
+    // Without the header the same Origin is cross-site.
+    expect(decide({ ...viaRust, forwardedHost: null }, null)).toMatchObject({ code: "cross-site" });
+  });
+
   it("lets cross-site navigations reach pages (links into Claudius still work)", () => {
     expect(decide(req({ pathname: "/wks_0123456789ab/git", secFetchSite: "cross-site", origin: null }), null).kind).toBe("allow");
   });

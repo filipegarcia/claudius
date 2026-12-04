@@ -76,6 +76,7 @@ function guard(req: NextRequest): NextResponse | null {
       method: req.method,
       pathname: req.nextUrl.pathname,
       host: req.headers.get("host"),
+      forwardedHost: req.headers.get("x-forwarded-host"),
       origin: req.headers.get("origin"),
       secFetchSite: req.headers.get("sec-fetch-site"),
       authorization: req.headers.get("authorization"),

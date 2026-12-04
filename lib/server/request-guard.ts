@@ -38,7 +38,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
  *    exempt so links from elsewhere still open Claudius; Server Functions
  *    posted to pages get Next's own Origin check.
  *
- * Origins are compared by hostname, not host:port: the Electron shell serves
+ * Origins are compared by hostname (against `X-Forwarded-Host` when a front
+ * door like the Rust server set one), not host:port: the Electron shell serves
  * the renderer from an HTTP/2 proxy on a different port than the Next server
  * (electron/proxy.ts), and customization previews run on their own ports.
  *
@@ -57,6 +58,11 @@ export type GuardRequest = {
   pathname: string;
   /** The `Host` header, e.g. `localhost:3000` or `[::1]:3000`. */
   host: string | null;
+  /**
+   * `X-Forwarded-Host`, set by a front door that rewrites `Host` (the Rust
+   * server proxies unported routes here with `Host: 127.0.0.1:3000`).
+   */
+  forwardedHost?: string | null;
   origin: string | null;
   secFetchSite: string | null;
   authorization: string | null;
@@ -131,7 +137,13 @@ function isCrossSite(req: GuardRequest): boolean {
     return true;
   }
   if (isLoopbackHostname(originHost)) return false;
-  return originHost !== hostnameOf(req.host);
+  // Compare against the host the browser addressed: a front door's
+  // X-Forwarded-Host when there is one (as Next's own Server Action origin
+  // check does). A cross-site page can't add that header without a CORS
+  // preflight, which this guard refuses; a DNS-rebinding page is already
+  // stopped by the plain Host check in `decide`.
+  const addressed = req.forwardedHost?.split(",")[0]?.trim() || req.host;
+  return originHost !== hostnameOf(addressed);
 }
 
 function digest(value: string): Buffer {
