@@ -8,7 +8,11 @@
 //!   draws it at its logical size, so it is as crisp as the text. Images
 //!   are cached by TeX, display, device size and color ([`MathImages`]), so
 //!   a theme change (a new color) or a move to another display (a new
-//!   scale) renders again; nothing else does.
+//!   scale) renders again; nothing else does. A formula the LRU drops is
+//!   dropped from GPUI too (U05l): its decoded image from the asset cache
+//!   and its tiles from every window's sprite atlas.
+//! - Each formula is an accessible `Role::Math` node labelled with its TeX
+//!   (U05l), as KaTeX's MathML carries the TeX in its annotation.
 //! - Inline math takes the surrounding text's size and color and sits on
 //!   its baseline; display math is the global theme's foreground (the
 //!   `TextView`'s text color), centered, and
@@ -21,6 +25,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::ActiveTheme as _;
@@ -30,8 +35,8 @@ use gpui_kit::component::text::{
 };
 use gpui_kit::{
     AnyElement, App, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, img, px,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, img, px,
 };
 
 use crate::math::{self, Formula, KATEX_SCALE, Metrics};
@@ -76,13 +81,40 @@ type Key = (String, bool, u32, [u32; 4]);
 type Lru = (HashMap<Key, Arc<Image>>, VecDeque<Key>);
 
 /// Rasterized formulas, least recently used dropped past [`IMAGES`].
-#[derive(Default)]
 pub struct MathImages {
     inner: Mutex<Lru>,
-    rendered: std::sync::atomic::AtomicUsize,
+    rendered: AtomicUsize,
+    /// How many are kept: [`IMAGES`] (the tests lower it).
+    capacity: AtomicUsize,
+}
+
+impl Default for MathImages {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::default(),
+            rendered: AtomicUsize::new(0),
+            capacity: AtomicUsize::new(IMAGES),
+        }
+    }
 }
 
 impl MathImages {
+    /// Keeps at most `n` formulas from the next one drawn on (the tests;
+    /// the transcript keeps [`IMAGES`]).
+    pub fn set_capacity(&self, n: usize) {
+        self.capacity.store(n.max(1), Ordering::Relaxed);
+    }
+
+    /// The cached formulas, least recently used first (the tests).
+    pub fn images(&self) -> Vec<Arc<Image>> {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .1
+            .iter()
+            .filter_map(|k| guard.0.get(k).cloned())
+            .collect()
+    }
+
     /// The device px per em `tex` is cached at (the tests).
     pub fn sizes(&self, tex: &str) -> Vec<f32> {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -96,12 +128,18 @@ impl MathImages {
 
     /// How many rasters were made (the tests count re-renders).
     pub fn rendered(&self) -> usize {
-        self.rendered.load(std::sync::atomic::Ordering::Relaxed)
+        self.rendered.load(Ordering::Relaxed)
     }
 
-    /// `tex` at `font_px` device px per em in `color`; an error (shown as
-    /// the source) when RaTeX can't draw it.
-    fn get(&self, f: &Formula, font_px: f32, color: Hsla) -> Result<Arc<Image>, String> {
+    /// `tex` at `font_px` device px per em in `color`, and the images it
+    /// pushed out of the cache (for [`release`]); an error (shown as the
+    /// source) when RaTeX can't draw it.
+    fn get(
+        &self,
+        f: &Formula,
+        font_px: f32,
+        color: Hsla,
+    ) -> Result<(Arc<Image>, Vec<Arc<Image>>), String> {
         let rgb = color.to_rgb();
         let rgba = [rgb.r, rgb.g, rgb.b, rgb.a];
         let key: Key = (
@@ -118,20 +156,34 @@ impl MathImages {
                 let k = order.remove(p).expect("in range");
                 order.push_back(k);
             }
-            return Ok(img);
+            return Ok((img, Vec::new()));
         }
         let svg = math::svg(&f.tex, f.display, f64::from(font_px), rgba)?;
         let img = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
-        self.rendered
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.rendered.fetch_add(1, Ordering::Relaxed);
         map.insert(key.clone(), img.clone());
         order.push_back(key);
-        while order.len() > IMAGES {
-            if let Some(old) = order.pop_front() {
-                map.remove(&old);
+        let mut evicted = Vec::new();
+        while order.len() > self.capacity.load(Ordering::Relaxed) {
+            if let Some(old) = order.pop_front().and_then(|k| map.remove(&k)) {
+                evicted.push(old);
             }
         }
-        Ok(img)
+        Ok((img, evicted))
+    }
+}
+
+/// Frees what GPUI holds for formulas the cache dropped: the decoded image
+/// in the asset cache (`use_asset` keeps every image it loaded until
+/// `remove_asset`) and its tiles in every window's sprite atlas
+/// (`App::drop_image`). An image whose decode hasn't finished has no tiles;
+/// removing its asset drops the pending load.
+fn release(evicted: Vec<Arc<Image>>, window: &mut Window, cx: &mut App) {
+    for image in evicted {
+        if let Some(render) = image.clone().get_render_image(window, cx) {
+            cx.drop_image(render, Some(window));
+        }
+        image.remove_asset(cx);
     }
 }
 
@@ -140,12 +192,13 @@ fn image(
     images: &MathImages,
     p: &Parsed,
     m: &Metrics,
-    em: f32,
-    color: Hsla,
-    window: &Window,
+    (em, color): (f32, Hsla),
+    window: &mut Window,
+    cx: &mut App,
 ) -> Result<AnyElement, String> {
     let scale = window.scale_factor();
-    let image = images.get(&p.formula, em * scale, color)?;
+    let (image, evicted) = images.get(&p.formula, em * scale, color)?;
+    release(evicted, window, cx);
     let w = (m.width as f32 * em).max(1.);
     let h = ((m.height + m.depth) as f32 * em).max(1.);
     Ok(img(image)
@@ -211,18 +264,25 @@ impl InlineMath {
         node: &MarkdownNode,
         size: Pixels,
         (color, muted): (Hsla, Hsla),
-        window: &Window,
+        window: &mut Window,
+        cx: &mut App,
     ) -> (AnyElement, Option<Pixels>) {
         let Some(p) = node.data::<Parsed>() else {
             return (div().into_any_element(), None);
         };
         let em = f32::from(size) * KATEX_SCALE;
         let drawn = p.metrics.as_ref().map_err(String::clone).and_then(|m| {
-            image(&self.images, p, m, em, color, window).map(|el| (el, m.height as f32 * em))
+            image(&self.images, p, m, (em, color), window, cx).map(|el| (el, m.height as f32 * em))
         });
         match drawn {
             Ok((el, ascent)) => (
                 div()
+                    .id(SharedString::from(format!(
+                        "math-inline-{:x}",
+                        hash(p, node)
+                    )))
+                    .role(Role::Math)
+                    .aria_label(p.formula.tex.clone())
                     .flex_none()
                     .debug_selector({
                         let tex = p.formula.tex.clone();
@@ -248,7 +308,7 @@ impl MarkdownPlugin for InlineMath {
 
     fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = (cx.theme().foreground, cx.theme().muted_foreground);
-        self.draw(node, px(self.look.text_px), colors, window).0
+        self.draw(node, px(self.look.text_px), colors, window, cx).0
     }
 
     fn render_inline(
@@ -259,7 +319,7 @@ impl MarkdownPlugin for InlineMath {
         cx: &mut App,
     ) -> Option<InlineElement> {
         let colors = (context.text_style().color, cx.theme().muted_foreground);
-        let (el, baseline) = self.draw(node, context.font_size(), colors, window);
+        let (el, baseline) = self.draw(node, context.font_size(), colors, window, cx);
         // An error is a line of the text's own style (gpui-base's wrapper
         // carries it), so its default bottom alignment is the text's.
         let el = InlineElement::new(el);
@@ -289,11 +349,12 @@ impl MarkdownPlugin for BlockMath {
         };
         let text_px = self.look.text_px;
         let em = text_px * KATEX_SCALE;
+        let color = cx.theme().foreground;
         let drawn = p
             .metrics
             .as_ref()
             .map_err(String::clone)
-            .and_then(|m| image(&self.images, p, m, em, cx.theme().foreground, window));
+            .and_then(|m| image(&self.images, p, m, (em, color), window, cx));
         match drawn {
             // Auto margins center it while it fits and pin it left once it
             // scrolls, so its start stays reachable.
@@ -302,6 +363,8 @@ impl MarkdownPlugin for BlockMath {
                     "math-block-{:x}",
                     hash(p, node)
                 )))
+                .role(Role::Math)
+                .aria_label(p.formula.tex.clone())
                 .debug_selector({
                     let tex = p.formula.tex.clone();
                     move || format!("{BLOCK}:{tex}")

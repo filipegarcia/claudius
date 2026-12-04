@@ -186,33 +186,18 @@ fn edge_tex_is_an_error_as_katex_says() {
     );
 }
 
-/// How far RaTeX's height and depth may be from KaTeX's, in em.
-const TOLERANCE_EM: f64 = 0.05;
+/// How far RaTeX's height and depth may be from KaTeX's, in em. Since the
+/// vendored RaTeX patch (U05i, U05j) every box is within 0.002 em (the
+/// largest, the 3x3 `bmatrix`'s depth, as before the patch); 0.005 leaves
+/// room for rounding, not for a rule.
+const TOLERANCE_EM: f64 = 0.005;
 
-/// Formulas past the tolerance, a known gap each: (tex, display).
-///
-/// - Operators with limits in display style (`\sum`, `\prod`, `\lim`) are
-///   0.08 em taller and deeper: RaTeX 0.1.16's `layout_op_limits_inner`
-///   adds a `2 * default_rule_thickness` "DOM strut" above and below that
-///   KaTeX 0.19's struts don't have. With it removed (tried on a patched
-///   copy), these and the display `\left( \sum … \right)` cases are within
-///   tolerance: the `\left(` picks a delimiter 0.55 em too deep only
-///   because its contents are 0.08 em too deep.
-/// - Inline `\left( \sum … \right)^2`: the delimiter is 0.05 em taller.
-/// - `\hat`… `\dot`: one accent sits 0.067 em higher.
-const BOX_GAPS: &[(&str, bool)] = &[
-    (r"\left( \sum_{i=1}^n a_i b_i \right)^2", true),
-    (r"\left( \sum_{i=1}^n a_i b_i \right)^2", false),
-    (
-        r"\left( \sum_{i=1}^n a_i^2 \right)\left( \sum_{i=1}^n b_i^2 \right)",
-        true,
-    ),
-    (r"\hat{x} + \bar{y} + \vec{v} + \tilde{n} + \dot{a}", true),
-    (r"\hat{x} + \bar{y} + \vec{v} + \tilde{n} + \dot{a}", false),
-    (r"\sum_{k=1}^{n} k^2", true),
-    (r"\prod_{i=1}^{n} x_i", true),
-    (r"\lim_{x \to 0} \frac{\sin x}{x}", true),
-];
+/// Formulas past the tolerance, a known gap each: (tex, display). None
+/// since `rust/app/vendor/ratex-layout-0.1.16` follows KaTeX's rules for
+/// display limits (no two-rule strut), `\left` / `\right` sizing (no floor
+/// at the contents' height, stacks stepping by whole repeat pieces) and
+/// accents (no 0.78056 em strut, no macron exception): see the tests below.
+const BOX_GAPS: &[(&str, bool)] = &[];
 
 #[test]
 fn boxes_match_katex_within_tolerance() {
@@ -264,5 +249,117 @@ fn boxes_match_katex_within_tolerance() {
         bad.len(),
         cases.len(),
         bad.join("\n")
+    );
+}
+
+/// `(tex, display, height, depth)` as KaTeX draws it: the struts of
+/// `katex.renderToString` (0.16.47, the copy rehype-katex renders with; the
+/// root's 0.19.0 gives the same), rounded to 1e-4 em as the recorder does.
+type KatexBox = (&'static str, bool, f64, f64);
+
+fn assert_katex_boxes(rule: &str, tolerance: f64, cases: &[KatexBox]) {
+    let mut bad = Vec::new();
+    for &(tex, display, kh, kd) in cases {
+        let m = math::layout(tex, display).unwrap_or_else(|e| panic!("{tex}: {e}"));
+        if (m.height - kh).abs() > tolerance || (m.depth - kd).abs() > tolerance {
+            bad.push(format!(
+                "  {tex:?} display {display}: {:.4} / {:.4}, KaTeX {kh} / {kd}",
+                m.height, m.depth
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{rule}:\n{}", bad.join("\n"));
+}
+
+/// KaTeX `assembleSupSub`: an operator's limits are one vlist, the
+/// `bigOpSpacing5` kern outermost, with no strut past it (RaTeX 0.1.16 added
+/// `2 * defaultRuleThickness`, 0.08 em, above and below).
+#[test]
+fn assemble_sup_sub_puts_no_strut_past_the_limits() {
+    assert_katex_boxes(
+        "assembleSupSub",
+        0.001,
+        &[
+            (r"\sum_{i=1}^{n} x_i", true, 1.6514, 1.2777),
+            (r"\lim_{n \to \infty}", true, 0.6944, 0.7),
+            (r"\prod^{n} x", true, 1.6514, 0.55),
+            (r"\sum\limits_{k} k", false, 0.75, 1.0021),
+            (r"\overset{a}{b}", true, 1.2958, 0.0),
+        ],
+    );
+}
+
+/// KaTeX `makeLeftRightDelim`: the delimiter asked for is
+/// `max(d / 500 * 901, 2d - 0.5)` em for the contents' larger distance `d`
+/// from the axis, never floored at the contents' height plus depth (an
+/// inline `\sum`, 1.10 em in all, keeps the 1.0 em text-size `(`).
+#[test]
+fn make_left_right_delim_asks_by_the_distance_from_the_axis() {
+    assert_katex_boxes(
+        "makeLeftRightDelim",
+        0.001,
+        &[
+            (
+                r"\left( \sum_{i=1}^n a_i b_i \right)",
+                false,
+                0.8043,
+                0.2997,
+            ),
+            (r"\left( \sum_{i=1}^n a_i b_i \right)", true, 1.75, 1.2777),
+            (r"\left( \sqrt{\frac{a}{b}} \right)", false, 0.8602, 0.3798),
+            (r"\left( \sqrt{\frac{a}{b}} \right)", true, 1.5447, 0.95),
+        ],
+    );
+}
+
+/// KaTeX `makeStackedDelim`: a stacked delimiter is its end pieces (and a
+/// brace's middle) plus whole repeat pieces, `realHeightTotal`, so it is
+/// never shorter than the ends and steps by a repeat (two for a brace). The
+/// paren's tall SVG reaches 0.018 em under its box (ink), hence 0.02.
+#[test]
+fn make_stacked_delim_steps_by_whole_repeat_pieces() {
+    assert_katex_boxes(
+        "makeStackedDelim",
+        0.02,
+        &[
+            (r"\left\{ \rule{1pt}{3.9em} \right.", true, 3.9, 3.35),
+            (r"\left\{ \rule{1pt}{2.6em} \right.", true, 2.65, 2.15),
+            (r"\left( \rule{1pt}{3.9em} \right.", true, 3.9, 3.35),
+            (r"\left( \rule{1pt}{2.6em} \right.", true, 2.65, 2.15),
+            (r"\left[ \rule{1pt}{3.9em} \right.", true, 3.9, 3.35),
+            (r"\left[ \rule{1pt}{2.6em} \right.", true, 2.65, 2.15),
+            (r"\left\lgroup \rule{1pt}{3.9em} \right.", true, 3.9, 3.2),
+            (r"\left\lfloor \rule{1pt}{3.9em} \right.", true, 3.9, 3.3501),
+            (r"\left\lceil \rule{1pt}{3.9em} \right.", true, 3.9, 3.3501),
+            (
+                r"\begin{bmatrix} 1 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}",
+                true,
+                2.05,
+                1.55,
+            ),
+        ],
+    );
+}
+
+/// KaTeX `accent`: the body, a kern of `-min(body.height, xHeight)`, then
+/// the mark, for every glyph accent; the box is as tall as the higher of
+/// the body and the mark (RaTeX 0.1.16 floored `\hat` / `\bar` / `\dot` /
+/// `\ddot` at 0.78056 em and lifted the macron 0.093 em).
+#[test]
+fn accent_is_as_tall_as_its_mark() {
+    assert_katex_boxes(
+        "accent",
+        0.001,
+        &[
+            (r"\hat{x}", false, 0.6944, 0.0),
+            (r"\dot{a}", false, 0.6679, 0.0),
+            (r"\ddot{x}", true, 0.6679, 0.0),
+            (r"\bar{y}", false, 0.5678, 0.1944),
+            (r"\bar{A}", true, 0.8201, 0.0),
+            (r"\text{\={a}}", false, 0.5678, 0.0),
+            (r"\bar{\bar{x}}", true, 0.7046, 0.0),
+            (r"\hat{\hat{x}}", true, 0.9579, 0.0),
+            (r"\tilde{n}", true, 0.6679, 0.0),
+        ],
     );
 }

@@ -2,11 +2,13 @@
 //! reply's formulas are typeset (an image, not the TeX), inline ones sit on
 //! the text's baseline, a display formula wider than the bubble scrolls
 //! sideways, a theme change draws them again, invalid TeX shows as its
-//! source, and a prompt's dollars stay as typed. macOS (the CoreText text
-//! system).
+//! source, and a prompt's dollars stay as typed; scrolling through more
+//! formulas than the cache holds frees the ones it drops from GPUI's asset
+//! cache and sprite atlas (U05l). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use claudius_chat::TranscriptView;
@@ -14,8 +16,8 @@ use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts};
 use claudius_chat::script;
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
-    TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
+    Bounds, Entity, Image, Modifiers, Pixels, RenderImage, ScrollDelta, ScrollEvent, ScrollSource,
+    TestAppContext, TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -277,4 +279,131 @@ fn the_math_turn_typesets_every_formula() {
     assert!(at(cx, "math-error", "\\frac{1}{2").is_some());
     // 4 inline, 3 display, at each size the window was drawn at.
     assert_eq!(rendered(&view, cx) % 7, 0);
+}
+
+/// What GPUI holds for the formulas seen so far: (in the asset cache, with
+/// atlas tiles), counted over every image the view ever cached.
+fn held(
+    seen: &[Arc<Image>],
+    renders: &HashMap<u64, Arc<RenderImage>>,
+    cx: &mut VisualTestContext,
+) -> (Vec<u64>, Vec<u64>) {
+    cx.update(|window, cx| {
+        let cached = seen
+            .iter()
+            .filter(|i| i.is_asset_cached(cx))
+            .map(|i| i.id())
+            .collect();
+        let tiled = seen
+            .iter()
+            .filter(|i| {
+                renders
+                    .get(&i.id())
+                    .is_some_and(|r| window.has_image_atlas_entry(r))
+            })
+            .map(|i| i.id())
+            .collect();
+        (cached, tiled)
+    })
+}
+
+#[test]
+fn scrolling_past_the_cache_frees_the_formulas_it_drops() {
+    const KEPT: usize = 6;
+    let mut app = app();
+    // 24 turns, a display formula in each reply: about three to a screen.
+    let src = FixtureTranscripts::new();
+    let mut s = script::Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    for i in 0..24 {
+        s.user(&format!("Formula {i}?")).running(true);
+        s.text(
+            &format!("msg_{i}"),
+            &format!("Here:\n\n$$\nx_{{{i}}}^2 + y_{{{i}}}\n$$\n\nThat is formula {i}."),
+        );
+        s.result().running(false);
+    }
+    src.insert("s", &s.lines());
+    let source: Arc<dyn claudius_chat::TranscriptSource> = Arc::new(src);
+    let (view, cx) = app.add_window_view(|_, cx| {
+        let v = TranscriptView::new(source, "s", ThemeName::Dark, cx);
+        v.math_images().set_capacity(KEPT);
+        v
+    });
+    cx.simulate_resize(size(px(900.), px(500.)));
+    settle(cx);
+    let mut seen: Vec<Arc<Image>> = Vec::new();
+    let mut renders: HashMap<u64, Arc<RenderImage>> = HashMap::new();
+    let mut tiled_ever = 0;
+    // From the bottom (where the transcript opens) up to the first turn.
+    for _ in 0..30 {
+        cx.update(|window, cx| {
+            for img in view.read(cx).math_images().images() {
+                // Only what GPUI already loaded: fetching would load it.
+                if img.is_asset_cached(cx)
+                    && let Some(r) = img.clone().get_render_image(window, cx)
+                {
+                    renders.entry(img.id()).or_insert(r);
+                }
+                if !seen.iter().any(|s| s.id() == img.id()) {
+                    seen.push(img);
+                }
+            }
+        });
+        let (cached, tiled) = held(&seen, &renders, cx);
+        assert!(cached.len() <= KEPT, "{} images cached", cached.len());
+        assert!(tiled.len() <= KEPT, "{} images in the atlas", tiled.len());
+        tiled_ever = tiled_ever.max(tiled.len());
+        cx.simulate_event(ScrollEvent {
+            position: point(px(450.), px(250.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(200.))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        settle(cx);
+    }
+    assert!(
+        at(cx, "math-image", "x_{0}^2 + y_{0}").is_some(),
+        "scrolled to the first turn"
+    );
+    assert!(
+        seen.len() >= 3 * KEPT,
+        "drew {} formulas, more than the {KEPT} kept",
+        seen.len()
+    );
+    // The check sees tiles: the formulas on screen have them.
+    assert!(tiled_ever > 0, "no formula ever had an atlas tile");
+    let kept: HashSet<u64> = cx.update(|_, cx| {
+        let images = view.read(cx).math_images().images();
+        images.iter().map(|i| i.id()).collect()
+    });
+    assert_eq!(kept.len(), KEPT, "the cache is full, and no fuller");
+    let (cached, tiled) = held(&seen, &renders, cx);
+    let dropped: Vec<&Arc<Image>> = seen.iter().filter(|i| !kept.contains(&i.id())).collect();
+    assert!(dropped.len() >= 2 * KEPT, "{} dropped", dropped.len());
+    for img in dropped {
+        assert!(
+            !cached.contains(&img.id()),
+            "a dropped formula is still decoded"
+        );
+        assert!(
+            !tiled.contains(&img.id()),
+            "a dropped formula still has tiles"
+        );
+    }
+    // A dropped formula scrolled back into view is drawn again.
+    let before = rendered(&view, cx);
+    for _ in 0..30 {
+        cx.simulate_event(ScrollEvent {
+            position: point(px(450.), px(250.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-200.))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        settle(cx);
+    }
+    image(cx, "x_{23}^2 + y_{23}");
+    assert!(rendered(&view, cx) > before);
 }

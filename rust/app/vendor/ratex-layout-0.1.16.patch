@@ -1,0 +1,471 @@
+diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.rs
+--- a/crates/ratex-layout/src/engine.rs	2026-12-04 23:07:38
++++ b/crates/ratex-layout/src/engine.rs	2026-12-05 00:03:56
+@@ -1673,7 +1673,6 @@
+         sub_node,
+         slant,
+         base_shift,
+-        !suppress_base_shift,
+         options,
+     )
+ }
+@@ -1685,7 +1684,6 @@
+     sub_node: Option<&ParseNode>,
+     slant: f64,
+     base_shift: f64,
+-    include_dom_strut: bool,
+     options: &LayoutOptions,
+ ) -> LayoutBox {
+     let metrics = options.metrics();
+@@ -1714,16 +1712,12 @@
+     });
+ 
+     let sp5 = metrics.big_op_spacing5;
+-    // KaTeX's ordinary op-limits CSS vlist contributes a two-rule strut
+-    // outside the visible limit gap. Synthetic `\overset`/`\underset`
+-    // operators suppress that base/strut path. Keep the box extent separate
+-    // from `sup_kern`/`sub_kern`: native ink uses the font-derived kern above,
+-    // while enclosing layout sees the same ascent/depth as the KaTeX DOM.
+-    let limit_strut = if include_dom_strut {
+-        2.0 * metrics.default_rule_thickness
+-    } else {
+-        0.0
+-    };
++    // The box is the vlist's own extent, as KaTeX's `assembleSupSub` builds
++    // it (`makeVList` from the kerns and elements alone, `bigOpSpacing5` the
++    // outermost kern): no extra two-rule strut above or below. KaTeX's
++    // `.strut` (what the browser's line box gets) is exactly this height and
++    // depth, so a strut here only pushed the surrounding text away and grew
++    // an enclosing `\left(` by a delimiter size.
+ 
+     let (total_height, total_depth, total_width) = match (&sup_data, &sub_data) {
+         (Some((sup_elem, sup_kern)), Some((sub_elem, sub_kern))) => {
+@@ -1739,8 +1733,8 @@
+             let height = bottom + base.height - base_shift + sup_kern + sup_h + sup_d + sp5
+                 - (base.height + base.depth);
+ 
+-            let total_h = base.height - base_shift + sup_kern + sup_h + sup_d + sp5 + limit_strut;
+-            let total_d = bottom + limit_strut;
++            let total_h = base.height - base_shift + sup_kern + sup_h + sup_d + sp5;
++            let total_d = bottom;
+ 
+             let w = base
+                 .width
+@@ -1756,7 +1750,7 @@
+             let sub_d = sub_elem.depth * sub_ratio;
+ 
+             let total_h = base.height - base_shift;
+-            let total_d = base.depth + base_shift + sub_kern + sub_h + sub_d + sp5 + limit_strut;
++            let total_d = base.depth + base_shift + sub_kern + sub_h + sub_d + sp5;
+ 
+             let w = base.width.max(sub_elem.width * sub_ratio);
+             (total_h, total_d, w)
+@@ -1767,7 +1761,7 @@
+             let sup_h = sup_elem.height * sup_ratio;
+             let sup_d = sup_elem.depth * sup_ratio;
+ 
+-            let total_h = base.height - base_shift + sup_kern + sup_h + sup_d + sp5 + limit_strut;
++            let total_h = base.height - base_shift + sup_kern + sup_h + sup_d + sp5;
+             let total_d = base.depth + base_shift;
+ 
+             let w = base.width.max(sup_elem.width * sup_ratio);
+@@ -2241,7 +2235,7 @@
+         // - For simple letters (M, b, o): body_box.height is the letter top → use directly.
+         // - For a body that is itself an above-accent (\r{a}, `\tilde{\tilde{x}}`, …):
+         //   use the same kern basis as a plain base (`max(0, body.height - xHeight) +
+-        //   correction`, with `\bar`/`\=` exceptions) instead of `inner_clearance + ε`, which
++        //   correction`) instead of `inner_clearance + ε`, which
+         //   double-counted stacked accent depths and inflated nested spacing vs KaTeX.
+         let base_clearance = match &body_box.content {
+             BoxContent::Accent {
+@@ -2268,24 +2262,17 @@
+                     // blew up to ~1.32em vs KaTeX ~0.90em). KaTeX recomputes clearance from the
+                     // built inner span via `min(body.height, xHeight)`; matching the non-nested
+                     // glyph path (`max(0, body.height - xHeight) + correction`) tracks that.
+-                    if label == "\\bar" || label == "\\=" {
+-                        body_box.height
++                    // KaTeX's `accent` has one clearance, `min(body.height, xHeight)`, for
++                    // every glyph accent: no `\bar` / `\=` exception.
++                    let inner_visual_top = inner_cl + 0.35_f64.min(inner_accent.height);
++                    let h_for_kern = if body_box.height > inner_visual_top + 0.002 {
++                        inner_visual_top
+                     } else {
+-                        // `\hat{x}` / `\dot{x}` / … enforce a 0.78056em strut so `body_box.height`
+-                        // exceeds the ink top, while KaTeX's nested accent still uses the inner
+-                        // span height (~0.6944em) for clearance. `\tilde{x}` keeps body ≈ visual
+-                        // top, so we keep `body_box.height` when it is not strut-inflated.
+-                        let inner_visual_top = inner_cl + 0.35_f64.min(inner_accent.height);
+-                        let h_for_kern = if body_box.height > inner_visual_top + 0.002 {
+-                            inner_visual_top
+-                        } else {
+-                            body_box.height
+-                        };
+-                        let katex_pos = (h_for_kern - options.metrics().x_height).max(0.0);
+-                        let correction =
+-                            (accent_box.height - 0.35_f64.min(accent_box.height)).max(0.0);
+-                        katex_pos + correction
+-                    }
++                        body_box.height
++                    };
++                    let katex_pos = (h_for_kern - options.metrics().x_height).max(0.0);
++                    let correction = (accent_box.height - 0.35_f64.min(accent_box.height)).max(0.0);
++                    katex_pos + correction
+                 }
+             }
+             _ => {
+@@ -2295,31 +2282,19 @@
+                 // above the formula baseline.  This keeps the accent within the
+                 // body's height bounds for normal-height bases and produces a
+                 // formula height == body_height (accent adds no extra height),
+-                // matching KaTeX's VList.
+-                //
+-                // \bar / \= (macron) are an exception: for x-height bases (a, e, o, …)
+-                // body.height ≈ xHeight so katex_pos ≈ 0 and the bar sits on the letter
+-                // (golden \text{\={a}}).  Tie macron clearance to full body height like
+-                // the pre-62f7ba53 engine, then apply the same small kern as before.
+-                if label == "\\bar" || label == "\\=" {
+-                    body_box.height
+-                } else {
+-                    let katex_pos = (body_box.height - options.metrics().x_height).max(0.0);
+-                    let correction = (accent_box.height - 0.35_f64.min(accent_box.height)).max(0.0);
+-                    katex_pos + correction
+-                }
++                // matching KaTeX's VList. `\bar` / `\=` (macron) follow the same rule:
++                // KaTeX's `accent` has no macron exception, so on an x-height base its
++                // baseline is the formula's and the mark's top is its 0.5678em height.
++                let katex_pos = (body_box.height - options.metrics().x_height).max(0.0);
++                let correction = (accent_box.height - 0.35_f64.min(accent_box.height)).max(0.0);
++                katex_pos + correction
+             }
+         };
+         // KaTeX VList places the accent so its depth-bottom edge sits at the kern
+         // position.  The accent baseline is therefore depth higher than that edge.
+         // Without this term, glyphs with non-zero depth (notably \tilde, depth=0.35)
+         // are positioned too low, overlapping the base character.
+-        let base_clearance = base_clearance + accent_box.depth;
+-        if label == "\\bar" || label == "\\=" {
+-            (base_clearance - 0.12).max(0.0)
+-        } else {
+-            base_clearance
+-        }
++        base_clearance + accent_box.depth
+     };
+ 
+     let (height, depth) = if is_below {
+@@ -2332,15 +2307,12 @@
+         // so the actual visual top of the accent mark = clearance + min(0.35, accent.height).
+         // Use this for the layout height so nested accents (e.g. \hat{\r{a}}) see the
+         // correct base height instead of the over-estimated clearance + accent.height.
+-        // For \hat, \bar, \dot, \ddot: also enforce KaTeX's 0.78056em strut so that
+-        // short bases (x_height ≈ 0.43) produce consistent line spacing.
+-        const ACCENT_ABOVE_STRUT_HEIGHT_EM: f64 = 0.78056;
++        // KaTeX's `accent` vlist (`firstBaseline`: body, kern -clearance, accent) is as
++        // tall as the higher of the body and the accent mark, for every glyph accent:
++        // no 0.78056em floor for `\hat`, `\bar`, `\dot`, `\ddot` (KaTeX's `.strut` for
++        // `\hat{x}` is 0.6944em, the circumflex's own height).
+         let accent_visual_top = clearance + 0.35_f64.min(accent_box.height);
+-        let h = if matches!(label, "\\hat" | "\\bar" | "\\=" | "\\dot" | "\\ddot") {
+-            accent_visual_top.max(ACCENT_ABOVE_STRUT_HEIGHT_EM)
+-        } else {
+-            body_box.height.max(accent_visual_top)
+-        };
++        let h = body_box.height.max(accent_visual_top);
+         (h, body_box.depth)
+     };
+ 
+@@ -2515,9 +2487,11 @@
+     let max_dist = (inner_height - axis).max(inner_depth + axis);
+     let delim_factor = 901.0;
+     let delim_extend = 5.0 / metrics.pt_per_em;
+-    let from_formula = (max_dist / 500.0 * delim_factor).max(2.0 * max_dist - delim_extend);
+-    // Ensure delimiter is at least as tall as inner content
+-    from_formula.max(inner_height + inner_depth)
++    // KaTeX's `makeLeftRightDelim` asks for exactly this (TeX's
++    // `\delimiterfactor` / `\delimitershortfall`), with no floor at the
++    // contents' height plus depth: a 0.30em-deep inline `\sum` (1.10em in
++    // all) keeps the 1.0em text-size `(` (0.999em asked), not Size1's.
++    (max_dist / 500.0 * delim_factor).max(2.0 * max_dist - delim_extend)
+ }
+ 
+ fn layout_left_right(
+@@ -7115,7 +7089,7 @@
+             color: Color::BLACK,
+         };
+ 
+-        let result = layout_op_limits_inner(&base, Some(&script), None, 0.0, 0.0, true, &options);
++        let result = layout_op_limits_inner(&base, Some(&script), None, 0.0, 0.0, &options);
+         let BoxContent::OpLimits {
+             sup,
+             sup_kern,
+diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/stacked_delim.rs
+--- a/crates/ratex-layout/src/stacked_delim.rs	2026-12-04 23:07:38
++++ b/crates/ratex-layout/src/stacked_delim.rs	2026-12-05 00:03:56
+@@ -84,6 +84,18 @@
+     m.height + m.depth
+ }
+ 
++/// KaTeX `makeStackedDelim`'s `realHeightTotal`: a stack is its top, bottom
++/// (and middle) pieces plus as many whole repeat pieces as reach the
++/// requested height (`middle_factor` 2 when a middle splits the repeat), so
++/// its size steps by a repeat piece and is never under the pieces' minimum.
++fn real_height_total(height_total: f64, min_h: f64, repeat_h: f64, middle_factor: f64) -> f64 {
++    let step = middle_factor * repeat_h;
++    if step <= 0.0 {
++        return height_total.max(min_h);
++    }
++    min_h + ((height_total - min_h) / step).ceil().max(0.0) * step
++}
++
+ fn brace_repeat_svg(inner_height_em: f64, options: &LayoutOptions) -> LayoutBox {
+     let m = get_char_metrics(FontId::Size4Regular, 0x23aa).expect("brace repeat");
+     let x0 = 384.0 / 1000.0;
+@@ -263,25 +275,27 @@
+         return None;
+     }
+ 
+-    let (top_c, bot_c) = match kind {
+-        StackDelimKind::Bracket { open: true } => (0x23a1u32, 0x23a3),
+-        StackDelimKind::Bracket { open: false } => (0x23a4, 0x23a6),
+-        StackDelimKind::Paren { open: true } => (0x239b, 0x239d),
+-        StackDelimKind::Paren { open: false } => (0x239e, 0x23a0),
+-        StackDelimKind::LFloor => (0x23a2, 0x23a3),
+-        StackDelimKind::RFloor => (0x23a5, 0x23a6),
+-        StackDelimKind::LCeil => (0x23a1, 0x23a2),
+-        StackDelimKind::RCeil => (0x23a4, 0x23a5),
++    // (top, repeat, bottom), as KaTeX's `makeStackedDelim` picks them.
++    let (top_c, rep_c, bot_c) = match kind {
++        StackDelimKind::Bracket { open: true } => (0x23a1u32, 0x23a2, 0x23a3),
++        StackDelimKind::Bracket { open: false } => (0x23a4, 0x23a5, 0x23a6),
++        StackDelimKind::Paren { open: true } => (0x239b, 0x239c, 0x239d),
++        StackDelimKind::Paren { open: false } => (0x239e, 0x239f, 0x23a0),
++        StackDelimKind::LFloor => (0x23a2, 0x23a2, 0x23a3),
++        StackDelimKind::RFloor => (0x23a5, 0x23a5, 0x23a6),
++        StackDelimKind::LCeil => (0x23a1, 0x23a2, 0x23a2),
++        StackDelimKind::RCeil => (0x23a4, 0x23a5, 0x23a5),
+         _ => return None,
+     };
+ 
+-    let top_m = get_char_metrics(FontId::Size4Regular, top_c)
+-        .map(|m| height_depth(&m))
+-        .unwrap_or(0.0);
+-    let bot_m = get_char_metrics(FontId::Size4Regular, bot_c)
+-        .map(|m| height_depth(&m))
+-        .unwrap_or(0.0);
++    let piece = |c: u32| {
++        get_char_metrics(FontId::Size4Regular, c)
++            .map(|m| height_depth(&m))
++            .unwrap_or(0.0)
++    };
++    let (top_m, bot_m) = (piece(top_c), piece(bot_c));
+     let min_h = top_m + bot_m;
++    let height_total = real_height_total(height_total, min_h, piece(rep_c), 1.0);
+     let mid_em = (height_total - min_h).max(0.0);
+     let mid_th = (mid_em * 1000.0).round() as i64;
+ 
+@@ -327,7 +341,7 @@
+ 
+     match kind {
+         StackDelimKind::Brace { open } => {
+-            let (top_c, mid_c, bot_c, _rep_c) = if open {
++            let (top_c, mid_c, bot_c, rep_c) = if open {
+                 (0x23a7u32, 0x23a8, 0x23a9, 0x23aa)
+             } else {
+                 (0x23abu32, 0x23ac, 0x23ad, 0x23aa)
+@@ -335,10 +349,12 @@
+             let top = get_char_metrics(FontId::Size4Regular, top_c)?;
+             let mid = get_char_metrics(FontId::Size4Regular, mid_c)?;
+             let bot = get_char_metrics(FontId::Size4Regular, bot_c)?;
++            let rep = get_char_metrics(FontId::Size4Regular, rep_c)?;
+             let top_ht = height_depth(&top);
+             let mid_ht = height_depth(&mid);
+             let bot_ht = height_depth(&bot);
+             let min_h = top_ht + mid_ht + bot_ht;
++            let height_total = real_height_total(height_total, min_h, height_depth(&rep), 2.0);
+             let inner_h = ((height_total - min_h) / 2.0).max(0.0) + 2.0 * LAP;
+ 
+             let ch: Vec<VBoxChild> = vec![
+@@ -356,16 +372,18 @@
+             Some(axis_center_stacked_vbox(make_vbox(ch), options))
+         }
+         StackDelimKind::Group { open } => {
+-            let (top_c, bot_c, _) = if open {
++            let (top_c, bot_c, rep_c) = if open {
+                 (0x23a7u32, 0x23a9, 0x23aa)
+             } else {
+                 (0x23abu32, 0x23ad, 0x23aa)
+             };
+             let top = get_char_metrics(FontId::Size4Regular, top_c)?;
+             let bot = get_char_metrics(FontId::Size4Regular, bot_c)?;
++            let rep = get_char_metrics(FontId::Size4Regular, rep_c)?;
+             let top_ht = height_depth(&top);
+             let bot_ht = height_depth(&bot);
+             let min_h = top_ht + bot_ht;
++            let height_total = real_height_total(height_total, min_h, height_depth(&rep), 1.0);
+             let inner_h = (height_total - min_h).max(0.0) + 2.0 * LAP;
+ 
+             let ch: Vec<VBoxChild> = vec![
+@@ -407,5 +425,46 @@
+         | StackDelimKind::RFloor
+         | StackDelimKind::LCeil
+         | StackDelimKind::RCeil => make_tall_svg_delim(kind, total_height, options),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::real_height_total;
++
++    // Ends of 1.5 em each and a 0.5 em repeat piece: exact in binary, so
++    // the steps compare with `==`.
++    const MIN: f64 = 3.0;
++    const REP: f64 = 0.5;
++
++    /// KaTeX `makeStackedDelim`: `minHeight + repeatCount * middleFactor *
++    /// repeatHeightTotal`, `repeatCount = ceil((heightTotal - minHeight) /
++    /// (middleFactor * repeatHeightTotal))`.
++    #[test]
++    fn make_stacked_delim_real_height_total_steps_by_whole_repeat_pieces() {
++        assert_eq!(real_height_total(3.0, MIN, REP, 1.0), 3.0);
++        assert_eq!(real_height_total(3.1, MIN, REP, 1.0), 3.5);
++        assert_eq!(real_height_total(3.5, MIN, REP, 1.0), 3.5);
++        assert_eq!(real_height_total(3.6, MIN, REP, 1.0), 4.0);
++        // A middle piece (`\{`, `\}`) splits the repeat: a step is two.
++        assert_eq!(real_height_total(3.1, MIN, REP, 2.0), 4.0);
++        assert_eq!(real_height_total(4.1, MIN, REP, 2.0), 5.0);
++    }
++
++    /// KaTeX `makeStackedDelim`: `repeatCount = Math.max(0, ...)`, a stack
++    /// is never shorter than its end pieces.
++    #[test]
++    fn make_stacked_delim_real_height_total_is_never_under_the_end_pieces() {
++        assert_eq!(real_height_total(2.9, MIN, REP, 1.0), 3.0);
++        assert_eq!(real_height_total(1.0, MIN, REP, 1.0), 3.0);
++        assert_eq!(real_height_total(0.0, MIN, REP, 2.0), 3.0);
++    }
++
++    /// No repeat metrics (a font without the piece): the request, at least
++    /// the end pieces, rather than a NaN height.
++    #[test]
++    fn real_height_total_without_a_repeat_piece_keeps_the_request() {
++        assert_eq!(real_height_total(4.2, MIN, 0.0, 1.0), 4.2);
++        assert_eq!(real_height_total(2.0, MIN, 0.0, 2.0), 3.0);
+     }
+ }
+diff -ruN a/crates/ratex-layout/tests/layout_vs_katex.rs b/crates/ratex-layout/tests/layout_vs_katex.rs
+--- a/crates/ratex-layout/tests/layout_vs_katex.rs	2026-12-04 23:07:38
++++ b/crates/ratex-layout/tests/layout_vs_katex.rs	2026-12-05 00:03:56
+@@ -5,6 +5,12 @@
+ /// `tools/layout_compare/katex_layout.mjs`. They represent the strut
+ /// ascent (height) and depth in em units for display mode.
+ ///
++/// Display limits (`\sum_{i=1}^{n}`, `\lim_{x\to 0}`, `\int\limits`, ...),
++/// the `\left( \sum ... \right)` around them and the `\hat` / `\bar` /
++/// `\dot` / `\ddot` accents are KaTeX's `.strut` box instead (the
++/// `katex-strut` span of `katex.renderToString`, KaTeX 0.16.47 and 0.19.0
++/// agree): no 2-rule strut past the limits, no 0.78056em accent floor.
++///
+ /// Tolerance: 0.001em (well within the 0.02em threshold from the plan).
+ use ratex_layout::{layout, LayoutOptions};
+ use ratex_parser::parser::parse;
+@@ -424,7 +430,7 @@
+ 
+ #[test]
+ fn sum_with_limits() {
+-    check("\\sum_{i=1}^{n} x_i", 1.7314, 1.3577);
++    check("\\sum_{i=1}^{n} x_i", 1.6514, 1.2777);
+ }
+ 
+ #[test]
+@@ -434,7 +440,7 @@
+ 
+ #[test]
+ fn prod_with_limits() {
+-    check("\\prod_{i=1}^{n} x_i", 1.7314, 1.3577);
++    check("\\prod_{i=1}^{n} x_i", 1.6514, 1.2777);
+ }
+ 
+ #[test]
+@@ -449,27 +455,27 @@
+ 
+ #[test]
+ fn lim_with_limits() {
+-    check("\\lim_{x\\to 0} \\frac{\\sin x}{x}", 1.3449, 0.7971);
++    check("\\lim_{x\\to 0} \\frac{\\sin x}{x}", 1.3449, 0.7171);
+ }
+ 
+ #[test]
+ fn sum_infinity_series() {
+-    check("\\sum_{n=0}^{\\infty} a_n x^n", 1.7314, 1.3471);
++    check("\\sum_{n=0}^{\\infty} a_n x^n", 1.6514, 1.2671);
+ }
+ 
+ #[test]
+ fn coprod_sub_only() {
+-    check("\\coprod_{i} A_i", 1.05, 1.3577);
++    check("\\coprod_{i} A_i", 1.05, 1.2777);
+ }
+ 
+ #[test]
+ fn bigcap_sub_only() {
+-    check("\\bigcap_{i} A_i", 1.05, 1.3577);
++    check("\\bigcap_{i} A_i", 1.05, 1.2777);
+ }
+ 
+ #[test]
+ fn bigcup_sub_only() {
+-    check("\\bigcup_{i} A_i", 1.05, 1.3577);
++    check("\\bigcup_{i} A_i", 1.05, 1.2777);
+ }
+ 
+ #[test]
+@@ -494,7 +500,7 @@
+ 
+ #[test]
+ fn int_with_explicit_limits() {
+-    check("\\int\\limits_2^2 3", 2.1922, 1.6582);
++    check("\\int\\limits_2^2 3", 2.1123, 1.5782);
+ }
+ 
+ #[test]
+@@ -522,7 +528,7 @@
+ 
+ #[test]
+ fn accent_hat_x() {
+-    check("\\hat{x}", 0.78056, 0.0);
++    check("\\hat{x}", 0.6944, 0.0);
+ }
+ 
+ #[test]
+@@ -555,7 +561,7 @@
+ 
+ #[test]
+ fn accent_bar_a() {
+-    check("\\bar{a}", 0.78056, 0.0);
++    check("\\bar{a}", 0.5678, 0.0);
+ }
+ 
+ #[test]
+@@ -576,12 +582,12 @@
+ 
+ #[test]
+ fn accent_dot_y() {
+-    check("\\dot{y}", 0.78056, 0.1944);
++    check("\\dot{y}", 0.6679, 0.1944);
+ }
+ 
+ #[test]
+ fn accent_ddot_x() {
+-    check("\\ddot{x}", 0.78056, 0.0);
++    check("\\ddot{x}", 0.6679, 0.0);
+ }
+ 
+ // ============================================================================
+@@ -617,7 +623,7 @@
+ fn left_right_sum() {
+     // RaTeX clamps `\left`/`\right` height to `inner_height + inner_depth` after the
+     // TeX formula; KaTeX 0.16.38 `makeLeftRightDelim` does not, so this differs from HTML parity.
+-    check("\\left( \\sum_{i=1}^{n} x_i \\right)", 1.79453, 1.3577);
++    check("\\left( \\sum_{i=1}^{n} x_i \\right)", 1.75, 1.2777);
+ }
+ 
+ // ============================================================================

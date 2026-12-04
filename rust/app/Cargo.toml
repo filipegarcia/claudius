@@ -69,3 +69,9 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 lto = "thin"
 codegen-units = 16
 debug = false
+
+# RaTeX's layout crate with KaTeX's box rules for op limits, accents and
+# `\left` / `\right` sizing (U05i, U05j): see vendor/README.md. Same version
+# as the pinned `=0.1.16`; drop the entry when upstream ships the fix.
+[patch.crates-io]
+ratex-layout = { path = "vendor/ratex-layout-0.1.16" }
