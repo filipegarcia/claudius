@@ -1015,6 +1015,44 @@ pub fn parity_turns(session: &str, start_ms: f64) -> Vec<EventLine> {
     s.lines()
 }
 
+/// U06e's turns: a hard stop (a `rate_limit_event` rejecting the
+/// five-hour window, then the CLI's "You've hit your session limit" reply,
+/// which the client marks as a hit with that reset), then a reply that is
+/// the backend's Opus 4 high-demand notice. The reset is [`LIMIT_RESET_IN`]
+/// seconds after `start_ms`; `extra` goes into the rate-limit event
+/// (`errorCode`, ...).
+pub fn limit_turns(session: &str, start_ms: f64, extra: Value) -> Vec<EventLine> {
+    let mut s = Script::new(session, start_ms);
+    s.ready().replay_done();
+    s.user("Port the rate-limit panels, then the countdown.");
+    s.text(
+        "msg_L1",
+        "Starting with the panel under a hard stop: the countdown, then the next steps.",
+    );
+    let mut info = json!({"status": "rejected", "rateLimitType": "five_hour",
+                          "resetsAt": start_ms / 1000.0 + LIMIT_RESET_IN});
+    if let (Some(i), Value::Object(extra)) = (info.as_object_mut(), extra) {
+        i.extend(extra);
+    }
+    s.rate_limit(info);
+    s.text(
+        "msg_L2",
+        "You've hit your session limit \u{b7} resets 11:14am (Europe/Lisbon)",
+    );
+    s.result();
+    s.user("Try again on Opus 4.");
+    s.text(
+        "msg_L3",
+        "We are experiencing high demand for Opus 4.\n\nTo continue immediately, use /model to switch to Claude Sonnet 4.5 and continue coding.",
+    );
+    s.result();
+    s.lines()
+}
+
+/// How long after the start [`limit_turns`]' limit resets, in seconds
+/// (2 h 14 m 5 s).
+pub const LIMIT_RESET_IN: f64 = 2.0 * 3600.0 + 14.0 * 60.0 + 5.0;
+
 /// A reply of about `kb` KB of markdown (it folds).
 pub fn long_turn(session: &str, start_ms: f64, kb: usize) -> Vec<EventLine> {
     let mut reply = String::from("## The full log\n\n");

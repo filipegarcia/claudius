@@ -1,0 +1,6093 @@
+{
+ "sections": {
+  "resetCountdown": [
+   {
+    "args": [
+     null,
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     0,
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     -5,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1.5,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799913600,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999.5,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.25,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.999,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000001,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000001.5,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000009,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 09s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000059,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000060,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "01m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000061,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "01m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000599.9,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "09m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003599,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003600,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 00m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003601,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 00m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800007509,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "2h 05m 09s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086399,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "23h 59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086400,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1d 0h 00m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800536829,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "6d 5h 07m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1834560000,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "400d 0h 00m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "11553240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000000,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "11574053240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     100000000000000000000,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1157407407386574d 4h 03m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1e+22,
+     1800000000000
+    ],
+    "out": {
+     "countdown": "115740740740719920d 16h 33m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     null,
+     1800000000999
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     0,
+     1800000000999
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     -5,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "-1m -6s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1.5,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799913600,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999.5,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.25,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.999,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000001,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000001.5,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000009,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "00m 08s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000059,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "00m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000060,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000061,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "01m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000599.9,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "09m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003599,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "59m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003600,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003601,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "1h 00m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800007509,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "2h 05m 08s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086399,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "23h 59m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086400,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "23h 59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800536829,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "6d 5h 07m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1834560000,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "399d 23h 59m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "11553240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000000,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "11574053240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     100000000000000000000,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "1157407407386574d 4h 03m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1e+22,
+     1800000000999
+    ],
+    "out": {
+     "countdown": "115740740740719920d 16h 33m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     null,
+     1800000001000
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     0,
+     1800000001000
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     -5,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "-1m -6s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1.5,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799913600,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999.5,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.25,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.999,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000001,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000001.5,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000009,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "00m 08s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000059,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "00m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000060,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000061,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "01m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000599.9,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "09m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003599,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "59m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003600,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003601,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "1h 00m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800007509,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "2h 05m 08s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086399,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "23h 59m 58s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086400,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "23h 59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800536829,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "6d 5h 07m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1834560000,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "399d 23h 59m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "11553240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000000,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "11574053240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     100000000000000000000,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "1157407407386574d 4h 03m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1e+22,
+     1800000001000
+    ],
+    "out": {
+     "countdown": "115740740740719920d 16h 33m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     null,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     0,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": null,
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     -5,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1.5,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799913600,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1799999999.5,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.25,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000000.999,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "Available now",
+     "hasReset": true
+    }
+   },
+   {
+    "args": [
+     1800000001,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "00m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000001.5,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "00m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000009,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "00m 09s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000059,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000060,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "01m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000061,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "01m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800000599.9,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "09m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003599,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003600,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "1h 00m 00s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800003601,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "1h 00m 01s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800007509,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "2h 05m 09s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086399,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "23h 59m 59s",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800086400,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "1d 0h 00m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1800536829,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "6d 5h 07m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1834560000,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "400d 0h 00m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "11553240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1000000000000000,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "11574053240d 17h 46m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     100000000000000000000,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "1157407407386574d 4h 03m",
+     "hasReset": false
+    }
+   },
+   {
+    "args": [
+     1e+22,
+     1799999999999.5
+    ],
+    "out": {
+     "countdown": "115740740740719920d 16h 33m",
+     "hasReset": false
+    }
+   }
+  ],
+  "formatResetClock": [
+   {
+    "args": [
+     1800000000
+    ],
+    "out": "8:00 AM"
+   },
+   {
+    "args": [
+     1800047100
+    ],
+    "out": "9:05 PM"
+   },
+   {
+    "args": [
+     0.5
+    ],
+    "out": "12:00 AM"
+   },
+   {
+    "args": [
+     -3600
+    ],
+    "out": "11:00 PM"
+   },
+   {
+    "args": [
+     1795921200
+    ],
+    "out": "3:00 AM"
+   },
+   {
+    "args": [
+     43200
+    ],
+    "out": "12:00 PM"
+   },
+   {
+    "args": [
+     10000000000000
+    ],
+    "out": "Invalid Date"
+   },
+   {
+    "args": [
+     -10000000000000
+    ],
+    "out": "Invalid Date"
+   }
+  ],
+  "hitPanel": [
+   {
+    "args": [
+     {
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_sonnet",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Sonnet limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_sonnet",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Sonnet limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_overage_included",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit (overage incl.)",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_overage_included",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit (overage incl.)",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "overage",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your extra-usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "overage",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your extra-usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "mystery",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "mystery",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your usage limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 0
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 0
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800522000
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:00 AM"
+     },
+     "countdown": "6d 1h 00m",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800522000
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:00 AM"
+     },
+     "countdown": "6d 1h 00m",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:00 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "pro"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Get more usage",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-get-more-usage-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "pro"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Get more usage",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-get-more-usage-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "max"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Get more usage",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-get-more-usage-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "max"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Get more usage",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-get-more-usage-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "enterprise"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "enterprise"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "free"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": "free"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": ""
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "subscriptionType": ""
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940,
+      "subscriptionType": "max"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940,
+      "subscriptionType": "max"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940,
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940,
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Add payment method",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Add payment method",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "hasChargeableSavedPaymentMethod": true
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Buy credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "hasChargeableSavedPaymentMethod": true
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Buy credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "canUserPurchaseCredits": true,
+      "hasChargeableSavedPaymentMethod": false
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Add payment method",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "canUserPurchaseCredits": true,
+      "hasChargeableSavedPaymentMethod": false
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Add payment method",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "canUserPurchaseCredits": false
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue \u2014 contact your administrator.",
+        "testid": "credits-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "canUserPurchaseCredits": false
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue \u2014 contact your administrator.",
+        "testid": "credits-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940,
+      "errorCode": "credits_required",
+      "canUserPurchaseCredits": false
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1799999940,
+      "errorCode": "credits_required",
+      "canUserPurchaseCredits": false
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "limitScope": "group_pool",
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Add payment method",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "credits_required",
+      "limitScope": "group_pool",
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Credits required to continue:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Add payment method",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "buy-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "other_code",
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "errorCode": "other_code",
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "limitScope": "group_pool"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This is a shared team limit \u2014 contact your administrator to increase it.",
+        "testid": "group-pool-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "limitScope": "group_pool"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This is a shared team limit \u2014 contact your administrator to increase it.",
+        "testid": "group-pool-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "limitScope": "group_pool",
+      "subscriptionType": "enterprise"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This is a shared team limit \u2014 contact your administrator to increase it.",
+        "testid": "group-pool-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "limitScope": "group_pool",
+      "subscriptionType": "enterprise"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This is a shared team limit \u2014 contact your administrator to increase it.",
+        "testid": "group-pool-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "limitScope": "personal",
+      "subscriptionType": "enterprise"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "limitScope": "personal",
+      "subscriptionType": "enterprise"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage?",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Set up usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "rate-limit-usage-credits-link"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Opus 4.5"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Opus 4.5 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Opus 4.5"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Opus 4.5 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Opus 4.5",
+      "canUserPurchaseCredits": false
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Opus 4.5 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Usage credits are managed by your administrator \u2014 ask them to turn them on, or switch models with /model.",
+        "testid": "model-needs-credits-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Opus 4.5",
+      "canUserPurchaseCredits": false
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Opus 4.5 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Usage credits are managed by your administrator \u2014 ask them to turn them on, or switch models with /model.",
+        "testid": "model-needs-credits-contact-admin"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Opus 4.5",
+      "canUserPurchaseCredits": true,
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Opus 4.5 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Opus 4.5",
+      "canUserPurchaseCredits": true,
+      "subscriptionType": "team"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Opus 4.5 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Fable 5.2",
+      "subscriptionType": "max"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Fable 5.2 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Fable 5.2",
+      "subscriptionType": "max"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Fable 5.2 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Fable 5.2",
+      "subscriptionType": "enterprise",
+      "errorCode": "credits_required"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Fable 5.2 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Fable 5.2",
+      "subscriptionType": "enterprise",
+      "errorCode": "credits_required"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Fable 5.2 needs usage credits",
+      "resets": null
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Sonnet",
+      "resetsAt": 1799999940,
+      "rateLimitType": "five_hour"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Sonnet needs usage credits",
+      "resets": null
+     },
+     "countdown": "Available now",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Sonnet",
+      "resetsAt": 1799999940,
+      "rateLimitType": "five_hour"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Sonnet needs usage credits",
+      "resets": null
+     },
+     "countdown": "Available now",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 7:59 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Sonnet",
+      "resetsAt": 1800003661,
+      "rateLimitType": "five_hour"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Sonnet needs usage credits",
+      "resets": null
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "Sonnet",
+      "resetsAt": 1800003661,
+      "rateLimitType": "five_hour"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": true,
+      "text": "Sonnet needs usage credits",
+      "resets": null
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": "model-needs-credits-options",
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Claude stopped here. To keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Turn on usage credits",
+        "href": "https://claude.ai/settings/usage",
+        "testid": "model-needs-credits-turn-on-link"
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       },
+       {
+        "kind": "muted",
+        "text": "or switch models with /model",
+        "testid": "model-needs-credits-switch-hint"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "",
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "modelNeedsCredits": "",
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": "Now using claude-sonnet-4-5.",
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": "Now using claude-sonnet-4-5.",
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_sonnet",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Sonnet limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": "Now using claude-sonnet-4-5.",
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_sonnet",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Sonnet limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": "Now using claude-sonnet-4-5.",
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1800003661,
+      "fallbackModel": ""
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1800003661,
+      "fallbackModel": ""
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 9:01 AM"
+     },
+     "countdown": "1h 01m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 9:01 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1799999940,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": "Now using claude-sonnet-4-5.",
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "seven_day_opus",
+      "resetsAt": 1799999940,
+      "fallbackModel": "claude-sonnet-4-5"
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your weekly Opus limit",
+      "resets": " \u00b7 resets 7:59 AM"
+     },
+     "countdown": null,
+     "fallback": "Now using claude-sonnet-4-5.",
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000003
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 8:00 AM"
+     },
+     "countdown": "00m 03s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 8:00 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000003
+     },
+     1800000002000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 8:00 AM"
+     },
+     "countdown": "00m 01s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 8:00 AM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000003
+     },
+     1800000003000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 8:00 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000003
+     },
+     1800000004000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 8:00 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000003.5,
+      "errorCode": "credits_required"
+     },
+     1800000003000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 8:00 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000003.5,
+      "errorCode": "credits_required"
+     },
+     1800000003499,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 8:00 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000003.5,
+      "errorCode": "credits_required"
+     },
+     1800000004000,
+     false
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 8:00 AM"
+     },
+     "countdown": null,
+     "fallback": null,
+     "autoContinue": null,
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "This limit has reset.",
+        "testid": "rate-limit-reset-notice"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": -5
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets 11:59 PM"
+     },
+     "countdown": "-1m -5s",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at 11:59 PM",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "resetsAt": 10000000000000
+     },
+     1800000000000,
+     true
+    ],
+    "out": {
+     "title": {
+      "needsCredits": false,
+      "text": "You've hit your 5-hour limit",
+      "resets": " \u00b7 resets Invalid Date"
+     },
+     "countdown": "115719907d 9h 46m",
+     "fallback": null,
+     "autoContinue": {
+      "text": "Continuing automatically at Invalid Date",
+      "cancel": true
+     },
+     "next": {
+      "testid": null,
+      "parts": [
+       {
+        "kind": "muted",
+        "text": "Out of usage? Upgrade to keep going:",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade your plan",
+        "href": "https://claude.ai/upgrade/max",
+        "testid": null
+       },
+       {
+        "kind": "link",
+        "text": "Upgrade to Team plan",
+        "href": "https://claude.ai/create/team",
+        "testid": null
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "pillCountdown": [
+   {
+    "args": [
+     {
+      "status": "allowed",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 0
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800003661
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1799999940
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "resets": " \u00b7 resets 7:59 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800000059
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": -5
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "resets": " \u00b7 resets 11:59 PM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 0
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800003661
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1799999940
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "resets": " \u00b7 resets 7:59 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800000059
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": -5
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "resets": " \u00b7 resets 11:59 PM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 0
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800003661
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1799999940
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": " \u00b7 resets 7:59 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800000059
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": -5
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "resets": " \u00b7 resets 11:59 PM"
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "utilization": 0.9
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 0
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800003661
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1799999940
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "resets": " \u00b7 resets 7:59 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": 1800000059
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 59s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "rateLimitType": "five_hour",
+      "utilization": 0.9,
+      "resetsAt": -5
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "resets": " \u00b7 resets 11:59 PM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "overageResetsAt": 1800007200,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "2h 00m 00s",
+     "resets": " \u00b7 resets 10:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "overageResetsAt": 1800007200,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800007200,
+      "overageResetsAt": 1800003661,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "2h 00m 00s",
+     "resets": " \u00b7 resets 10:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800007200,
+      "overageResetsAt": 1800003661,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "2h 00m 00s",
+     "resets": " \u00b7 resets 10:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1799999940,
+      "overageResetsAt": 1800003661,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1799999940,
+      "overageResetsAt": 1800003661,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": " \u00b7 resets 7:59 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "overageResetsAt": 1799999940,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "overageResetsAt": 1799999940,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1799999940,
+      "overageResetsAt": 1799999930,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": " \u00b7 resets 7:59 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1799999940,
+      "overageResetsAt": 1799999930,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": " \u00b7 resets 7:59 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "overageResetsAt": 1800003661,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "overageResetsAt": 1800003661,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 1800003661,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "1h 01m 01s",
+     "resets": " \u00b7 resets 9:01 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 0,
+      "overageResetsAt": 0,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": 0,
+      "overageResetsAt": 0,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": null
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": -5,
+      "overageResetsAt": -10,
+      "overageStatus": "rejected"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "resets": " \u00b7 resets 11:59 PM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "seven_day",
+      "resetsAt": -5,
+      "overageResetsAt": -10,
+      "overageStatus": "allowed"
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "-1m -5s",
+     "resets": " \u00b7 resets 11:59 PM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000002
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 02s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.8,
+      "resetsAt": 1800000002
+     },
+     1800000000000
+    ],
+    "out": {
+     "countdown": "00m 02s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000002
+     },
+     1800000001000
+    ],
+    "out": {
+     "countdown": "00m 01s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.8,
+      "resetsAt": 1800000002
+     },
+     1800000001000
+    ],
+    "out": {
+     "countdown": "00m 01s",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000002
+     },
+     1800000002000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.8,
+      "resetsAt": 1800000002
+     },
+     1800000002000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "rejected",
+      "rateLimitType": "five_hour",
+      "resetsAt": 1800000002
+     },
+     1800000003000
+    ],
+    "out": {
+     "countdown": null,
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "status": "allowed_warning",
+      "rateLimitType": "five_hour",
+      "utilization": 0.8,
+      "resetsAt": 1800000002
+     },
+     1800000003000
+    ],
+    "out": {
+     "countdown": "Available now",
+     "resets": " \u00b7 resets 8:00 AM"
+    }
+   }
+  ],
+  "opusHighDemand": [
+   {
+    "args": [],
+    "out": {
+     "title": "Opus 4 is experiencing high demand",
+     "body": [
+      "To continue immediately, use ",
+      {
+       "code": "/model"
+      },
+      " to switch to another model and keep coding."
+     ]
+    }
+   }
+  ]
+ }
+}

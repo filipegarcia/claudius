@@ -1123,6 +1123,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "claudius-agent",
  "claudius-client",
  "claudius-core",
  "claudius-gpui-theme",

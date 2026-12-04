@@ -26,8 +26,8 @@ mod shots {
         CARDS_ROOT, DEMO_START_MS, FixtureTranscripts, golden, parse_log,
     };
     use claudius_chat::rate_limit::Levers;
-    use claudius_chat::rows::{AssistantBlock, Pill, Row};
-    use claudius_chat::script;
+    use claudius_chat::rows::{AssistantBlock, InlinePart, Pill, Row, UserSegment};
+    use claudius_chat::script::{self, LIMIT_RESET_IN, Script};
     use claudius_chat::verbose::Verbose;
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
@@ -56,6 +56,11 @@ mod shots {
         src.insert("cards", &script::tool_cards("cards", t, CARDS_ROOT, false));
         src.insert("parity", &script::parity_turns("parity", t));
         src.insert("math", &script::math_turn("math", t));
+        src.insert("lightbox", &lightbox_turn(t));
+        src.insert(
+            "limits",
+            &script::limit_turns("limits", t, serde_json::json!({})),
+        );
         src.insert(
             "cards-running",
             &script::tool_cards("cards-running", t, CARDS_ROOT, true),
@@ -170,6 +175,84 @@ mod shots {
                 effort: Some("high".into()),
                 subscription_type: Some("max".into()),
             },
+            cx,
+        );
+    }
+
+    /// A 640 x 400 PNG (a diagonal gradient with a grid), as base64.
+    fn picture_b64() -> String {
+        let img = image::RgbImage::from_fn(640, 400, |x, y| {
+            if x % 80 == 0 || y % 80 == 0 {
+                image::Rgb([255, 255, 255])
+            } else {
+                let t = (x + y) as f32 / 1040.0;
+                image::Rgb([
+                    (40.0 + 180.0 * t) as u8,
+                    (90.0 + 60.0 * (1.0 - t)) as u8,
+                    (200.0 - 120.0 * t) as u8,
+                ])
+            }
+        });
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("a PNG");
+        const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in png.chunks(3) {
+            let n = c
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+            for i in 0..4 {
+                out.push(if i <= c.len() {
+                    B64[(n >> (18 - 6 * i) & 63) as usize] as char
+                } else {
+                    '='
+                });
+            }
+        }
+        out
+    }
+
+    /// A prompt with a screenshot attached, and a reply.
+    fn lightbox_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        let mut s = Script::new("lightbox", t);
+        s.ready().replay_done();
+        s.user_with_image(
+            "The grid in this mockup ",
+            &picture_b64(),
+            " is off by a pixel at the bottom - can you see why?",
+        );
+        s.text(
+            "msg_Z",
+            "The last row of cells is clipped by the container's `overflow: hidden`.",
+        );
+        s.result();
+        s.lines()
+    }
+
+    /// The first attached image, opened in the lightbox.
+    fn open_lightbox(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        let found = view.transcript().rows.iter().find_map(|r| match r {
+            Row::User(u) => u.body.iter().find_map(|s| match s {
+                UserSegment::Images { parts } => parts.iter().find_map(|p| match p {
+                    InlinePart::Image(t) => Some((u.uuid.clone(), t.clone())),
+                    InlinePart::Text(_) => None,
+                }),
+                _ => None,
+            }),
+            _ => None,
+        });
+        if let Some((uuid, thumb)) = found {
+            view.open_lightbox(&uuid, thumb, cx);
+        }
+    }
+
+    /// The hard stop 1 h 23 m 5 s before its reset, auto-continue on.
+    fn limits_counting(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        view.set_auto_continue(true, cx);
+        view.set_now(
+            DEMO_START_MS + (LIMIT_RESET_IN - (3600.0 + 23.0 * 60.0 + 5.0)) * 1000.0,
             cx,
         );
     }
@@ -310,6 +393,24 @@ mod shots {
                 session: "math",
                 height: 1000.,
                 setup: |_, _| {},
+            },
+            Scene {
+                name: "lightbox",
+                session: "lightbox",
+                height: 700.,
+                setup: open_lightbox,
+            },
+            Scene {
+                name: "limits-rate-limit-panel",
+                session: "limits",
+                height: 1000.,
+                setup: limits_counting,
+            },
+            Scene {
+                name: "limits-high-demand",
+                session: "limits",
+                height: 420.,
+                setup: limits_counting,
             },
             Scene {
                 name: "cards-failed",

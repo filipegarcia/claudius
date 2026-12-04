@@ -32,14 +32,15 @@ use claudius_client::sdk_filters::is_real_user_display_message;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::TaskInfo;
 use claudius_client::{
-    DisplayBlock, DisplayMessage, RateLimitInfo, Role, SubagentRetry, SystemEntry, SystemEntryKind,
+    DisplayBlock, DisplayMessage, RateLimitHit, RateLimitInfo, Role, SubagentRetry, SystemEntry,
+    SystemEntryKind,
 };
 use serde_json::Value;
 
 use crate::cards::{self, Card, CardKind, FileLink};
 use crate::math;
 use crate::prepass;
-use crate::rate_limit::Levers;
+use crate::rate_limit::{self, Levers};
 use crate::text::{self, Segment, truthy};
 use crate::verbose::{self, Verbose};
 
@@ -87,6 +88,10 @@ pub struct ViewOptions {
     /// `SystemPillLevers`: the rate-limit pill's burn-down chips and plan
     /// tier ([`crate::rate_limit::details`]).
     pub levers: Levers,
+    /// `useAutoContinueAtUsageLimit` (CC 2.1.234, the user-scope
+    /// `autoContinueAtUsageLimit`, default off): the hit panel says
+    /// "Continuing automatically at …" with a Cancel.
+    pub auto_continue: bool,
 }
 
 impl Default for ViewOptions {
@@ -104,6 +109,7 @@ impl Default for ViewOptions {
             opened_live: HashSet::new(),
             show_timestamps: true,
             levers: Levers::default(),
+            auto_continue: false,
         }
     }
 }
@@ -280,9 +286,10 @@ pub enum Pill {
         detail: Option<String>,
         at_ms: Option<f64>,
     },
-    /// `RateLimitPill`: the headline, `· resets <clock>`, and the lines
-    /// under it ([`crate::rate_limit::details`], which reads the clock, so
-    /// the view asks as it draws). The countdown line is U06e's.
+    /// `RateLimitPill`: the headline, `· resets <clock>`, the live
+    /// countdown ([`crate::rate_limit::pill_countdown`], U06e) and the
+    /// lines under it ([`crate::rate_limit::details`]); both read the
+    /// clock, so the view asks as it draws.
     RateLimit {
         headline: String,
         tone: RateTone,
@@ -411,8 +418,10 @@ pub struct AssistantRow {
     pub error_label: Option<String>,
     pub created_at: Option<f64>,
     pub blocks: Vec<AssistantBlock>,
-    /// `RateLimitHitPanel` / `OpusHighDemandPanel` (U06's panels).
-    pub rate_limit_hit: bool,
+    /// `RateLimitHitPanel`'s hit (U06e: [`crate::rate_limit::hit_panel`],
+    /// at the view's clock).
+    pub rate_limit_hit: Option<Box<RateLimitHit>>,
+    /// `OpusHighDemandPanel`.
     pub opus_high_demand: bool,
 }
 
@@ -1157,7 +1166,7 @@ fn assistant_row(
             .map(|t| format!("Error · {}", t.replace('_', " "))),
         created_at: m.created_at.filter(|t| t.is_finite()),
         blocks,
-        rate_limit_hit: m.rate_limit_hit.is_some(),
+        rate_limit_hit: m.rate_limit_hit.clone().map(Box::new),
         opus_high_demand: m.opus_high_demand == Some(true),
     }
 }
@@ -1246,18 +1255,7 @@ fn system_row(
                 ("allowed_warning", Some(p)) => format!("You've used {p}% of your {tier}"),
                 _ => format!("Approaching {tier}"),
             };
-            let both_rejected =
-                status == "rejected" && info.overage_status.as_deref() == Some("rejected");
-            let resets_at = if both_rejected {
-                Some(
-                    info.resets_at
-                        .unwrap_or(0.0)
-                        .max(info.overage_resets_at.unwrap_or(0.0)),
-                )
-                .filter(|t| *t != 0.0 && !t.is_nan())
-            } else {
-                info.resets_at
-            };
+            let resets_at = rate_limit::live_reset(info);
             Pill::RateLimit {
                 headline,
                 tone: match status {

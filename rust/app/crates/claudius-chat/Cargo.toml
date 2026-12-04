@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 # The message stamps' local time (`formatMessageTime`).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# `js::number_to_string` (the countdown's `${n}`); claudius-core already
+# links it.
+claudius-agent.workspace = true
 claudius-client.workspace = true
 # `js_date` / `js_num`, the JS emulation the client already pins.
 claudius-core.workspace = true

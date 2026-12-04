@@ -17,19 +17,24 @@
 //!
 //! The tool cards ([`card_view`]): a running call's timer reads the view's
 //! clock as its row renders, and the view ticks once a second while a card
-//! shows one.
+//! shows one, or a rate-limit countdown runs (U06e: `useResetCountdown`'s
+//! one-second interval; it stops once every reset on the list has passed,
+//! when nothing it draws changes any more).
 
 mod card_view;
+mod lightbox;
+mod limit_panels;
 mod math_view;
 mod pill_view;
 
 pub use card_view::CardAction;
+pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use claudius_client::{DisplayBlock, Role};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
@@ -41,16 +46,16 @@ use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewStyle};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, BoxShadow, Context, Div, FollowMode, FontWeight, HighlightStyle,
-    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset,
-    ListState, ObjectFit, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, img, list,
-    point, px, relative,
+    AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, BoxShadow, Context, Div,
+    FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ObjectFit,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Subscription, Task, Window, div, img, list, point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
 use crate::markdown::{MarkdownCache, MarkdownStats};
-use crate::rate_limit::Levers;
+use crate::rate_limit::{self, Levers};
 use crate::rows::{
     AssistantBlock, AssistantRow, Fold, InlinePart, Pill, Placeholder, Row, RowBuilder, SystemRow,
     ThinkingBody, Thumb, Toggle, Tone, Transcript, UserRow, UserSegment, ViewOptions,
@@ -235,6 +240,9 @@ pub struct TranscriptView {
     anchored_user: Option<String>,
     /// The stamps' "today" (the wall clock when `None`).
     now_ms: Option<f64>,
+    /// [`Self::follow_executor_clock`]: a start, and the executor's time
+    /// then (its fake clock in tests).
+    executor_clock: Option<(f64, Instant, BackgroundExecutor)>,
     style: Option<(ThemeName, u32, TextViewStyle)>,
     rebuilds: usize,
     on_action: Option<ActionHandler>,
@@ -255,7 +263,17 @@ pub struct TranscriptView {
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
+    /// The thumbnail open in the lightbox (U05h).
+    lightbox: Option<lightbox::Zoom>,
+    /// The lightbox's focus: a thumbnail's click moves it there, as the
+    /// clicked `<button>` takes it in the TS (so a focused composer doesn't
+    /// see the Escape that closes it).
+    lightbox_focus: FocusHandle,
+    /// The window the view last drew in (the lightbox's Escape is that
+    /// window's).
+    window: Option<AnyWindowHandle>,
     _listen: Task<()>,
+    _escape: Subscription,
 }
 
 impl TranscriptView {
@@ -278,6 +296,20 @@ impl TranscriptView {
                 if mine && this.update(cx, |this, cx| this.refresh(cx)).is_err() {
                     break;
                 }
+            }
+        });
+        // The lightbox's window `keydown` listener (ImageLightbox.tsx:34):
+        // Escape closes it, and goes no further.
+        let weak = cx.entity().downgrade();
+        let escape = cx.intercept_keystrokes(move |ev, window, cx| {
+            if ev.keystroke.key != "escape" {
+                return;
+            }
+            let Some(view) = weak.upgrade() else { return };
+            let v = view.read(cx);
+            if v.lightbox.is_some() && v.window == Some(window.window_handle()) {
+                view.update(cx, |v, cx| v.close_lightbox(cx));
+                cx.stop_propagation();
             }
         });
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
@@ -306,6 +338,7 @@ impl TranscriptView {
             math_images: Arc::default(),
             anchored_user: None,
             now_ms: None,
+            executor_clock: None,
             style: None,
             rebuilds: 0,
             on_action: None,
@@ -318,7 +351,11 @@ impl TranscriptView {
             pin_stuck: false,
             ticker: None,
             ticks: 0,
+            lightbox: None,
+            lightbox_focus: cx.focus_handle(),
+            window: None,
             _listen: listen,
+            _escape: escape,
         };
         view.refresh(cx);
         view
@@ -378,13 +415,30 @@ impl TranscriptView {
     /// screenshots and tests).
     pub fn set_now(&mut self, now_ms: f64, cx: &mut Context<Self>) {
         self.now_ms = Some(now_ms);
+        self.executor_clock = None;
+        self.sync_ticker(cx);
+        cx.notify();
+    }
+
+    /// Runs the clock from `start_ms` on the executor's time (GPUI's fake
+    /// clock in tests, so `advance_clock` moves the countdowns).
+    pub fn follow_executor_clock(&mut self, start_ms: f64, cx: &mut Context<Self>) {
+        let ex = cx.background_executor().clone();
+        self.now_ms = None;
+        self.executor_clock = Some((start_ms, ex.now(), ex));
+        self.sync_ticker(cx);
         cx.notify();
     }
 
     /// The view's clock: the fixed one, else the wall clock.
     pub fn clock_ms(&self) -> f64 {
-        self.now_ms
-            .unwrap_or_else(|| claudius_core::now_ms() as f64)
+        if let Some(t) = self.now_ms {
+            return t;
+        }
+        if let Some((start, at, ex)) = &self.executor_clock {
+            return start + ex.now().saturating_duration_since(*at).as_secs_f64() * 1000.;
+        }
+        claudius_core::now_ms() as f64
     }
 
     /// The workspace the cards link files into (`FileLinkProvider`).
@@ -450,6 +504,16 @@ impl TranscriptView {
         }
     }
 
+    /// `autoContinueAtUsageLimit` (the user-scope setting, CC 2.1.234;
+    /// default off): the hit panel says "Continuing automatically at …"
+    /// with a Cancel ([`PillAction::CancelAutoContinue`]).
+    pub fn set_auto_continue(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.opts.auto_continue != on {
+            self.opts.auto_continue = on;
+            self.refresh(cx);
+        }
+    }
+
     /// The row under the pointer ([`Row::key`]).
     pub fn hovered(&self) -> Option<&str> {
         self.hovered.as_deref()
@@ -504,15 +568,32 @@ impl TranscriptView {
         self.ticks
     }
 
-    /// Starts or stops the tick to match the rows.
-    fn sync_ticker(&mut self, cx: &mut Context<Self>) {
-        let needs = self.transcript.rows.iter().any(|r| match r {
-            Row::Assistant(a) => a.blocks.iter().any(|b| match b {
-                AssistantBlock::Tool(t) => t.card.ticking(),
-                _ => false,
-            }),
+    /// Whether a row draws something the clock changes: a running card's
+    /// timer, or a rate-limit countdown that hasn't reached its reset.
+    fn needs_tick(&self) -> bool {
+        let now = self.clock_ms();
+        self.transcript.rows.iter().any(|r| match r {
+            Row::Assistant(a) => {
+                a.blocks.iter().any(|b| match b {
+                    AssistantBlock::Tool(t) => t.card.ticking(),
+                    _ => false,
+                }) || a
+                    .rate_limit_hit
+                    .as_ref()
+                    .is_some_and(|hit| rate_limit::counting_down(hit.resets_at, now))
+            }
+            Row::System(SystemRow {
+                pill: Pill::RateLimit { resets_at, .. },
+                ..
+            }) => rate_limit::counting_down(*resets_at, now),
             _ => false,
-        });
+        })
+    }
+
+    /// Starts or stops the tick to match the rows (each tick asks again:
+    /// a countdown that reached its reset needs no more).
+    fn sync_ticker(&mut self, cx: &mut Context<Self>) {
+        let needs = self.needs_tick();
         if needs == self.ticker.is_some() {
             return;
         }
@@ -523,6 +604,7 @@ impl TranscriptView {
                     let alive = this.update(cx, |this, cx| {
                         this.ticks += 1;
                         cx.notify();
+                        this.sync_ticker(cx);
                     });
                     if alive.is_err() {
                         break;
@@ -650,6 +732,9 @@ impl TranscriptView {
         };
         self.rebuilds += 1;
         let old = std::mem::replace(&mut self.transcript, next);
+        if !self.lightbox_still_shown() {
+            self.lightbox = None;
+        }
         self.pin = PinnedGroup::of(&self.transcript.rows);
         self.splice(&old.rows);
         let t = &self.transcript;
@@ -1018,7 +1103,7 @@ impl TranscriptView {
                     .whitespace_normal()
                     .child(t.to_string())
                     .into_any_element(),
-                UserSegment::Images { parts } => self.images(&u.uuid, n, parts, c),
+                UserSegment::Images { parts } => self.images(&u.uuid, n, parts, c, cx),
                 UserSegment::Bash {
                     command,
                     stdout,
@@ -1127,9 +1212,16 @@ impl TranscriptView {
     }
 
     /// `InlineUserText`'s image branch (`UserMessage.tsx:255-305`): text runs
-    /// and 48 px thumbnails with their `#N` caption, in a wrapping line.
-    /// The click-to-zoom lightbox is U12's (the tooltip says which image).
-    fn images(&mut self, uuid: &str, n: usize, parts: &[InlinePart], c: &Colors) -> AnyElement {
+    /// and 48 px thumbnails with their `#N` caption, in a wrapping line. A
+    /// thumbnail's click opens the lightbox (U05h, [`lightbox`]).
+    fn images(
+        &mut self,
+        uuid: &str,
+        n: usize,
+        parts: &[InlinePart],
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut line = div()
             .debug_selector(|| "user-images".into())
             .flex()
@@ -1141,6 +1233,7 @@ impl TranscriptView {
                 InlinePart::Image(thumb) => {
                     let image = self.thumb_image(thumb);
                     let ord = claudius_core::js_num(thumb.ordinal).to_string();
+                    let (zoom_uuid, zoom) = (uuid.to_owned(), thumb.clone());
                     div()
                         .debug_selector(|| "user-thumb".into())
                         .mx(px(4.))
@@ -1150,12 +1243,15 @@ impl TranscriptView {
                         .child(
                             div()
                                 .id(SharedString::from(format!("thumb-{uuid}-{n}-{k}")))
+                                .debug_selector(|| "user-thumb-button".into())
+                                .relative()
                                 .size(px(48.))
                                 .overflow_hidden()
                                 .rounded(px(6.))
                                 .border_1()
                                 .border_color(h(c.border))
-                                .tooltip(tip(format!("Image #{ord}")))
+                                // UserMessage.tsx:279.
+                                .tooltip(tip(format!("Click to zoom \u{b7} Image #{ord}")))
                                 .when_some(image, |d, image| {
                                     d.child(
                                         img(image)
@@ -1163,7 +1259,19 @@ impl TranscriptView {
                                             .size_full()
                                             .object_fit(ObjectFit::Cover),
                                     )
-                                }),
+                                })
+                                // `hover:brightness-110`, as a light veil.
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .hover(|d| d.bg(gpui_kit::white().opacity(0.1))),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_lightbox(&zoom_uuid, zoom.clone(), cx);
+                                    window.focus(&this.lightbox_focus, cx);
+                                })),
                         )
                         .child(
                             div()
@@ -1367,18 +1475,13 @@ impl TranscriptView {
             };
             body = body.child(el);
         }
-        if m.rate_limit_hit || m.opus_high_demand {
-            let label = if m.rate_limit_hit {
-                "Rate limit reached"
-            } else {
-                "Opus is in high demand"
-            };
-            body = body.child(badge(
-                label.into(),
-                a(amber, 30.),
-                a(amber, 10.),
-                h(step("amber-300")),
-            ));
+        // `AssistantMessage.tsx:269-279`: the hard hit's panel, then the
+        // high-demand banner, under the blocks.
+        if let Some(hit) = &m.rate_limit_hit {
+            body = body.child(self.rate_limit_hit_panel(&m.uuid, hit, cx));
+        }
+        if m.opus_high_demand {
+            body = body.child(Self::opus_high_demand_panel());
         }
         div()
             .debug_selector(|| "assistant-message".into())
@@ -1867,6 +1970,7 @@ fn thinking(
 
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window = Some(window.window_handle());
         let c = Colors::of(self.theme);
         let root = div()
             .debug_selector(|| "transcript".into())
@@ -1892,8 +1996,10 @@ impl Render for TranscriptView {
         self.pin_stuck = false;
         let sticky = self.sticky_prompt(window, cx);
         self.md.evict();
+        let lightbox = self.lightbox_view(window, cx);
         root.child(list_el)
             .children(sticky)
+            .children(lightbox)
             .child(
                 div()
                     .absolute()

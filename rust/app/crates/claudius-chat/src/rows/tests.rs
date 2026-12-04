@@ -786,11 +786,27 @@ fn the_live_question_hides_its_tool_row() {
 fn the_panels_under_a_reply_are_flagged() {
     let mut s = state();
     let mut m = assistant("a", vec![B::text("limit")], 1.0);
-    m.rate_limit_hit = Some(Default::default());
+    let hit = claudius_client::RateLimitHit {
+        rate_limit_type: Some("five_hour".into()),
+        resets_at: Some(1_800_000_000.0),
+        ..Default::default()
+    };
+    m.rate_limit_hit = Some(hit.clone());
     m.opus_high_demand = Some(true);
     s.messages.push(m);
     let a = the_assistant(&rows(&s, &opts()), "a");
-    assert!(a.rate_limit_hit && a.opus_high_demand);
+    assert_eq!(
+        a.rate_limit_hit.as_deref(),
+        Some(&hit),
+        "the hit, for the panel"
+    );
+    assert!(a.opus_high_demand);
+    let mut plain = state();
+    plain
+        .messages
+        .push(assistant("b", vec![B::text("fine")], 1.0));
+    let b = the_assistant(&rows(&plain, &opts()), "b");
+    assert!(b.rate_limit_hit.is_none() && !b.opus_high_demand);
 }
 
 // ---- folding (native) ------------------------------------------------------

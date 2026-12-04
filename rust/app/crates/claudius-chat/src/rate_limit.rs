@@ -5,9 +5,12 @@
 //! it draws (a rejection whose reset has passed is an old message, so the
 //! answer moves with time).
 //!
-//! The live countdown line (`useResetCountdown`'s `countdown`) is U06e's.
+//! U06e: the live countdown (`useResetCountdown`, `lib/client/use-countdown.ts`:
+//! [`reset_countdown`], the pill's [`pill_countdown`]), and the panel under
+//! an assistant message that *is* a hard rate-limit hit
+//! (`RateLimitHitPanel.tsx`: [`hit_panel`]).
 
-use claudius_client::RateLimitInfo;
+use claudius_client::{RateLimitHit, RateLimitInfo};
 
 /// What the chat passes the pill besides its entry (`SystemPillLevers`):
 /// the session's model and effort for the burn-down chips, and the plan
@@ -262,14 +265,424 @@ pub fn details(
 /// `toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })`
 /// in en-US, local time ("6:30 PM").
 pub fn format_reset_clock(resets_at_sec: f64) -> Option<String> {
-    use chrono::{Local, TimeZone as _};
+    format_reset_clock_in(resets_at_sec, &chrono::Local)
+}
+
+/// [`format_reset_clock`] in `tz` (the golden records UTC). Past JS's
+/// date range (±8.64e15 ms) `new Date` is invalid: "Invalid Date".
+pub fn format_reset_clock_in<Tz: chrono::TimeZone>(resets_at_sec: f64, tz: &Tz) -> Option<String>
+where
+    Tz::Offset: std::fmt::Display,
+{
     let ms = resets_at_sec * 1000.0;
-    if !ms.is_finite() {
-        return None;
+    if !ms.is_finite() || ms.abs() > 8.64e15 {
+        return Some("Invalid Date".into());
     }
-    let at = Local.timestamp_millis_opt(ms as i64).single()?;
+    let at = tz.timestamp_millis_opt(ms as i64).single()?;
     Some(at.format("%-I:%M %p").to_string())
 }
+
+/// `String(n)`: JS's number text (`NaN`, `Infinity` included).
+fn js_number(n: f64) -> String {
+    if n.is_nan() {
+        "NaN".into()
+    } else if n.is_infinite() {
+        if n > 0.0 { "Infinity" } else { "-Infinity" }.into()
+    } else {
+        claudius_agent::js::number_to_string(n)
+    }
+}
+
+/// `n.toString().padStart(2, "0")`.
+fn pad2(n: f64) -> String {
+    let s = js_number(n);
+    if s.encode_utf16().count() < 2 {
+        format!("0{s}")
+    } else {
+        s
+    }
+}
+
+/// `formatRemaining(totalSec)` (`use-countdown.ts:48`): `05m 09s`,
+/// `2h 05m 09s`, and past a day `3d 4h 05m` (JS's `%` and `Math.floor`,
+/// so a negative or huge input reads as the TS's does).
+pub fn format_remaining(total_sec: f64) -> String {
+    let h = (total_sec / 3600.0).floor();
+    let m = ((total_sec % 3600.0) / 60.0).floor();
+    let s = total_sec % 60.0;
+    if h > 0.0 {
+        if h >= 24.0 {
+            let d = (h / 24.0).floor();
+            return format!("{}d {}h {}m", js_number(d), js_number(h % 24.0), pad2(m));
+        }
+        return format!("{}h {}m {}s", js_number(h), pad2(m), pad2(s));
+    }
+    format!("{}m {}s", pad2(m), pad2(s))
+}
+
+/// The countdown once the reset has passed (`use-countdown.ts:44`).
+pub const AVAILABLE_NOW: &str = "Available now";
+
+/// `useResetCountdown(resetsAtSec)` at `now_ms` (`use-countdown.ts:30`):
+/// the live countdown (`None` without a reset) and whether the reset has
+/// passed; both from the one clock, so they flip together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResetCountdown {
+    pub countdown: Option<String>,
+    pub has_reset: bool,
+}
+
+/// `!resetsAtSec`'s negation: a reset that isn't 0 or `NaN`.
+fn truthy(r: f64) -> bool {
+    r != 0.0 && !r.is_nan()
+}
+
+/// [`ResetCountdown`] for `resets_at_sec` (epoch seconds) at `now_ms`.
+pub fn reset_countdown(resets_at_sec: Option<f64>, now_ms: f64) -> ResetCountdown {
+    let Some(r) = resets_at_sec.filter(|r| truthy(*r)) else {
+        return ResetCountdown::default();
+    };
+    if limit_has_reset(Some(r), now_ms) {
+        return ResetCountdown {
+            countdown: Some(AVAILABLE_NOW.into()),
+            has_reset: true,
+        };
+    }
+    ResetCountdown {
+        countdown: Some(format_remaining((r - now_ms / 1000.0).floor())),
+        has_reset: false,
+    }
+}
+
+/// `resetsAt ? formatResetClock(resetsAt) : null`: the head's "resets"
+/// clock, through `fmt` ([`format_reset_clock`] in the app).
+pub fn reset_clock(
+    resets_at_sec: Option<f64>,
+    fmt: impl FnOnce(f64) -> Option<String>,
+) -> Option<String> {
+    resets_at_sec.filter(|r| truthy(*r)).and_then(fmt)
+}
+
+/// Whether a countdown to `resets_at_sec` still changes after `now_ms` (the
+/// hook ticks once a second while it has a reset; once the reset has
+/// passed it reads "Available now" for good).
+pub fn counting_down(resets_at_sec: Option<f64>, now_ms: f64) -> bool {
+    resets_at_sec.is_some_and(truthy) && !limit_has_reset(resets_at_sec, now_ms)
+}
+
+/// `liveReset` (`SystemPill.tsx:551-554`): when both the plan and the
+/// overage bucket are rejected, the later of their resets (none for 0);
+/// else the plan's.
+pub fn live_reset(info: &RateLimitInfo) -> Option<f64> {
+    let status = info.status.as_deref().unwrap_or("allowed");
+    if status == "rejected" && info.overage_status.as_deref() == Some("rejected") {
+        Some(
+            info.resets_at
+                .unwrap_or(0.0)
+                .max(info.overage_resets_at.unwrap_or(0.0)),
+        )
+        .filter(|t| truthy(*t))
+    } else {
+        info.resets_at
+    }
+}
+
+/// The pill's countdown line (`SystemPill.tsx:678`): `countdown &&
+/// !rejectedAndReset`. A warning past its reset keeps "Available now".
+pub fn pill_countdown(
+    info: &RateLimitInfo,
+    live_reset: Option<f64>,
+    now_ms: f64,
+) -> Option<String> {
+    let rejected = info.status.as_deref() == Some("rejected");
+    let ResetCountdown {
+        countdown,
+        has_reset,
+    } = reset_countdown(live_reset, now_ms);
+    countdown.filter(|_| !(rejected && has_reset))
+}
+
+/// `RATE_LIMIT_TYPE_LABEL[hit.rateLimitType] ?? "usage limit"`
+/// (`RateLimitHitPanel.tsx:37`, lower case where the pill's map
+/// capitalizes).
+pub fn hit_tier_label(rate_limit_type: Option<&str>) -> &'static str {
+    match rate_limit_type {
+        Some("five_hour") => "5-hour limit",
+        Some("seven_day") => "weekly limit",
+        Some("seven_day_opus") => "weekly Opus limit",
+        Some("seven_day_sonnet") => "weekly Sonnet limit",
+        Some("seven_day_overage_included") => "weekly limit (overage incl.)",
+        Some("overage") => "extra-usage limit",
+        _ => "usage limit",
+    }
+}
+
+/// `isTopPlan(subscriptionType)` (`rate-limit-cta.ts:30`): Team and
+/// Enterprise.
+pub fn is_top_plan(subscription_type: Option<&str>) -> bool {
+    matches!(subscription_type, Some("team" | "enterprise"))
+}
+
+/// `RateLimitCtaKind` (`rate-limit-cta.ts:19`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CtaKind {
+    ModelNeedsCredits,
+    BuyCredits,
+    ContactAdminCredits,
+    ContactAdminPool,
+    UsageCredits,
+    Upgrade,
+}
+
+/// A string field the TS tests for truthiness.
+fn nonempty(s: &Option<String>) -> Option<&str> {
+    s.as_deref().filter(|s| !s.is_empty())
+}
+
+/// `rateLimitCtaKind(hit)` (`rate-limit-cta.ts:34`).
+pub fn cta_kind(hit: &RateLimitHit) -> CtaKind {
+    if nonempty(&hit.model_needs_credits).is_some() {
+        CtaKind::ModelNeedsCredits
+    } else if hit.error_code.as_deref() == Some("credits_required") {
+        if hit.can_user_purchase_credits != Some(false) {
+            CtaKind::BuyCredits
+        } else {
+            CtaKind::ContactAdminCredits
+        }
+    } else if hit.limit_scope.as_deref() == Some("group_pool") {
+        CtaKind::ContactAdminPool
+    } else if is_top_plan(hit.subscription_type.as_deref()) {
+        CtaKind::UsageCredits
+    } else {
+        CtaKind::Upgrade
+    }
+}
+
+/// `autoContinueNotice(autoContinue, resetClock)`
+/// (`lib/client/auto-continue.ts:8`, CC 2.1.234).
+pub fn auto_continue_notice(auto_continue: bool, reset_clock: Option<&str>) -> Option<String> {
+    let clock = reset_clock.filter(|c| !c.is_empty() && auto_continue)?;
+    Some(format!("Continuing automatically at {clock}"))
+}
+
+/// A piece of the panel's last line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// `<span className="opacity-70">`, with its `data-testid`.
+    Muted {
+        text: &'static str,
+        testid: Option<&'static str>,
+    },
+    /// `<a target="_blank" className="font-medium underline">`.
+    Link {
+        text: &'static str,
+        url: &'static str,
+        testid: Option<&'static str>,
+    },
+}
+
+/// The panel's last line: which branch, and what it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextLine {
+    /// The branch (`LIMIT_RESET_NOTICE` is `None`).
+    pub cta: Option<CtaKind>,
+    /// The line's own `data-testid` (`model-needs-credits-options`).
+    pub testid: Option<&'static str>,
+    pub parts: Vec<Part>,
+}
+
+/// The panel's head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HitTitle {
+    /// CC 2.1.323: "<model> needs usage credits" (`model-needs-credits-title`),
+    /// no tier or reset.
+    NeedsCredits(String),
+    /// "You've hit your <tier>" and "· resets <clock>".
+    Limit {
+        text: String,
+        reset_clock: Option<String>,
+    },
+}
+
+/// `RateLimitHitPanel` (`RateLimitHitPanel.tsx:102`) at a time: every line
+/// it shows, top to bottom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HitPanel {
+    pub title: HitTitle,
+    /// The live countdown line ("12m 05s until reset"), hidden once the
+    /// limit has reset.
+    pub countdown: Option<String>,
+    /// "Now using <model>." (the per-model weekly tiers' fallback).
+    pub fallback_model: Option<String>,
+    /// "Continuing automatically at <clock>" and its Cancel.
+    pub auto_continue: Option<String>,
+    pub next: NextLine,
+}
+
+const UPGRADE_LINKS: [Part; 2] = [
+    Part::Link {
+        text: "Upgrade your plan",
+        url: UPGRADE_PLAN_URL,
+        testid: None,
+    },
+    Part::Link {
+        text: "Upgrade to Team plan",
+        url: UPGRADE_TEAM_URL,
+        testid: None,
+    },
+];
+
+/// `RateLimitUpgradeLinks({ subscriptionType })` (`RateLimitHitPanel.tsx:57`).
+fn upgrade_links(subscription_type: Option<&str>) -> Vec<Part> {
+    let mut v = Vec::new();
+    if offers_get_more_usage(subscription_type) {
+        v.push(Part::Link {
+            text: "Get more usage",
+            url: PURCHASE_CREDITS_URL,
+            testid: Some("rate-limit-get-more-usage-link"),
+        });
+    }
+    v.extend(UPGRADE_LINKS);
+    v
+}
+
+/// The panel for `hit` at `now_ms`, with `autoContinueAtUsageLimit` on or
+/// off; `clock` formats a reset (`formatResetClock`, local time in the app).
+pub fn hit_panel(
+    hit: &RateLimitHit,
+    now_ms: f64,
+    auto_continue: bool,
+    clock: impl Fn(f64) -> Option<String>,
+) -> HitPanel {
+    let ResetCountdown {
+        countdown,
+        has_reset,
+    } = reset_countdown(hit.resets_at, now_ms);
+    let cta = cta_kind(hit);
+    // CC 2.1.326: a hit past its reset is history; a credits-only model
+    // isn't a plan window, so its options stay.
+    let limit_reset = has_reset && cta != CtaKind::ModelNeedsCredits;
+    let reset_clock = reset_clock(hit.resets_at, clock);
+    let auto_continue = if limit_reset {
+        None
+    } else {
+        auto_continue_notice(auto_continue, reset_clock.as_deref())
+    };
+    let title = match nonempty(&hit.model_needs_credits) {
+        Some(model) if cta == CtaKind::ModelNeedsCredits => {
+            HitTitle::NeedsCredits(format!("{model} needs usage credits"))
+        }
+        _ => HitTitle::Limit {
+            text: format!(
+                "You've hit your {}",
+                hit_tier_label(nonempty(&hit.rate_limit_type))
+            ),
+            reset_clock,
+        },
+    };
+    let fallback_model = nonempty(&hit.fallback_model)
+        .filter(|_| {
+            matches!(
+                hit.rate_limit_type.as_deref(),
+                Some("seven_day_opus" | "seven_day_sonnet")
+            )
+        })
+        .map(str::to_owned);
+    let muted = |text, testid| Part::Muted { text, testid };
+    let line = |cta, testid, parts| NextLine { cta, testid, parts };
+    let sub = hit.subscription_type.as_deref();
+    let next = if limit_reset {
+        line(
+            None,
+            None,
+            vec![muted(LIMIT_RESET_NOTICE, Some("rate-limit-reset-notice"))],
+        )
+    } else {
+        let parts = match cta {
+            CtaKind::ModelNeedsCredits if hit.can_user_purchase_credits == Some(false) => {
+                vec![muted(
+                    "Usage credits are managed by your administrator — ask them to turn them on, or switch models with /model.",
+                    Some("model-needs-credits-contact-admin"),
+                )]
+            }
+            CtaKind::ModelNeedsCredits => {
+                let mut v = vec![
+                    muted("Claude stopped here. To keep going:", None),
+                    Part::Link {
+                        text: "Turn on usage credits",
+                        url: PURCHASE_CREDITS_URL,
+                        testid: Some("model-needs-credits-turn-on-link"),
+                    },
+                ];
+                if !is_top_plan(sub) {
+                    v.extend(upgrade_links(None));
+                }
+                v.push(muted(
+                    "or switch models with /model",
+                    Some("model-needs-credits-switch-hint"),
+                ));
+                v
+            }
+            CtaKind::BuyCredits => vec![
+                muted("Credits required to continue:", None),
+                Part::Link {
+                    text: if hit.has_chargeable_saved_payment_method == Some(true) {
+                        "Buy credits"
+                    } else {
+                        "Add payment method"
+                    },
+                    url: PURCHASE_CREDITS_URL,
+                    testid: Some("buy-credits-link"),
+                },
+            ],
+            CtaKind::ContactAdminCredits => vec![muted(
+                "Credits required to continue — contact your administrator.",
+                Some("credits-contact-admin"),
+            )],
+            CtaKind::ContactAdminPool => vec![muted(
+                "This is a shared team limit — contact your administrator to increase it.",
+                Some("group-pool-contact-admin"),
+            )],
+            CtaKind::UsageCredits => vec![
+                muted("Out of usage?", None),
+                Part::Link {
+                    text: "Set up usage credits",
+                    url: PURCHASE_CREDITS_URL,
+                    testid: Some("rate-limit-usage-credits-link"),
+                },
+            ],
+            CtaKind::Upgrade => {
+                let lead = if offers_get_more_usage(sub) {
+                    "Out of usage?"
+                } else {
+                    "Out of usage? Upgrade to keep going:"
+                };
+                let mut v = vec![muted(lead, None)];
+                v.extend(upgrade_links(sub));
+                v
+            }
+        };
+        let testid = (cta == CtaKind::ModelNeedsCredits).then_some("model-needs-credits-options");
+        line(Some(cta), testid, parts)
+    };
+    HitPanel {
+        title,
+        countdown: countdown.filter(|_| !limit_reset),
+        fallback_model,
+        auto_continue,
+        next,
+    }
+}
+
+/// `OpusHighDemandPanel` (`components/chat/OpusHighDemandPanel.tsx:22`):
+/// static text under the backend's "high demand for Opus 4" prose.
+pub const OPUS_HIGH_DEMAND_TITLE: &str = "Opus 4 is experiencing high demand";
+/// The panel's second line, around its `/model` chip.
+pub const OPUS_HIGH_DEMAND_BODY: [&str; 3] = [
+    "To continue immediately, use ",
+    "/model",
+    " to switch to another model and keep coding.",
+];
 
 #[cfg(test)]
 mod tests {
@@ -522,7 +935,71 @@ mod tests {
             assert!(t.ends_with(" AM") || t.ends_with(" PM"), "{t}");
             assert_eq!(t.matches(':').count(), 1, "{t}");
         }
-        assert_eq!(format_reset_clock(f64::NAN), None);
+        // Past JS's date range `new Date` is invalid (the callers skip a
+        // missing, zero or `NaN` reset).
+        assert_eq!(
+            format_reset_clock(f64::NAN).as_deref(),
+            Some("Invalid Date")
+        );
+        assert_eq!(format_reset_clock(1e13).as_deref(), Some("Invalid Date"));
+        assert_eq!(reset_clock(Some(f64::NAN), format_reset_clock), None);
+        assert_eq!(reset_clock(Some(0.0), format_reset_clock), None);
+        assert_eq!(reset_clock(None, format_reset_clock), None);
+    }
+
+    #[test]
+    fn the_countdown_pads_and_switches_to_days() {
+        assert_eq!(format_remaining(309.0), "05m 09s");
+        assert_eq!(format_remaining(7509.0), "2h 05m 09s");
+        assert_eq!(
+            format_remaining(3.0 * 86400.0 + 4.0 * 3600.0 + 300.0),
+            "3d 4h 05m"
+        );
+        // JS's `%` keeps the sign: a negative reset reads backwards.
+        assert_eq!(format_remaining(-65.0), "-2m -5s");
+        let at = |r: f64, now: f64| reset_countdown(Some(r), now);
+        assert_eq!(at(10.0, 9_000.0).countdown.as_deref(), Some("00m 01s"));
+        assert_eq!(
+            at(10.0, 9_001.0),
+            ResetCountdown {
+                countdown: Some(AVAILABLE_NOW.into()),
+                has_reset: true
+            }
+        );
+        assert_eq!(reset_countdown(None, 0.0), ResetCountdown::default());
+        assert_eq!(reset_countdown(Some(0.0), 0.0), ResetCountdown::default());
+        assert!(counting_down(Some(10.0), 9_000.0));
+        assert!(!counting_down(Some(10.0), 9_001.0));
+        assert!(!counting_down(Some(0.0), 0.0));
+        assert!(!counting_down(None, 0.0));
+    }
+
+    #[test]
+    fn a_rejected_pill_drops_its_countdown_at_the_reset_and_a_warning_keeps_it() {
+        let mut i = info("rejected");
+        assert_eq!(
+            pill_countdown(&i, Some(10.0), 9_000.0).as_deref(),
+            Some("00m 01s")
+        );
+        assert_eq!(pill_countdown(&i, Some(10.0), 10_000.0), None);
+        i.status = Some("allowed_warning".into());
+        assert_eq!(
+            pill_countdown(&i, Some(10.0), 10_000.0).as_deref(),
+            Some(AVAILABLE_NOW)
+        );
+        // Both buckets out: the later window.
+        let mut both = info("rejected");
+        both.overage_status = Some("rejected".into());
+        both.resets_at = Some(100.0);
+        both.overage_resets_at = Some(200.0);
+        assert_eq!(live_reset(&both), Some(200.0));
+        both.resets_at = None;
+        both.overage_resets_at = None;
+        assert_eq!(live_reset(&both), None);
+        both.overage_status = Some("allowed".into());
+        both.resets_at = Some(100.0);
+        both.overage_resets_at = Some(200.0);
+        assert_eq!(live_reset(&both), Some(100.0));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The rate-limit pill (`RateLimitPill`, `components/chat/SystemPill.tsx:537-801`)
-//! with the lines under its headline ([`crate::rate_limit::details`]), and
+//! with its live countdown ([`crate::rate_limit::pill_countdown`], U06e)
+//! and the lines under its headline ([`crate::rate_limit::details`]), and
 //! the compaction summary's tools line (`SystemPill.tsx:433-450`).
 
 use claudius_client::RateLimitInfo;
@@ -33,6 +34,11 @@ pub enum PillAction {
     SwitchToSonnet,
     /// "try /effort medium" (`levers.onStepEffortDown`).
     StepEffortDown,
+    /// The hit panel's "Cancel" by "Continuing automatically at …"
+    /// (`onCancelAutoContinue`, U06e): turn the user-scope
+    /// `autoContinueAtUsageLimit` off (`MessageList.tsx:229`: a one-key
+    /// `PUT /api/settings/full` patch for the workspace's cwd).
+    CancelAutoContinue,
 }
 
 /// `text` at `pct`% of its alpha (`border-current/10`).
@@ -43,8 +49,36 @@ fn faded(c: Hsla, pct: f32) -> Hsla {
     }
 }
 
+/// The live countdown under a rate-limit headline (`mt-1 flex items-center
+/// gap-1.5 opacity-90`): the Timer icon, the mono countdown, "until reset"
+/// at 70% (`SystemPill.tsx:678-684`, `RateLimitHitPanel.tsx:154-160`). The
+/// line is `{selector}`, its countdown `{selector}:{text}`.
+pub(super) fn countdown_line(selector: &'static str, text: String, fg: Hsla) -> Div {
+    let shown = text.clone();
+    div()
+        .debug_selector(move || selector.into())
+        .mt(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .opacity(0.9)
+        .children(icon("Timer", 12., fg))
+        .child(
+            div()
+                .debug_selector(move || format!("{selector}:{shown}"))
+                .font_family(fonts::MONO)
+                .child(text),
+        )
+        .child(div().opacity(0.7).child("until reset"))
+}
+
 impl TranscriptView {
-    fn pill_act(&mut self, action: PillAction, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pill_act(
+        &mut self,
+        action: PillAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(f) = &self.on_pill_action {
             f(&action, window, cx);
         }
@@ -130,10 +164,9 @@ impl TranscriptView {
             burn,
             next_steps,
         } = rate_limit::details(info, resets_at, self.clock_ms(), &self.opts.levers);
+        let countdown = rate_limit::pill_countdown(info, resets_at, self.clock_ms());
         // `liveReset ? formatResetClock(liveReset) : null`.
-        let clock = resets_at
-            .filter(|r| *r != 0.0 && !r.is_nan())
-            .and_then(rate_limit::format_reset_clock);
+        let clock = rate_limit::reset_clock(resets_at, rate_limit::format_reset_clock);
         // `mt-1.5 border-t border-current/10 pt-1.5`.
         let section = || {
             div()
@@ -173,7 +206,10 @@ impl TranscriptView {
                                 .child(format!("· resets {t}")),
                         )
                     }),
-            );
+            )
+            .when_some(countdown, |d, t| {
+                d.child(countdown_line("rate-limit-pill-countdown", t, fg))
+            });
         if let Some(OverageLine {
             switch_to_payg,
             blocked,
