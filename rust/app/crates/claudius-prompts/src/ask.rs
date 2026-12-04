@@ -2,8 +2,7 @@
 //! multi-question form, single / multi-select, "Other", the answer shape,
 //! the modal's keys and both footers), `formatAskAsPrompt` and the reopen
 //! rule from `ChatSurface.tsx` (the resurrected modal), and the preview
-//! sniff. The HTML preview itself is U08b's: [`PreviewContent::Html`] is
-//! the seam.
+//! sniff. An HTML preview is drawn through [`crate::preview_html`].
 
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
@@ -204,8 +203,8 @@ pub fn looks_like_html(s: &str) -> bool {
 pub enum PreviewContent {
     /// "No preview for this option."
     None,
-    /// HTML: the sandboxed WebView pane is U08b's; until then the card
-    /// shows the markup as text in a light box. The seam.
+    /// HTML (the raw preview): drawn natively on the light box, after
+    /// [`crate::preview_html::sanitize`].
     Html(String),
     /// Plain text / ASCII art, monospaced with its whitespace.
     Text(String),

@@ -19,6 +19,10 @@ claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
+# The HTML preview's sanitizer (U08b): the parser gpui-base's text view uses
+# (same versions, already in the lock), so both read the same tree.
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
 serde_json.workspace = true
 # `new URL(raw)` (WHATWG), for the elicitation link.
 url = "2"

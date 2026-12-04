@@ -1311,7 +1311,9 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
+ "html5ever",
  "image",
+ "markup5ever_rcdom",
  "serde_json",
  "url",
 ]

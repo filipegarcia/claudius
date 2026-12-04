@@ -6,13 +6,14 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rgb,
+    InteractiveElement as _, IntoElement, MouseMoveEvent, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use claudius_gpui_theme::density;
 use claudius_theme::chat::ChatSize;
 
+use super::preview::HtmlPreview;
 use super::style::{Colors, Look, a, button, caps, clickable, h, icon, step, tint, white};
 use crate::ask::{
     AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, PreviewContent, RightPane,
@@ -44,6 +45,9 @@ pub struct AskView {
     other_for: Option<usize>,
     /// The `focus_other` bump last acted on.
     focused_gen: u64,
+    /// The focused option's HTML preview, parsed (U08b); kept while another
+    /// kind of preview shows.
+    html_preview: Option<HtmlPreview>,
     _subs: Vec<Subscription>,
 }
 
@@ -68,6 +72,7 @@ impl AskView {
             other: None,
             other_for: None,
             focused_gen: 0,
+            html_preview: None,
             _subs: Vec::new(),
         }
     }
@@ -88,6 +93,11 @@ impl AskView {
     pub fn set_colors(&mut self, colors: Colors, session_label: Option<String>) {
         self.colors = colors;
         self.session_label = session_label;
+    }
+
+    /// The HTML preview's text view state, once an HTML preview showed.
+    pub fn html_preview(&self) -> Option<&Entity<gpui_kit::base::text::TextViewState>> {
+        self.html_preview.as_ref().map(HtmlPreview::state)
     }
 
     pub fn other_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
@@ -208,6 +218,16 @@ impl AskView {
             self.focused_gen = self.form.focus_other;
             let handle = other.focus_handle(cx);
             window.focus(&handle, cx);
+        }
+    }
+
+    /// Parses the focused option's HTML preview when it changed.
+    fn sync_preview(&mut self, cx: &mut Context<Self>) {
+        if self.form.right_pane() != RightPane::Preview {
+            return;
+        }
+        if let (PreviewContent::Html(raw), _) = self.form.preview() {
+            HtmlPreview::sync(&mut self.html_preview, &raw, cx);
         }
     }
 
@@ -456,8 +476,13 @@ impl AskView {
                             .text_color(h(c.muted))
                             .child(format!("{}", i + 1)),
                     )
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        if *hovered && this.form.focused_option != i {
+                    // `onMouseEnter`, on a real move only: the preview beside
+                    // the rows changes the card's height, which slides the
+                    // rows under a still pointer. GPUI re-hovers on every
+                    // layout, so hover-to-focus flipped between two rows'
+                    // previews each frame.
+                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                        if this.form.focused_option != i {
                             this.form.focused_option = i;
                             cx.notify();
                         }
@@ -570,20 +595,14 @@ impl AskView {
                         .text_size(px(11.))
                         .italic()
                         .text_color(h(c.muted))
-                        .child("No preview for this option."),
-                    // U08b's seam: the sandboxed HTML pane. Until then the
-                    // markup shows as text on the light box the TS draws.
-                    PreviewContent::Html(html) => div()
-                        .debug_selector(|| "ask-preview-html".into())
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(h(c.border))
-                        .bg(rgb(0xffffff))
-                        .p(px(12.))
-                        .font_family(claudius_gpui_theme::fonts::MONO)
-                        .text_size(px(12.))
-                        .text_color(rgb(0x1a1a1a))
-                        .child(html),
+                        .child("No preview for this option.")
+                        .into_any_element(),
+                    // Rendered natively on the TS's light box (U08b);
+                    // `sync_preview` parsed it before this frame.
+                    PreviewContent::Html(_) => match &self.html_preview {
+                        Some(p) => p.element(&c),
+                        None => div().into_any_element(),
+                    },
                     PreviewContent::Text(text) => div()
                         .debug_selector(|| "ask-preview-text".into())
                         .rounded(px(6.))
@@ -598,7 +617,8 @@ impl AskView {
                             text.split('\n')
                                 .map(|l| div().child(l.to_owned()))
                                 .collect::<Vec<_>>(),
-                        ),
+                        )
+                        .into_any_element(),
                 });
                 Some(pane.into_any_element())
             }
@@ -664,6 +684,7 @@ impl Render for AskView {
             return div().into_any_element();
         };
         self.sync_other(window, cx);
+        self.sync_preview(cx);
         let c = self.colors;
         let inline = self.mode == AskMode::Inline;
         let pane = self.form.right_pane();

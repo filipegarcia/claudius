@@ -854,7 +854,7 @@ fn the_preview_pane_follows_the_picked_option() {
         })
     };
     assert!(drawn(cx, "ask-preview"));
-    // U08b's seam: the markup shows as text until the HTML pane lands.
+    // The HTML preview's canvas (U08b; `ask_preview_view.rs` reads it).
     assert!(drawn(cx, "ask-preview-html"));
     click(cx, "ask-option-1");
     assert_eq!(focused(&host, cx), Some(1));

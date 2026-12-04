@@ -8,6 +8,7 @@ mod elicitation;
 mod overlays;
 mod permission;
 mod plan;
+pub mod preview;
 pub mod style;
 
 use std::sync::Arc;
