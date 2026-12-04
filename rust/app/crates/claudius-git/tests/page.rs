@@ -335,12 +335,21 @@ fn the_mode_toggle_shows_for_a_partial_or_added_then_deleted_file() {
     p.select_change(Some(DiffSelection::new("mm.ts", DiffMode::Staged)));
     assert!(p.needs_mode_toggle());
     let outs = p.set_diff_mode(DiffMode::Worktree);
+    // (U12b) The editor's old side from the new base, the index, not HEAD
+    // (FileEditor.tsx's `oldRef`), then the diff: React runs the child's
+    // effects before GitFileView's.
     assert_eq!(
         reqs(&outs),
-        [Req::Diff {
-            path: "mm.ts".into(),
-            mode: DiffMode::Worktree
-        }]
+        [
+            Req::Show {
+                path: "mm.ts".into(),
+                rev: String::new()
+            },
+            Req::Diff {
+                path: "mm.ts".into(),
+                mode: DiffMode::Worktree
+            },
+        ]
     );
     p.select_change(Some(DiffSelection::new("ad.ts", DiffMode::Staged)));
     assert!(p.needs_mode_toggle());
@@ -371,7 +380,24 @@ fn the_arrows_step_through_the_rows() {
         p.selected,
         Some(DiffSelection::new("a.ts", DiffMode::Staged))
     );
-    assert_eq!(reqs(&outs).len(), 1);
+    // (U12b) The editor's file and its HEAD side, then the diff (the
+    // child's effects first).
+    assert_eq!(
+        reqs(&outs),
+        [
+            Req::ReadFile {
+                path: "a.ts".into()
+            },
+            Req::Show {
+                path: "a.ts".into(),
+                rev: "HEAD".into()
+            },
+            Req::Diff {
+                path: "a.ts".into(),
+                mode: DiffMode::Staged
+            },
+        ]
+    );
     p.step(true);
     assert_eq!(
         p.selected,

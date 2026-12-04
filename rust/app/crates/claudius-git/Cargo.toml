@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# The console's `HH:mm:ss.SSS` in local time (`new Date(ms).getHours()`).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 # The live `GitData`: the page's requests through a `Transport`.

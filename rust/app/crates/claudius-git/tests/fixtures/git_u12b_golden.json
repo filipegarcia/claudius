@@ -1,0 +1,3277 @@
+{
+ "sections": {
+  "addedLineNumbers": [
+   {
+    "args": [
+     ""
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "diff --git a/x.ts b/x.ts\nindex 1b2c3d4..5e6f7a8 100644\n--- a/x.ts\n+++ b/x.ts\n@@ -1,3 +1,4 @@ fn main() {\n a\n-b\n+B\n+c\n d\n"
+    ],
+    "out": [
+     2,
+     3
+    ]
+   },
+   {
+    "args": [
+     "diff --git a/n.ts b/n.ts\nnew file mode 100644\n--- /dev/null\n+++ b/n.ts\n@@ -0,0 +1,3 @@\n+one\n+two\n+three\n\\ No newline at end of file\n"
+    ],
+    "out": [
+     1,
+     2,
+     3
+    ]
+   },
+   {
+    "args": [
+     "diff --git a/d.ts b/d.ts\ndeleted file mode 100644\n--- a/d.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-gone\n-too\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "diff --git a/a.ts b/b.ts\nsimilarity index 90%\nrename from a.ts\nrename to b.ts\n@@ -10,2 +10,2 @@\n ctx\n-x\n+y\n"
+    ],
+    "out": [
+     11
+    ]
+   },
+   {
+    "args": [
+     "Binary files a/i.png and b/i.png differ\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -5 +7 @@\n-a\n+b\n@@ -20,0 +23,2 @@ tail\n+z\n+zz\n"
+    ],
+    "out": [
+     7,
+     23,
+     24
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,4 +1,4 @@\n-a\n+A\n-b\n+B\n ctx\n-c\n+C\n"
+    ],
+    "out": [
+     1,
+     2,
+     4
+    ]
+   },
+   {
+    "args": [
+     "@@ -3,3 +3,5 @@\n-one\n-two\n+uno\n+dos\n+tres\n ctx\n+tail\n"
+    ],
+    "out": [
+     3,
+     4,
+     5,
+     7
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n--- old dashes\n++++ new pluses\n index here\n+++ also\n"
+    ],
+    "out": [
+     1
+    ]
+   },
+   {
+    "args": [
+     "@@ bad header @@\n+x\n plain\n-y\n"
+    ],
+    "out": [
+     0
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,2 +1,2 @@\r\n a\r\n-b\r\n+c\r\n"
+    ],
+    "out": [
+     2
+    ]
+   },
+   {
+    "args": [
+     "garbage line\n\n\n+orphan add\n-orphan del\n ctx\n"
+    ],
+    "out": [
+     0
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,1 +1,1 @@\n-caf\u00e9 \ud83d\ude00\n+caf\u00e9 \ud83d\ude01\n"
+    ],
+    "out": [
+     1
+    ]
+   },
+   {
+    "args": [
+     "@@ -9007199254740993,1 +9007199254740993,2 @@\n-x\n+y\n+z\n"
+    ],
+    "out": [
+     9007199254740992
+    ]
+   },
+   {
+    "args": [
+     "@@ -01,1 +002,1 @@\n x\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -1,2 +1,2 @@\n\\ No newline at end of file\n-a\n+b\n"
+    ],
+    "out": [
+     1
+    ]
+   },
+   {
+    "args": [
+     "@@ -10,6 +10,6 @@\n ctx\n-r1\n-r2\n ctx2\n+a1\n+a2\n ctx3\n"
+    ],
+    "out": [
+     12,
+     13
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n+new first\n-old first\n ctx\n"
+    ],
+    "out": [
+     1
+    ]
+   }
+  ],
+  "removedLineNumbers": [
+   {
+    "args": [
+     ""
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "diff --git a/x.ts b/x.ts\nindex 1b2c3d4..5e6f7a8 100644\n--- a/x.ts\n+++ b/x.ts\n@@ -1,3 +1,4 @@ fn main() {\n a\n-b\n+B\n+c\n d\n"
+    ],
+    "out": [
+     2
+    ]
+   },
+   {
+    "args": [
+     "diff --git a/n.ts b/n.ts\nnew file mode 100644\n--- /dev/null\n+++ b/n.ts\n@@ -0,0 +1,3 @@\n+one\n+two\n+three\n\\ No newline at end of file\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "diff --git a/d.ts b/d.ts\ndeleted file mode 100644\n--- a/d.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-gone\n-too\n"
+    ],
+    "out": [
+     1,
+     2
+    ]
+   },
+   {
+    "args": [
+     "diff --git a/a.ts b/b.ts\nsimilarity index 90%\nrename from a.ts\nrename to b.ts\n@@ -10,2 +10,2 @@\n ctx\n-x\n+y\n"
+    ],
+    "out": [
+     11
+    ]
+   },
+   {
+    "args": [
+     "Binary files a/i.png and b/i.png differ\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -5 +7 @@\n-a\n+b\n@@ -20,0 +23,2 @@ tail\n+z\n+zz\n"
+    ],
+    "out": [
+     5
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,4 +1,4 @@\n-a\n+A\n-b\n+B\n ctx\n-c\n+C\n"
+    ],
+    "out": [
+     1,
+     2,
+     4
+    ]
+   },
+   {
+    "args": [
+     "@@ -3,3 +3,5 @@\n-one\n-two\n+uno\n+dos\n+tres\n ctx\n+tail\n"
+    ],
+    "out": [
+     3,
+     4
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n--- old dashes\n++++ new pluses\n index here\n+++ also\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ bad header @@\n+x\n plain\n-y\n"
+    ],
+    "out": [
+     1
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,2 +1,2 @@\r\n a\r\n-b\r\n+c\r\n"
+    ],
+    "out": [
+     2
+    ]
+   },
+   {
+    "args": [
+     "garbage line\n\n\n+orphan add\n-orphan del\n ctx\n"
+    ],
+    "out": [
+     0
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,1 +1,1 @@\n-caf\u00e9 \ud83d\ude00\n+caf\u00e9 \ud83d\ude01\n"
+    ],
+    "out": [
+     1
+    ]
+   },
+   {
+    "args": [
+     "@@ -9007199254740993,1 +9007199254740993,2 @@\n-x\n+y\n+z\n"
+    ],
+    "out": [
+     9007199254740992
+    ]
+   },
+   {
+    "args": [
+     "@@ -01,1 +002,1 @@\n x\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -1,2 +1,2 @@\n\\ No newline at end of file\n-a\n+b\n"
+    ],
+    "out": [
+     1
+    ]
+   },
+   {
+    "args": [
+     "@@ -10,6 +10,6 @@\n ctx\n-r1\n-r2\n ctx2\n+a1\n+a2\n ctx3\n"
+    ],
+    "out": [
+     11,
+     12
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n+new first\n-old first\n ctx\n"
+    ],
+    "out": [
+     1
+    ]
+   }
+  ],
+  "removedByNewLine": [
+   {
+    "args": [
+     ""
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "diff --git a/x.ts b/x.ts\nindex 1b2c3d4..5e6f7a8 100644\n--- a/x.ts\n+++ b/x.ts\n@@ -1,3 +1,4 @@ fn main() {\n a\n-b\n+B\n+c\n d\n"
+    ],
+    "out": [
+     [
+      2,
+      [
+       "b"
+      ]
+     ],
+     [
+      3,
+      [
+       "b"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "diff --git a/n.ts b/n.ts\nnew file mode 100644\n--- /dev/null\n+++ b/n.ts\n@@ -0,0 +1,3 @@\n+one\n+two\n+three\n\\ No newline at end of file\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "diff --git a/d.ts b/d.ts\ndeleted file mode 100644\n--- a/d.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-gone\n-too\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "diff --git a/a.ts b/b.ts\nsimilarity index 90%\nrename from a.ts\nrename to b.ts\n@@ -10,2 +10,2 @@\n ctx\n-x\n+y\n"
+    ],
+    "out": [
+     [
+      11,
+      [
+       "x"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "Binary files a/i.png and b/i.png differ\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -5 +7 @@\n-a\n+b\n@@ -20,0 +23,2 @@ tail\n+z\n+zz\n"
+    ],
+    "out": [
+     [
+      7,
+      [
+       "a"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,4 +1,4 @@\n-a\n+A\n-b\n+B\n ctx\n-c\n+C\n"
+    ],
+    "out": [
+     [
+      1,
+      [
+       "a",
+       "b"
+      ]
+     ],
+     [
+      2,
+      [
+       "a",
+       "b"
+      ]
+     ],
+     [
+      4,
+      [
+       "c"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -3,3 +3,5 @@\n-one\n-two\n+uno\n+dos\n+tres\n ctx\n+tail\n"
+    ],
+    "out": [
+     [
+      3,
+      [
+       "one",
+       "two"
+      ]
+     ],
+     [
+      4,
+      [
+       "one",
+       "two"
+      ]
+     ],
+     [
+      5,
+      [
+       "one",
+       "two"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n--- old dashes\n++++ new pluses\n index here\n+++ also\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ bad header @@\n+x\n plain\n-y\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -1,2 +1,2 @@\r\n a\r\n-b\r\n+c\r\n"
+    ],
+    "out": [
+     [
+      2,
+      [
+       "b\r"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "garbage line\n\n\n+orphan add\n-orphan del\n ctx\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -1,1 +1,1 @@\n-caf\u00e9 \ud83d\ude00\n+caf\u00e9 \ud83d\ude01\n"
+    ],
+    "out": [
+     [
+      1,
+      [
+       "caf\u00e9 \ud83d\ude00"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -9007199254740993,1 +9007199254740993,2 @@\n-x\n+y\n+z\n"
+    ],
+    "out": [
+     [
+      9007199254740992,
+      [
+       "x"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -01,1 +002,1 @@\n x\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -1,2 +1,2 @@\n\\ No newline at end of file\n-a\n+b\n"
+    ],
+    "out": [
+     [
+      1,
+      [
+       "a"
+      ]
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -10,6 +10,6 @@\n ctx\n-r1\n-r2\n ctx2\n+a1\n+a2\n ctx3\n"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n+new first\n-old first\n ctx\n"
+    ],
+    "out": []
+   }
+  ],
+  "buildLineMap": [
+   {
+    "args": [
+     "diff --git a/x.ts b/x.ts\nindex 1b2c3d4..5e6f7a8 100644\n--- a/x.ts\n+++ b/x.ts\n@@ -1,3 +1,4 @@ fn main() {\n a\n-b\n+B\n+c\n d\n",
+     4,
+     5,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      4,
+      2
+     ],
+     [
+      5,
+      3
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      5,
+      4
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "args": [
+     "diff --git a/n.ts b/n.ts\nnew file mode 100644\n--- /dev/null\n+++ b/n.ts\n@@ -0,0 +1,3 @@\n+one\n+two\n+three\n\\ No newline at end of file\n",
+     0,
+     3,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      1,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "diff --git a/d.ts b/d.ts\ndeleted file mode 100644\n--- a/d.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-gone\n-too\n",
+     2,
+     0,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -5 +7 @@\n-a\n+b\n@@ -20,0 +23,2 @@ tail\n+z\n+zz\n",
+     30,
+     32,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      5,
+      5
+     ],
+     [
+      6,
+      6
+     ],
+     [
+      7,
+      7
+     ],
+     [
+      8,
+      8
+     ],
+     [
+      10,
+      8
+     ],
+     [
+      11,
+      9
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      13,
+      11
+     ],
+     [
+      16,
+      14
+     ],
+     [
+      21,
+      19
+     ],
+     [
+      23,
+      21
+     ],
+     [
+      25,
+      22
+     ],
+     [
+      26,
+      23
+     ],
+     [
+      27,
+      23
+     ],
+     [
+      32,
+      28
+     ],
+     [
+      32,
+      30
+     ],
+     [
+      32,
+      30
+     ],
+     [
+      32,
+      30
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,4 +1,4 @@\n-a\n+A\n-b\n+B\n ctx\n-c\n+C\n",
+     4,
+     4,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -3,3 +3,5 @@\n-one\n-two\n+uno\n+dos\n+tres\n ctx\n+tail\n",
+     10,
+     12,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      4,
+      3
+     ],
+     [
+      5,
+      3
+     ],
+     [
+      6,
+      4
+     ],
+     [
+      7,
+      5
+     ],
+     [
+      8,
+      6
+     ],
+     [
+      10,
+      7
+     ],
+     [
+      11,
+      8
+     ],
+     [
+      12,
+      8
+     ],
+     [
+      12,
+      9
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n--- old dashes\n++++ new pluses\n index here\n+++ also\n",
+     3,
+     3,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -10,6 +10,6 @@\n ctx\n-r1\n-r2\n ctx2\n+a1\n+a2\n ctx3\n",
+     20,
+     20,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      5,
+      5
+     ],
+     [
+      6,
+      6
+     ],
+     [
+      7,
+      7
+     ],
+     [
+      8,
+      8
+     ],
+     [
+      9,
+      9
+     ],
+     [
+      10,
+      10
+     ],
+     [
+      10,
+      13
+     ],
+     [
+      11,
+      13
+     ],
+     [
+      15,
+      15
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      20,
+      20
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "",
+     1,
+     1,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "args": [
+     "",
+     50,
+     80,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      4,
+      2
+     ],
+     [
+      6,
+      3
+     ],
+     [
+      7,
+      3
+     ],
+     [
+      9,
+      4
+     ],
+     [
+      11,
+      5
+     ],
+     [
+      12,
+      5
+     ],
+     [
+      14,
+      6
+     ],
+     [
+      16,
+      7
+     ],
+     [
+      17,
+      7
+     ],
+     [
+      19,
+      8
+     ],
+     [
+      24,
+      10
+     ],
+     [
+      32,
+      13
+     ],
+     [
+      35,
+      14
+     ],
+     [
+      36,
+      15
+     ],
+     [
+      38,
+      15
+     ],
+     [
+      40,
+      16
+     ],
+     [
+      48,
+      19
+     ],
+     [
+      64,
+      25
+     ],
+     [
+      80,
+      50
+     ],
+     [
+      80,
+      50
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -40,3 +2,3 @@\n a\n b\n c\n",
+     50,
+     10,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      40
+     ],
+     [
+      1,
+      41
+     ],
+     [
+      1,
+      42
+     ],
+     [
+      1,
+      43
+     ],
+     [
+      1,
+      45
+     ],
+     [
+      1,
+      46
+     ],
+     [
+      1,
+      47
+     ],
+     [
+      1,
+      49
+     ],
+     [
+      1,
+      50
+     ],
+     [
+      1,
+      50
+     ],
+     [
+      1,
+      50
+     ],
+     [
+      1,
+      50
+     ],
+     [
+      1,
+      50
+     ],
+     [
+      2,
+      50
+     ],
+     [
+      2,
+      50
+     ],
+     [
+      2,
+      50
+     ],
+     [
+      2,
+      50
+     ],
+     [
+      2,
+      50
+     ],
+     [
+      2,
+      50
+     ],
+     [
+      10,
+      50
+     ],
+     [
+      10,
+      50
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "args": [
+     "@@ -1,3 +1,3 @@\n a\n b\n c\n@@ -2,3 +30,3 @@\n d\n e\n",
+     20,
+     40,
+     [
+      -5,
+      0,
+      0.5,
+      1,
+      1.9,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      15,
+      20,
+      22,
+      23,
+      24,
+      25,
+      30,
+      40,
+      100,
+      1000000000,
+      null
+     ]
+    ],
+    "out": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      31,
+      3
+     ],
+     [
+      32,
+      3
+     ],
+     [
+      32,
+      3
+     ],
+     [
+      33,
+      3
+     ],
+     [
+      33,
+      3
+     ],
+     [
+      34,
+      3
+     ],
+     [
+      34,
+      3
+     ],
+     [
+      35,
+      3
+     ],
+     [
+      35,
+      3
+     ],
+     [
+      36,
+      3
+     ],
+     [
+      37,
+      3
+     ],
+     [
+      40,
+      2
+     ],
+     [
+      40,
+      2
+     ],
+     [
+      40,
+      2
+     ],
+     [
+      40,
+      2
+     ],
+     [
+      40,
+      2
+     ],
+     [
+      40,
+      2
+     ],
+     [
+      40,
+      20
+     ],
+     [
+      40,
+      20
+     ],
+     [
+      40,
+      20
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "countLines": [
+   {
+    "args": [
+     ""
+    ],
+    "out": 1
+   },
+   {
+    "args": [
+     "a"
+    ],
+    "out": 1
+   },
+   {
+    "args": [
+     "a\n"
+    ],
+    "out": 2
+   },
+   {
+    "args": [
+     "a\nb"
+    ],
+    "out": 2
+   },
+   {
+    "args": [
+     "\n\n\n"
+    ],
+    "out": 4
+   },
+   {
+    "args": [
+     "a\r\nb\r\n"
+    ],
+    "out": 3
+   },
+   {
+    "args": [
+     "caf\u00e9\n\ud83d\ude00\n"
+    ],
+    "out": 3
+   },
+   {
+    "args": [
+     "no newline at all"
+    ],
+    "out": 1
+   }
+  ],
+  "formatSize": [
+   {
+    "args": [
+     0
+    ],
+    "out": "0 B"
+   },
+   {
+    "args": [
+     1
+    ],
+    "out": "1 B"
+   },
+   {
+    "args": [
+     1023
+    ],
+    "out": "1023 B"
+   },
+   {
+    "args": [
+     1024
+    ],
+    "out": "1.0 KB"
+   },
+   {
+    "args": [
+     1075
+    ],
+    "out": "1.0 KB"
+   },
+   {
+    "args": [
+     1076
+    ],
+    "out": "1.1 KB"
+   },
+   {
+    "args": [
+     1126
+    ],
+    "out": "1.1 KB"
+   },
+   {
+    "args": [
+     1127
+    ],
+    "out": "1.1 KB"
+   },
+   {
+    "args": [
+     1177
+    ],
+    "out": "1.1 KB"
+   },
+   {
+    "args": [
+     1178
+    ],
+    "out": "1.2 KB"
+   },
+   {
+    "args": [
+     10239
+    ],
+    "out": "10.0 KB"
+   },
+   {
+    "args": [
+     10240
+    ],
+    "out": "10.0 KB"
+   },
+   {
+    "args": [
+     104857
+    ],
+    "out": "102.4 KB"
+   },
+   {
+    "args": [
+     1048575
+    ],
+    "out": "1024.0 KB"
+   },
+   {
+    "args": [
+     1048576
+    ],
+    "out": "1.0 MB"
+   },
+   {
+    "args": [
+     1101005
+    ],
+    "out": "1.1 MB"
+   },
+   {
+    "args": [
+     1101006
+    ],
+    "out": "1.1 MB"
+   },
+   {
+    "args": [
+     1153433
+    ],
+    "out": "1.1 MB"
+   },
+   {
+    "args": [
+     1153434
+    ],
+    "out": "1.1 MB"
+   },
+   {
+    "args": [
+     1258291
+    ],
+    "out": "1.2 MB"
+   },
+   {
+    "args": [
+     1572864
+    ],
+    "out": "1.5 MB"
+   },
+   {
+    "args": [
+     5767168
+    ],
+    "out": "5.5 MB"
+   },
+   {
+    "args": [
+     1073741824
+    ],
+    "out": "1024.0 MB"
+   },
+   {
+    "args": [
+     9007199254740991
+    ],
+    "out": "8589934592.0 MB"
+   }
+  ],
+  "modeLabel": [
+   {
+    "args": [
+     "staged"
+    ],
+    "out": "staged"
+   },
+   {
+    "args": [
+     "worktree"
+    ],
+    "out": "unstaged"
+   },
+   {
+    "args": [
+     "untracked"
+    ],
+    "out": "new-file"
+   }
+  ],
+  "clamp": [
+   {
+    "args": [
+     0,
+     0,
+     288,
+     440
+    ],
+    "out": {
+     "left": 8,
+     "top": 8
+    }
+   },
+   {
+    "args": [
+     100,
+     100,
+     288,
+     440
+    ],
+    "out": {
+     "left": 100,
+     "top": 100
+    }
+   },
+   {
+    "args": [
+     900,
+     100,
+     288,
+     440
+    ],
+    "out": {
+     "left": 728,
+     "top": 100
+    }
+   },
+   {
+    "args": [
+     100,
+     500,
+     288,
+     440
+    ],
+    "out": {
+     "left": 100,
+     "top": 320
+    }
+   },
+   {
+    "args": [
+     1020,
+     760,
+     288,
+     440
+    ],
+    "out": {
+     "left": 728,
+     "top": 320
+    }
+   },
+   {
+    "args": [
+     -50,
+     -50,
+     288,
+     440
+    ],
+    "out": {
+     "left": 8,
+     "top": 8
+    }
+   },
+   {
+    "args": [
+     500.5,
+     300.5,
+     288,
+     440
+    ],
+    "out": {
+     "left": 501,
+     "top": 301
+    }
+   },
+   {
+    "args": [
+     728.4,
+     320.6,
+     288,
+     440
+    ],
+    "out": {
+     "left": 728,
+     "top": 320
+    }
+   },
+   {
+    "args": [
+     728.5,
+     320.5,
+     288,
+     440
+    ],
+    "out": {
+     "left": 728,
+     "top": 320
+    }
+   },
+   {
+    "args": [
+     100,
+     100,
+     2000,
+     2000
+    ],
+    "out": {
+     "left": 8,
+     "top": 8
+    }
+   },
+   {
+    "args": [
+     3,
+     3,
+     10,
+     10
+    ],
+    "out": {
+     "left": 8,
+     "top": 8
+    }
+   },
+   {
+    "args": [
+     8.5,
+     8.4,
+     10,
+     10
+    ],
+    "out": {
+     "left": 9,
+     "top": 8
+    }
+   }
+  ],
+  "formatTime": [
+   {
+    "args": [
+     0
+    ],
+    "out": "00:00:00.000"
+   },
+   {
+    "args": [
+     1
+    ],
+    "out": "00:00:00.001"
+   },
+   {
+    "args": [
+     999
+    ],
+    "out": "00:00:00.999"
+   },
+   {
+    "args": [
+     1000
+    ],
+    "out": "00:00:01.000"
+   },
+   {
+    "args": [
+     61001
+    ],
+    "out": "00:01:01.001"
+   },
+   {
+    "args": [
+     3600000
+    ],
+    "out": "01:00:00.000"
+   },
+   {
+    "args": [
+     86399999
+    ],
+    "out": "23:59:59.999"
+   },
+   {
+    "args": [
+     1764201600123
+    ],
+    "out": "00:00:00.123"
+   },
+   {
+    "args": [
+     1764241234567
+    ],
+    "out": "11:00:34.567"
+   },
+   {
+    "args": [
+     -1
+    ],
+    "out": "23:59:59.999"
+   },
+   {
+    "args": [
+     -86400001
+    ],
+    "out": "23:59:59.999"
+   },
+   {
+    "args": [
+     1.9
+    ],
+    "out": "00:00:00.001"
+   },
+   {
+    "args": [
+     null
+    ],
+    "out": "NaN:NaN:NaN.NaN"
+   },
+   {
+    "args": [
+     8640000000000000
+    ],
+    "out": "00:00:00.000"
+   },
+   {
+    "args": [
+     8640000000000001
+    ],
+    "out": "NaN:NaN:NaN.NaN"
+   }
+  ],
+  "shQuote": [
+   {
+    "args": [
+     ""
+    ],
+    "out": "''"
+   },
+   {
+    "args": [
+     "a"
+    ],
+    "out": "'a'"
+   },
+   {
+    "args": [
+     "a b"
+    ],
+    "out": "'a b'"
+   },
+   {
+    "args": [
+     "it's"
+    ],
+    "out": "'it'\\''s'"
+   },
+   {
+    "args": [
+     "''"
+    ],
+    "out": "''\\'''\\'''"
+   },
+   {
+    "args": [
+     "a'b'c"
+    ],
+    "out": "'a'\\''b'\\''c'"
+   },
+   {
+    "args": [
+     "$HOME"
+    ],
+    "out": "'$HOME'"
+   },
+   {
+    "args": [
+     "x\ny"
+    ],
+    "out": "'x\ny'"
+   },
+   {
+    "args": [
+     "caf\u00e9"
+    ],
+    "out": "'caf\u00e9'"
+   },
+   {
+    "args": [
+     "\\"
+    ],
+    "out": "'\\'"
+   }
+  ],
+  "mutatesGit": [
+   {
+    "args": [
+     "git status -sb"
+    ],
+    "out": {
+     "trimmed": "git status -sb",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git commit -m x"
+    ],
+    "out": {
+     "trimmed": "git commit -m x",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "  git   push  "
+    ],
+    "out": {
+     "trimmed": "git   push",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git"
+    ],
+    "out": {
+     "trimmed": "git",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git "
+    ],
+    "out": {
+     "trimmed": "git",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git\tadd ."
+    ],
+    "out": {
+     "trimmed": "git\tadd .",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git\u00a0add ."
+    ],
+    "out": {
+     "trimmed": "git\u00a0add .",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git\u3000merge main"
+    ],
+    "out": {
+     "trimmed": "git\u3000merge main",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "GIT add ."
+    ],
+    "out": {
+     "trimmed": "GIT add .",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "\"git\" merge x"
+    ],
+    "out": {
+     "trimmed": "\"git\" merge x",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git log --oneline | head"
+    ],
+    "out": {
+     "trimmed": "git log --oneline | head",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git -C . commit"
+    ],
+    "out": {
+     "trimmed": "git -C . commit",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git stash push -- 'a b'"
+    ],
+    "out": {
+     "trimmed": "git stash push -- 'a b'",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git worktree list"
+    ],
+    "out": {
+     "trimmed": "git worktree list",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git switch -c x"
+    ],
+    "out": {
+     "trimmed": "git switch -c x",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git diff"
+    ],
+    "out": {
+     "trimmed": "git diff",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "ls -la"
+    ],
+    "out": {
+     "trimmed": "ls -la",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     ""
+    ],
+    "out": {
+     "trimmed": "",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "   "
+    ],
+    "out": {
+     "trimmed": "",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git\n\npull"
+    ],
+    "out": {
+     "trimmed": "git\n\npull",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git branch-x"
+    ],
+    "out": {
+     "trimmed": "git branch-x",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "gitk add"
+    ],
+    "out": {
+     "trimmed": "gitk add",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "git add\u200b"
+    ],
+    "out": {
+     "trimmed": "git add\u200b",
+     "mutatesGit": false
+    }
+   },
+   {
+    "args": [
+     "\ufeffgit add ."
+    ],
+    "out": {
+     "trimmed": "git add .",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git add"
+    ],
+    "out": {
+     "trimmed": "git add",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git am"
+    ],
+    "out": {
+     "trimmed": "git am",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git apply"
+    ],
+    "out": {
+     "trimmed": "git apply",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git branch"
+    ],
+    "out": {
+     "trimmed": "git branch",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git checkout"
+    ],
+    "out": {
+     "trimmed": "git checkout",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git cherry-pick"
+    ],
+    "out": {
+     "trimmed": "git cherry-pick",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git clean"
+    ],
+    "out": {
+     "trimmed": "git clean",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git clone"
+    ],
+    "out": {
+     "trimmed": "git clone",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git commit"
+    ],
+    "out": {
+     "trimmed": "git commit",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git fetch"
+    ],
+    "out": {
+     "trimmed": "git fetch",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git merge"
+    ],
+    "out": {
+     "trimmed": "git merge",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git mv"
+    ],
+    "out": {
+     "trimmed": "git mv",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git pull"
+    ],
+    "out": {
+     "trimmed": "git pull",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git push"
+    ],
+    "out": {
+     "trimmed": "git push",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git rebase"
+    ],
+    "out": {
+     "trimmed": "git rebase",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git reset"
+    ],
+    "out": {
+     "trimmed": "git reset",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git restore"
+    ],
+    "out": {
+     "trimmed": "git restore",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git revert"
+    ],
+    "out": {
+     "trimmed": "git revert",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git rm"
+    ],
+    "out": {
+     "trimmed": "git rm",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git stash"
+    ],
+    "out": {
+     "trimmed": "git stash",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git submodule"
+    ],
+    "out": {
+     "trimmed": "git submodule",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git switch"
+    ],
+    "out": {
+     "trimmed": "git switch",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git tag"
+    ],
+    "out": {
+     "trimmed": "git tag",
+     "mutatesGit": true
+    }
+   },
+   {
+    "args": [
+     "git worktree"
+    ],
+    "out": {
+     "trimmed": "git worktree",
+     "mutatesGit": true
+    }
+   }
+  ],
+  "mutatingSet": [
+   {
+    "args": [],
+    "out": [
+     "add",
+     "am",
+     "apply",
+     "branch",
+     "checkout",
+     "cherry-pick",
+     "clean",
+     "clone",
+     "commit",
+     "fetch",
+     "merge",
+     "mv",
+     "pull",
+     "push",
+     "rebase",
+     "reset",
+     "restore",
+     "revert",
+     "rm",
+     "stash",
+     "submodule",
+     "switch",
+     "tag",
+     "worktree"
+    ]
+   }
+  ]
+ }
+}

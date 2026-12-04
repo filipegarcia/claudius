@@ -1,6 +1,9 @@
-//! Screenshots of the Git page (U12a) over the demo fixture, light and
-//! dark, drawn offscreen by gpui's headless Metal renderer (no window on
-//! screen, no Screen Recording grant).
+//! Screenshots of the Git page (U12a, U12b) over the demo fixture, light
+//! and dark, drawn offscreen by gpui's headless Metal renderer (no window
+//! on screen, no Screen Recording grant): the changes and the diff, the
+//! commit box, the branches, and U12b's editor with an unsaved edit, the
+//! split diff, the console with output, a row's context menu and the file
+//! window.
 //!
 //! `cargo run -p claudius-git --example git_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-git-<scene>.png` at 2x. macOS only.
@@ -22,26 +25,44 @@ mod shots {
 
     use claudius_git::changes::{DiffMode, DiffSelection};
     use claudius_git::data::GitData;
-    use claudius_git::fixture::FixtureGitData;
+    use claudius_git::fixture::{FixtureGitData, VIEWER};
     use claudius_git::page::{GitPage, Scope};
-    use claudius_git::types::CommitPrefixConfig;
-    use claudius_git::view::GitScreen;
+    use claudius_git::types::{CommitPrefixConfig, ShellOut};
+    use claudius_git::view::{GitScreen, Prefs};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
-        WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
+        WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
     const PAGE: &str = "app/[workspaceId]/git/page.tsx";
 
-    /// One step of a scene: an action on the page, its requests run.
-    type Step = Box<dyn Fn(&mut GitPage) -> Vec<claudius_git::page::Out>>;
+    type PageStep = Box<dyn Fn(&mut GitPage) -> Vec<claudius_git::page::Out>>;
+    type ScreenStep = Box<dyn Fn(&mut GitScreen, &mut Window, &mut Context<GitScreen>)>;
+
+    /// One step of a scene: an action on the page (its requests run), or
+    /// on the screen in its window (typing into the editor).
+    enum Step {
+        Page(PageStep),
+        Screen(ScreenStep),
+    }
+
+    fn page(f: impl Fn(&mut GitPage) -> Vec<claudius_git::page::Out> + 'static) -> Step {
+        Step::Page(Box::new(f))
+    }
 
     struct Scene {
         name: &'static str,
         draft: Option<&'static str>,
+        /// The pop-out window (`GitFileWindow`) for this change, instead of
+        /// the page.
+        window: Option<DiffSelection>,
         steps: Vec<Step>,
+    }
+
+    fn viewer() -> DiffSelection {
+        DiffSelection::new(VIEWER, DiffMode::Worktree)
     }
 
     fn scenes() -> Vec<Scene> {
@@ -49,7 +70,8 @@ mod shots {
             Scene {
                 name: "changes-diff",
                 draft: None,
-                steps: vec![Box::new(|p| {
+                window: None,
+                steps: vec![page(|p| {
                     p.toggle_check(PAGE, true);
                     p.toggle_check("lib/server/git.ts", true);
                     p.select_change(Some(DiffSelection::new(PAGE, DiffMode::Staged)))
@@ -60,7 +82,8 @@ mod shots {
                 draft: Some(
                     "feat #4715 - add the sessions search filter\n\nFilter the list by title and branch.",
                 ),
-                steps: vec![Box::new(|p| {
+                window: None,
+                steps: vec![page(|p| {
                     p.toggle_check("lib/server/git.ts", true);
                     p.toggle_check("lib/shared/commit-prefix.ts", true);
                     p.select_change(Some(DiffSelection::new(
@@ -72,13 +95,84 @@ mod shots {
             Scene {
                 name: "branches",
                 draft: None,
+                window: None,
                 steps: vec![
-                    Box::new(GitPage::toggle_branches),
-                    Box::new(|p| {
+                    page(GitPage::toggle_branches),
+                    page(|p| {
                         p.branches.toggle_menu("local:main");
                         Vec::new()
                     }),
                 ],
+            },
+            // U12b: the editable file (Unified), with an unsaved edit.
+            Scene {
+                name: "editor-dirty",
+                draft: None,
+                window: None,
+                steps: vec![
+                    page(|p| {
+                        let mut out = p.set_split_mode(false);
+                        out.extend(p.select_change(Some(viewer())));
+                        out
+                    }),
+                    Step::Screen(Box::new(|s, window, cx| {
+                        let text = s.editor_text(cx).unwrap_or_default().replacen(
+                            "\n\n",
+                            "\n\n// Draft: keep the hunk headers sticky while scrolling.\n\n",
+                            1,
+                        );
+                        s.type_in_editor(&text, window, cx);
+                    })),
+                ],
+            },
+            // U12b: the Split layout (the index read-only on the left).
+            Scene {
+                name: "split-diff",
+                draft: None,
+                window: None,
+                steps: vec![page(|p| {
+                    let mut out = p.set_split_mode(true);
+                    out.extend(p.select_change(Some(viewer())));
+                    out
+                })],
+            },
+            // U12b: the console open, a run that worked and one that failed.
+            Scene {
+                name: "console",
+                draft: None,
+                window: None,
+                steps: vec![page(|p| {
+                    p.console.open = true;
+                    let mut out = p.set_split_mode(false);
+                    out.extend(p.select_change(Some(viewer())));
+                    out.extend(p.run_console_command("git status -sb", true));
+                    out.extend(p.run_console_command("git push", true));
+                    out
+                })],
+            },
+            // U12b: a row's right-click menu at the pointer.
+            Scene {
+                name: "context-menu",
+                draft: None,
+                window: None,
+                steps: vec![
+                    page(|p| {
+                        let mut out = p.set_split_mode(false);
+                        out.extend(p.select_change(Some(viewer())));
+                        out
+                    }),
+                    page(|p| {
+                        p.open_menu(VIEWER, DiffMode::Worktree, 230., 300., 1280., 800.);
+                        Vec::new()
+                    }),
+                ],
+            },
+            // U12b: `GitFileWindow`, the change in its own window.
+            Scene {
+                name: "file-window",
+                draft: None,
+                window: Some(viewer()),
+                steps: Vec::new(),
             },
         ]
     }
@@ -108,22 +202,15 @@ mod shots {
         });
         let fixture = FixtureGitData::demo();
         fixture.set_draft(scene.draft);
+        fixture.answer_shell(
+            "git push",
+            ShellOut {
+                stderr: "To github.com:claudius-network/claudius.git\n ! [rejected]        feat/4715-add-search-filter -> feat/4715-add-search-filter (non-fast-forward)\nerror: failed to push some refs to 'github.com:claudius-network/claudius.git'\nhint: Updates were rejected because the tip of your current branch is behind".into(),
+                exit_code: Some(1.into()),
+                ..ShellOut::default()
+            },
+        );
         let data: Arc<dyn GitData> = Arc::new(fixture);
-        let (handle, screen): (AnyWindowHandle, Entity<GitScreen>) = cx.update(|cx| {
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: Default::default(),
-                        size: size(px(1280.), px(800.)),
-                    })),
-                    focus: false,
-                    show: false,
-                    ..Default::default()
-                },
-                cx,
-                |_window, cx| cx.new(|cx| GitScreen::new(data, cx)),
-            )
-        })?;
         let scope = Scope {
             id: "wks_3f2a9c81d0e4".into(),
             name: "claudius".into(),
@@ -134,10 +221,42 @@ mod shots {
                 template: "feat #{ticket} - ".into(),
             }),
         };
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(scope), theme, cx)));
+        let width = if scene.window.is_some() { 1100. } else { 1280. };
+        let window = scene.window.clone();
+        let (handle, screen): (AnyWindowHandle, Entity<GitScreen>) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Default::default(),
+                        size: size(px(width), px(800.)),
+                    })),
+                    focus: false,
+                    show: false,
+                    ..Default::default()
+                },
+                cx,
+                |_window, cx| {
+                    let scope = scope.clone();
+                    cx.new(|cx| match window {
+                        Some(sel) => {
+                            GitScreen::file_window(data, scope, sel, theme, Prefs::default(), cx)
+                        }
+                        None => GitScreen::new(data, cx),
+                    })
+                },
+            )
+        })?;
+        if scene.window.is_none() {
+            cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(scope), theme, cx)));
+        }
         draw(&mut cx, handle)?;
-        for f in &scene.steps {
-            cx.update(|cx| screen.update(cx, |s, cx| s.act(|p| f(p), cx)));
+        for step in &scene.steps {
+            match step {
+                Step::Page(f) => cx.update(|cx| screen.update(cx, |s, cx| s.act(|p| f(p), cx))),
+                Step::Screen(f) => cx.update_window(handle, |_, window, cx| {
+                    screen.update(cx, |s, cx| f(s, window, cx))
+                })?,
+            }
             draw(&mut cx, handle)?;
         }
         let image = cx.capture_screenshot(handle)?;

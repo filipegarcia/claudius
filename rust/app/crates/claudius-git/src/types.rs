@@ -217,3 +217,103 @@ pub fn js_number(n: f64) -> String {
 pub fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
+
+/// `FilePayload` (FileEditor.tsx:8): `GET files?path=&base=git`, as the
+/// editor reads it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilePayload {
+    #[serde(default)]
+    pub rel_path: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub size_bytes: f64,
+    #[serde(default)]
+    pub modified_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_only_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary: Option<bool>,
+}
+
+/// `POST shell`'s answer (page.tsx:982), as the page reads it: `stdout` /
+/// `stderr` through `?? ""` (and `String()` in the join), `truncated` JS
+/// truthy, `exitCode` as sent (`None`: missing), `signal` when `!= null`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShellOut {
+    pub stdout: String,
+    pub stderr: String,
+    pub truncated: bool,
+    pub exit_code: Option<Value>,
+    pub signal: Option<String>,
+}
+
+impl ShellOut {
+    /// `j.exitCode === 0`.
+    pub fn exited_zero(&self) -> bool {
+        self.exit_code
+            .as_ref()
+            .and_then(Value::as_f64)
+            .is_some_and(|n| n == 0.)
+    }
+
+    /// `${j.exitCode}`: `undefined` when missing.
+    pub fn exit_text(&self) -> String {
+        match &self.exit_code {
+            None => "undefined".into(),
+            Some(v) => crate::data::js_string_of(v),
+        }
+    }
+}
+
+/// `Number(s)` for a string: JS whitespace trimmed, empty is 0, the
+/// `Infinity` spellings, `0x` / `0o` / `0b` integers and decimal literals;
+/// anything else NaN.
+pub fn js_number_of(s: &str) -> f64 {
+    let t = js_trim(s);
+    if t.is_empty() {
+        return 0.;
+    }
+    match t {
+        "Infinity" | "+Infinity" => return f64::INFINITY,
+        "-Infinity" => return f64::NEG_INFINITY,
+        _ => {}
+    }
+    for (prefix, radix) in [
+        ("0x", 16),
+        ("0X", 16),
+        ("0o", 8),
+        ("0O", 8),
+        ("0b", 2),
+        ("0B", 2),
+    ] {
+        if let Some(digits) = t.strip_prefix(prefix) {
+            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+                return f64::NAN;
+            }
+            return digits.chars().fold(0f64, |n, c| {
+                n * radix as f64 + c.to_digit(radix).unwrap_or(0) as f64
+            });
+        }
+    }
+    let body = t.strip_prefix(['+', '-']).unwrap_or(t);
+    let decimal = !body.is_empty()
+        && body
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
+        && body
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit() || c == '.');
+    if !decimal {
+        return f64::NAN;
+    }
+    t.parse::<f64>().unwrap_or(f64::NAN)
+}

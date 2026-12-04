@@ -15,7 +15,9 @@ use claudius_git::data::{DeleteTarget, GitData, GitFuture, MergeFuture, RemoteOp
 use claudius_git::fixture::{Call, FixtureGitData};
 use claudius_git::page::{GitPage, Scope};
 use claudius_git::types::CommitPrefixConfig;
-use claudius_git::types::{BranchInfo, CommitOk, DiffPayload, GitStatusPayload, PrBadge};
+use claudius_git::types::{
+    BranchInfo, CommitOk, DiffPayload, FilePayload, GitStatusPayload, PrBadge, ShellOut,
+};
 use claudius_git::view::{GitEvent, GitScreen};
 use claudius_gpui_theme::ThemeName;
 use futures::FutureExt as _;
@@ -32,6 +34,7 @@ const PAGE: &str = "app/[workspaceId]/git/page.tsx";
 const LIST: &str = "components/git/ChangesList.tsx";
 const VIEWER: &str = "components/git/DiffViewer.tsx";
 const POLL: &str = "lib/client/git-poll.ts";
+const GONE: &str = "docs/old-notes.md";
 
 struct Ui {
     screen: Entity<GitScreen>,
@@ -215,32 +218,60 @@ fn selecting_a_change_shows_its_diff() {
     let mut app = app();
     let mut ui = open(&mut app);
     ui.data.clear_calls();
-    ui.click(&format!("change-row-staged-{PAGE}"));
+    // A file gone from disk: the read-only DiffViewer (GitFileView.tsx:123).
+    ui.click(&format!("change-row-worktree-{GONE}"));
     assert_eq!(
         ui.data.actions(),
         vec![Call::Diff {
-            path: PAGE.into(),
-            mode: DiffMode::Staged
+            path: GONE.into(),
+            mode: DiffMode::Worktree
         }]
     );
     assert!(ui.drawn("diff-pane"));
     assert!(ui.drawn("diff-rows"));
     assert!(ui.drawn("diff-row-0"));
-    // A partial file gets the Staged / Unstaged toggle.
-    assert!(ui.drawn("diff-mode-toggle"));
+    assert!(!ui.drawn("git-file-editor"));
     let rows = ui.page(|p| {
         let d = p.diff.payload.clone().unwrap();
         claudius_git::diff::parse_unified_diff(&d.diff).len()
     });
     assert!(ui.drawn(&format!("diff-row-{}", rows - 1)));
+    // A file on disk: the editor (U12b), its file and HEAD side read first
+    // (the child's effects run before GitFileView's).
+    ui.data.clear_calls();
+    ui.click(&format!("change-row-staged-{PAGE}"));
+    assert_eq!(
+        ui.data.actions(),
+        vec![
+            Call::ReadFile { path: PAGE.into() },
+            Call::Show {
+                path: PAGE.into(),
+                rev: "HEAD".into()
+            },
+            Call::Diff {
+                path: PAGE.into(),
+                mode: DiffMode::Staged
+            }
+        ]
+    );
+    assert!(ui.drawn("git-file-editor"));
+    assert!(!ui.drawn("diff-rows"));
+    // A partial file gets the Staged / Unstaged toggle.
+    assert!(ui.drawn("diff-mode-toggle"));
     ui.data.clear_calls();
     ui.click("diff-mode-worktree");
     assert_eq!(
         ui.data.actions(),
-        vec![Call::Diff {
-            path: PAGE.into(),
-            mode: DiffMode::Worktree
-        }]
+        vec![
+            Call::Show {
+                path: PAGE.into(),
+                rev: String::new()
+            },
+            Call::Diff {
+                path: PAGE.into(),
+                mode: DiffMode::Worktree
+            }
+        ]
     );
     // A plain change shows its mode as a label.
     ui.click(&format!("change-row-worktree-{LIST}"));
@@ -253,12 +284,17 @@ fn a_diff_error_shows_in_the_pane() {
     let mut app = app();
     let mut ui = open(&mut app);
     ui.data.fail("diff", "fatal: bad revision 'HEAD'");
-    ui.click(&format!("change-row-worktree-{LIST}"));
+    ui.click(&format!("change-row-worktree-{GONE}"));
     assert!(ui.drawn("diff-error"));
     assert_eq!(
         ui.page(|p| p.diff.error.clone()),
         Some("fatal: bad revision 'HEAD'".into())
     );
+    // A file on disk shows the editor; the diff's error only drops its
+    // stripes (GitFileView passes `diff?.diff`, never `diffError`).
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    assert!(ui.drawn("git-file-editor"));
+    assert!(!ui.drawn("diff-error"));
 }
 
 #[test]
@@ -853,6 +889,21 @@ impl GitData for Gated {
     }
     fn pr_status(&self, ws: &str) -> BoxFuture<'static, Option<PrBadge>> {
         self.inner.pr_status(ws)
+    }
+    fn read_file(&self, ws: &str, path: &str) -> GitFuture<FilePayload> {
+        self.inner.read_file(ws, path)
+    }
+    fn save_file(&self, ws: &str, path: &str, text: &str) -> GitFuture<()> {
+        self.inner.save_file(ws, path, text)
+    }
+    fn show(&self, ws: &str, path: &str, rev: &str) -> GitFuture<String> {
+        self.inner.show(ws, path, rev)
+    }
+    fn shell(&self, ws: &str, command: &str) -> GitFuture<ShellOut> {
+        self.inner.shell(ws, command)
+    }
+    fn reveal(&self, ws: &str, rel_path: &str) -> GitFuture<()> {
+        self.inner.reveal(ws, rel_path)
     }
 }
 

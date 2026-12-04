@@ -8,12 +8,13 @@
 //! `claudius_transport::Transport`, or [`fixture::FixtureGitData`]); `view`
 //! is the GPUI screen.
 //!
-//! U12b's seams: `FileEditor` (the diff pane's edit mode), `GitConsole` (the
-//! console drawer: [`console::Console`] is its state), `ChangeContextMenu`
-//! (a row's right click: [`page::GitPage::stage_single`] /
-//! [`page::GitPage::rollback_with_confirm`] are its actions) and
-//! `GitFileView` / `Window` (the diff in its own window): the view emits a
-//! [`view::GitEvent`] for each, and draws nothing for them yet.
+//! U12b adds the rest of `components/git`: `FileEditor` ([`editor`], the
+//! diff pane's editable file and its Unified / Split layout), `GitConsole`
+//! ([`console`], the bottom panel and its `/shell` prompt),
+//! `ChangeContextMenu` ([`menu`], a row's right click) and `GitFileView` /
+//! `GitFileWindow` (the change in a second GPUI window,
+//! [`view::GitScreen::file_window`]); U12f keeps the page's toggles in the
+//! host's `localStorage` ([`view::Prefs`], [`view::GitEvent::Store`]).
 
 pub mod branches;
 pub mod changes;
@@ -22,7 +23,9 @@ pub mod commit_prefix;
 pub mod console;
 pub mod data;
 pub mod diff;
+pub mod editor;
 pub mod fixture;
+pub mod menu;
 pub mod page;
 pub mod poll;
 pub mod pr_badge;

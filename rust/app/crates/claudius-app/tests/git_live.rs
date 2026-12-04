@@ -1,9 +1,12 @@
-//! The Git page (U12a) in the shell, over the engine in this process (a
-//! temporary HOME and config dir, the fake CLI) and a temporary git repo
+//! The Git page (U12a, U12b) in the shell, over the engine in this process
+//! (a temporary HOME and config dir, the fake CLI) and a temporary git repo
 //! registered as the workspace: the page lists a modified and an untracked
-//! file, staging one moves it to Staged, a commit empties Staged (and
-//! lands in the repo), the branch switcher lists the repo's branches, and
-//! the Chat link leaves the page through the shell's router.
+//! file, the editor shows the modified one, staging it moves it to Staged,
+//! an edit saved from the editor lands on disk and in the refreshed status, a
+//! commit empties Staged (and lands in the repo), the console runs `git
+//! status` through the shell route (its open state and height kept in the
+//! shell's LocalStore), the branch switcher lists the repo's
+//! branches, and the Chat link leaves the page through the shell's router.
 //! Every `git` here runs with `-C <the temp repo>` and no global config.
 //! macOS (the CoreText text system). One test: one world per process.
 
@@ -148,7 +151,9 @@ fn the_git_page_runs_over_the_in_process_engine() {
     app.update(|cx| claudius_app::init(ThemeName::Light, cx));
     let data: Arc<dyn ShellData> = w.data.clone();
     let store_path = w.root.path().join("local-storage.json");
-    let store = LocalStore::open(&store_path);
+    let mut store = LocalStore::open(&store_path);
+    // A height kept by an earlier visit (U12f): the page reads it on mount.
+    store.set("claudius.git.consoleHeight", "321");
     let (shell, cx) = app.add_window_view(|window, cx| {
         Shell::with_store(data, Appearance::Fixed(ThemeName::Light), store, window, cx)
     });
@@ -188,13 +193,25 @@ fn the_git_page_runs_over_the_in_process_engine() {
     });
     assert!(drawn(cx, "git-screen"));
 
-    // ── the modified file's diff
+    // ── the modified file: its diff, and (U12b) the editor over the file
+    //    with the index beside it
     click(cx, "change-row-worktree-tracked.txt");
     wait(cx, &shell, "the diff", |cx, p| {
-        let d = p?.diff.payload.as_ref()?;
+        let p = p?;
+        let d = p.diff.payload.as_ref()?;
         assert!(d.diff.contains("+two"), "{}", d.diff);
-        drawn(cx, "diff-rows").then_some(())
+        let e = p.editor.as_ref()?;
+        (!e.loading
+            && e.old_content.as_deref() == Some("one\n")
+            && drawn(cx, "git-file-editor-textarea")
+            && drawn(cx, "git-file-editor-readonly"))
+        .then_some(())
     });
+    let screen = cx.read(|cx| shell.read(cx).git_screen().cloned()).unwrap();
+    assert_eq!(
+        cx.read(|cx| screen.read(cx).editor_text(cx)),
+        Some("one\ntwo\n".into())
+    );
 
     // ── staging it moves it to Staged
     click(cx, "change-check-worktree-tracked.txt");
@@ -212,6 +229,44 @@ fn the_git_page_runs_over_the_in_process_engine() {
         git(&repo, &["diff", "--cached", "--name-only"]),
         "tracked.txt\n"
     );
+
+    // ── an edit saved from the editor: the refreshed status shows the file
+    //    modified in the work tree too (`MM`, still listed once, under
+    //    Staged, as ChangesList.tsx:164 groups it)
+    click(cx, "change-row-staged-tracked.txt");
+    wait(cx, &shell, "the staged file's editor", |cx, p| {
+        let e = p?.editor.as_ref()?;
+        (!e.loading && e.draft == "one\ntwo\n" && drawn(cx, "git-file-editor-textarea"))
+            .then_some(())
+    });
+    click(cx, "git-file-editor-textarea");
+    cx.simulate_keystrokes("cmd-end");
+    cx.simulate_input("three\n");
+    settle(cx);
+    wait(cx, &shell, "the dirty draft", |_, p| {
+        p?.editor.as_ref()?.dirty().then_some(())
+    });
+    cx.simulate_keystrokes("cmd-s");
+    wait(cx, &shell, "the saved edit in the status", |cx, p| {
+        let p = p?;
+        let f = p
+            .data
+            .as_ref()?
+            .files
+            .iter()
+            .find(|f| f.path == "tracked.txt")?;
+        (!p.editor.as_ref()?.dirty()
+            && (f.index.as_str(), f.worktree.as_str()) == ("M", "M")
+            && paths(p, DiffMode::Staged) == ["tracked.txt"]
+            && paths(p, DiffMode::Worktree).is_empty()
+            && drawn(cx, "change-row-staged-tracked.txt"))
+        .then_some(())
+    });
+    assert_eq!(
+        std::fs::read_to_string(repo.join("tracked.txt")).unwrap(),
+        "one\ntwo\nthree\n"
+    );
+    assert_eq!(git(&repo, &["diff", "--name-only"]), "tracked.txt\n");
 
     // ── a commit empties Staged, the untracked file stays
     wait(cx, &shell, "the check kept", |_, p| {
@@ -237,6 +292,37 @@ fn the_git_page_runs_over_the_in_process_engine() {
         "test: the live commit\n"
     );
     assert_eq!(git(&repo, &["diff", "--cached", "--name-only"]), "");
+
+    // ── the console runs `git status` in the repo (the shell route)
+    click(cx, "git-console-toggle");
+    click(cx, "git-console-prompt-input");
+    cx.simulate_input("git status -sb");
+    settle(cx);
+    cx.simulate_keystrokes("enter");
+    let out = wait(cx, &shell, "the console's answer", |cx, p| {
+        let e = p?.console.entries.last()?;
+        (e.command == "git status -sb" && drawn(cx, "git-console-entry-0"))
+            .then(|| (e.status, e.output.clone(), e.cwd.clone()))
+    });
+    assert_eq!(out.0, claudius_git::console::ConsoleStatus::Ok, "{}", out.1);
+    assert!(out.1.starts_with("## main"), "{}", out.1);
+    assert!(out.1.contains("?? new.txt"), "{}", out.1);
+    assert_eq!(out.2.as_deref(), Some(ws.root_path.as_str()));
+    // (U12f) The console's state went to the shell's localStorage, and the
+    // stored height was read.
+    assert_eq!(
+        cx.read(|cx| shell
+            .read(cx)
+            .store()
+            .get("claudius.git.consoleOpen")
+            .map(str::to_owned)),
+        Some("1".into())
+    );
+    let screen = cx.read(|cx| shell.read(cx).git_screen().cloned()).unwrap();
+    assert_eq!(
+        cx.read(|cx| screen.read(cx).page().map(|p| p.console.height)),
+        Some(321.)
+    );
 
     // ── the branch switcher lists the repo's branches
     click(cx, "branch-switcher-button");

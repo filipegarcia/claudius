@@ -1084,12 +1084,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let screen = cx.new(|cx| claudius_git::view::GitScreen::new(data, cx));
+        // The page's toggles from localStorage (U12f): read here, written
+        // back through `GitEvent::Store`.
+        let store = &self.store;
+        screen.update(cx, |s, _| s.load_prefs(|k| store.get(k).map(str::to_owned)));
         let sub = cx.subscribe(
             &screen,
-            |this: &mut Shell, _, ev: &claudius_git::view::GitEvent, cx| {
-                if let claudius_git::view::GitEvent::Navigate(url) = ev {
-                    this.open_url(url, cx);
-                }
+            |this: &mut Shell, _, ev: &claudius_git::view::GitEvent, cx| match ev {
+                claudius_git::view::GitEvent::Navigate(url) => this.open_url(url, cx),
+                claudius_git::view::GitEvent::Store { key, value } => this.store.set(key, value),
+                _ => {}
             },
         );
         self._subscriptions.push(sub);

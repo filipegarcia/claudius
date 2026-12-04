@@ -25,6 +25,11 @@
 //! | [`GitData::pull_merge`] | `POST git/pull-merge` | `output` |
 //! | [`GitData::remote`] | `POST git/remote {op}` | `output` |
 //! | [`GitData::pr_status`] | `GET git/pr-status` | `badge` (or none) |
+//! | [`GitData::read_file`] | `GET files?path=&base=git` (FileEditor.tsx:474) | the payload |
+//! | [`GitData::save_file`] | `PUT files?path=&base=git`, the text as the body (FileEditor.tsx:600) | |
+//! | [`GitData::show`] | `GET git/show?path=&ref=` (FileEditor.tsx:518) | `content ?? ""` |
+//! | [`GitData::shell`] | `POST shell {command}` (page.tsx:970) | the run |
+//! | [`GitData::reveal`] | `POST reveal {relPath}` (ChangeContextMenu.tsx:185) | |
 //!
 //! All under `/api/workspaces/<id>/`. [`TransportGitData`] sends them
 //! through a [`Transport`] (the in-process router, or a remote server);
@@ -38,7 +43,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::changes::DiffMode;
-use crate::types::{BranchInfo, CommitOk, DiffPayload, GitStatusPayload, PrBadge, js_number};
+use crate::types::{
+    BranchInfo, CommitOk, DiffPayload, FilePayload, GitStatusPayload, PrBadge, ShellOut, js_number,
+};
 
 /// An answer: the value, or the error text the page shows.
 pub type GitFuture<T> = BoxFuture<'static, Result<T, String>>;
@@ -148,6 +155,17 @@ pub trait GitData: Send + Sync + 'static {
     fn remote(&self, ws: &str, op: RemoteOp) -> GitFuture<Option<String>>;
     /// `null` for no badge, a non-ok answer or a failed fetch.
     fn pr_status(&self, ws: &str) -> BoxFuture<'static, Option<PrBadge>>;
+    /// The editor's file (repo-root relative, `base=git`).
+    fn read_file(&self, ws: &str, path: &str) -> GitFuture<FilePayload>;
+    /// The editor's Save: `text` as the body.
+    fn save_file(&self, ws: &str, path: &str, text: &str) -> GitFuture<()>;
+    /// The split view's old side: `path` at `rev` (`HEAD`, or `""` for the
+    /// index).
+    fn show(&self, ws: &str, path: &str, rev: &str) -> GitFuture<String>;
+    /// The console's command (`bash -c` in the workspace root, server side).
+    fn shell(&self, ws: &str, command: &str) -> GitFuture<ShellOut>;
+    /// The context menu's Reveal in Finder.
+    fn reveal(&self, ws: &str, rel_path: &str) -> GitFuture<()>;
 }
 
 // ---- the requests, as the TS builds them ----------------------------------
@@ -168,6 +186,11 @@ pub fn encode_uri_component(s: &str) -> String {
 /// `/api/workspaces/${wsId}/git/<route>` (the id goes in raw).
 pub fn git_url(ws: &str, route: &str) -> String {
     format!("/api/workspaces/{ws}/git/{route}")
+}
+
+/// `/api/workspaces/${wsId}/<route>` (the id goes in raw).
+pub fn ws_url(ws: &str, route: &str) -> String {
+    format!("/api/workspaces/{ws}/{route}")
 }
 
 /// `JSON.stringify` of an object literal (an `undefined` field left out).
@@ -316,6 +339,44 @@ pub mod request {
     pub fn pr_status(ws: &str) -> Request {
         Request::get(git_url(ws, "pr-status"))
     }
+    /// `files?path=${encodeURIComponent(relPath)}&base=git`.
+    pub fn file_url(ws: &str, path: &str) -> String {
+        format!(
+            "{}?path={}&base=git",
+            ws_url(ws, "files"),
+            encode_uri_component(path)
+        )
+    }
+    pub fn read_file(ws: &str, path: &str) -> Request {
+        Request::get(file_url(ws, path))
+    }
+    /// `fetch(url, { method: "PUT", body: draft })`: a string body goes as
+    /// `text/plain;charset=UTF-8`.
+    pub fn save_file(ws: &str, path: &str, text: &str) -> Request {
+        Request::new("PUT", file_url(ws, path))
+            .header("Content-Type", "text/plain;charset=UTF-8")
+            .body(text.to_owned())
+    }
+    pub fn show(ws: &str, path: &str, rev: &str) -> Request {
+        Request::get(format!(
+            "{}?path={}&ref={}",
+            git_url(ws, "show"),
+            encode_uri_component(path),
+            encode_uri_component(rev)
+        ))
+    }
+    pub fn shell(ws: &str, command: &str) -> Request {
+        post_json(
+            ws_url(ws, "shell"),
+            body(vec![("command", Some(json!(command)))]),
+        )
+    }
+    pub fn reveal(ws: &str, rel_path: &str) -> Request {
+        post_json(
+            ws_url(ws, "reveal"),
+            body(vec![("relPath", Some(json!(rel_path)))]),
+        )
+    }
 }
 
 // ---- reading the answers, as the TS does ----------------------------------
@@ -394,6 +455,19 @@ pub fn merge_outcome(res: &Response) -> Result<Option<String>, MergeFailure> {
         message,
         output: field(&b, "output").map(js_string_of),
     })
+}
+
+/// `[j.stdout ?? "", j.stderr ?? ""]` and the rest of the console's read of
+/// an ok `shell` answer (page.tsx:982).
+pub fn shell_out(j: &Value) -> ShellOut {
+    let text = |k: &str| field(j, k).map(js_string_of).unwrap_or_default();
+    ShellOut {
+        stdout: text("stdout"),
+        stderr: text("stderr"),
+        truncated: j.get("truncated").is_some_and(crate::types::truthy),
+        exit_code: j.get("exitCode").cloned(),
+        signal: field(j, "signal").map(js_string_of),
+    }
 }
 
 // ---- over a transport -----------------------------------------------------
@@ -581,5 +655,32 @@ impl GitData for TransportGitData {
             serde_json::from_value(field(&j, "badge")?.clone()).ok()
         }
         .boxed()
+    }
+
+    fn read_file(&self, ws: &str, path: &str) -> GitFuture<FilePayload> {
+        self.ok(request::read_file(ws, path), |r| typed(parse_json(r)?))
+    }
+
+    fn save_file(&self, ws: &str, path: &str, text: &str) -> GitFuture<()> {
+        self.ok(request::save_file(ws, path, text), |_| Ok(()))
+    }
+
+    fn show(&self, ws: &str, path: &str, rev: &str) -> GitFuture<String> {
+        self.ok(request::show(ws, path, rev), |r| {
+            Ok(field(&parse_json(r)?, "content")
+                .map(js_string_of)
+                .unwrap_or_default())
+        })
+    }
+
+    fn shell(&self, ws: &str, command: &str) -> GitFuture<ShellOut> {
+        // `await res.json()` with no catch: a bad body rejects.
+        self.ok(request::shell(ws, command), |r| {
+            Ok(shell_out(&parse_json(r)?))
+        })
+    }
+
+    fn reveal(&self, ws: &str, rel_path: &str) -> GitFuture<()> {
+        self.ok(request::reveal(ws, rel_path), |_| Ok(()))
     }
 }

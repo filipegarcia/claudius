@@ -12,12 +12,14 @@ use crate::branches::{AfterOp, BranchAction, BranchOp, BranchSwitcher};
 use crate::changes::{self, DiffMode, DiffSelection, GroupKey, Grouped};
 use crate::commit_box::{ComboStep, CommitBox};
 use crate::commit_prefix::render_commit_prefix;
-use crate::console::{Console, ConsoleStatus, summarize_git_error};
+use crate::console::{Console, ConsoleStatus, mutates_git, shell_entry, summarize_git_error};
 use crate::data::{DeleteTarget, MergeFailure, RemoteOp, StageOp, encode_uri_component};
+use crate::editor::{FileEditor, old_ref, shows_split};
+use crate::menu::{self, MenuAction, MenuItem};
 use crate::poll::{GIT_POLL_INTERVAL_MS, StatusPoll};
 use crate::types::{
-    BranchInfo, CommitOk, CommitPrefixConfig, DiffPayload, GitStatusPayload, PrBadge, js_number,
-    js_slice_to, plural,
+    BranchInfo, CommitOk, CommitPrefixConfig, DiffPayload, FilePayload, GitFileChange,
+    GitStatusPayload, PrBadge, ShellOut, js_number, js_slice_to, js_trim, plural,
 };
 
 /// The workspace the page is for (`useWorkspaces`' active one).
@@ -138,6 +140,23 @@ pub enum Req {
         op: RemoteOp,
     },
     PrStatus,
+    ReadFile {
+        path: String,
+    },
+    SaveFile {
+        path: String,
+        text: String,
+    },
+    Show {
+        path: String,
+        rev: String,
+    },
+    Shell {
+        command: String,
+    },
+    Reveal {
+        path: String,
+    },
 }
 
 /// A request's answer.
@@ -153,6 +172,8 @@ pub enum Reply {
     Branches(Result<Vec<BranchInfo>, String>),
     Merge(Result<Option<String>, MergeFailure>),
     Pr(Option<PrBadge>),
+    File(Result<FilePayload, String>),
+    Shell(Result<ShellOut, String>),
 }
 
 /// A TS `confirm(…)`: the question, and what a yes does.
@@ -173,6 +194,7 @@ pub enum Then {
     DeleteLocal(String),
     ForceDelete { name: String, error: String },
     DeleteRemote(String),
+    Shelve(GitFileChange),
 }
 
 /// What the view does for the page.
@@ -184,6 +206,25 @@ pub enum Out {
     Arm { timer: u64, ms: f64 },
     /// `router.push(url)`.
     Navigate(String),
+    /// Call [`GitPage::later`] with this after `ms`.
+    After { ms: f64, then: Later },
+    /// `navigator.clipboard.writeText`.
+    Clipboard(String),
+    /// The patch download (`<a download>`): save `text` as `file_name`.
+    SavePatch { file_name: String, text: String },
+    /// `openGitFileWindow(wsId, sel)`.
+    OpenWindow(DiffSelection),
+    /// Commit File…'s focus on the commit message.
+    FocusCommit,
+}
+
+/// A delayed step (a `window.setTimeout`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Later {
+    /// The editor's "✓ written" goes (1.2 s after the save).
+    SavedFlashOff(u64),
+    /// The console's copy button's ✓ goes (1.2 s).
+    CopiedOff,
 }
 
 /// Why a request is in flight.
@@ -192,21 +233,112 @@ enum Purpose {
     Status(u64),
     Pr(String),
     Draft,
-    SaveDraft { message: String, then: AfterSave },
-    ClearDraft { then: AfterClear },
+    SaveDraft {
+        message: String,
+        then: AfterSave,
+    },
+    ClearDraft {
+        then: AfterClear,
+    },
     Diff(u64),
-    StageBulk { op: StageOp, paths: Vec<String> },
+    StageBulk {
+        op: StageOp,
+        paths: Vec<String>,
+    },
     Revert(String),
-    Remove { path: String, untracked: bool },
-    StageSingle { op: StageOp, path: String },
+    Remove {
+        path: String,
+        untracked: bool,
+    },
+    StageSingle {
+        op: StageOp,
+        path: String,
+    },
     Remote(RemoteOp),
     PushFor(OpFor),
     UpdateFor,
     PullMerge,
-    Generate { combo: bool },
-    Commit { combo: bool },
+    Generate {
+        combo: bool,
+    },
+    Commit {
+        combo: bool,
+    },
     Branches(u64),
-    Branch { op: BranchOp, command: String },
+    Branch {
+        op: BranchOp,
+        command: String,
+    },
+    File(u64),
+    Old(u64),
+    Save {
+        text: String,
+    },
+    Console {
+        command: String,
+        mutates: bool,
+        typed: bool,
+    },
+    Patch {
+        sel: DiffSelection,
+        copy: bool,
+    },
+    Reveal,
+}
+
+/// The pop-out file window's pick (GitFileWindow.tsx:40): its file, and
+/// the mode the user asked for (the URL's, then the Staged / Unstaged
+/// toggle's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowPick {
+    pub path: String,
+    pub preferred: Option<DiffMode>,
+}
+
+/// `modeApplies` (GitFileWindow.tsx:12): `mode` still names a real diff of
+/// `f`.
+pub fn mode_applies(f: &GitFileChange, mode: DiffMode) -> bool {
+    if mode == DiffMode::Untracked {
+        return f.untracked;
+    }
+    if f.untracked {
+        return false;
+    }
+    let slot = if mode == DiffMode::Staged {
+        &f.index
+    } else {
+        &f.worktree
+    };
+    slot != " " && slot != "?"
+}
+
+/// The open context menu (`rowMenu`): its row, where it was asked for and
+/// where it sits, and the keyboard's place in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuState {
+    pub file: GitFileChange,
+    pub mode: DiffMode,
+    pub x: f64,
+    pub y: f64,
+    pub left: f64,
+    pub top: f64,
+    /// The focused item of the panel (an index into [`GitPage::menu_items`]).
+    pub focus: Option<usize>,
+    pub sub_open: bool,
+    /// The focused item of the Git submenu.
+    pub sub_focus: Option<usize>,
+}
+
+/// A key in the open menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuKey {
+    Up,
+    Down,
+    Home,
+    End,
+    Left,
+    Right,
+    Enter,
 }
 
 /// Who asked for a silent push: the combo button or the branch menu.
@@ -297,6 +429,18 @@ pub struct GitPage {
     pub commit_box: CommitBox,
     pub branches: BranchSwitcher,
     pub question: Option<Question>,
+    /// `rowMenu`: the change's context menu.
+    pub menu: Option<MenuState>,
+    /// The diff pane's editor (FileEditor), when the selected file is on
+    /// disk.
+    pub editor: Option<FileEditor>,
+    /// `claudius.git.splitMode`: side by side (`true`) or unified.
+    pub split_mode: bool,
+    /// The pop-out window's pick, when this page is a file window.
+    pub window: Option<WindowPick>,
+    /// `isMac()` (the menu's shortcut hints).
+    pub mac: bool,
+    editor_seq: u64,
     next_ticket: u64,
     pending: HashMap<u64, Purpose>,
 }
@@ -487,15 +631,62 @@ impl GitPage {
             diff: DiffState::default(),
             branches: BranchSwitcher::default(),
             question: None,
+            menu: None,
+            editor: None,
+            split_mode: true,
+            window: None,
+            mac: cfg!(target_os = "macos"),
+            editor_seq: 0,
             next_ticket: 0,
             pending: HashMap::new(),
         };
+        page.console.cwd = Some(page.scope.root_path.clone());
         let mut out = Vec::new();
         if let Some(id) = page.poll.run(false) {
             out.push(page.send(Purpose::Status(id), Req::Status));
         }
         out.push(page.send(Purpose::Draft, Req::GetDraft));
         (page, out)
+    }
+
+    /// The pop-out file window (`GitFileWindow`) for `path`: the status
+    /// poll only (no draft, no badge); the shown mode follows the status.
+    pub fn new_window(
+        scope: Scope,
+        path: &str,
+        preferred: Option<DiffMode>,
+    ) -> (GitPage, Vec<Out>) {
+        let (mut page, _) = GitPage::new(scope);
+        page.pending.clear();
+        page.poll = StatusPoll::new(GIT_POLL_INTERVAL_MS);
+        page.window = Some(WindowPick {
+            path: path.into(),
+            preferred,
+        });
+        let mut out = Vec::new();
+        if path.is_empty() {
+            return (page, out);
+        }
+        if let Some(id) = page.poll.run(false) {
+            out.push(page.send(Purpose::Status(id), Req::Status));
+        }
+        (page, out)
+    }
+
+    /// The file window's `file` and the mode it shows (GitFileWindow.tsx:41).
+    pub fn window_target(&self) -> Option<(GitFileChange, DiffMode)> {
+        let pick = self.window.as_ref()?;
+        let file = self
+            .data
+            .as_ref()?
+            .files
+            .iter()
+            .find(|f| f.path == pick.path)?;
+        let mode = match pick.preferred {
+            Some(m) if mode_applies(file, m) => m,
+            _ => changes::default_diff_mode(file),
+        };
+        Some((file.clone(), mode))
     }
 
     pub fn scope(&self) -> &Scope {
@@ -507,6 +698,7 @@ impl GitPage {
     pub fn set_scope(&mut self, scope: Scope) {
         debug_assert_eq!(scope.id, self.scope.id);
         self.scope = scope;
+        self.console.cwd = Some(self.scope.root_path.clone());
         self.sync_commit_box();
     }
 
@@ -673,6 +865,16 @@ impl GitPage {
     /// `lastData !== data` (page.tsx:367): stale checks and a gone
     /// selection drop; the PR key and the prefix follow the branch.
     fn data_changed(&mut self, out: &mut Vec<Out>) {
+        if self.window.is_some() {
+            let sel = self
+                .window_target()
+                .map(|(f, mode)| DiffSelection::new(&f.path, mode));
+            if sel != self.selected {
+                self.select(sel, out);
+            }
+            self.sync_editor(out);
+            return;
+        }
         let present: HashSet<String> = self
             .data
             .as_ref()
@@ -702,6 +904,7 @@ impl GitPage {
             }
         }
         self.sync_commit_box();
+        self.sync_editor(out);
     }
 
     fn sync_commit_box(&mut self) {
@@ -727,8 +930,10 @@ impl GitPage {
                 generation: self.diff.generation + 1,
                 ..DiffState::default()
             };
+            self.sync_editor(out);
             return;
         };
+        self.sync_editor(out);
         if self.diff.key.as_ref() == Some(&sel) {
             return;
         }
@@ -763,8 +968,15 @@ impl GitPage {
         }
     }
 
-    /// The diff header's Staged / Unstaged toggle.
+    /// The diff header's Staged / Unstaged toggle (the file window's sets
+    /// its preferred mode, `onModeChange={setPreferredMode}`).
     pub fn set_diff_mode(&mut self, mode: DiffMode) -> Vec<Out> {
+        if let Some(pick) = self.window.as_mut() {
+            pick.preferred = Some(mode);
+            let mut out = Vec::new();
+            self.data_changed(&mut out);
+            return out;
+        }
         match self.selected.clone() {
             Some(s) => self.select_change(Some(DiffSelection { mode, ..s })),
             None => Vec::new(),
@@ -849,6 +1061,7 @@ impl GitPage {
                 let op = self.branches.begin_delete_remote(&name);
                 self.branch_op(op)
             }
+            Then::Shelve(file) => self.run_console_command(&menu::shelve_command(&file), false),
         }
     }
 
@@ -1313,6 +1526,408 @@ impl GitPage {
         (out, format!("{n} conflict{} during {kind}", plural(n)))
     }
 
+    // ---- the context menu (ChangeContextMenu) -----------------------------
+
+    /// The open menu's items.
+    pub fn menu_items(&self) -> Vec<MenuItem> {
+        match &self.menu {
+            Some(m) => menu::menu_items(&m.file, m.mode, self.mac, menu::reveal_label()),
+            None => Vec::new(),
+        }
+    }
+
+    /// The Git submenu's items.
+    pub fn submenu_items(&self) -> Vec<MenuItem> {
+        self.menu_items()
+            .into_iter()
+            .find_map(|it| match it {
+                MenuItem::Submenu { items, .. } => Some(items),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// `onRowContextMenu`: the menu for the `mode` row of `path` at the
+    /// pointer (`x`, `y`), kept inside the `vw` × `vh` window; the first
+    /// item focused. A path not in the status opens nothing.
+    pub fn open_menu(&mut self, path: &str, mode: DiffMode, x: f64, y: f64, vw: f64, vh: f64) {
+        let Some(file) = self
+            .data
+            .as_ref()
+            .and_then(|d| d.files.iter().find(|f| f.path == path))
+            .cloned()
+        else {
+            return;
+        };
+        // `useState(clamp(… EST_WIDTH, EST_HEIGHT))`, then the layout
+        // effect's clamp with the panel's real size.
+        let (left, top) = menu::clamp(x, y, menu::EST_WIDTH, menu::EST_HEIGHT, vw, vh);
+        self.menu = Some(MenuState {
+            file,
+            mode,
+            x,
+            y,
+            left,
+            top,
+            focus: None,
+            sub_open: false,
+            sub_focus: None,
+        });
+        let items = self.menu_items();
+        let (left, top) = menu::clamp(x, y, menu::EST_WIDTH, menu::panel_height(&items), vw, vh);
+        let first = menu::focusable(&items).first().copied();
+        if let Some(m) = self.menu.as_mut() {
+            m.left = left;
+            m.top = top;
+            m.focus = first;
+        }
+    }
+
+    /// `onClose` (a press outside, Escape, the window losing focus).
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    /// The pointer over the panel's item `i` (`onMouseEnter`): an item
+    /// closes the submenu and takes the focus (if enabled); the Git
+    /// trigger opens the submenu without moving into it.
+    pub fn menu_hover(&mut self, i: usize) {
+        let items = self.menu_items();
+        let Some(m) = self.menu.as_mut() else { return };
+        match items.get(i) {
+            Some(MenuItem::Submenu { .. }) => {
+                m.sub_open = true;
+                m.sub_focus = None;
+                m.focus = Some(i);
+            }
+            Some(MenuItem::Item(e)) => {
+                m.sub_open = false;
+                m.sub_focus = None;
+                if !e.disabled {
+                    m.focus = Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The Git trigger clicked: the submenu opens with its first item
+    /// focused.
+    pub fn menu_open_sub(&mut self) {
+        let sub = self.submenu_items();
+        let first = menu::focusable(&sub).first().copied();
+        if let Some(m) = self.menu.as_mut() {
+            m.sub_open = true;
+            m.sub_focus = first;
+        }
+    }
+
+    /// A key in the menu (ChangeContextMenu.tsx:431).
+    pub fn menu_key(&mut self, key: MenuKey) -> Vec<Out> {
+        let items = self.menu_items();
+        let sub = self.submenu_items();
+        let Some(m) = self.menu.clone() else {
+            return Vec::new();
+        };
+        let in_sub = m.sub_open && m.sub_focus.is_some();
+        let (list, at) = if in_sub {
+            (menu::focusable(&sub), m.sub_focus)
+        } else {
+            (menu::focusable(&items), m.focus)
+        };
+        let pos = at.and_then(|i| list.iter().position(|x| *x == i));
+        let moved = match key {
+            MenuKey::Up | MenuKey::Down => {
+                menu::step_focus(list.len(), pos, key == MenuKey::Down).map(|p| list[p])
+            }
+            MenuKey::Home => list.first().copied(),
+            MenuKey::End => list.last().copied(),
+            MenuKey::Left => {
+                if in_sub && let Some(menu) = self.menu.as_mut() {
+                    menu.sub_open = false;
+                    menu.sub_focus = None;
+                }
+                return Vec::new();
+            }
+            MenuKey::Right => {
+                if !in_sub
+                    && matches!(
+                        at.and_then(|i| items.get(i)),
+                        Some(MenuItem::Submenu { .. })
+                    )
+                {
+                    self.menu_open_sub();
+                }
+                return Vec::new();
+            }
+            MenuKey::Enter => {
+                let list_items = if in_sub { &sub } else { &items };
+                return match at.and_then(|i| list_items.get(i)) {
+                    Some(MenuItem::Item(e)) => self.menu_activate(&e.clone()),
+                    Some(MenuItem::Submenu { .. }) => {
+                        self.menu_open_sub();
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                };
+            }
+        };
+        if let (Some(i), Some(menu)) = (moved, self.menu.as_mut()) {
+            if in_sub {
+                menu.sub_focus = Some(i);
+            } else {
+                menu.focus = Some(i);
+            }
+        }
+        Vec::new()
+    }
+
+    /// `activate(item)`: a disabled item does nothing; else the menu
+    /// closes and the item runs.
+    pub fn menu_activate(&mut self, entry: &menu::Entry) -> Vec<Out> {
+        if entry.disabled {
+            return Vec::new();
+        }
+        self.close_menu();
+        self.menu_run(entry.action.clone())
+    }
+
+    /// The `ChangeMenuActions` (page.tsx:814) and the menu's own handlers.
+    pub fn menu_run(&mut self, action: MenuAction) -> Vec<Out> {
+        match action {
+            MenuAction::CommitFile(path) => {
+                self.checked.clear();
+                self.checked.insert(&path);
+                vec![Out::FocusCommit]
+            }
+            MenuAction::Rollback(path) => self.rollback_with_confirm(&path),
+            MenuAction::ShowDiff(sel) => self.select_change(Some(sel)),
+            MenuAction::OpenInWindow(sel) => vec![Out::OpenWindow(sel)],
+            MenuAction::JumpToSource(path) => self.jump_to_source(&path),
+            MenuAction::Remove(path) => self.remove_single(&path),
+            MenuAction::Stage(path) => self.stage_single(StageOp::Stage, &path),
+            MenuAction::Unstage(path) => self.stage_single(StageOp::Unstage, &path),
+            MenuAction::CreatePatch(sel) => self.fetch_patch(sel, false),
+            MenuAction::CopyPatch(sel) => self.fetch_patch(sel, true),
+            MenuAction::Shelve(file) => {
+                let q = menu::shelve_question(&file.path);
+                self.ask(q, Then::Shelve(file))
+            }
+            MenuAction::CopyPath(path) => vec![Out::Clipboard(path)],
+            MenuAction::Reveal(path) => {
+                vec![self.send(Purpose::Reveal, Req::Reveal { path })]
+            }
+            MenuAction::Refresh => self.refresh(),
+            MenuAction::ShowHistory(path) => {
+                self.console.open = true;
+                self.run_console_command(&menu::history_command(&path), false)
+            }
+        }
+    }
+
+    fn fetch_patch(&mut self, sel: DiffSelection, copy: bool) -> Vec<Out> {
+        let req = Req::Diff {
+            path: sel.path.clone(),
+            mode: sel.mode,
+        };
+        vec![self.send(Purpose::Patch { sel, copy }, req)]
+    }
+
+    /// "Jump to Source" (page.tsx:807, the menu and F4): the Files page on
+    /// the file, unless it's gone from disk.
+    pub fn jump_to_source(&mut self, path: &str) -> Vec<Out> {
+        let gone = self
+            .data
+            .as_ref()
+            .and_then(|d| d.files.iter().find(|f| f.path == path))
+            .is_some_and(|f| f.worktree == "D");
+        if gone {
+            return Vec::new();
+        }
+        vec![Out::Navigate(menu::files_url(&self.scope.id, path))]
+    }
+
+    /// F4 on the page (page.tsx:865): Jump to Source for the selection.
+    pub fn jump_key(&mut self) -> Vec<Out> {
+        match self.selected.clone() {
+            Some(s) => self.jump_to_source(&s.path),
+            None => Vec::new(),
+        }
+    }
+
+    /// ⌥⌘Z / Ctrl+Alt+Z on the page (page.tsx:874): Rollback… for the
+    /// selection.
+    pub fn rollback_key(&mut self) -> Vec<Out> {
+        match self.selected.clone() {
+            Some(s) => self.rollback_with_confirm(&s.path),
+            None => Vec::new(),
+        }
+    }
+
+    // ---- the console (GitConsole) ------------------------------------------
+
+    /// `runConsoleCommand` (page.tsx:960): `raw` trimmed to the `shell`
+    /// route; a `git <mutating subcommand>` refreshes the status after.
+    /// `typed`: from the prompt (its history and input follow the run).
+    pub fn run_console_command(&mut self, raw: &str, typed: bool) -> Vec<Out> {
+        let command = js_trim(raw).to_owned();
+        let mutates = mutates_git(&command);
+        vec![self.send(
+            Purpose::Console {
+                command: command.clone(),
+                mutates,
+                typed,
+            },
+            Req::Shell { command },
+        )]
+    }
+
+    /// The prompt's Enter / Run (`submitCommand`): gated by
+    /// `promptDisabled` (`busy != null`).
+    pub fn console_submit(&mut self) -> Vec<Out> {
+        let disabled = self.busy.is_some();
+        match self.console.prompt.begin(disabled) {
+            Some(command) => self.run_console_command(&command, true),
+            None => Vec::new(),
+        }
+    }
+
+    /// The prompt's text changed (a keystroke).
+    pub fn console_typed(&mut self, text: &str) {
+        self.console.prompt.typed(text);
+    }
+
+    /// The copy button (`copyErrors`): the errors' transcript, then ✓ for
+    /// 1.2 s.
+    pub fn console_copy_errors(&mut self) -> Vec<Out> {
+        match crate::console::copy_errors_text(&self.console.entries) {
+            Some(text) => {
+                self.console.copied_errors = true;
+                vec![
+                    Out::Clipboard(text),
+                    Out::After {
+                        ms: 1200.,
+                        then: Later::CopiedOff,
+                    },
+                ]
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// A delayed step came due.
+    pub fn later(&mut self, then: Later) -> Vec<Out> {
+        match then {
+            Later::CopiedOff => self.console.copied_errors = false,
+            Later::SavedFlashOff(g) => {
+                if let Some(e) = self.editor.as_mut()
+                    && e.flash_generation == g
+                {
+                    e.saved_flash = false;
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    // ---- the file view (GitFileView) and its editor (FileEditor) -----------
+
+    /// `canEdit` (GitFileView.tsx:123): the file is in the status and on
+    /// disk.
+    pub fn can_edit(&self) -> bool {
+        self.selected_file().is_some_and(|f| f.worktree != "D")
+    }
+
+    /// The layout toggle (`setSplitMode`).
+    pub fn set_split_mode(&mut self, split: bool) -> Vec<Out> {
+        self.split_mode = split;
+        let mut out = Vec::new();
+        self.sync_editor(&mut out);
+        out
+    }
+
+    /// The editor follows the selection: mounted for an editable file,
+    /// reset on a new file, its old side reloaded on a new layout or base.
+    fn sync_editor(&mut self, out: &mut Vec<Out>) {
+        let want = match (&self.selected, self.can_edit()) {
+            (Some(s), true) => Some((s.path.clone(), s.mode)),
+            _ => None,
+        };
+        let Some((path, mode)) = want else {
+            self.editor = None;
+            return;
+        };
+        let split = self.split_mode;
+        let (load_file, load_old) = match self.editor.as_mut() {
+            None => {
+                self.editor = Some(FileEditor::mount(&path, split, mode));
+                (true, shows_split(split, mode))
+            }
+            Some(e) if e.path != path => {
+                e.switch(&path, split, mode);
+                (true, shows_split(split, mode))
+            }
+            Some(e) if e.split_key != (split, mode) => {
+                e.resplit(split, mode);
+                (false, shows_split(split, mode))
+            }
+            Some(_) => (false, false),
+        };
+        if load_file {
+            self.editor_seq += 1;
+            let g = self.editor_seq;
+            if let Some(e) = self.editor.as_mut() {
+                e.file_generation = g;
+            }
+            out.push(self.send(Purpose::File(g), Req::ReadFile { path: path.clone() }));
+        }
+        if load_old || load_file {
+            self.editor_seq += 1;
+            let g = self.editor_seq;
+            if let Some(e) = self.editor.as_mut() {
+                e.old_generation = g;
+            }
+            if load_old {
+                out.push(self.send(
+                    Purpose::Old(g),
+                    Req::Show {
+                        path,
+                        rev: old_ref(mode).into(),
+                    },
+                ));
+            }
+        }
+    }
+
+    /// A keystroke in the editor.
+    pub fn editor_edit(&mut self, text: &str) {
+        if let Some(e) = self.editor.as_mut() {
+            e.edit(text);
+        }
+    }
+
+    /// Save (the button, ⌘S).
+    pub fn editor_save(&mut self) -> Vec<Out> {
+        let Some(e) = self.editor.as_mut() else {
+            return Vec::new();
+        };
+        let path = e.path.clone();
+        match e.begin_save() {
+            Some(text) => vec![self.send(
+                Purpose::Save { text: text.clone() },
+                Req::SaveFile { path, text },
+            )],
+            None => Vec::new(),
+        }
+    }
+
+    /// Discard edits.
+    pub fn editor_discard(&mut self) {
+        if let Some(e) = self.editor.as_mut() {
+            e.discard();
+        }
+    }
+
     // ---- answers ----------------------------------------------------------
 
     /// Request `ticket` answered.
@@ -1699,6 +2314,92 @@ impl GitPage {
             }
             (Purpose::Branch { op, command }, Reply::Output(r)) => {
                 self.branch_output(op, command, r)
+            }
+            (Purpose::File(g), Reply::File(r)) => {
+                if let Some(e) = self.editor.as_mut()
+                    && e.file_generation == g
+                {
+                    e.loaded(r);
+                }
+                Vec::new()
+            }
+            (Purpose::Old(g), Reply::Text(r)) => {
+                if let Some(e) = self.editor.as_mut()
+                    && e.old_generation == g
+                {
+                    e.old_loaded(r);
+                }
+                Vec::new()
+            }
+            (Purpose::Save { text }, Reply::Done(r)) => {
+                let Some(e) = self.editor.as_mut() else {
+                    return Vec::new();
+                };
+                if !e.saved(text, r) {
+                    return Vec::new();
+                }
+                let g = e.flash_generation;
+                let mut out = vec![Out::After {
+                    ms: 1200.,
+                    then: Later::SavedFlashOff(g),
+                }];
+                // `onSaved`: the status follows the new working tree.
+                out.extend(self.refresh());
+                out
+            }
+            (
+                Purpose::Console {
+                    command,
+                    mutates,
+                    typed,
+                },
+                Reply::Shell(r),
+            ) => {
+                match r {
+                    Ok(j) => {
+                        let (status, output) = shell_entry(&j);
+                        self.console.push(command.clone(), status, &output);
+                    }
+                    Err(e) => self.console.push(command.clone(), ConsoleStatus::Error, &e),
+                }
+                if typed {
+                    self.console.prompt.finished(&command);
+                }
+                if mutates { self.refresh() } else { Vec::new() }
+            }
+            (Purpose::Patch { sel, copy }, Reply::Diff(r)) => {
+                let text = r.and_then(|p| menu::patch_text(&sel.path, sel.mode, &p));
+                match text {
+                    Err(e) => {
+                        self.op_error = Some(e);
+                        Vec::new()
+                    }
+                    Ok(text) if copy => {
+                        self.console.push(
+                            "copy patch",
+                            ConsoleStatus::Info,
+                            &menu::copy_patch_info(&sel.path, sel.mode),
+                        );
+                        vec![Out::Clipboard(text)]
+                    }
+                    Ok(text) => {
+                        self.console.push(
+                            "create patch",
+                            ConsoleStatus::Info,
+                            &menu::create_patch_info(&sel.path, sel.mode),
+                        );
+                        vec![Out::SavePatch {
+                            file_name: format!("{}.patch", menu::patch_leaf(&sel.path)),
+                            text,
+                        }]
+                    }
+                }
+            }
+            (Purpose::Reveal, Reply::Done(r)) => {
+                if let Err(e) = r {
+                    self.op_error = Some(e);
+                }
+                Vec::new()
             }
             (Purpose::Branch { op, command }, Reply::Merge(r)) => {
                 self.busy = None;

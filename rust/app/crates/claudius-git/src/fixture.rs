@@ -11,7 +11,10 @@ use futures::future::{BoxFuture, FutureExt as _};
 
 use crate::changes::DiffMode;
 use crate::data::{DeleteTarget, GitData, GitFuture, MergeFailure, MergeFuture, RemoteOp, StageOp};
-use crate::types::{BranchInfo, CommitOk, DiffPayload, GitFileChange, GitStatusPayload, PrBadge};
+use crate::types::{
+    BranchInfo, CommitOk, DiffPayload, FilePayload, GitFileChange, GitStatusPayload, PrBadge,
+    ShellOut,
+};
 
 /// One request the page made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +73,23 @@ pub enum Call {
         op: RemoteOp,
     },
     PrStatus,
+    ReadFile {
+        path: String,
+    },
+    SaveFile {
+        path: String,
+        text: String,
+    },
+    Show {
+        path: String,
+        rev: String,
+    },
+    Shell {
+        command: String,
+    },
+    Reveal {
+        path: String,
+    },
 }
 
 impl Call {
@@ -95,6 +115,11 @@ impl Call {
             Call::PullMerge => "pull_merge",
             Call::Remote { .. } => "remote",
             Call::PrStatus => "pr_status",
+            Call::ReadFile { .. } => "read_file",
+            Call::SaveFile { .. } => "save_file",
+            Call::Show { .. } => "show",
+            Call::Shell { .. } => "shell",
+            Call::Reveal { .. } => "reveal",
         }
     }
 }
@@ -110,6 +135,13 @@ pub struct Repo {
     pub badge: Option<PrBadge>,
     pub generated_message: String,
     pub commits: u32,
+    /// The working tree's files (`read_file` / `save_file`); a path not in
+    /// here reads as the default diff's new side.
+    pub files: HashMap<String, FilePayload>,
+    /// `(path, rev)` → `git show` (`rev` `HEAD`, or `""` for the index).
+    pub shown: HashMap<(String, String), String>,
+    /// A command → the console's run; anything else exits 0 with no output.
+    pub shell: HashMap<String, ShellOut>,
 }
 
 #[derive(Default)]
@@ -213,10 +245,40 @@ impl FixtureGitData {
                 binary: false,
             },
         );
+        diffs.insert(
+            (VIEWER.to_owned(), DiffMode::Worktree),
+            DiffPayload {
+                diff: DEMO_VIEWER_DIFF.into(),
+                binary: false,
+            },
+        );
+        let mut files = HashMap::new();
+        files.insert(VIEWER.to_owned(), file_payload(VIEWER, DEMO_VIEWER_NEW));
+        let mut shown = HashMap::new();
+        shown.insert(
+            (VIEWER.to_owned(), String::new()),
+            DEMO_VIEWER_OLD.to_owned(),
+        );
+        shown.insert(
+            (VIEWER.to_owned(), "HEAD".to_owned()),
+            DEMO_VIEWER_OLD.to_owned(),
+        );
+        let mut shell = HashMap::new();
+        shell.insert(
+            "git status -sb".to_owned(),
+            ShellOut {
+                stdout: DEMO_STATUS_SB.into(),
+                exit_code: Some(0.into()),
+                ..ShellOut::default()
+            },
+        );
         FixtureGitData::new(Repo {
             status,
             branches,
             diffs,
+            files,
+            shown,
+            shell,
             draft: None,
             badge: Some(PrBadge {
                 host: "github".into(),
@@ -231,6 +293,47 @@ impl FixtureGitData {
                     .into(),
             commits: 0,
         })
+    }
+
+    /// Answer the console's `command` with `out` from now on.
+    pub fn answer_shell(&self, command: &str, out: ShellOut) {
+        self.with_repo(|r| r.shell.insert(command.to_owned(), out));
+    }
+
+    /// Put `content` in the working tree at `path`.
+    pub fn put_file(&self, path: &str, content: &str) {
+        self.with_repo(|r| r.files.insert(path.to_owned(), file_payload(path, content)));
+    }
+
+    /// The working tree's `payload.rel_path` reads as `payload`.
+    pub fn put_file_payload(&self, payload: FilePayload) {
+        self.with_repo(|r| r.files.insert(payload.rel_path.clone(), payload));
+    }
+
+    /// The `(path, mode)` diff answers `payload`.
+    pub fn put_diff_payload(&self, path: &str, mode: DiffMode, payload: DiffPayload) {
+        self.with_repo(|r| r.diffs.insert((path.to_owned(), mode), payload));
+    }
+
+    /// `git show <rev>:<path>` answers `content`.
+    pub fn put_shown(&self, path: &str, rev: &str, content: &str) {
+        self.with_repo(|r| {
+            r.shown
+                .insert((path.to_owned(), rev.to_owned()), content.to_owned())
+        });
+    }
+
+    /// The `(path, mode)` diff answers `diff`.
+    pub fn put_diff(&self, path: &str, mode: DiffMode, diff: &str) {
+        self.with_repo(|r| {
+            r.diffs.insert(
+                (path.to_owned(), mode),
+                DiffPayload {
+                    diff: diff.to_owned(),
+                    binary: false,
+                },
+            )
+        });
     }
 
     /// Answer `method` (a [`Call::method`] name) with `Err(message)` from
@@ -323,6 +426,21 @@ impl FixtureGitData {
             }));
         }
         ready(Ok(Some(output.to_owned())))
+    }
+}
+
+/// A text file's payload, as the files route answers it.
+pub fn file_payload(path: &str, content: &str) -> FilePayload {
+    FilePayload {
+        rel_path: path.into(),
+        content: content.into(),
+        size_bytes: content.len() as f64,
+        modified_ms: 1_764_200_000_000.,
+        encoding: Some("utf-8".into()),
+        encoding_label: Some("UTF-8".into()),
+        editable: Some(true),
+        read_only_reason: None,
+        binary: None,
     }
 }
 
@@ -600,7 +718,176 @@ impl GitData for FixtureGitData {
         }
         ready(self.with_repo(|r| r.badge.clone()))
     }
+
+    fn read_file(&self, _ws: &str, path: &str) -> GitFuture<FilePayload> {
+        let p = path.to_owned();
+        self.answer(Call::ReadFile { path: p.clone() }, move |r| {
+            r.files
+                .get(&p)
+                .cloned()
+                .unwrap_or_else(|| file_payload(&p, "line one\nline 2\n"))
+        })
+    }
+
+    /// The file written; a clean tracked file becomes ` M`, a new path `??`.
+    fn save_file(&self, _ws: &str, path: &str, text: &str) -> GitFuture<()> {
+        let (p, t) = (path.to_owned(), text.to_owned());
+        self.answer(
+            Call::SaveFile {
+                path: p.clone(),
+                text: t.clone(),
+            },
+            move |r| {
+                r.files.insert(p.clone(), file_payload(&p, &t));
+                match r.status.files.iter_mut().find(|f| f.path == p) {
+                    Some(f) if !f.untracked && f.worktree == " " => f.worktree = "M".into(),
+                    Some(_) => {}
+                    None => r.status.files.push(GitFileChange::new(&p, " ", "M")),
+                }
+            },
+        )
+    }
+
+    fn show(&self, _ws: &str, path: &str, rev: &str) -> GitFuture<String> {
+        let key = (path.to_owned(), rev.to_owned());
+        self.answer(
+            Call::Show {
+                path: key.0.clone(),
+                rev: key.1.clone(),
+            },
+            move |r| {
+                r.shown
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_else(|| "line one\nline two\n".into())
+            },
+        )
+    }
+
+    fn shell(&self, _ws: &str, command: &str) -> GitFuture<ShellOut> {
+        let c = command.to_owned();
+        self.answer(Call::Shell { command: c.clone() }, move |r| {
+            r.shell.get(&c).cloned().unwrap_or(ShellOut {
+                exit_code: Some(0.into()),
+                ..ShellOut::default()
+            })
+        })
+    }
+
+    fn reveal(&self, _ws: &str, rel_path: &str) -> GitFuture<()> {
+        self.answer(
+            Call::Reveal {
+                path: rel_path.into(),
+            },
+            |_| (),
+        )
+    }
 }
+
+/// The demo's editable change: its working tree, its index / HEAD side and
+/// the diff between them.
+pub const VIEWER: &str = "components/git/DiffViewer.tsx";
+
+const DEMO_VIEWER_OLD: &str = "\"use client\";
+
+import { cn } from \"@/lib/utils/cn\";
+
+type Line =
+  | { kind: \"hunk\"; text: string }
+  | { kind: \"add\"; text: string; n: number }
+  | { kind: \"del\"; text: string; n: number }
+  | { kind: \"ctx\"; text: string; ln: number; rn: number }
+  | { kind: \"meta\"; text: string };
+
+function parseUnifiedDiff(diff: string): Line[] {
+  const out: Line[] = [];
+  if (!diff) return out;
+  let left = 0;
+  let right = 0;
+  for (const raw of diff.split(\"\\n\")) {
+    if (raw.startsWith(\"diff --git \")) {
+      out.push({ kind: \"meta\", text: raw });
+      continue;
+    }
+    if (raw.startsWith(\"+\")) {
+      out.push({ kind: \"add\", text: raw.slice(1), n: right++ });
+      continue;
+    }
+  }
+  return out;
+}
+";
+
+const DEMO_VIEWER_NEW: &str = "\"use client\";
+
+import { cn } from \"@/lib/utils/cn\";
+
+type Line =
+  | { kind: \"hunk\"; text: string }
+  | { kind: \"add\"; text: string; n: number }
+  | { kind: \"del\"; text: string; n: number }
+  | { kind: \"ctx\"; text: string; ln: number; rn: number }
+  | { kind: \"meta\"; text: string };
+
+/** The header lines git prints before the first hunk. */
+const META_PREFIXES = [\"diff --git \", \"index \", \"--- \", \"+++ \"];
+
+function parseUnifiedDiff(diff: string): Line[] {
+  const out: Line[] = [];
+  if (!diff) return out;
+  let left = 0;
+  let right = 0;
+  for (const raw of diff.split(\"\\n\")) {
+    if (META_PREFIXES.some((p) => raw.startsWith(p))) {
+      out.push({ kind: \"meta\", text: raw });
+      continue;
+    }
+    if (raw.startsWith(\"+\")) {
+      out.push({ kind: \"add\", text: raw.slice(1), n: right++ });
+      continue;
+    }
+  }
+  return out;
+}
+";
+
+const DEMO_VIEWER_DIFF: &str =
+    "diff --git a/components/git/DiffViewer.tsx b/components/git/DiffViewer.tsx
+index 2a3b4c5..6d7e8f9 100644
+--- a/components/git/DiffViewer.tsx
++++ b/components/git/DiffViewer.tsx
+@@ -9,6 +9,9 @@ type Line =
+   | { kind: \"ctx\"; text: string; ln: number; rn: number }
+   | { kind: \"meta\"; text: string };
+ 
++/** The header lines git prints before the first hunk. */
++const META_PREFIXES = [\"diff --git \", \"index \", \"--- \", \"+++ \"];
++
+ function parseUnifiedDiff(diff: string): Line[] {
+   const out: Line[] = [];
+   if (!diff) return out;
+@@ -15,7 +18,7 @@ function parseUnifiedDiff(diff: string): Line[] {
+   let left = 0;
+   let right = 0;
+   for (const raw of diff.split(\"\\n\")) {
+-    if (raw.startsWith(\"diff --git \")) {
++    if (META_PREFIXES.some((p) => raw.startsWith(p))) {
+       out.push({ kind: \"meta\", text: raw });
+       continue;
+     }
+";
+
+const DEMO_STATUS_SB: &str =
+    "## feat/4715-add-search-filter...origin/feat/4715-add-search-filter [ahead 2, behind 1]
+M  lib/server/git.ts
+A  lib/shared/commit-prefix.ts
+R  components/git/BranchSwitcher.tsx -> components/git/BranchPicker.tsx
+MM app/[workspaceId]/git/page.tsx
+ M components/git/ChangesList.tsx
+ M components/git/DiffViewer.tsx
+ D docs/old-notes.md
+?? lib/client/git-poll.ts
+?? rust/app/crates/claudius-git/src/lib.rs";
 
 const DEMO_DIFF: &str =
     "diff --git a/app/[workspaceId]/git/page.tsx b/app/[workspaceId]/git/page.tsx
