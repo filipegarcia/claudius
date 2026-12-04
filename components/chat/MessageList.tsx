@@ -29,15 +29,19 @@ import {
 } from "@/lib/shared/verbose";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { FileLinkProvider, type FileLinkBase } from "@/lib/client/file-link-context";
+import { linkCwdByMessage, type CwdMarker } from "@/lib/client/link-cwd";
+
+const NO_CWD_MARKERS: CwdMarker[] = [];
 
 type Props = {
   messages: DisplayMessage[];
   /**
-   * Claude's current folder (`session.agentCwd`). Relative file paths in the
-   * transcript resolve against it (CC 2.1.337 — clicking a path after Claude
-   * changed folder opened the wrong file or none).
+   * Claude's own folder moves (`session.cwdMarkers`). Each message's relative
+   * file paths resolve against the folder Claude was in when it arrived (CC
+   * 2.1.337 — clicking a path after Claude changed folder opened the wrong
+   * file or none).
    */
-  agentCwd?: string | null;
+  cwdMarkers?: CwdMarker[];
   systemEntries: SystemEntry[];
   pending: boolean;
   onRewind?: (uuid: string) => void;
@@ -151,7 +155,7 @@ type Props = {
 
 export function MessageList({
   messages,
-  agentCwd = null,
+  cwdMarkers = NO_CWD_MARKERS,
   systemEntries,
   pending,
   onRewind,
@@ -232,8 +236,20 @@ export function MessageList({
     if (!activeWorkspaceId) return null;
     const ws = workspaceItems.find((w) => w.id === activeWorkspaceId);
     if (!ws) return null;
-    return { workspaceId: ws.id, cwd: ws.rootPath, agentCwd };
-  }, [workspaceItems, activeWorkspaceId, agentCwd]);
+    return { workspaceId: ws.id, cwd: ws.rootPath };
+  }, [workspaceItems, activeWorkspaceId]);
+  // CC 2.1.337 — the folder each message's links resolve against, and one
+  // stable context value per folder so rows don't re-render needlessly.
+  const linkCwds = useMemo(
+    () => linkCwdByMessage(messages.map((m) => m.uuid), cwdMarkers),
+    [messages, cwdMarkers],
+  );
+  const fileLinkByCwd = useMemo(() => {
+    const byCwd = new Map<string, FileLinkBase>();
+    if (!fileLink) return byCwd;
+    for (const c of cwdMarkers) byCwd.set(c.cwd, { ...fileLink, agentCwd: c.cwd });
+    return byCwd;
+  }, [fileLink, cwdMarkers]);
 
   // CC 2.1.234 — whether the usage-limit panel should say "Continuing
   // automatically at HH:MM". Read once here (shared by every rate-limit bubble)
@@ -685,7 +701,10 @@ export function MessageList({
                   // still pin cleanly, long ones expose their own scrollbar
                   // and let assistant content below remain reachable.
                   const isPinnedUser = m.uuid === lastUserUuid;
+                  const rowCwd = linkCwds.get(m.uuid) ?? null;
+                  const rowFileLink = (rowCwd !== null ? fileLinkByCwd.get(rowCwd) : undefined) ?? fileLink;
                   return (
+                    <FileLinkProvider key={m.uuid} value={rowFileLink}>
                     <div
                       key={m.uuid}
                       data-message-uuid={m.uuid}
@@ -730,6 +749,7 @@ export function MessageList({
                             toolProgress={toolProgress}
                             autoContinueAtUsageLimit={autoContinueAtUsageLimit}
                             onCancelAutoContinue={onCancelAutoContinue}
+                            sessionBusy={pending}
                           />
                         )}
                       </MessageRowErrorBoundary>
@@ -737,6 +757,7 @@ export function MessageList({
                         <SystemPill key={e.uuid} entry={e} levers={systemPillLevers} />
                       ))}
                     </div>
+                    </FileLinkProvider>
                   );
                 })}
                 {/* Suppress the "Claude is working…" spinner while a question

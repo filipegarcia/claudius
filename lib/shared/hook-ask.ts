@@ -20,8 +20,12 @@
 
 export const HOOK_ASK_REASON_MAX = 600;
 
-// CSI sequences (colors, cursor moves) and OSC sequences (titles, links).
-const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g;
+// CSI sequences (colors, cursor moves), OSC sequences (titles, links), the
+// two-byte Fe escapes, and the nF/Fp/Fs ones with optional intermediates —
+// `ESC ( B` (charset reset: `tput sgr0` emits `ESC(B ESC[m`), `ESC 7`/`ESC 8`
+// (save/restore cursor), `ESC =` (keypad mode). CC 2.1.337: `!` shell output.
+const ANSI_RE =
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]|\u001b[ -/]*[0-~]/g;
 
 export function stripAnsi(text: string): string {
   return text.replace(ANSI_RE, "");

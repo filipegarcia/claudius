@@ -27,6 +27,12 @@ describe("formatBashIOBlock strips ANSI escapes", () => {
     );
   });
 
+  test("tput's charset reset and cursor save/restore go too", () => {
+    // `tput sgr0` emits ESC ( B ESC [ m; ESC 7 / ESC 8 save and restore the cursor.
+    const out = `${ESC}[31mred${ESC}(B${ESC}[m ${ESC}7saved${ESC}8 ${ESC}=keypad`;
+    expect(formatBashIOBlock("x", { stdout: out, stderr: "" })).toContain("<bash-stdout>red saved keypad</bash-stdout>");
+  });
+
   test("tabs, line breaks and curly quotes are ordinary text and stay", () => {
     const text = "a\tb\r\n\u201cquoted\u201d \u2018x\u2019\n";
     expect(formatBashIOBlock("cat f", { stdout: text, stderr: "" })).toContain(text);

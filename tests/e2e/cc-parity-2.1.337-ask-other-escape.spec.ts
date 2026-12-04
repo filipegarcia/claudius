@@ -78,8 +78,24 @@ test("Escape in the Other field leaves it, keeps the text and the question", asy
 
   await page.screenshot({ path: resolve(SHOTS_DIR, "ask-other-escape.png") });
 
-  // Clicking back into the field resumes the answer where it was.
-  await other.click();
+  // Enter on the focused Other row goes back into the field — it doesn't
+  // toggle Other off and throw the draft away.
+  await page.keyboard.press("Enter");
   await expect(other).toBeFocused();
   await expect(other).toHaveValue(TYPED);
+});
+
+test("on a narrow window the under-the-row answer box behaves the same", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 800 });
+  await page.goto("/");
+  const card = page.getByTestId("ask-user-question");
+  await expect(card).toBeVisible({ timeout: 15_000 });
+
+  await card.getByTestId("ask-option-other").click();
+  const inlineField = card.getByTestId("ask-other-input-inline");
+  await inlineField.click();
+  await inlineField.pressSequentially(TYPED);
+  await page.keyboard.press("Escape");
+  await expect(card.getByTestId("ask-option-other")).toBeFocused();
+  await expect(inlineField).toHaveValue(TYPED);
 });

@@ -18,7 +18,16 @@ import { cn } from "@/lib/utils/cn";
  * `background: false`) is the engine's rule — Claudius just reports a refusal
  * on the row instead of guessing.
  */
-export function RunInBackgroundButton({ sessionId, toolUseId }: { sessionId: string; toolUseId: string }) {
+export function RunInBackgroundButton({
+  sessionId,
+  toolUseId,
+  onMoved,
+}: {
+  sessionId: string;
+  toolUseId: string;
+  /** The engine took it; the row keeps a "Continuing in background" badge. */
+  onMoved?: () => void;
+}) {
   const [state, setState] = useState<"idle" | "moving" | "moved" | "refused" | "failed">("idle");
 
   async function run(e: React.MouseEvent) {
@@ -33,7 +42,10 @@ export function RunInBackgroundButton({ sessionId, toolUseId }: { sessionId: str
       });
       const body = (await res.json().catch(() => ({}))) as { backgrounded?: boolean };
       if (!res.ok) setState("failed");
-      else setState(body.backgrounded ? "moved" : "refused");
+      else if (body.backgrounded) {
+        setState("moved");
+        onMoved?.();
+      } else setState("refused");
     } catch {
       setState("failed");
     }
@@ -46,23 +58,25 @@ export function RunInBackgroundButton({ sessionId, toolUseId }: { sessionId: str
       </span>
     );
   }
-  if (state === "refused" || state === "failed") {
+  if (state === "refused") {
     return (
       <span
         data-testid="tool-call-run-in-background-refused"
         role="status"
         className="text-[10px] text-amber-400"
-        title={
-          state === "refused"
-            ? "Claude Code keeps this skill in the conversation (its provider or the skill's `background: false` setting doesn't allow it)"
-            : "The session didn't answer — try again"
-        }
+        title="Claude Code kept this skill in the conversation. Skills stay put on third-party providers or with `background: false` in their frontmatter, and one that already finished has nothing to move."
       >
-        {state === "refused" ? "Can't run this skill in the background" : "Couldn't move to background"}
+        This skill can&apos;t move to the background
       </span>
     );
   }
   return (
+    <>
+      {state === "failed" && (
+        <span data-testid="tool-call-run-in-background-failed" role="status" className="text-[10px] text-amber-400">
+          Couldn&apos;t reach the session
+        </span>
+      )}
     <button
       type="button"
       data-testid="tool-call-run-in-background"
@@ -75,7 +89,8 @@ export function RunInBackgroundButton({ sessionId, toolUseId }: { sessionId: str
       title="Let this skill keep running in the background while Claude carries on"
     >
       {state === "moving" ? <Loader2 className="h-3 w-3 animate-spin" /> : <MoveDownRight className="h-3 w-3" />}
-      Run in background
+      {state === "failed" ? "Try again" : "Run in background"}
     </button>
+    </>
   );
 }

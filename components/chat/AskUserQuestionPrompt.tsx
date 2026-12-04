@@ -198,12 +198,19 @@ export function AskUserQuestionPrompt({
   // 'Other' field". Inline (the live question under the transcript) has no
   // window key listener — a global Escape would decline the question
   // mid-sentence — so Escape in the Other field did nothing at all. It now
-  // leaves the field for the Other row, keeping what was typed, so Tab and
-  // Shift+Tab move through the options again. The modal keeps its own
-  // Escape (dismiss), so this only acts inline.
+  // leaves the field for the Other row, keeping what was typed. The modal
+  // keeps its own Escape (dismiss), so this only acts inline.
+  // The key stops here: window listeners (the find bar's Escape, a permission
+  // card's) must not act on an Escape that only left the field.
+  // Enter/Space on the focused Other row would normally toggle Other off and
+  // wipe the draft, so the first activation after an Escape goes back into
+  // the field instead (`resumeOtherRef`).
+  const resumeOtherRef = useRef(false);
   const escapeOtherField = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (!inline || e.key !== "Escape" || isImeComposing(e.nativeEvent)) return false;
     e.preventDefault();
+    e.stopPropagation();
+    resumeOtherRef.current = true;
     otherButtonRef.current?.focus();
     return true;
   };
@@ -235,6 +242,17 @@ export function AskUserQuestionPrompt({
   }
 
   function pickOther() {
+    // CC 2.1.337 — back into the field after an Escape, not a toggle-off that
+    // would throw the typed answer away.
+    if (resumeOtherRef.current) {
+      resumeOtherRef.current = false;
+      if (working[active]?.showOther) {
+        const wide = otherInputRef.current;
+        const field = wide && wide.offsetParent !== null ? wide : otherInlineInputRef.current;
+        field?.focus();
+        return;
+      }
+    }
     update(active, (cur) => {
       // Re-click on the Other row toggles it off — and we wipe the custom
       // draft at the same time so an unchecked Other doesn't leak into the
@@ -660,6 +678,7 @@ export function AskUserQuestionPrompt({
                       dir="auto"
                       value={w.custom}
                       onChange={(e) => setCustom(e.target.value)}
+                      onFocus={() => (resumeOtherRef.current = false)}
                       onKeyDown={(e) => {
                         if (escapeOtherField(e)) return;
                         // Cmd/Ctrl+Enter advances or submits; plain Enter is a newline.
@@ -694,6 +713,7 @@ export function AskUserQuestionPrompt({
               onChange={setCustom}
               textareaRef={otherInputRef}
               onEscape={escapeOtherField}
+              onFocus={() => (resumeOtherRef.current = false)}
               onSubmitShortcut={() => {
                 if (isLast) {
                   if (allReady) void submit();
@@ -785,6 +805,7 @@ function OtherPane({
   onChange,
   textareaRef,
   onEscape,
+  onFocus,
   onSubmitShortcut,
 }: {
   value: string;
@@ -792,6 +813,7 @@ function OtherPane({
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   /** Returns true when it handled the key (CC 2.1.337 — Escape leaves the field). */
   onEscape: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  onFocus: () => void;
   onSubmitShortcut: () => void;
 }) {
   return (
@@ -806,6 +828,7 @@ function OtherPane({
         dir="auto"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={onFocus}
         onKeyDown={(e) => {
           if (onEscape(e)) return;
           // Cmd/Ctrl+Enter is the submit/advance shortcut. Plain Enter inserts

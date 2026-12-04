@@ -77,3 +77,43 @@ test("a match inside the pinned prompt's own scroller is scrolled into view", as
 
   await page.screenshot({ path: resolve(SHOTS_DIR, "find-nested-scroll.png") });
 });
+
+test("a match far along a long code line is scrolled into view sideways", async ({ page }) => {
+  const SESSION_H = "aaaaaaaa-bbbb-cccc-dddd-000002337f02";
+  const LONG_LINE = `const config = { ${Array.from({ length: 30 }, (_, i) => `option${i}: ${i}`).join(", ")}, wombatflag: true };`;
+  await mockChatBackend(page, SESSION_H, [
+    { type: "ready", sessionId: SESSION_H },
+    initEvent("sys-2337f2"),
+    userText("u-2337f2", "Show me the config literal."),
+    assistantText("a-2337f2", `Here it is:\n\n\`\`\`ts\n${LONG_LINE}\n\`\`\`\n\nThe last flag is the new one.`),
+    { type: "replay_done", hasMoreAbove: false },
+  ]);
+  await page.goto("/");
+  await expect(page.getByText("The last flag is the new one.")).toBeVisible({ timeout: 15_000 });
+
+  await page.locator("textarea").first().click();
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.getByTestId("transcript-find-input").fill("wombatflag");
+  await expect(page.getByTestId("transcript-find-count")).toContainText("1 of 1");
+
+  // The match is inside the horizontally-scrolling box that holds it.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const cur = CSS.highlights.get("transcript-find-current");
+          const range = cur ? ([...cur][0] as Range | undefined) : undefined;
+          if (!range) return false;
+          let el: HTMLElement | null = range.startContainer.parentElement;
+          while (el && !(el.scrollWidth > el.clientWidth && /(auto|scroll)/.test(getComputedStyle(el).overflowX))) {
+            el = el.parentElement;
+          }
+          if (!el) return "no horizontal scroller";
+          const r = range.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return r.width > 0 && r.left >= box.left && r.right <= box.right;
+        }),
+      { timeout: 5_000 },
+    )
+    .toBe(true);
+});

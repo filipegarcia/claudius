@@ -100,7 +100,7 @@ import {
   type TaskResourceLink,
   type TaskSnapshotEntry,
 } from "@/lib/shared/events";
-import { hookAsk, safetyAskReason, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
+import { hookAsk, safetyAskReason, stripAnsi, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
 import { resolveManagedRulesOnly } from "@/lib/server/managed-permission-policy";
 import { interpretFeedbackResponse } from "@/lib/shared/feedback-refusal";
 import { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } from "@/lib/shared/rename-warning";
@@ -3559,7 +3559,7 @@ export class Session {
                   )
                 ) {
                   const wt = worktreeRootFromPath(target);
-                  if (wt) this.broadcastCwd(wt);
+                  if (wt) this.broadcastCwd(wt, "worktree");
                 }
                 // Mid-turn reminder drain (parity features 29, 35, 40). Any
                 // queueMidTurnReminder() since the previous tool call gets
@@ -3633,9 +3633,10 @@ export class Session {
           {
             hooks: [
               async (input) => {
-                const cwd = (input as CwdChangedHookInput).new_cwd;
+                const hook = input as CwdChangedHookInput;
+                const cwd = hook.new_cwd;
                 if (typeof cwd === "string" && cwd.length > 0) {
-                  this.broadcastCwd(cwd);
+                  this.broadcastCwd(cwd, hook.agent_id ? "subagent" : "cd");
                 }
                 return { continue: true };
               },
@@ -4956,8 +4957,10 @@ export class Session {
 
     return {
       uuid,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      // Same text as the chat echo and the model's copy (CC 2.1.337): the
+      // code block's Run button shows this response inline.
+      stdout: stripAnsi(result.stdout),
+      stderr: stripAnsi(result.stderr),
       exitCode: result.exitCode,
       truncated: result.truncated,
       timedOut: result.timedOut,
@@ -8345,7 +8348,7 @@ export class Session {
     // has since returned to the root, `lastCwdBroadcast` equals the root and
     // the client's `worktreeBadge` renders nothing.
     if (this.lastCwdBroadcast) {
-      fn({ type: "cwd_changed", cwd: this.lastCwdBroadcast });
+      fn({ type: "cwd_changed", cwd: this.lastCwdBroadcast, source: "resync" });
     }
     // Re-emit the current goal state for the same tail-truncation reason as
     // `mode_changed`/`cwd_changed` above: the `goal_changed` event broadcast
@@ -8981,10 +8984,13 @@ export class Session {
    * paints the "worktree" badge whenever this differs from the session root
    * and self-clears when it returns to the root.
    */
-  private broadcastCwd(cwd: string): void {
-    if (!cwd || cwd === this.lastCwdBroadcast) return;
+  private broadcastCwd(cwd: string, source: "cd" | "subagent" | "worktree"): void {
+    // A real `cd` always goes out, even when the edit heuristic already
+    // reported the same folder: the client places file-link bases from `cd`
+    // events only (CC 2.1.337), so swallowing it would lose that move.
+    if (!cwd || (cwd === this.lastCwdBroadcast && source !== "cd")) return;
     this.lastCwdBroadcast = cwd;
-    this.broadcast({ type: "cwd_changed", cwd });
+    this.broadcast({ type: "cwd_changed", cwd, source });
   }
 
   private broadcast(event: ServerEvent): void {
@@ -9535,7 +9541,7 @@ export class Session {
             : null;
         if (target) {
           const wt = worktreeRootFromPath(target);
-          if (wt) this.broadcastCwd(wt);
+          if (wt) this.broadcastCwd(wt, "worktree");
         }
         continue;
       }

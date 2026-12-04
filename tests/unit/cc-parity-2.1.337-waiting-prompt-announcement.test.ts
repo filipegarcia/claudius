@@ -40,13 +40,31 @@ describe("waitingPromptAnnouncement", () => {
     });
   });
 
-  test("the permission card wins over a question, as on screen", () => {
+  test("a sign-in (URL) request says so", () => {
     expect(
-      waitingPromptAnnouncement({
-        permission: { requestId: "r1", toolName: "Edit" },
-        ask: { requestId: "a1", questions: [{}] },
-        elicitation: { requestId: "e1", serverName: "linear" },
-      })?.key,
-    ).toBe("permission:r1");
+      waitingPromptAnnouncement({ elicitation: { requestId: "e2", serverName: "github", mode: "url" } })?.message,
+    ).toBe("github is waiting for you to sign in.");
+  });
+
+  test("a plan waiting for approval is announced", () => {
+    expect(waitingPromptAnnouncement({ plan: { requestId: "p1" } })).toEqual({
+      key: "plan:p1",
+      message: "Claude is waiting for you to approve a plan.",
+    });
+  });
+
+  test("the order follows what covers what on screen", () => {
+    const all = {
+      permission: { requestId: "r1", toolName: "Edit" },
+      ask: { requestId: "a1", questions: [{}] },
+      elicitation: { requestId: "e1", serverName: "linear" },
+      plan: { requestId: "p1" },
+    };
+    expect(waitingPromptAnnouncement(all)?.key).toBe("permission:r1");
+    // The MCP-input modal shows whenever there is no permission card, over
+    // the inline question.
+    expect(waitingPromptAnnouncement({ ...all, permission: null })?.key).toBe("elicitation:e1");
+    expect(waitingPromptAnnouncement({ ...all, permission: null, elicitation: null })?.key).toBe("plan:p1");
+    expect(waitingPromptAnnouncement({ ask: all.ask })?.key).toBe("ask:a1");
   });
 });

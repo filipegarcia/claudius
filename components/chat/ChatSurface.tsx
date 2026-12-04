@@ -2356,11 +2356,16 @@ export default function ChatSurface({
   const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const announce = useCallback((message: string) => {
     if (announceTimer.current) clearTimeout(announceTimer.current);
-    setLiveAnnouncement("");
+    // Clear on a timer, not synchronously: `announce` also runs from effects
+    // (CC 2.1.337 waiting-prompt announcement), where a sync setState would
+    // cascade a render.
     announceTimer.current = setTimeout(() => {
-      setLiveAnnouncement(message);
-      announceTimer.current = setTimeout(() => setLiveAnnouncement(""), 5000);
-    }, 100);
+      setLiveAnnouncement("");
+      announceTimer.current = setTimeout(() => {
+        setLiveAnnouncement(message);
+        announceTimer.current = setTimeout(() => setLiveAnnouncement(""), 5000);
+      }, 100);
+    }, 0);
   }, []);
   useEffect(
     () => () => {
@@ -2372,12 +2377,14 @@ export default function ChatSurface({
   // CC 2.1.337 parity — "[VSCode] Fixed screen readers missing a waiting
   // prompt when you return to its session". The prompt cards don't take
   // focus (a stray Enter must not answer them), so say which prompt this
-  // session is waiting on: when you switch (back) to it, and when one
-  // arrives. Each prompt is read once per visit.
+  // session is waiting on: when you switch (back) to it, when you come back
+  // to the browser tab or window, and when one arrives. Each prompt is read
+  // once per visit.
   const waiting = waitingPromptAnnouncement({
     permission: session.pendingPermission,
     ask: session.pendingAsk,
     elicitation: session.pendingElicitation,
+    plan: session.pendingPlan,
   });
   const waitingKey = waiting?.key ?? null;
   const waitingMessage = waiting?.message ?? null;
@@ -2391,9 +2398,28 @@ export default function ChatSurface({
       announcedWaitingRef.current = { sessionId: sid, key: null };
     }
     if (!waitingKey || !waitingMessage || announcedWaitingRef.current.key === waitingKey) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     announcedWaitingRef.current = { sessionId: sid, key: waitingKey };
     announce(waitingMessage);
   }, [session.sessionId, waitingKey, waitingMessage, announce]);
+  // Coming back to the browser tab/window re-reads the waiting prompt: one
+  // that arrived while the tab was hidden went into a live region nobody was
+  // reading (and the effect above skips announcing while hidden).
+  const currentWaitingRef = useRef<{ key: string | null; message: string | null }>({ key: null, message: null });
+  useEffect(() => {
+    currentWaitingRef.current = { key: waitingKey, message: waitingMessage };
+  }, [waitingKey, waitingMessage]);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const { key, message } = currentWaitingRef.current;
+      if (!key || !message) return;
+      announcedWaitingRef.current = { ...announcedWaitingRef.current, key };
+      announce(message);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [announce]);
 
   const handleSend = useCallback(
     (
@@ -3450,7 +3476,7 @@ export default function ChatSurface({
           )}
           <MessageList
             messages={session.messages}
-            agentCwd={session.agentCwd}
+            cwdMarkers={session.cwdMarkers}
             systemEntries={session.systemEntries}
             pending={session.pending}
             onRewind={onRewind}

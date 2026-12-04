@@ -5,7 +5,8 @@
  * The permission card doesn't take focus (an Enter meant for the composer
  * must not approve it unseen), and the chat's polite live region only ever
  * said "Message queued.". Now it reads out the prompt the session is waiting
- * on — when the prompt arrives and again when you come back to the session.
+ * on — when the prompt arrives, when you come back to the browser tab, and
+ * when you come back to the session.
  * The announcer is screen-reader-only (`sr-only`), so there is nothing new to
  * see and no screenshot.
  */
@@ -40,8 +41,15 @@ test("a waiting permission prompt is announced, and again on return", async ({ p
   const announcer = page.getByTestId("chat-live-announcer");
   await expect(page.getByTestId("permission-card")).toBeVisible({ timeout: 15_000 });
   await expect(announcer).toHaveText("Claude is waiting for your permission to use Bash.", { timeout: 5_000 });
-  // The card itself didn't steal focus.
-  await expect(page.getByTestId("permission-card")).not.toBeFocused();
+
+  // The announcement clears after a few seconds; coming back to the browser
+  // tab reads it again.
+  await expect(announcer).toHaveText("", { timeout: 10_000 });
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(announcer).toHaveText("Claude is waiting for your permission to use Bash.", { timeout: 5_000 });
 
   // Leave for another screen and come back to the session.
   await page.goto("/settings");

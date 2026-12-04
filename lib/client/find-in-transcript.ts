@@ -194,15 +194,13 @@ export function scrollRangeIntoView(root: HTMLElement, range: Range): void {
   root.scrollTo({ top: root.scrollTop + delta, behavior: "smooth" });
 }
 
-/** Whether `el` scrolls vertically and has something to scroll. */
-function isVerticalScroller(el: HTMLElement): boolean {
-  if (el.scrollHeight <= el.clientHeight) return false;
-  return /(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY);
-}
+const SCROLLS = /(auto|scroll|overlay)/;
 
 /**
  * Scroll every scroller between `range` and `root` (exclusive) so the range
- * is inside its box, centring it when it isn't. Returns whether any ancestor
+ * is inside its visible client area, centring it on each axis where it
+ * isn't — vertical (the pinned prompt, tall previews) and horizontal (a long
+ * line in a code block, table or tool result). Returns whether any ancestor
  * below `root` is `position: sticky`.
  */
 function revealInNestedScrollers(root: HTMLElement, range: Range): boolean {
@@ -211,12 +209,27 @@ function revealInNestedScrollers(root: HTMLElement, range: Range): boolean {
     start.nodeType === Node.ELEMENT_NODE ? (start as HTMLElement) : start.parentElement;
   let sticky = false;
   while (el && el !== root && root.contains(el)) {
-    if (getComputedStyle(el).position === "sticky") sticky = true;
-    if (isVerticalScroller(el)) {
-      const r = range.getBoundingClientRect();
+    const tallScroll = el.scrollHeight > el.clientHeight;
+    const wideScroll = el.scrollWidth > el.clientWidth;
+    const needsStyle = tallScroll || wideScroll;
+    const style = needsStyle || !sticky ? getComputedStyle(el) : null;
+    if (style?.position === "sticky") sticky = true;
+    if (style && needsStyle) {
       const box = el.getBoundingClientRect();
-      if (r.top < box.top || r.bottom > box.bottom) {
-        el.scrollTop += r.top - box.top - (box.height - r.height) / 2;
+      // The client area: inside the borders, without the scrollbars.
+      const top = box.top + el.clientTop;
+      const left = box.left + el.clientLeft;
+      if (tallScroll && SCROLLS.test(style.overflowY)) {
+        const r = range.getBoundingClientRect();
+        if (r.top < top || r.bottom > top + el.clientHeight) {
+          el.scrollTop += r.top - top - (el.clientHeight - r.height) / 2;
+        }
+      }
+      if (wideScroll && SCROLLS.test(style.overflowX)) {
+        const r = range.getBoundingClientRect();
+        if (r.left < left || r.right > left + el.clientWidth) {
+          el.scrollLeft += r.left - left - (el.clientWidth - r.width) / 2;
+        }
       }
     }
     el = el.parentElement;

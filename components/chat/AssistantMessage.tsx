@@ -58,6 +58,12 @@ type Props = {
   autoContinueAtUsageLimit?: boolean;
   /** Turn auto-continue off (the panel's "Cancel"). */
   onCancelAutoContinue?: () => void;
+  /**
+   * The session is mid-turn. CC 2.1.337 — only then can a running Skill row
+   * offer "Run in background" (a row left "running" by an interrupted turn
+   * has nothing to move).
+   */
+  sessionBusy?: boolean;
 };
 
 export function AssistantMessage({
@@ -70,6 +76,7 @@ export function AssistantMessage({
   toolProgress,
   autoContinueAtUsageLimit,
   onCancelAutoContinue,
+  sessionBusy = false,
 }: Props) {
   // CC 2.1.302 — no "streaming…" pulse while the stream is reconnecting.
   const disconnected = useStreamDisconnected();
@@ -251,6 +258,7 @@ export function AssistantMessage({
                 key={i}
                 name={b.name}
                 toolUseId={b.id}
+                canRunInBackground={sessionBusy}
                 input={b.input}
                 result={b.result}
                 startedAt={b.startedAt}

@@ -84,6 +84,7 @@ import { parseWorkflowMeta } from "@/lib/shared/workflow-meta";
 import { dropPrompt, enqueuePrompt, mergeServerPrompts } from "./prompt-queue";
 import { parseTaskListResult } from "@/lib/shared/parse-tasklist-result";
 import { newTabId } from "@/lib/client/tab-id";
+import { addCwdMarker, type CwdMarker } from "@/lib/client/link-cwd";
 import {
   dropProvisionalForToolUse,
   findToolUseBlock,
@@ -1279,6 +1280,9 @@ export function useSession(opts?: {
   // the agent moves back to the root this becomes === cwd and the badge
   // self-clears (so there's no separate "exit" reset to forget).
   const [agentCwd, setAgentCwd] = useState<string | null>(null);
+  // CC 2.1.337 — where in the transcript Claude changed folder, so each reply's
+  // relative file links resolve against the folder it was written in.
+  const [cwdMarkers, setCwdMarkers] = useState<CwdMarker[]>([]);
   const [usage, setUsage] = useState<SessionUsage | null>(null);
   const [planUsage, setPlanUsage] = useState<PlanRateLimits | null>(null);
   // CC 2.1.284 — last-known subscription tier, mirrored in a ref so the
@@ -2015,6 +2019,7 @@ export function useSession(opts?: {
     setSkills([]);
     setCwd(null);
     setAgentCwd(null);
+    setCwdMarkers([]);
     setUsage(null);
     setPlanUsage(null);
     countedUsageRef.current = new Set();
@@ -2973,6 +2978,12 @@ export function useSession(opts?: {
         // this event fires with `cwd === root`, the stored value equals the
         // root, and the badge self-clears.
         setAgentCwd(ev.cwd);
+        // CC 2.1.337 — only Claude's own `cd`, in transcript order, moves the
+        // base for file links in the replies that follow it.
+        if (ev.source === "cd") {
+          const marker = { afterUuid: lastAssistantUuidRef.current || null, cwd: ev.cwd };
+          setCwdMarkers((prev) => addCwdMarker(prev, marker));
+        }
         return;
       }
       if (ev.type === "replay_done") {
@@ -7263,6 +7274,7 @@ export function useSession(opts?: {
     skills,
     cwd,
     agentCwd,
+    cwdMarkers,
     usage,
     planUsage,
     tasks,

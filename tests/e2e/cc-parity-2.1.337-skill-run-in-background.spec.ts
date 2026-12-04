@@ -91,8 +91,41 @@ test("the engine's refusal shows on the row", async ({ page }) => {
   const row = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Skill"]'));
   await row.getByTestId("tool-call-run-in-background").click({ timeout: 15_000 });
   await expect(row.getByTestId("tool-call-run-in-background-refused")).toHaveText(
-    "Can't run this skill in the background",
+    "This skill can't move to the background",
   );
+});
+
+test("a failed request can be tried again", async ({ page }) => {
+  await mockChatBackend(page, SESSION, EVENTS);
+  let calls = 0;
+  await page.route(`**/api/sessions/${SESSION}/background-task`, (route: Route) => {
+    calls += 1;
+    return calls === 1
+      ? route.fulfill({ status: 503, json: { error: "no active query" } })
+      : route.fulfill({ json: { ok: true, backgrounded: true } });
+  });
+  await page.goto("/");
+
+  const row = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Skill"]'));
+  await row.getByTestId("tool-call-run-in-background").click({ timeout: 15_000 });
+  await expect(row.getByTestId("tool-call-run-in-background-failed")).toHaveText("Couldn't reach the session");
+  await row.getByTestId("tool-call-run-in-background").click();
+  await expect(row.getByTestId("tool-call-run-in-background-moved")).toBeVisible();
+  expect(calls).toBe(2);
+});
+
+test("a skill row left running by an ended turn offers nothing to move", async ({ page }) => {
+  await mockChatBackend(page, SESSION, [
+    ...EVENTS,
+    {
+      type: "sdk",
+      message: { type: "result", uuid: "r-2337b", subtype: "success", num_turns: 1, duration_ms: 500, total_cost_usd: 0 },
+    },
+  ]);
+  await page.goto("/");
+  const row = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Skill"]'));
+  await expect(row).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId("tool-call-run-in-background")).toHaveCount(0);
 });
 
 test("other running tools get no button", async ({ page }) => {

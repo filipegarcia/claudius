@@ -20,6 +20,7 @@ import type { TaskResourceLink } from "@/lib/shared/events";
 import { webFetchOutcome, type WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
 import { SEARCH_FOUND_PREVIEW, searchFoundLabel, type SearchFound } from "@/lib/shared/search-found";
 import { useChatPane } from "@/lib/client/chat-pane";
+import { stripAnsi } from "@/lib/shared/hook-ask";
 import { Markdown } from "./Markdown";
 import { RunInBackgroundButton } from "./RunInBackgroundButton";
 import { FilePreview } from "./FilePreview";
@@ -71,6 +72,8 @@ type Props = {
    * background", which targets this one call.
    */
   toolUseId?: string;
+  /** The session is mid-turn, so a running Skill can be moved (CC 2.1.337). */
+  canRunInBackground?: boolean;
   name: string;
   input: Record<string, unknown>;
   result?: {
@@ -151,6 +154,7 @@ type Props = {
 export function ToolCall({
   name,
   toolUseId,
+  canRunInBackground: sessionBusy = false,
   input,
   result,
   startedAt,
@@ -294,9 +298,13 @@ export function ToolCall({
       : input;
   const elapsedSeconds = useElapsedSeconds(startedAt, status === "running");
   // CC 2.1.337 — "Run in background" for a running skill (main thread only:
-  // the caller passes `toolUseId` only for top-level rows).
+  // the caller passes `toolUseId` only for top-level rows), while the turn is
+  // live. Once moved, the finished row keeps the "Continuing in background"
+  // badge — the engine's ack result would otherwise read as done.
   const pane = useChatPane();
-  const canRunInBackground = name === "Skill" && !disconnected;
+  const canRunInBackground = name === "Skill" && sessionBusy && !disconnected;
+  const [movedToBackground, setMovedToBackground] = useState(false);
+  const backgroundBadge = detached || (movedToBackground && status !== "running");
   return (
     <div
       data-testid="tool-call"
@@ -403,11 +411,15 @@ export function ToolCall({
               Staged
             </span>
           )}
-          {detached && (
+          {backgroundBadge && (
             <span
               data-testid="tool-call-detached-badge"
               className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
-              title="Moved to the background so your message could go first — the result arrives in a later turn"
+              title={
+                detached
+                  ? "Moved to the background so your message could go first — the result arrives in a later turn"
+                  : "Moved to the background — the skill keeps running and reports back when it finishes"
+              }
             >
               <Clock className="h-3 w-3" />
               Continuing in background
@@ -416,7 +428,11 @@ export function ToolCall({
           {status === "running" && (
             <>
               {canRunInBackground && pane.sessionId && toolUseId && (
-                <RunInBackgroundButton sessionId={pane.sessionId} toolUseId={toolUseId} />
+                <RunInBackgroundButton
+                  sessionId={pane.sessionId}
+                  toolUseId={toolUseId}
+                  onMoved={() => setMovedToBackground(true)}
+                />
               )}
               {elapsedSeconds != null && (
                 <span
@@ -632,7 +648,10 @@ export function ToolCall({
                   status === "notrun" && "text-[var(--muted)]",
                 )}
               >
-                {result.content}
+                {/* CC 2.1.337 — a coloured command (`FORCE_COLOR`, `--color=always`)
+                    shows as text, not `[31m…[0m`. Display only: the stored
+                    result is the engine's. */}
+                {stripAnsi(result.content)}
               </pre>
             </div>
           )}

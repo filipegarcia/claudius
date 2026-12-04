@@ -147,3 +147,19 @@ describe("stage / unstage / discard / remove touch only the named file", () => {
     ]);
   });
 });
+
+describe("an inherited GIT_LITERAL_PATHSPECS doesn't break the literal prefix", () => {
+  test("the diff still finds a[1].txt", async () => {
+    const prev = process.env.GIT_LITERAL_PATHSPECS;
+    process.env.GIT_LITERAL_PATHSPECS = "1";
+    try {
+      write("a[1].txt", "bracket base\nbracket edit\n");
+      const r = await getDiff(repo, "a[1].txt", "worktree");
+      if ("code" in r) throw new Error(r.message);
+      expect(r.diff).toContain("bracket edit");
+    } finally {
+      if (prev === undefined) delete process.env.GIT_LITERAL_PATHSPECS;
+      else process.env.GIT_LITERAL_PATHSPECS = prev;
+    }
+  });
+});

@@ -77,7 +77,17 @@ export type GitError = {
 function gitEnv(): NodeJS.ProcessEnv {
   // Built per call (not snapshotted at import) so later PATH / profile
   // changes to process.env still reach git, as they did before.
-  return { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+  // CC 2.1.337 — every path we pass is `:(literal)<path>` (see
+  // `literalPathspec`). An inherited GIT_LITERAL_PATHSPECS=1 would make git
+  // read that prefix as part of the file name; the glob/noglob/icase
+  // switches change pathspec parsing too. Drop them for our own calls only —
+  // nothing is added that hooks would inherit.
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+  delete env.GIT_LITERAL_PATHSPECS;
+  delete env.GIT_GLOB_PATHSPECS;
+  delete env.GIT_NOGLOB_PATHSPECS;
+  delete env.GIT_ICASE_PATHSPECS;
+  return env;
 }
 
 /**

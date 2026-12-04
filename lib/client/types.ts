@@ -21,6 +21,7 @@ import type {
 import type { Tip } from "@/lib/shared/tips";
 import type { SearchFound } from "@/lib/shared/search-found";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
+import type { CwdMarker } from "@/lib/client/link-cwd";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 
 /**
@@ -1035,6 +1036,13 @@ export type ChatState = {
    * again (badge self-clears) when the agent returns to the root.
    */
   agentCwd: string | null;
+  /**
+   * CC 2.1.337 — Claude's own folder moves (`cwd_changed`, `source: "cd"`),
+   * each anchored on the latest top-level message when it happened. The chat
+   * resolves a reply's relative file links against the folder in effect for
+   * it (`lib/client/link-cwd.ts`).
+   */
+  cwdMarkers: CwdMarker[];
   usage: SessionUsage | null;
   /**
    * Plan-level rate-limit utilization from

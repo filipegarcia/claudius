@@ -4,14 +4,15 @@
  *
  * Claudius resolved every relative path in the transcript against the
  * workspace root, even after Claude `cd`-ed into a subfolder (the engine's
- * `CwdChanged` hook → `session.agentCwd`). `index.ts` then opened the root's
- * `index.ts`, or the Files view's "path not found". Relative paths now
- * resolve against Claude's current folder and stay linked only when the
- * result is inside the workspace.
+ * `CwdChanged` hook). `index.ts` then opened the root's `index.ts`, or the
+ * Files view's "path not found". Relative paths now resolve against the
+ * folder Claude was in when each message arrived, and stay linked only when
+ * the result is inside the workspace.
  */
 import { describe, expect, test } from "vitest";
 
 import { linkHrefWorkspaceTarget, toWorkspaceRelative } from "@/lib/client/file-paths";
+import { addCwdMarker, linkCwdByMessage } from "@/lib/client/link-cwd";
 
 const ROOT = "/repo";
 
@@ -58,5 +59,45 @@ describe("linkHrefWorkspaceTarget with Claude's current folder", () => {
       path: "packages/web/src/main.ts",
       line: 42,
     });
+  });
+});
+
+describe("each message keeps the folder it was written in", () => {
+  // Fixed in review: one live folder for the whole transcript re-pointed
+  // every earlier reply's links after each `cd`.
+  test("messages before a cd keep the root; messages after it get the new folder", () => {
+    const map = linkCwdByMessage(["u1", "a1", "u2", "a2", "a3"], [{ afterUuid: "a1", cwd: "/repo/pkg" }]);
+    expect(map.get("u1")).toBeNull();
+    expect(map.get("a1")).toBeNull();
+    expect(map.get("u2")).toBe("/repo/pkg");
+    expect(map.get("a3")).toBe("/repo/pkg");
+  });
+
+  test("a later cd back to the root only affects what follows it", () => {
+    const map = linkCwdByMessage(
+      ["a1", "a2", "a3"],
+      [
+        { afterUuid: "a1", cwd: "/repo/pkg" },
+        { afterUuid: "a2", cwd: "/repo" },
+      ],
+    );
+    expect(map.get("a1")).toBeNull();
+    expect(map.get("a2")).toBe("/repo/pkg");
+    expect(map.get("a3")).toBe("/repo");
+  });
+
+  test("a cd anchored before the loaded window applies from its start", () => {
+    const map = linkCwdByMessage(["a5", "a6"], [{ afterUuid: "a1", cwd: "/repo/pkg" }]);
+    expect(map.get("a5")).toBe("/repo/pkg");
+  });
+
+  test("no markers → nothing overridden", () => {
+    expect(linkCwdByMessage(["a1"], []).size).toBe(0);
+  });
+
+  test("addCwdMarker skips a replayed duplicate", () => {
+    const one = addCwdMarker([], { afterUuid: "a1", cwd: "/repo/pkg" });
+    expect(addCwdMarker(one, { afterUuid: "a1", cwd: "/repo/pkg" })).toBe(one);
+    expect(addCwdMarker(one, { afterUuid: "a2", cwd: "/repo" })).toHaveLength(2);
   });
 });
