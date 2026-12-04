@@ -17,7 +17,10 @@ use claudius_chat::script::{self, Script};
 use claudius_chat::verbose::Verbose;
 use claudius_chat::view::CardAction;
 use claudius_gpui_theme::ThemeName;
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TestDispatcher,
+    TouchPhase, VisualTestContext, point, px, size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
 
@@ -382,6 +385,8 @@ fn a_task_opens_on_its_subagents_trail_and_its_returned_report() {
     }
     click(cx, "details:Returned to parent");
     assert!(drawn(cx, "task-returned"));
+    // `whitespace-pre-wrap`: no whole-line text box.
+    assert!(!drawn(cx, "task-returned-text"));
     assert!(drawn(cx, "task-handback-provenance"));
 }
 
@@ -398,6 +403,12 @@ fn a_workflow_opens_on_its_phases_and_folded_script() {
     assert!(!drawn(cx, "workflow-script"));
     click(cx, "details:Show script");
     assert!(drawn(cx, "workflow-script"));
+    // U06d: the script is `whitespace-pre` (its text box keeps whole
+    // lines); JsonBlock is `whitespace-pre-wrap` and wraps.
+    assert!(drawn(cx, "workflow-script-text"));
+    click(cx, "details:Raw output");
+    assert!(drawn(cx, "json-block"));
+    assert!(!drawn(cx, "json-block-text"));
 }
 
 #[test]
@@ -450,4 +461,235 @@ fn the_answer_pill_reopens_its_question() {
         matches!(actions.as_slice(), [CardAction::ReopenAsk { tool_use_id }] if tool_use_id == "toolu_1"),
         "{actions:?}"
     );
+}
+
+// ------------------------------------------------- U06b: a rejected call
+
+/// One Bash call the user rejected: the error result `tool_result_meta`
+/// tags `user-rejected`, as a real session sends it.
+fn rejected() -> Vec<EventLine> {
+    let mut s = Script::new("rej", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Clean the build.");
+    s.tool(
+        "msg_1",
+        "toolu_1",
+        "Bash",
+        json!({"command": "rm -rf target", "description": "Clean the build"}),
+    );
+    s.tool_result_with(
+        "toolu_1",
+        "The user doesn't want to proceed with this tool use.",
+        true,
+        json!({"tool_result_meta": [{"id": "toolu_1", "non_execution_kind": "user-rejected"}]}),
+    );
+    s.lines()
+}
+
+#[test]
+fn a_rejected_call_reads_not_run_rejected() {
+    let mut app = app();
+    let src = source("rej", &rejected());
+    let (view, cx) = open(&mut app, &src, "rej", 800.);
+    assert_eq!(
+        status(&view, cx, "toolu_1"),
+        CallStatus::NotRun { rejected: true }
+    );
+    assert!(drawn(cx, "tool-call-not-run"));
+    assert!(drawn(cx, "tool-call-not-run:rejected:Not run · rejected"));
+    assert!(!drawn(cx, "tool-call-not-run:automode-unavailable:Not run"));
+    assert!(!drawn(cx, "tool-call-error"));
+    click(cx, "tool-toggle:Bash");
+    assert!(drawn(cx, "tool-call-result-label:rejected"));
+    assert!(drawn(cx, "tool-call-result"));
+    assert!(!drawn(cx, "tool-call-result-error"));
+}
+
+#[test]
+fn a_call_auto_mode_skipped_reads_not_run() {
+    let mut app = app();
+    let src = source(
+        "cards",
+        &script::tool_cards("cards", DEMO_START_MS, CARDS_ROOT, false),
+    );
+    let (_, cx) = open(&mut app, &src, "cards", 2400.);
+    assert!(drawn(cx, "tool-call-not-run:automode-unavailable:Not run"));
+    assert!(!drawn(cx, "tool-call-not-run:rejected:Not run · rejected"));
+}
+
+// ------------------------------------------------ U06d: pulse and scroll
+
+/// How often the view asks to redraw while the clock runs `ms` in 10 ms
+/// steps (each step drawn, as a real frame loop would).
+fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c = count.clone();
+    let sub = cx.update(|_, cx| {
+        cx.observe(view, move |_, _| {
+            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        })
+    });
+    for _ in 0..ms / 10 {
+        cx.executor().advance_clock(Duration::from_millis(10));
+        settle(cx);
+    }
+    drop(sub);
+    count.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn a_running_call_pulses_until_its_result_lands() {
+    let mut app = app();
+    let mut s = Script::new("run", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Run the tests.");
+    s.running(true);
+    s.tool("msg_1", "toolu_1", "Bash", json!({"command": "cargo test"}));
+    let history = s.take();
+    s.tool_result("toolu_1", "ok", false);
+    s.result().running(false);
+    let src = FixtureTranscripts::new();
+    src.insert_streaming("run", &history, s.lines());
+    let src = Arc::new(src);
+    let (view, cx) = open(&mut app, &src, "run", 800.);
+    assert!(matches!(
+        status(&view, cx, "toolu_1"),
+        CallStatus::Running { .. }
+    ));
+    assert!(drawn(cx, "tool-call-pulse"));
+    assert!(drawn(cx, "tool-call-running"));
+    // 30 frames a second at most (a frame lands on the 10 ms step after
+    // its 33 ms): about 9 in 350 ms, not 60 fps's 17 or the 1 s timer's one.
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws while pulsing");
+    // `infinite`: past a 2 s cycle it keeps going.
+    cx.executor().advance_clock(Duration::from_millis(2_500));
+    settle(cx);
+    // About 5 frames in 200 ms; the 1 s timer adds one at most.
+    assert!(redraws(&view, cx, 200) >= 4, "the pulse repeats");
+    while src.advance("run") {}
+    settle(cx);
+    assert_eq!(status(&view, cx, "toolu_1"), CallStatus::Ok);
+    assert!(!drawn(cx, "tool-call-pulse"));
+    assert!(!drawn(cx, "tool-call-running"));
+    // The frame the last pulse already asked for still lands; then none.
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(redraws(&view, cx, 350), 0, "the pulse stops with the call");
+}
+
+#[test]
+fn a_settled_transcript_has_no_pulse() {
+    let mut app = app();
+    let src = source(
+        "cards",
+        &script::tool_cards("cards", DEMO_START_MS, CARDS_ROOT, false),
+    );
+    let (view, cx) = open(&mut app, &src, "cards", 2400.);
+    for sel in [
+        "tool-call-pulse",
+        "tool-call-answer-pulse",
+        "chip-pulse",
+        "workflow-live-pulse",
+    ] {
+        assert!(!drawn(cx, sel), "{sel}");
+    }
+    assert_eq!(redraws(&view, cx, 200), 0);
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+#[test]
+fn a_long_line_keeps_one_line_and_scrolls_sideways() {
+    let mut app = app();
+    let long = format!("{} end", "x".repeat(600));
+    let src = source(
+        "one",
+        &single("Bash", json!({"command": long}), Some((&long, false))),
+    );
+    let (_, cx) = open(&mut app, &src, "one", 900.);
+    click(cx, "tool-toggle:Bash");
+    // `text-xs` (16 px lines) and `p-2`: one line is 32 px tall.
+    let pre = bounds(cx, "tool-call-result");
+    assert_eq!(pre.size.height, px(32.), "the result is one line");
+    // The input's JSON is three lines, its long one whole.
+    assert_eq!(bounds(cx, "tool-call-input").size.height, px(64.));
+    let text = bounds(cx, "tool-call-result-text");
+    assert!(
+        text.size.width > pre.size.width * 3.,
+        "the line runs past the box: {:?} in {:?}",
+        text.size.width,
+        pre.size.width
+    );
+    assert_eq!(text.size.height, px(16.));
+    let x0 = text.origin.x;
+    cx.simulate_event(ScrollEvent {
+        position: pre.center(),
+        delta: ScrollDelta::Pixels(point(px(-300.), px(0.))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+    assert_eq!(bounds(cx, "tool-call-result-text").origin.x, x0 - px(300.));
+    assert_eq!(
+        bounds(cx, "tool-call-result").origin,
+        pre.origin,
+        "the box stays"
+    );
+}
+
+#[test]
+fn a_wrapping_pre_still_wraps() {
+    // The spawn prompt is `whitespace-pre-wrap`: a long line wraps.
+    let mut app = app();
+    let long = "word ".repeat(200);
+    let mut s = Script::new("sub", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Go.");
+    s.tool(
+        "msg_1",
+        "toolu_T",
+        "Agent",
+        json!({"description": "Look", "prompt": long, "subagent_type": "Explore"}),
+    );
+    s.tool_result("toolu_T", "Done.", false);
+    let src = source("sub", &s.lines());
+    let (_, cx) = open(&mut app, &src, "sub", 1200.);
+    click(cx, "task-toggle");
+    click(cx, "details:Spawn prompt");
+    assert!(bounds(cx, "task-prompt").size.height > px(60.));
+    assert!(!drawn(cx, "task-prompt-text"));
+}
+
+#[test]
+fn a_running_workflow_pulses_its_chip_and_live_summary() {
+    let mut app = app();
+    let mut s = Script::new("wf", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Port the cards.");
+    s.running(true);
+    s.tool(
+        "msg_1",
+        "toolu_W",
+        "Workflow",
+        json!({"script": "export const meta = { name: \"port\" };\nawait agent(\"go\");"}),
+    );
+    s.task_event(
+        "task_started",
+        json!({"task_id": "wf", "tool_use_id": "toolu_W", "description": "port", "task_type": "local_workflow", "workflow_name": "port"}),
+    );
+    s.task_event(
+        "task_progress",
+        json!({"task_id": "wf", "usage": {"total_tokens": 10, "tool_uses": 1, "duration_ms": 1000}, "summary": "Phase 1: reading"}),
+    );
+    let src = source("wf", &s.lines());
+    let (view, cx) = open(&mut app, &src, "wf", 900.);
+    // A running workflow starts open: its chip and its summary's dot pulse.
+    assert!(drawn(cx, "workflow-body"));
+    assert!(drawn(cx, "chip-pulse"));
+    assert!(drawn(cx, "workflow-live-pulse"));
+    assert!(redraws(&view, cx, 200) > 0);
 }

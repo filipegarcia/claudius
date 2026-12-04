@@ -260,6 +260,117 @@ fn a_call_auto_mode_could_not_check_is_not_run_and_muted() {
     assert_eq!(CallStatus::not_run_text(false).0, "Not run");
 }
 
+/// A session where the user rejected one Bash call: the error result
+/// `tool_result_meta` tags `user-rejected` (`notRunKind`, U01q).
+fn rejected_state() -> ChatState {
+    let mut s = crate::script::Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Clean the build");
+    s.running(true);
+    s.tool(
+        "msg_R",
+        "toolu_R",
+        "Bash",
+        json!({"command": "rm -rf target", "description": "Clean the build"}),
+    );
+    s.tool_result_with(
+        "toolu_R",
+        "The user doesn't want to proceed with this tool use.",
+        true,
+        json!({"tool_result_meta": [{"id": "toolu_R", "non_execution_kind": "user-rejected"}]}),
+    );
+    replay("t", &s.lines())
+}
+
+#[test]
+fn a_call_the_user_rejected_is_not_run_rejected_and_muted() {
+    let s = rejected_state();
+    let k = find(&rows(&s, &ViewOptions::default()), "toolu_R")
+        .key()
+        .to_owned();
+    let c = call(&rows(&s, &opened(&[&k])), "toolu_R");
+    assert_eq!(c.status, CallStatus::NotRun { rejected: true });
+    assert!(c.dim());
+    let r = c.body.unwrap().result.unwrap();
+    assert_eq!((r.label, r.tone), ("rejected", ResultTone::Muted));
+    assert_eq!(
+        CallStatus::not_run_text(true),
+        (
+            "Not run · rejected",
+            "Not run — you rejected this tool call"
+        )
+    );
+    assert_eq!(CallStatus::not_run_reason(true), "rejected");
+    assert_eq!(CallStatus::not_run_reason(false), "automode-unavailable");
+}
+
+#[test]
+fn rejected_reads_only_on_a_not_run_error() {
+    let result = |is_error: Option<bool>, not_run: Option<bool>, rejected: Option<bool>| {
+        let r = ToolResult {
+            content: "x".into(),
+            is_error,
+            not_run,
+            rejected,
+            ..ToolResult::default()
+        };
+        let s = one(tool_use("toolu_X", "Bash", json!({}), Some(r)));
+        call(&rows(&s, &ViewOptions::default()), "toolu_X").status
+    };
+    // `notrun` needs `isError` and `notRun`; `rejected` only renames it.
+    assert_eq!(
+        result(Some(true), Some(true), Some(true)),
+        CallStatus::NotRun { rejected: true }
+    );
+    assert_eq!(
+        result(Some(true), Some(true), Some(false)),
+        CallStatus::NotRun { rejected: false }
+    );
+    assert_eq!(
+        result(Some(true), Some(true), None),
+        CallStatus::NotRun { rejected: false }
+    );
+    assert_eq!(result(Some(true), None, Some(true)), CallStatus::Error);
+    assert_eq!(result(Some(false), Some(true), Some(true)), CallStatus::Ok);
+    assert_eq!(result(None, Some(true), Some(true)), CallStatus::Ok);
+}
+
+#[test]
+fn only_a_connected_running_call_pulses() {
+    let running = |disconnected| CallStatus::Running {
+        since: None,
+        disconnected,
+    };
+    assert!(running(false).pulses());
+    assert!(!running(true).pulses());
+    assert!(!CallStatus::Ok.pulses());
+    assert!(!CallStatus::Error.pulses());
+    assert!(!CallStatus::NotRun { rejected: false }.pulses());
+}
+
+#[test]
+fn the_pulse_fades_to_half_and_back_easing_each_half() {
+    let close = |phase: f32, want: f32| {
+        let got = pulse_opacity(phase);
+        assert!(
+            (got - want).abs() < 1e-4,
+            "pulse({phase}) = {got}, want {want}"
+        );
+    };
+    close(0., 1.);
+    close(0.5, 0.5);
+    close(1., 1.);
+    // cubic-bezier(0.4, 0, 0.6, 1) at 0.2 of a half is 0.0865 (solved in
+    // f64): 1 − 0.5 × 0.0865, and the way back mirrors it.
+    close(0.1, 0.956_75);
+    close(0.6, 0.543_25);
+    // The curve is symmetric: a quarter in, the opacity is halfway.
+    close(0.25, 0.75);
+    close(0.75, 0.75);
+    close(1.25, 0.75);
+    assert_eq!(PULSE_SECS, 2.);
+}
+
 #[test]
 fn an_error_result_shows_under_an_error_label() {
     let s = cards_state(false);

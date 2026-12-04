@@ -24,6 +24,20 @@
 // `findSubagentRetry`'s progress map is a list of `[key, value]` pairs (its
 // own-key order).
 //
+// Two sections render the components themselves (U06b, U06d): a load hook
+// compiles the `.tsx` with the repo's `typescript` (`jsx: react-jsx`) and
+// react-dom/server's `renderToStaticMarkup` draws them, as
+// prompts-golden.mjs does.
+// - `toolCall`: `ToolCall` with `defaultOpen` for a result (none, ok, an
+//   error, auto mode's not-run, the user's rejection, and the flag mixes),
+//   inside a `StreamDisconnectedProvider`; `out` is what the card shows: the
+//   status, the running dot's pulse, the not-run label / title / reason, the
+//   result's label and tone, the dim card.
+// - `preBox`: each `<pre>`'s box, `max-h-*` in px and whether it wraps
+//   (`whitespace-pre-wrap`; a plain `<pre>` keeps `white-space: pre` and
+//   scrolls sideways), for the ToolCall input / result, JsonBlock,
+//   WorkflowBlock's args and script, and TaskBlock's prompt and hand-back.
+//
 // Written to rust/app/crates/claudius-chat/tests/fixtures/tool_cards_golden.json
 // and replayed by app/crates/claudius-chat/tests/tool_cards_golden.rs.
 import { spawnSync } from "node:child_process";
@@ -49,7 +63,7 @@ if (!process.env.TOOL_CARDS_GOLDEN_CHILD) {
           cwd: repo,
           encoding: "utf8",
           maxBuffer: 1 << 26,
-          env: { PATH: process.env.PATH, HOME: root, TZ: "UTC", TOOL_CARDS_GOLDEN_CHILD: root },
+          env: { PATH: process.env.PATH, HOME: root, TZ: "UTC", NODE_ENV: "production", TOOL_CARDS_GOLDEN_CHILD: root },
         },
       );
       if (r.status !== 0) {
@@ -73,8 +87,9 @@ if (!process.env.TOOL_CARDS_GOLDEN_CHILD) {
 const ROOT_DIR = process.env.TOOL_CARDS_GOLDEN_CHILD;
 
 const hook = `
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import ts from ${JSON.stringify(pathToFileURL(join(repo, "node_modules/typescript/lib/typescript.js")).href)};
 const ROOT = ${JSON.stringify(pathToFileURL(repo + "/").href)};
 export async function resolve(spec, ctx, next) {
   const s = spec.startsWith("@/") ? new URL(spec.slice(2), ROOT).href : spec;
@@ -94,6 +109,13 @@ export async function resolve(spec, ctx, next) {
   }
 }
 export async function load(url, ctx, next) {
+  if (url.startsWith("file:") && url.endsWith(".tsx") && !url.includes("/node_modules/")) {
+    const js = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      fileName: fileURLToPath(url),
+    }).outputText;
+    return { format: "module", source: js, shortCircuit: true };
+  }
   if (url.endsWith(".json")) {
     return next(url, { ...ctx, importAttributes: { ...ctx.importAttributes, type: "json" } });
   }
@@ -418,6 +440,189 @@ record(
   "scheduleAction",
   (action) => SCHEDULE_ACTION_LABELS[action] ?? action,
   one(["list", "get", "create", "update", "run", "create_webhook_trigger", "list_runs", "get_run_log", "delete", ""]),
+);
+
+// ------------------------------------------- the components, rendered
+
+const { createElement } = await import("react");
+const { renderToStaticMarkup } = await import("react-dom/server");
+const { ToolCall } = await import(join(repo, "components/chat/ToolCall.tsx"));
+const { JsonBlock } = await import(join(repo, "components/chat/JsonBlock.tsx"));
+const { WorkflowBlock } = await import(join(repo, "components/chat/WorkflowBlock.tsx"));
+const { TaskBlock } = await import(join(repo, "components/chat/TaskBlock.tsx"));
+const { StreamDisconnectedProvider } = await import(join(repo, "lib/client/stream-status-context.ts"));
+
+const VOID = new Set(["input", "br", "img", "hr", "meta", "link"]);
+function decode(t) {
+  return t
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+/** React's static markup as a tree of `{ tag, attrs, children }` / strings. */
+function parse(html) {
+  const root = { tag: "#root", attrs: {}, children: [] };
+  const stack = [root];
+  const re = /<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const top = stack[stack.length - 1];
+    if (m[5] !== undefined) {
+      top.children.push(decode(m[5]));
+      continue;
+    }
+    const [, close, tag, rawAttrs, selfClose] = m;
+    if (close) {
+      if (top.tag !== tag) throw new Error(`markup: </${tag}> closes <${top.tag}>`);
+      stack.pop();
+      continue;
+    }
+    const attrs = {};
+    for (const a of rawAttrs.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) attrs[a[1]] = a[2] === undefined ? "" : decode(a[2]);
+    const node = { tag, attrs, children: [] };
+    top.children.push(node);
+    if (!selfClose && !VOID.has(tag)) stack.push(node);
+  }
+  if (stack.length !== 1) throw new Error("markup: unclosed elements");
+  return root;
+}
+const textOf = (n) => (typeof n === "string" ? n : n.children.map(textOf).join(""));
+function all(n, pred, outList = []) {
+  if (typeof n === "string") return outList;
+  if (pred(n)) outList.push(n);
+  for (const c of n.children) all(c, pred, outList);
+  return outList;
+}
+const classes = (n) => (n.attrs.class ?? "").split(/\s+/).filter(Boolean);
+const hasClass = (n, cls) => classes(n).includes(cls);
+const byTestId = (root, id) => all(root, (n) => n.attrs["data-testid"] === id)[0] ?? null;
+
+/** A `<pre>`'s box: `max-h-N` (N x 4 px) and whether its text wraps. */
+function preBox(pre) {
+  const cls = classes(pre);
+  const maxH = cls.filter((c) => /^max-h-\d+$/.test(c)).map((c) => Number(c.slice(6)) * 4);
+  const ws = cls.filter((c) => c.startsWith("whitespace-"));
+  if (maxH.length !== 1 || ws.length > 1) throw new Error(`pre: unexpected classes ${cls.join(" ")}`);
+  if (!cls.includes("overflow-auto")) throw new Error(`pre: no overflow-auto in ${cls.join(" ")}`);
+  // A <pre> is `white-space: pre` unless a class says otherwise.
+  return { maxH: maxH[0], wrap: ws[0] === "whitespace-pre-wrap" };
+}
+
+function renderCall(name, input, result, disconnected) {
+  const card = createElement(ToolCall, { name, input, result: result ?? undefined, defaultOpen: true });
+  const html = renderToStaticMarkup(createElement(StreamDisconnectedProvider, { value: disconnected }, card));
+  return parse(html).children[0];
+}
+
+record(
+  "toolCall",
+  (name, input, result, disconnected) => {
+    const root = renderCall(name, input, result, disconnected);
+    const notRun = byTestId(root, "tool-call-not-run");
+    const interrupted = byTestId(root, "tool-call-interrupted");
+    const dot = all(root, (n) => n.tag === "span" && hasClass(n, "h-2") && hasClass(n, "rounded-full"))[0] ?? null;
+    const svgs = all(root, (n) => n.tag === "svg");
+    const status = notRun
+      ? "notrun"
+      : interrupted
+        ? "interrupted"
+        : dot
+          ? "running"
+          : svgs.some((n) => hasClass(n, "text-emerald-500"))
+            ? "ok"
+            : svgs.some((n) => hasClass(n, "text-red-500"))
+              ? "error"
+              : null;
+    const pres = all(root, (n) => n.tag === "pre");
+    const resultPre = result ? pres[pres.length - 1] : null;
+    // The result's section: its label div, then the <pre>.
+    const section = resultPre ? all(root, (n) => n.children.includes(resultPre))[0] : null;
+    const label = section ? section.children.find((c) => typeof c !== "string" && c.tag === "div") : null;
+    return {
+      status,
+      notRunAttr: root.attrs["data-not-run"] ?? null,
+      dim: hasClass(root, "opacity-60"),
+      pulse: dot ? (hasClass(dot, "animate-pulse") ? "pulse" : hasClass(dot, "opacity-40") ? "dim" : "static") : null,
+      notRun: notRun
+        ? { reason: notRun.attrs["data-not-run-reason"], title: notRun.attrs.title, text: textOf(notRun) }
+        : null,
+      resultLabel: label ? textOf(label) : null,
+      resultTone: resultPre
+        ? hasClass(resultPre, "text-red-400")
+          ? "error"
+          : hasClass(resultPre, "text-[var(--muted)]")
+            ? "muted"
+            : "plain"
+        : null,
+    };
+  },
+  (() => {
+    const bash = { command: "rm -rf target", description: "Clean the build" };
+    const RESULTS = [
+      null,
+      { content: "Compiling claudius-chat" },
+      { content: "done", isError: false },
+      { content: "error: unused variable", isError: true },
+      { content: "Auto mode could not check this command, so it was not run.", isError: true, notRun: true },
+      { content: "The user doesn't want to proceed with this tool use.", isError: true, notRun: true, rejected: true },
+      { content: "rejected, not tagged not-run", isError: true, rejected: true },
+      { content: "not run, not an error", isError: false, notRun: true, rejected: true },
+      { content: "not run, no isError", notRun: true },
+      { content: "rejected false", isError: true, notRun: true, rejected: false },
+      { content: "", isError: true, notRun: true, rejected: true },
+    ];
+    return [false, true].flatMap((disc) => RESULTS.map((r) => ["Bash", bash, r, disc]));
+  })(),
+);
+
+const LONG = `cargo test -p claudius-chat -- ${"--exact cards::tests::a_long_line ".repeat(8)}`.trimEnd();
+record(
+  "preBox",
+  (which) => {
+    if (which === "toolCallInput" || which === "toolCallResult") {
+      const root = renderCall("Bash", { command: LONG }, { content: LONG, isError: false }, false);
+      const pres = all(root, (n) => n.tag === "pre");
+      if (pres.length !== 2) throw new Error(`ToolCall: ${pres.length} pres`);
+      return preBox(pres[which === "toolCallInput" ? 0 : 1]);
+    }
+    if (which === "jsonBlock") {
+      return preBox(parse(renderToStaticMarkup(createElement(JsonBlock, { value: { a: LONG } }))).children[0]);
+    }
+    if (which === "workflowArgs" || which === "workflowScript") {
+      const script = `export const meta = { name: "port", description: "Port it" };\nawait agent("${LONG}");`;
+      const html = renderToStaticMarkup(
+        createElement(WorkflowBlock, {
+          toolUseId: "toolu_W",
+          input: { script, args: { target: LONG } },
+          result: { content: JSON.stringify({ summary: "ok", runId: "r1" }) },
+          defaultOpen: true,
+        }),
+      );
+      const root = parse(html);
+      const json = byTestId(root, "json-block");
+      const scriptPre = all(root, (n) => n.tag === "pre" && n !== json && textOf(n).includes("export const meta"))[0];
+      return preBox(which === "workflowArgs" ? json : scriptPre);
+    }
+    if (which === "taskPrompt" || which === "taskReturned") {
+      const html = renderToStaticMarkup(
+        createElement(TaskBlock, {
+          toolUseId: "toolu_T",
+          input: { description: "Look", prompt: LONG, subagent_type: "Explore" },
+          result: { content: LONG },
+          innerMessages: [],
+          defaultOpen: true,
+        }),
+      );
+      const pres = all(parse(html), (n) => n.tag === "pre");
+      if (pres.length !== 2) throw new Error(`TaskBlock: ${pres.length} pres`);
+      return preBox(pres[which === "taskPrompt" ? 0 : 1]);
+    }
+    throw new Error(`preBox: no ${which}`);
+  },
+  one(["toolCallInput", "toolCallResult", "jsonBlock", "workflowArgs", "workflowScript", "taskPrompt", "taskReturned"]),
 );
 
 // ASCII only: every other code unit (all inside strings) as a \u escape.

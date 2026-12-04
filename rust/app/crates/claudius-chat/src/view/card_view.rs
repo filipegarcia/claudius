@@ -6,24 +6,31 @@
 //! the view ticks once a second while any card on the list shows one
 //! (`useElapsedSeconds`' interval). Links ("Open", the path, the
 //! AskUserQuestion pill) are [`CardAction`]s the host handles.
+//!
+//! `animate-pulse` (the running dot, a live ask's pill, a running chip, a
+//! workflow's live summary) is a GPUI animation at up to [`PULSE_FPS`]; it
+//! stops when the element stops rendering (the call settles). A `<pre>`
+//! lays out as its [`PreBox`]: `white-space: pre` keeps each line whole and
+//! the box scrolls sideways.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use claudius_gpui_theme::fonts;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, Context, Div, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Window, div, img,
-    px,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, Context, Div, FontWeight,
+    HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled, StyledImage as _, StyledText,
+    Window, div, img, px,
 };
 
 use super::{Colors, TranscriptView, a, h, icon, kb, step, text_px};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
-    FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PreFold, PreText,
-    ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard,
+    FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PULSE_SECS, PreBox, PreFold,
+    PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard, pulse_opacity,
 };
 use crate::rows::{Fold, ToolRow};
 use crate::tool_text::{JsonTokenType, PreviewType, elapsed_seconds, format_elapsed};
@@ -53,6 +60,52 @@ fn sid(s: String) -> SharedString {
     SharedString::from(s)
 }
 
+/// How often a pulse redraws, at most: each frame re-renders the
+/// transcript's visible rows, and a 2 s fade between 1 and 0.5 is smooth
+/// at 30.
+pub const PULSE_FPS: f32 = 30.;
+
+/// `animate-pulse` on `el` ([`pulse_opacity`]), in a box a test finds by
+/// `selector`; `id` keys the animation's clock. Reduce motion holds it at
+/// full opacity (GPUI's rule for a repeating animation).
+fn pulsing<E>(el: E, id: String, selector: &'static str) -> Div
+where
+    E: Styled + IntoElement + 'static,
+{
+    div().debug_selector(move || selector.into()).child(
+        el.with_animation(
+            sid(id),
+            Animation::new(Duration::from_secs_f32(PULSE_SECS))
+                .repeat()
+                .with_max_fps(PULSE_FPS),
+            |el, phase| el.opacity(pulse_opacity(phase)),
+        ),
+    )
+}
+
+/// A `<pre>`'s scroll box (`overflow-auto`, `max-h-*`) around `body`.
+/// Wrapped text scrolls down; `white-space: pre` text keeps each line whole
+/// and the box scrolls sideways too: in a row flex the text's box takes its
+/// longest line's width, not the box's (`{selector}-text`).
+fn pre_scroll(
+    d: Stateful<Div>,
+    b: PreBox,
+    body: impl IntoElement,
+    selector: &'static str,
+) -> Stateful<Div> {
+    let d = d.max_h(px(b.max_h));
+    if b.wrap {
+        d.overflow_y_scroll().child(body)
+    } else {
+        d.flex().overflow_scroll().child(
+            div()
+                .debug_selector(move || format!("{selector}-text"))
+                .whitespace_nowrap()
+                .child(body),
+        )
+    }
+}
+
 /// A section label (`text-[10px] uppercase tracking-wide text-muted`).
 fn label(c: &Colors, text: &str) -> Div {
     text_px(div(), 10., 14.)
@@ -73,7 +126,8 @@ fn chip_colors(c: &Colors, tone: ChipTone) -> (Hsla, Hsla, Hsla) {
     }
 }
 
-fn chip(c: &Colors, chip: &Chip) -> Div {
+/// `key` is the card's, for the running dot's pulse.
+fn chip(c: &Colors, chip: &Chip, key: &str) -> Div {
     let (border, bg, fg) = chip_colors(c, chip.tone);
     let dot = |dim: bool| {
         div()
@@ -97,7 +151,10 @@ fn chip(c: &Colors, chip: &Chip) -> Div {
         .text_color(fg)
         .when(chip.dim, |d| d.opacity(0.6))
         .map(|d| match chip.mark {
-            ChipMark::Pulse { dim } => d.child(dot(dim)),
+            ChipMark::Pulse { dim: true } => d.child(dot(true)),
+            ChipMark::Pulse { dim: false } => {
+                d.child(pulsing(dot(false), format!("pulse-{key}"), "chip-pulse"))
+            }
             ChipMark::Dot => d.child(dot(false)),
             ChipMark::Check => d.children(icon("CheckCircle2", 12., fg)),
             ChipMark::Alert => d.children(icon("AlertCircle", 12., fg)),
@@ -231,34 +288,30 @@ impl TranscriptView {
         )
     }
 
-    /// A `<pre>`: a scroll box of at most `max_h`, then its fold button.
+    /// A `<pre>`: a scroll box laid out as `b`, then its fold button.
     #[allow(clippy::too_many_arguments)]
     fn pre(
         &self,
         p: &PreText,
-        max_h: f32,
+        b: PreBox,
         size: f32,
         color: Hsla,
         selector: &'static str,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
+        let scroll = text_px(div(), size, size * 4. / 3.)
+            .id(sid(format!("pre-{}", p.key)))
+            .debug_selector(move || selector.into())
+            .rounded(px(4.))
+            .bg(h(c.panel_2))
+            .p(px(8.))
+            .font_family(fonts::MONO)
+            .text_color(color);
         div()
             .flex()
             .flex_col()
-            .child(
-                text_px(div(), size, size * 4. / 3.)
-                    .id(sid(format!("pre-{}", p.key)))
-                    .debug_selector(move || selector.into())
-                    .max_h(px(max_h))
-                    .overflow_y_scroll()
-                    .rounded(px(4.))
-                    .bg(h(c.panel_2))
-                    .p(px(8.))
-                    .font_family(fonts::MONO)
-                    .text_color(color)
-                    .child(p.text.to_string()),
-            )
+            .child(pre_scroll(scroll, b, p.text.to_string(), selector))
             .children(self.more(&p.key, p.fold, c, cx))
     }
 
@@ -307,7 +360,7 @@ impl TranscriptView {
 
     /// `JsonBlock`: the colored dump, behind "N lines — click to expand"
     /// past 12 lines.
-    fn json(&self, j: &JsonView, max_h: f32, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn json(&self, j: &JsonView, b: PreBox, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let foldable = j.lines > crate::cards::JSON_COLLAPSED_LINES;
         let key = j.key.clone();
         let mut out = div().flex().flex_col();
@@ -336,21 +389,22 @@ impl TranscriptView {
                     },
                 ));
             }
+            let scroll = text_px(div(), 11., 15.)
+                .id(sid(format!("json-{}", j.key)))
+                .debug_selector(|| "json-block".into())
+                .when(foldable, |d| d.mt(px(4.)))
+                .rounded(px(4.))
+                .bg(h(c.panel_2))
+                .p(px(8.))
+                .font_family(fonts::MONO)
+                .text_color(a(c.foreground, 80.));
             out = out
-                .child(
-                    text_px(div(), 11., 15.)
-                        .id(sid(format!("json-{}", j.key)))
-                        .debug_selector(|| "json-block".into())
-                        .when(foldable, |d| d.mt(px(4.)))
-                        .max_h(px(max_h))
-                        .overflow_y_scroll()
-                        .rounded(px(4.))
-                        .bg(h(c.panel_2))
-                        .p(px(8.))
-                        .font_family(fonts::MONO)
-                        .text_color(a(c.foreground, 80.))
-                        .child(StyledText::new(text).with_highlights(runs)),
-                )
+                .child(pre_scroll(
+                    scroll,
+                    b,
+                    StyledText::new(text).with_highlights(runs),
+                    "json-block",
+                ))
                 .children(self.more(&format!("{}/more", j.key), j.more, c, cx));
         }
         out.into_any_element()
@@ -441,12 +495,13 @@ impl TranscriptView {
         });
         let answer = t.answer.map(|pill| {
             let id = tool_use_id.unwrap_or_default().to_owned();
+            let pulse_key = format!("pulse-answer-{}", t.key);
             let (border, bg, fg) = if pill.live {
                 (a(c.accent, 50.), a(c.accent, 15.), h(c.accent))
             } else {
                 (h(c.border), h(c.panel_2), h(c.muted))
             };
-            text_px(div(), 10., 14.)
+            let pill_el = text_px(div(), 10., 14.)
                 .id(sid(format!("answer-{}", t.key)))
                 .debug_selector(|| "tool-call-answer-pill".into())
                 .flex()
@@ -472,7 +527,13 @@ impl TranscriptView {
                         window,
                         cx,
                     )
-                }))
+                }));
+            // A live ask's pill pulses (`animate-pulse`); a historic one is still.
+            if pill.live {
+                pulsing(pill_el, pulse_key, "tool-call-answer-pulse").into_any_element()
+            } else {
+                pill_el.into_any_element()
+            }
         });
         let status = self.call_status(t, c);
         let header = text_px(div(), 12., 16.)
@@ -551,10 +612,7 @@ impl TranscriptView {
             );
         }
         match t.status {
-            CallStatus::Running {
-                since,
-                disconnected,
-            } => {
+            CallStatus::Running { since, .. } => {
                 if let Some(label) = self.elapsed_label(since) {
                     let sel = label.clone();
                     d = d.child(
@@ -564,14 +622,17 @@ impl TranscriptView {
                             .child(label),
                     );
                 }
-                d = d.child(
-                    div()
-                        .debug_selector(|| "tool-call-running".into())
-                        .size(px(8.))
-                        .rounded_full()
-                        .bg(h(c.accent))
-                        .when(disconnected, |d| d.opacity(0.4)),
-                );
+                let dot = div()
+                    .debug_selector(|| "tool-call-running".into())
+                    .size(px(8.))
+                    .rounded_full()
+                    .bg(h(c.accent));
+                d = d.child(if t.status.pulses() {
+                    pulsing(dot, format!("pulse-{}", t.key), "tool-call-pulse")
+                } else {
+                    // CC 2.1.302: still and dimmed while reconnecting.
+                    dot.opacity(0.4)
+                });
             }
             CallStatus::Ok => {
                 d = d.child(
@@ -604,6 +665,7 @@ impl TranscriptView {
             }
             CallStatus::NotRun { rejected } => {
                 let (text, title) = CallStatus::not_run_text(rejected);
+                let reason = CallStatus::not_run_reason(rejected);
                 d = d.child(
                     text_px(div(), 10., 14.)
                         .id("tool-call-not-run")
@@ -613,7 +675,13 @@ impl TranscriptView {
                         .gap(px(4.))
                         .text_color(muted)
                         .children(icon("MinusCircle", 14., muted))
-                        .child(text)
+                        .child(
+                            div()
+                                .debug_selector(move || {
+                                    format!("tool-call-not-run:{reason}:{text}")
+                                })
+                                .child(text),
+                        )
                         .tooltip(tip(title.into())),
                 );
             }
@@ -702,7 +770,7 @@ impl TranscriptView {
                     });
                 section().child(head).child(self.pre(
                     json,
-                    240.,
+                    PreBox::CALL_INPUT,
                     12.,
                     h(c.foreground),
                     "tool-call-input",
@@ -724,14 +792,18 @@ impl TranscriptView {
                 "tool-call-result"
             };
             let _ = not_run;
+            let name = r.label;
             d = d.child(
                 div()
                     .px(px(12.))
                     .pb(px(8.))
                     .flex()
                     .flex_col()
-                    .child(label(c, r.label))
-                    .child(self.pre(&r.text, 320., 12., color, selector, c, cx)),
+                    .child(
+                        label(c, r.label)
+                            .debug_selector(move || format!("tool-call-result-label:{name}")),
+                    )
+                    .child(self.pre(&r.text, PreBox::CALL_RESULT, 12., color, selector, c, cx)),
             );
         }
         if !body.links.is_empty() {
@@ -913,7 +985,7 @@ impl TranscriptView {
                                 .child("disconnected"),
                         )
                     })
-                    .child(chip(c, &t.chip))
+                    .child(chip(c, &t.chip, &t.key))
                     .when_some(t.stats.clone(), |d, s| {
                         d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
                     }),
@@ -934,7 +1006,7 @@ impl TranscriptView {
                     |el, text| {
                         el.child(div().mt(px(4.)).child(self.pre(
                             text,
-                            160.,
+                            PreBox::TASK_PROMPT,
                             11.,
                             h(c.foreground),
                             "task-prompt",
@@ -986,7 +1058,7 @@ impl TranscriptView {
                             };
                             let mut col = div().mt(px(4.)).flex().flex_col().child(self.pre(
                                 &ret.text,
-                                288.,
+                                PreBox::TASK_RETURNED,
                                 11.,
                                 color,
                                 "task-returned",
@@ -1127,7 +1199,7 @@ impl TranscriptView {
                     .items_center()
                     .gap(px(8.))
                     .whitespace_nowrap()
-                    .child(chip(c, &w.chip))
+                    .child(chip(c, &w.chip, &w.key))
                     .when_some(w.stats.clone(), |d, s| {
                         d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
                     }),
@@ -1156,15 +1228,23 @@ impl TranscriptView {
                         .bg(a(c.panel_2, 60.))
                         .px(px(8.))
                         .py(px(4.))
-                        .child(
-                            div()
+                        .child({
+                            let dot = div()
                                 .mt(px(4.))
                                 .flex_none()
                                 .size(px(6.))
                                 .rounded_full()
-                                .bg(h(c.accent))
-                                .when(!pulse, |d| d.opacity(0.4)),
-                        )
+                                .bg(h(c.accent));
+                            // `!disconnected && "animate-pulse"`: while
+                            // reconnecting the dot holds still, undimmed.
+                            if *pulse {
+                                pulsing(dot, format!("pulse-summary-{}", w.key), "workflow-live-pulse")
+                                    .flex_none()
+                                    .into_any_element()
+                            } else {
+                                dot.into_any_element()
+                            }
+                        })
                         .child(div().text_color(a(c.foreground, 80.)).child(summary.clone())),
                 );
             }
@@ -1274,14 +1354,14 @@ impl TranscriptView {
             if let Some(args) = &b.args {
                 d = d.child(
                     div().child(self.summary(args, c, cx)).when_some(args.body.as_ref(), |el, j| {
-                        el.child(div().mt(px(4.)).child(self.json(j, 160., c, cx)))
+                        el.child(div().mt(px(4.)).child(self.json(j, PreBox::WORKFLOW_ARGS, c, cx)))
                     }),
                 );
             }
             if let Some(raw) = &b.raw {
                 d = d.child(
                     div().child(self.summary(raw, c, cx)).when_some(raw.body.as_ref(), |el, j| {
-                        el.child(div().mt(px(4.)).child(self.json(j, 288., c, cx)))
+                        el.child(div().mt(px(4.)).child(self.json(j, PreBox::JSON, c, cx)))
                     }),
                 );
             }
@@ -1290,7 +1370,7 @@ impl TranscriptView {
                     div().child(self.summary(script, c, cx)).when_some(script.body.as_ref(), |el, p| {
                         el.child(div().mt(px(4.)).child(self.pre(
                             p,
-                            288.,
+                            PreBox::WORKFLOW_SCRIPT,
                             11.,
                             h(c.foreground),
                             "workflow-script",

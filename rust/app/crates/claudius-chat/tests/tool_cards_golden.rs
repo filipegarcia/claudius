@@ -1,10 +1,15 @@
 //! Replays `fixtures/tool_cards_golden.json`, recorded from the real TS by
 //! `rust/scripts/tool-cards-golden.mjs`, through the tool cards' helpers
-//! (`claudius_chat::tool_text`, `cards::schedule_action_label`).
+//! (`claudius_chat::tool_text`, `cards::schedule_action_label`), and the
+//! rendered `ToolCall` (`toolCall`) and `<pre>` boxes (`preBox`) through
+//! the card model.
 
-use claudius_chat::cards::schedule_action_label;
+use claudius_chat::cards::{CallCard, CallStatus, Card, PreBox, ResultTone, schedule_action_label};
+use claudius_chat::rows::{AssistantBlock, Row, ViewOptions, rows};
 use claudius_chat::tool_text::{self as tt, PreviewType, SettledToolReason};
-use claudius_client::{JsRecord, ToolProgressInfo};
+use claudius_chat::verbose::Verbose;
+use claudius_client::state::ChatState;
+use claudius_client::{DisplayBlock, DisplayMessage, JsRecord, Role, ToolProgressInfo, ToolResult};
 use serde_json::{Value, json};
 
 const FIXTURE: &str = include_str!("fixtures/tool_cards_golden.json");
@@ -37,6 +42,89 @@ fn tokens(t: Vec<(String, tt::JsonTokenType)>) -> Value {
     t.into_iter()
         .map(|(text, kind)| json!({"text": text, "type": kind.as_str()}))
         .collect()
+}
+
+/// `ToolCall` with `defaultOpen` (ultra-verbose opens every card) for one
+/// block, connected or reconnecting.
+fn tool_call(name: &str, input: &Value, result: &Value, disconnected: bool) -> CallCard {
+    let result: Option<ToolResult> =
+        (!result.is_null()).then(|| serde_json::from_value(result.clone()).expect("a ToolResult"));
+    let mut s = ChatState::new("t");
+    s.replaying = false;
+    if disconnected {
+        s.stream_status = "reconnecting";
+    }
+    let mut u = DisplayMessage::new("u1", Role::User, vec![DisplayBlock::text("go")]);
+    u.created_at = Some(1.0);
+    let block = DisplayBlock::ToolUse {
+        id: "toolu_G".into(),
+        name: name.into(),
+        input: input.clone(),
+        result,
+        started_at: None,
+    };
+    let mut a = DisplayMessage::new("a1", Role::Assistant, vec![block]);
+    a.created_at = Some(2.0);
+    s.messages = vec![u, a];
+    let opts = ViewOptions {
+        verbose: Verbose::UltraVerbose,
+        ..ViewOptions::default()
+    };
+    for r in rows(&s, &opts).rows {
+        if let Row::Assistant(a) = r {
+            for b in &a.blocks {
+                if let AssistantBlock::Tool(t) = b
+                    && let Card::Call(c) = &t.card
+                {
+                    return c.clone();
+                }
+            }
+        }
+    }
+    panic!("no ToolCall card")
+}
+
+/// What the recorder reads off the rendered `ToolCall`.
+fn tool_call_out(c: &CallCard) -> Value {
+    let not_run = match c.status {
+        CallStatus::NotRun { rejected } => {
+            let (text, title) = CallStatus::not_run_text(rejected);
+            json!({"reason": CallStatus::not_run_reason(rejected), "title": title, "text": text})
+        }
+        _ => Value::Null,
+    };
+    let result = c.body.as_ref().and_then(|b| b.result.as_ref());
+    json!({
+        "status": c.status.id(),
+        "notRunAttr": if c.dim() { json!("1") } else { Value::Null },
+        "dim": c.dim(),
+        "pulse": match c.status {
+            CallStatus::Running { .. } if c.status.pulses() => json!("pulse"),
+            CallStatus::Running { .. } => json!("dim"),
+            _ => Value::Null,
+        },
+        "notRun": not_run,
+        "resultLabel": result.map_or(Value::Null, |r| json!(r.label)),
+        "resultTone": result.map_or(Value::Null, |r| json!(match r.tone {
+            ResultTone::Plain => "plain",
+            ResultTone::Error => "error",
+            ResultTone::Muted => "muted",
+        })),
+    })
+}
+
+fn pre_box(which: &str) -> Value {
+    let b = match which {
+        "toolCallInput" => PreBox::CALL_INPUT,
+        "toolCallResult" => PreBox::CALL_RESULT,
+        "jsonBlock" => PreBox::JSON,
+        "workflowArgs" => PreBox::WORKFLOW_ARGS,
+        "workflowScript" => PreBox::WORKFLOW_SCRIPT,
+        "taskPrompt" => PreBox::TASK_PROMPT,
+        "taskReturned" => PreBox::TASK_RETURNED,
+        other => panic!("no pre {other}"),
+    };
+    json!({"maxH": b.max_h as i64, "wrap": b.wrap})
 }
 
 /// The helper `name` on `args`, as the recorder wrote its result.
@@ -94,6 +182,13 @@ fn call(name: &str, args: &[Value]) -> Value {
         "str" => opt_str(tt::str_value(Some(a(0)))),
         "safeJsonObject" => tt::safe_json_object(opt_s(a(0))).unwrap_or(Value::Null),
         "scheduleAction" => json!(schedule_action_label(s(a(0)))),
+        "toolCall" => tool_call_out(&tool_call(
+            s(a(0)),
+            a(1),
+            a(2),
+            a(3).as_bool().expect("disconnected"),
+        )),
+        "preBox" => pre_box(s(a(0))),
         other => panic!("no replay for {other}: add one"),
     }
 }
@@ -156,6 +251,8 @@ fn the_fixture_covers_every_section_the_replay_knows() {
         "str",
         "safeJsonObject",
         "scheduleAction",
+        "toolCall",
+        "preBox",
     ] {
         assert!(
             sections

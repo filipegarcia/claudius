@@ -457,6 +457,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - Next 16.4.3's dev server stops the first start of every run with an agent-facing security-upgrade advisory (`next upgrade --agent=security`); a retry within its TTL proceeds. `/tmp/p/run-rust-specs.sh` retries once. The advisory was reported to the user and not acted on.
 - **Parity e2e, end of §1 (2026-10-26, I12)** (`rust/parity/e2e-status.md`): **373 passed, 1 failed, 7 skipped**. The failure is `notifications` › bus (S31); TS passes it. It passes on Rust since S31 (2026-11-14).
 - *History:* parity e2e baseline, 2026-10-25: 362 passed, 12 failed, 7 skipped. 11 failures were the unported `dev-broadcast` / `dev-reap` test routes. One is a client URL race that the faster backend exposes (TODO I11).
+  - **2026-12-04, after U06b / U06d:** no e2e run. Only `rust/app/` (claudius-chat's tool cards) and the `tool-cards-golden.mjs` recorder (now rendering ToolCall.tsx with `renderToStaticMarkup`); nothing the browser runs changed.
   - **2026-12-04, after U05b:** no e2e run. Only `rust/app/` (claudius-chat's math) and a new TS golden recorder, `markdown-math-golden.mjs`; nothing the browser runs changed.
   - **2026-12-04, after U07c:** no e2e run. Only `rust/app/` (claudius-composer's attachments and inline pastes) and a new TS golden recorder, `composer-intake-golden.mjs`; nothing the browser runs changed.
   - **2026-12-04, after U04f:** no e2e run. Only `rust/app/` (claudius-app's per-window session storage); nothing the browser runs changed.
@@ -1152,15 +1153,14 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - switching to or from ultra-verbose forgets the cards' clicks.
 - Cost: markdown is parsed twice when a row is created (gpui-component re-applies `raw_html(false)` at first layout). The memo keeps a copy of each message. At 10k rows a stream delta costs 5–17 ms CPU (U05d).
 
-**Native tool cards (U06)**
+**Native tool cards (U06, U06b, U06d)**
 - Gaps:
-  - "Not run · rejected" never shows: `ToolResult` has no `rejected` (U06b).
   - The HTML preview is a note until U12's WebView (U06c).
-  - No pulse (U06d).
+  - JSON wraps an unbreakable token where Chromium scrolls it sideways (U06f).
   - The host (U06a): one user-settings request per workspace root for the workflow size (the TS asks once per mounted WorkflowBlock); `medium` over the fixture, which has no transport.
 - Deliberate differences:
-  - **Layout:** every `<pre>` wraps (the TS scrolls the ToolCall input / result, JSON and the Workflow script sideways). Folding past 4 KB is native. Card margins approximate CSS margin collapsing (8 px between cards).
-  - **Display:** running dots are static, and `title=` attributes are tooltips. The dev-only `tool_use_id` line isn't drawn.
+  - **Layout:** the ToolCall input / result and the Workflow script keep whole lines and scroll sideways at the TS's `max-h`; JSON, the Task prompt and the hand-back wrap as the TS does (GPUI breaks an unbreakable token, U06f). The `<pre>` scroll boxes draw no scrollbar (no `scroll-thin`). Folding past 4 KB is native. Card margins approximate CSS margin collapsing (8 px between cards).
+  - **Display:** `animate-pulse` is a GPUI animation capped at 30 fps (reduce-motion holds it still), and `title=` attributes are tooltips. The dev-only `tool_use_id` line isn't drawn.
   - **Verbose:** flipping the verbose level clears every `tool:` toggle.
 - Mirrored TS quirks:
   - "1 tools" in the Task and Workflow stats.

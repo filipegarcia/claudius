@@ -4472,6 +4472,623 @@
     ],
     "out": ""
    }
+  ],
+  "toolCall": [
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     null,
+     false
+    ],
+    "out": {
+     "status": "running",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": "pulse",
+     "notRun": null,
+     "resultLabel": null,
+     "resultTone": null
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "Compiling claudius-chat"
+     },
+     false
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "done",
+      "isError": false
+     },
+     false
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "error: unused variable",
+      "isError": true
+     },
+     false
+    ],
+    "out": {
+     "status": "error",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "error",
+     "resultTone": "error"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "Auto mode could not check this command, so it was not run.",
+      "isError": true,
+      "notRun": true
+     },
+     false
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "automode-unavailable",
+      "title": "Not run \u2014 auto mode's check had no usable answer, so this tool call was skipped",
+      "text": "Not run"
+     },
+     "resultLabel": "not run",
+     "resultTone": "muted"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "The user doesn't want to proceed with this tool use.",
+      "isError": true,
+      "notRun": true,
+      "rejected": true
+     },
+     false
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "rejected",
+      "title": "Not run \u2014 you rejected this tool call",
+      "text": "Not run \u00b7 rejected"
+     },
+     "resultLabel": "rejected",
+     "resultTone": "muted"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "rejected, not tagged not-run",
+      "isError": true,
+      "rejected": true
+     },
+     false
+    ],
+    "out": {
+     "status": "error",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "error",
+     "resultTone": "error"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "not run, not an error",
+      "isError": false,
+      "notRun": true,
+      "rejected": true
+     },
+     false
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "not run, no isError",
+      "notRun": true
+     },
+     false
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "rejected false",
+      "isError": true,
+      "notRun": true,
+      "rejected": false
+     },
+     false
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "automode-unavailable",
+      "title": "Not run \u2014 auto mode's check had no usable answer, so this tool call was skipped",
+      "text": "Not run"
+     },
+     "resultLabel": "not run",
+     "resultTone": "muted"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "",
+      "isError": true,
+      "notRun": true,
+      "rejected": true
+     },
+     false
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "rejected",
+      "title": "Not run \u2014 you rejected this tool call",
+      "text": "Not run \u00b7 rejected"
+     },
+     "resultLabel": "rejected",
+     "resultTone": "muted"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     null,
+     true
+    ],
+    "out": {
+     "status": "running",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": "dim",
+     "notRun": null,
+     "resultLabel": null,
+     "resultTone": null
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "Compiling claudius-chat"
+     },
+     true
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "done",
+      "isError": false
+     },
+     true
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "error: unused variable",
+      "isError": true
+     },
+     true
+    ],
+    "out": {
+     "status": "error",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "error",
+     "resultTone": "error"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "Auto mode could not check this command, so it was not run.",
+      "isError": true,
+      "notRun": true
+     },
+     true
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "automode-unavailable",
+      "title": "Not run \u2014 auto mode's check had no usable answer, so this tool call was skipped",
+      "text": "Not run"
+     },
+     "resultLabel": "not run",
+     "resultTone": "muted"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "The user doesn't want to proceed with this tool use.",
+      "isError": true,
+      "notRun": true,
+      "rejected": true
+     },
+     true
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "rejected",
+      "title": "Not run \u2014 you rejected this tool call",
+      "text": "Not run \u00b7 rejected"
+     },
+     "resultLabel": "rejected",
+     "resultTone": "muted"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "rejected, not tagged not-run",
+      "isError": true,
+      "rejected": true
+     },
+     true
+    ],
+    "out": {
+     "status": "error",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "error",
+     "resultTone": "error"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "not run, not an error",
+      "isError": false,
+      "notRun": true,
+      "rejected": true
+     },
+     true
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "not run, no isError",
+      "notRun": true
+     },
+     true
+    ],
+    "out": {
+     "status": "ok",
+     "notRunAttr": null,
+     "dim": false,
+     "pulse": null,
+     "notRun": null,
+     "resultLabel": "result",
+     "resultTone": "plain"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "rejected false",
+      "isError": true,
+      "notRun": true,
+      "rejected": false
+     },
+     true
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "automode-unavailable",
+      "title": "Not run \u2014 auto mode's check had no usable answer, so this tool call was skipped",
+      "text": "Not run"
+     },
+     "resultLabel": "not run",
+     "resultTone": "muted"
+    }
+   },
+   {
+    "args": [
+     "Bash",
+     {
+      "command": "rm -rf target",
+      "description": "Clean the build"
+     },
+     {
+      "content": "",
+      "isError": true,
+      "notRun": true,
+      "rejected": true
+     },
+     true
+    ],
+    "out": {
+     "status": "notrun",
+     "notRunAttr": "1",
+     "dim": true,
+     "pulse": null,
+     "notRun": {
+      "reason": "rejected",
+      "title": "Not run \u2014 you rejected this tool call",
+      "text": "Not run \u00b7 rejected"
+     },
+     "resultLabel": "rejected",
+     "resultTone": "muted"
+    }
+   }
+  ],
+  "preBox": [
+   {
+    "args": [
+     "toolCallInput"
+    ],
+    "out": {
+     "maxH": 240,
+     "wrap": false
+    }
+   },
+   {
+    "args": [
+     "toolCallResult"
+    ],
+    "out": {
+     "maxH": 320,
+     "wrap": false
+    }
+   },
+   {
+    "args": [
+     "jsonBlock"
+    ],
+    "out": {
+     "maxH": 288,
+     "wrap": true
+    }
+   },
+   {
+    "args": [
+     "workflowArgs"
+    ],
+    "out": {
+     "maxH": 160,
+     "wrap": true
+    }
+   },
+   {
+    "args": [
+     "workflowScript"
+    ],
+    "out": {
+     "maxH": 288,
+     "wrap": false
+    }
+   },
+   {
+    "args": [
+     "taskPrompt"
+    ],
+    "out": {
+     "maxH": 160,
+     "wrap": true
+    }
+   },
+   {
+    "args": [
+     "taskReturned"
+    ],
+    "out": {
+     "maxH": 288,
+     "wrap": true
+    }
+   }
   ]
  }
 }

@@ -180,6 +180,54 @@ pub struct JsonView {
     pub more: PreFold,
 }
 
+/// A `<pre>`'s box (U06d): its `max-h-*` and whether its text wraps. A
+/// plain `<pre>` keeps `white-space: pre`, one line per line, and
+/// `overflow-auto` scrolls it sideways; `whitespace-pre-wrap` wraps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreBox {
+    /// Pixels (`max-h-N` is N × 4).
+    pub max_h: f32,
+    pub wrap: bool,
+}
+
+impl PreBox {
+    /// ToolCall's input (`max-h-60 overflow-auto`, `ToolCall.tsx:437`).
+    pub const CALL_INPUT: PreBox = PreBox {
+        max_h: 240.,
+        wrap: false,
+    };
+    /// ToolCall's result (`max-h-80 overflow-auto`, `ToolCall.tsx:455`).
+    pub const CALL_RESULT: PreBox = PreBox {
+        max_h: 320.,
+        wrap: false,
+    };
+    /// `JsonBlock`'s own class (`max-h-72 … whitespace-pre-wrap`).
+    pub const JSON: PreBox = PreBox {
+        max_h: 288.,
+        wrap: true,
+    };
+    /// WorkflowBlock's "Args" `JsonBlock` (`max-h-40 … whitespace-pre-wrap`).
+    pub const WORKFLOW_ARGS: PreBox = PreBox {
+        max_h: 160.,
+        wrap: true,
+    };
+    /// WorkflowBlock's "Show script" (`max-h-72 … whitespace-pre`).
+    pub const WORKFLOW_SCRIPT: PreBox = PreBox {
+        max_h: 288.,
+        wrap: false,
+    };
+    /// TaskBlock's spawn prompt (`max-h-40 … whitespace-pre-wrap`).
+    pub const TASK_PROMPT: PreBox = PreBox {
+        max_h: 160.,
+        wrap: true,
+    };
+    /// TaskBlock's hand-back (`max-h-72 … whitespace-pre-wrap`).
+    pub const TASK_RETURNED: PreBox = PreBox {
+        max_h: 288.,
+        wrap: true,
+    };
+}
+
 /// `STATUS_CHIP`'s tints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChipTone {
@@ -203,6 +251,43 @@ pub enum ChipMark {
     Dot,
     Check,
     Alert,
+}
+
+/// `animate-pulse`'s cycle (`pulse 2s …`).
+pub const PULSE_SECS: f32 = 2.;
+
+/// Tailwind's `animate-pulse` (`pulse 2s cubic-bezier(0.4, 0, 0.6, 1)
+/// infinite`, `@keyframes pulse { 50% { opacity: .5 } }`): the opacity at
+/// `phase` (0..1) of the 2 s cycle. CSS runs the timing function per
+/// keyframe interval, so each half eases on its own.
+pub fn pulse_opacity(phase: f32) -> f32 {
+    let phase = phase.rem_euclid(1.);
+    if phase < 0.5 {
+        1. - 0.5 * pulse_ease(phase * 2.)
+    } else {
+        0.5 + 0.5 * pulse_ease((phase - 0.5) * 2.)
+    }
+}
+
+/// `cubic-bezier(0.4, 0, 0.6, 1)` at progress `x`: solve the curve's x for
+/// its parameter (bisection; x is monotonic), then read its y.
+fn pulse_ease(x: f32) -> f32 {
+    let (x1, y1, x2, y2) = (0.4_f32, 0., 0.6_f32, 1.);
+    let bez = |a: f32, b: f32, t: f32| {
+        let u = 1. - t;
+        3. * u * u * t * a + 3. * u * t * t * b + t * t * t
+    };
+    let x = x.clamp(0., 1.);
+    let (mut lo, mut hi) = (0_f32, 1_f32);
+    for _ in 0..30 {
+        let mid = (lo + hi) / 2.;
+        if bez(x1, x2, mid) < x {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bez(y1, y2, (lo + hi) / 2.)
 }
 
 /// A status chip (`TaskBlock` / `WorkflowBlock`).
@@ -327,6 +412,27 @@ impl CallStatus {
             CallStatus::Error => "error",
             CallStatus::Interrupted(_) => "interrupted",
             CallStatus::NotRun { .. } => "notrun",
+        }
+    }
+
+    /// The running dot pulses (`animate-pulse`); while the stream is
+    /// reconnecting it holds still at `opacity-40` (CC 2.1.302).
+    pub fn pulses(self) -> bool {
+        matches!(
+            self,
+            CallStatus::Running {
+                disconnected: false,
+                ..
+            }
+        )
+    }
+
+    /// `data-not-run-reason`: the user's rejection, else auto mode's check.
+    pub fn not_run_reason(rejected: bool) -> &'static str {
+        if rejected {
+            "rejected"
+        } else {
+            "automode-unavailable"
         }
     }
 
@@ -810,8 +916,9 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
     let opts = ctx.opts;
     let open = c.default_open != toggled(opts, &key);
     let is_error = c.result.is_some_and(|r| r.is_error == Some(true));
-    // CC 2.1.323: `rejected` (claudius-client doesn't carry it yet).
-    let rejected = false;
+    // CC 2.1.323: `result?.rejected` ("Not run · rejected"); it only shows on
+    // a not-run call, as `notrun` needs `isError` and `notRun` first.
+    let rejected = c.result.is_some_and(|r| r.rejected == Some(true));
     let status = match c.task_status {
         Some("completed") => CallStatus::Ok,
         Some("failed" | "killed") => CallStatus::Error,
