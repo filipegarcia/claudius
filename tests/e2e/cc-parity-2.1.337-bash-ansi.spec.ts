@@ -40,6 +40,40 @@ const EVENTS: SdkEvent[] = [
   userText("u-2337a-bash", IO_BLOCK),
   userText("u-2337a", "Which of these commits touched the composer?"),
   assistantText("a-2337a", "`f231e08a` — it scales the composer with the chat text-size setting."),
+  // Claude's own Bash call with coloured output (FORCE_COLOR test runner).
+  {
+    type: "sdk",
+    message: {
+      type: "assistant",
+      uuid: "a-2337a-bash",
+      parent_tool_use_id: null,
+      message: {
+        id: "msg_2337a_bash",
+        role: "assistant",
+        model: "claude-sonnet-4-6",
+        content: [{ type: "tool_use", id: "toolu_2337a_bash", name: "Bash", input: { command: "FORCE_COLOR=1 bun test" } }],
+      },
+    },
+  },
+  {
+    type: "sdk",
+    message: {
+      type: "user",
+      uuid: "r-2337a-bash",
+      parent_tool_use_id: null,
+      message: {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_2337a_bash",
+            content: `${ESC}[32m✓${ESC}[39m composer scales ${ESC}[2m(4ms)${ESC}[22m\n${ESC}[1m 1 pass${ESC}[22m`,
+            is_error: false,
+          },
+        ],
+      },
+    },
+  },
   { type: "replay_done", hasMoreAbove: false },
 ];
 
@@ -65,4 +99,16 @@ test("a ! block with coloured output shows plain text, not escape codes", async 
   await block.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(200);
   await page.screenshot({ path: resolve(SHOTS_DIR, "bash-ansi.png") });
+});
+
+test("Claude's Bash result shows plain text, not escape codes", async ({ page }) => {
+  await page.goto("/");
+  const row = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Bash"]'));
+  await expect(row).toHaveCount(1, { timeout: 15_000 });
+  await row.getByRole("button").first().click();
+  await expect(row).toHaveAttribute("data-open", "1");
+  await expect(row).toContainText("✓ composer scales (4ms)");
+  const text = await row.innerText();
+  expect(text).not.toContain(ESC);
+  expect(text).not.toMatch(/\[\d+m/);
 });
