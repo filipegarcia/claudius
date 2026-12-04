@@ -56,6 +56,7 @@ import { SkillsOverlay } from "@/components/overlays/SkillsOverlay";
 import { CostOverlay } from "@/components/overlays/CostOverlay";
 import { DiffOverlay } from "@/components/overlays/DiffOverlay";
 import { diffRefreshToken } from "@/lib/shared/diff-overlay";
+import { waitingPromptAnnouncement } from "@/lib/shared/waiting-prompt-announcement";
 import { MobileQrOverlay } from "@/components/overlays/MobileQrOverlay";
 import { forkConfirmation, type ForkWorktreeInfo } from "@/lib/shared/fork-worktree";
 import { forkFailedMessage } from "@/lib/shared/forkable-uuid";
@@ -2367,6 +2368,32 @@ export default function ChatSurface({
     },
     [],
   );
+
+  // CC 2.1.337 parity — "[VSCode] Fixed screen readers missing a waiting
+  // prompt when you return to its session". The prompt cards don't take
+  // focus (a stray Enter must not answer them), so say which prompt this
+  // session is waiting on: when you switch (back) to it, and when one
+  // arrives. Each prompt is read once per visit.
+  const waiting = waitingPromptAnnouncement({
+    permission: session.pendingPermission,
+    ask: session.pendingAsk,
+    elicitation: session.pendingElicitation,
+  });
+  const waitingKey = waiting?.key ?? null;
+  const waitingMessage = waiting?.message ?? null;
+  const announcedWaitingRef = useRef<{ sessionId: string | null; key: string | null }>({
+    sessionId: null,
+    key: null,
+  });
+  useEffect(() => {
+    const sid = session.sessionId ?? null;
+    if (announcedWaitingRef.current.sessionId !== sid) {
+      announcedWaitingRef.current = { sessionId: sid, key: null };
+    }
+    if (!waitingKey || !waitingMessage || announcedWaitingRef.current.key === waitingKey) return;
+    announcedWaitingRef.current = { sessionId: sid, key: waitingKey };
+    announce(waitingMessage);
+  }, [session.sessionId, waitingKey, waitingMessage, announce]);
 
   const handleSend = useCallback(
     (
