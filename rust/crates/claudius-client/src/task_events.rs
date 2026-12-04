@@ -282,8 +282,8 @@ impl ChatState {
             return;
         }
         hunt.pages += 1;
-        // A `loadOlder` that returns at once (a page already in flight)
-        // leaves the TS spinning on the same refs until its cap.
+        // `loadOlder`'s guards end the hunt: no session, or a page already
+        // in flight.
         self.start_older(Then::TaskPage(hunt), cx);
     }
 
@@ -946,8 +946,10 @@ mod tests {
         assert!(snap(&mut s, Some(throws)).is_some());
     }
 
-    /// `loadUntilTasksFound` with history above: unrecordable (under
-    /// `act()` the hook re-fetches one page up to 200 times).
+    /// `loadUntilTasksFound` with history above. The golden's
+    /// `task-task_snapshot` paging scenarios record the walk since U01r;
+    /// these add what the recorder can't drive: a page in flight, no
+    /// session and the 200-page cap.
     #[test]
     fn orphans_page_back_until_their_pill_shows() {
         let mut s = ChatState::new("tab-1");

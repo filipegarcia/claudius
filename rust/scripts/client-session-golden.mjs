@@ -3301,6 +3301,88 @@ scenarios.push(
       RES("sn-r-old", "toolu_OLD", "late result"),
     ],
   },
+  // U01r: with history above, `task_snapshot`'s orphan hunt pages back until
+  // each orphan's tool_use shows (each page looked at once it's merged, the
+  // next cursor taken from it), and stands in for what the top of history
+  // doesn't hold.
+  {
+    name: "task-task_snapshot pages back for orphans",
+    routes: [
+      [
+        "GET",
+        PAGE_URL,
+        [
+          page(
+            [
+              JU("h-u3", "third", { timestamp: "2025-11-16T12:30:00.000Z" }),
+              JA("h-a3", "msg_H3", [TU("toolu_P3", "Task", { description: "Page one", prompt: "p" })]),
+            ],
+            true,
+          ),
+          page(
+            [
+              JU("h-u2", "second", { timestamp: "2025-11-16T12:20:00.000Z" }),
+              JA("h-a2", "msg_H2", [{ type: "text", text: "nothing here" }]),
+            ],
+            true,
+          ),
+          page(
+            [
+              JU("h-u1", "first", { timestamp: "2025-11-16T12:10:00.000Z" }),
+              JA("h-a1", "msg_H1", [TU("toolu_P1", "Task", { description: "Page three", prompt: "p" })]),
+            ],
+            false,
+          ),
+        ],
+      ],
+    ],
+    steps: [
+      ev(READY),
+      A("h-live", M("msg_HL", [{ type: "text", text: "live" }]), { at: NOW + 3000 }),
+      ev({ type: "replay_done", hasMoreAbove: true }),
+      // Nothing orphaned: no page.
+      SNAP([{ taskId: "task-none", toolUseId: "toolu_NONE", status: "running", innerMessages: [] }]),
+      SNAP([
+        { taskId: "task-p3", toolUseId: "toolu_P3", description: "Page one", taskType: "local_agent", status: "completed", innerMessages: INNER("toolu_P3") },
+        { taskId: "task-p1", toolUseId: "toolu_P1", description: "Page three", taskType: "local_agent", status: "failed", innerMessages: [] },
+        { taskId: "task-gone", toolUseId: "toolu_GONE", description: "Compacted", taskType: "local_agent", status: "completed", summary: "Done", innerMessages: [] },
+      ]),
+      // Everything is in now (the stand-in included): no page.
+      SNAP([
+        { taskId: "task-p1", toolUseId: "toolu_P1", status: "failed", innerMessages: [] },
+        { taskId: "task-gone", toolUseId: "toolu_GONE", status: "completed", innerMessages: [] },
+      ]),
+    ],
+  },
+  {
+    name: "task-task_snapshot orphan hunt when a page can't move the cursor",
+    routes: [
+      [
+        "GET",
+        PAGE_URL,
+        [
+          page([JA("i-a2", "msg_I2", [TU("toolu_Q2", "Task", { description: "Found", prompt: "p" })])], true),
+          // Every record already loaded: the cursor can't move.
+          page([JA("i-live", "msg_IL", [{ type: "text", text: "live" }])], true),
+          { status: 400, body: { error: "before uuid not found" } },
+          { reject: "Failed to fetch" },
+        ],
+      ],
+    ],
+    steps: [
+      ev(READY),
+      A("i-live", M("msg_IL", [{ type: "text", text: "live" }]), { at: NOW + 3000 }),
+      ev({ type: "replay_done", hasMoreAbove: true }),
+      SNAP([
+        { taskId: "task-q2", toolUseId: "toolu_Q2", status: "completed", innerMessages: [] },
+        { taskId: "task-q-gone", toolUseId: "toolu_QGONE", taskType: "local_workflow", workflowName: "nightly", status: "completed", innerMessages: [] },
+      ]),
+      ev({ type: "replay_done", hasMoreAbove: true }),
+      SNAP([{ taskId: "task-q-400", toolUseId: "toolu_Q400", status: "killed", innerMessages: [] }]),
+      ev({ type: "replay_done", hasMoreAbove: true }),
+      SNAP([{ taskId: "task-q-net", toolUseId: "toolu_QNET", status: "completed", innerMessages: [] }]),
+    ],
+  },
   {
     name: "task-todos_auto_cleared and the todo actions",
     routes: [

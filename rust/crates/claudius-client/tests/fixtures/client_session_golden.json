@@ -114912,6 +114912,1323 @@
    ]
   },
   {
+   "name": "task-task_snapshot pages back for orphans",
+   "routes": [
+    [
+     "GET",
+     "^/api/sessions/[^/]+/transcript",
+     [
+      {
+       "status": 200,
+       "body": {
+        "messages": [
+         {
+          "type": "user",
+          "uuid": "h-u3",
+          "message": {
+           "role": "user",
+           "content": "third"
+          },
+          "timestamp": "2025-11-16T12:30:00.000Z"
+         },
+         {
+          "type": "assistant",
+          "uuid": "h-a3",
+          "message": {
+           "id": "msg_H3",
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "toolu_P3",
+             "name": "Task",
+             "input": {
+              "description": "Page one",
+              "prompt": "p"
+             }
+            }
+           ]
+          }
+         }
+        ],
+        "hasMore": true
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "messages": [
+         {
+          "type": "user",
+          "uuid": "h-u2",
+          "message": {
+           "role": "user",
+           "content": "second"
+          },
+          "timestamp": "2025-11-16T12:20:00.000Z"
+         },
+         {
+          "type": "assistant",
+          "uuid": "h-a2",
+          "message": {
+           "id": "msg_H2",
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "nothing here"
+            }
+           ]
+          }
+         }
+        ],
+        "hasMore": true
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "messages": [
+         {
+          "type": "user",
+          "uuid": "h-u1",
+          "message": {
+           "role": "user",
+           "content": "first"
+          },
+          "timestamp": "2025-11-16T12:10:00.000Z"
+         },
+         {
+          "type": "assistant",
+          "uuid": "h-a1",
+          "message": {
+           "id": "msg_H1",
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "toolu_P1",
+             "name": "Task",
+             "input": {
+              "description": "Page three",
+              "prompt": "p"
+             }
+            }
+           ]
+          }
+         }
+        ],
+        "hasMore": false
+       }
+      }
+     ]
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "readOnly": false,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"sdk\",\"message\":{\"session_id\":\"sess-1\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_HL\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"live\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"parent_tool_use_id\":null,\"uuid\":\"h-live\"},\"at\":1763300003000}",
+     "at": 1763300002000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300002000,
+      "messages": [
+       {
+        "uuid": "msg_HL",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "live"
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "h-live"
+        ],
+        "createdAt": 1763300003000
+       }
+      ],
+      "usage": {
+       "totalCostUsd": 0.000525,
+       "numTurns": 0,
+       "durationMs": 0,
+       "durationApiMs": 0,
+       "inputTokens": 10,
+       "outputTokens": 5,
+       "cacheReadInputTokens": 0,
+       "cacheCreationInputTokens": 0
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":true}",
+     "at": 1763300003000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300003000,
+      "messages": [
+       {
+        "uuid": "msg_HL",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "live"
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "h-live"
+        ],
+        "createdAt": 1763300003000
+       }
+      ],
+      "replaying": false,
+      "hasMoreAbove": true,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "data": "{\"type\":\"task_snapshot\",\"tasks\":[{\"taskId\":\"task-none\",\"toolUseId\":\"toolu_NONE\",\"status\":\"running\",\"innerMessages\":[]}]}",
+     "at": 1763300004000,
+     "state": {
+      "tasks": [
+       [
+        "task-none",
+        {
+         "taskId": "task-none",
+         "toolUseId": "toolu_NONE",
+         "description": "(no description)",
+         "status": "running"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "data": "{\"type\":\"task_snapshot\",\"tasks\":[{\"taskId\":\"task-p3\",\"toolUseId\":\"toolu_P3\",\"description\":\"Page one\",\"taskType\":\"local_agent\",\"status\":\"completed\",\"innerMessages\":[{\"at\":1763300001100,\"message\":{\"type\":\"user\",\"uuid\":\"toolu_P3-u1\",\"parent_tool_use_id\":\"toolu_P3\",\"message\":{\"role\":\"user\",\"content\":\"Find the config\"}}},{\"at\":1763300001200,\"message\":{\"type\":\"assistant\",\"uuid\":\"toolu_P3-a1\",\"parent_tool_use_id\":\"toolu_P3\",\"message\":{\"id\":\"msg_toolu_P3_1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Looking\"}]}}},{\"at\":1763300001300,\"message\":{\"type\":\"assistant\",\"uuid\":\"toolu_P3-a2\",\"parent_tool_use_id\":\"toolu_P3\",\"message\":{\"id\":\"msg_toolu_P3_1\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_P3-read\",\"name\":\"Read\",\"input\":{\"file_path\":\"/a\"}}]}}},{\"message\":{\"type\":\"user\",\"parent_tool_use_id\":\"toolu_P3\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"no uuid\"}]}}},{\"message\":{\"type\":\"system\",\"subtype\":\"init\"}}]},{\"taskId\":\"task-p1\",\"toolUseId\":\"toolu_P1\",\"description\":\"Page three\",\"taskType\":\"local_agent\",\"status\":\"failed\",\"innerMessages\":[]},{\"taskId\":\"task-gone\",\"toolUseId\":\"toolu_GONE\",\"description\":\"Compacted\",\"taskType\":\"local_agent\",\"status\":\"completed\",\"summary\":\"Done\",\"innerMessages\":[]}]}",
+     "at": 1763300005000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "recovered-task-toolu_GONE",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_GONE",
+          "name": "Agent",
+          "input": {
+           "subagent_type": "local_agent",
+           "description": "Compacted",
+           "prompt": ""
+          },
+          "result": {
+           "content": "Done",
+           "isError": false
+          }
+         }
+        ]
+       },
+       {
+        "uuid": "h-u1",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "first"
+         }
+        ],
+        "createdAt": 1763295000000
+       },
+       {
+        "uuid": "msg_H1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_P1",
+          "name": "Task",
+          "input": {
+           "description": "Page three",
+           "prompt": "p"
+          },
+          "startedAt": 1763300005000
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "h-a1"
+        ],
+        "createdAt": 1763295000000
+       },
+       {
+        "uuid": "h-u2",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "second"
+         }
+        ],
+        "createdAt": 1763295600000
+       },
+       {
+        "uuid": "msg_H2",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "nothing here"
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "h-a2"
+        ],
+        "createdAt": 1763295600000
+       },
+       {
+        "uuid": "h-u3",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "third"
+         }
+        ],
+        "createdAt": 1763296200000
+       },
+       {
+        "uuid": "msg_H3",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_P3",
+          "name": "Task",
+          "input": {
+           "description": "Page one",
+           "prompt": "p"
+          },
+          "startedAt": 1763300005000
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "h-a3"
+        ],
+        "createdAt": 1763296200000
+       },
+       {
+        "uuid": "msg_HL",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "live"
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "h-live"
+        ],
+        "createdAt": 1763300003000
+       }
+      ],
+      "tasks": [
+       [
+        "task-none",
+        {
+         "taskId": "task-none",
+         "toolUseId": "toolu_NONE",
+         "description": "(no description)",
+         "status": "running"
+        }
+       ],
+       [
+        "task-p3",
+        {
+         "taskId": "task-p3",
+         "toolUseId": "toolu_P3",
+         "description": "Page one",
+         "taskType": "local_agent",
+         "status": "completed"
+        }
+       ],
+       [
+        "task-p1",
+        {
+         "taskId": "task-p1",
+         "toolUseId": "toolu_P1",
+         "description": "Page three",
+         "taskType": "local_agent",
+         "status": "failed"
+        }
+       ],
+       [
+        "task-gone",
+        {
+         "taskId": "task-gone",
+         "toolUseId": "toolu_GONE",
+         "description": "Compacted",
+         "taskType": "local_agent",
+         "status": "completed",
+         "summary": "Done"
+        }
+       ]
+      ],
+      "subagentMessages": [
+       [
+        "toolu_P3",
+        [
+         {
+          "uuid": "toolu_P3-u1",
+          "role": "user",
+          "blocks": [
+           {
+            "kind": "text",
+            "text": "Find the config"
+           }
+          ],
+          "parentToolUseId": "toolu_P3",
+          "createdAt": 1763300001100
+         },
+         {
+          "uuid": "msg_toolu_P3_1",
+          "role": "assistant",
+          "blocks": [
+           {
+            "kind": "text",
+            "text": "Looking"
+           },
+           {
+            "kind": "tool_use",
+            "id": "toolu_P3-read",
+            "name": "Read",
+            "input": {
+             "file_path": "/a"
+            },
+            "startedAt": 1763300005000
+           }
+          ],
+          "streaming": false,
+          "foldedSdkUuids": [
+           "toolu_P3-a1",
+           "toolu_P3-a2"
+          ],
+          "parentToolUseId": "toolu_P3",
+          "createdAt": 1763300001200
+         },
+         {
+          "uuid": "00000000-0000-4000-8000-000000000001",
+          "role": "user",
+          "blocks": [
+           {
+            "kind": "text",
+            "text": "no uuid"
+           }
+          ],
+          "parentToolUseId": "toolu_P3"
+         }
+        ]
+       ]
+      ],
+      "hasMoreAbove": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/transcript?before=h-live&limit=50",
+       "response": {
+        "status": 200,
+        "body": "{\"messages\":[{\"type\":\"user\",\"uuid\":\"h-u3\",\"message\":{\"role\":\"user\",\"content\":\"third\"},\"timestamp\":\"2025-11-16T12:30:00.000Z\"},{\"type\":\"assistant\",\"uuid\":\"h-a3\",\"message\":{\"id\":\"msg_H3\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_P3\",\"name\":\"Task\",\"input\":{\"description\":\"Page one\",\"prompt\":\"p\"}}]}}],\"hasMore\":true}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/transcript?before=h-u3&limit=50",
+       "response": {
+        "status": 200,
+        "body": "{\"messages\":[{\"type\":\"user\",\"uuid\":\"h-u2\",\"message\":{\"role\":\"user\",\"content\":\"second\"},\"timestamp\":\"2025-11-16T12:20:00.000Z\"},{\"type\":\"assistant\",\"uuid\":\"h-a2\",\"message\":{\"id\":\"msg_H2\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"nothing here\"}]}}],\"hasMore\":true}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/transcript?before=h-u2&limit=50",
+       "response": {
+        "status": 200,
+        "body": "{\"messages\":[{\"type\":\"user\",\"uuid\":\"h-u1\",\"message\":{\"role\":\"user\",\"content\":\"first\"},\"timestamp\":\"2025-11-16T12:10:00.000Z\"},{\"type\":\"assistant\",\"uuid\":\"h-a1\",\"message\":{\"id\":\"msg_H1\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_P1\",\"name\":\"Task\",\"input\":{\"description\":\"Page three\",\"prompt\":\"p\"}}]}}],\"hasMore\":false}"
+       }
+      }
+     ]
+    },
+    {
+     "data": "{\"type\":\"task_snapshot\",\"tasks\":[{\"taskId\":\"task-p1\",\"toolUseId\":\"toolu_P1\",\"status\":\"failed\",\"innerMessages\":[]},{\"taskId\":\"task-gone\",\"toolUseId\":\"toolu_GONE\",\"status\":\"completed\",\"innerMessages\":[]}]}",
+     "at": 1763300006000,
+     "state": {}
+    }
+   ]
+  },
+  {
+   "name": "task-task_snapshot orphan hunt when a page can't move the cursor",
+   "routes": [
+    [
+     "GET",
+     "^/api/sessions/[^/]+/transcript",
+     [
+      {
+       "status": 200,
+       "body": {
+        "messages": [
+         {
+          "type": "assistant",
+          "uuid": "i-a2",
+          "message": {
+           "id": "msg_I2",
+           "role": "assistant",
+           "content": [
+            {
+             "type": "tool_use",
+             "id": "toolu_Q2",
+             "name": "Task",
+             "input": {
+              "description": "Found",
+              "prompt": "p"
+             }
+            }
+           ]
+          }
+         }
+        ],
+        "hasMore": true
+       }
+      },
+      {
+       "status": 200,
+       "body": {
+        "messages": [
+         {
+          "type": "assistant",
+          "uuid": "i-live",
+          "message": {
+           "id": "msg_IL",
+           "role": "assistant",
+           "content": [
+            {
+             "type": "text",
+             "text": "live"
+            }
+           ]
+          }
+         }
+        ],
+        "hasMore": true
+       }
+      },
+      {
+       "status": 400,
+       "body": {
+        "error": "before uuid not found"
+       }
+      },
+      {
+       "reject": "Failed to fetch"
+      }
+     ]
+    ]
+   ],
+   "prelude": {
+    "eventSource": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+    "uuids": 0,
+    "at": 1763300000000,
+    "state": {
+     "sessionId": "sess-1",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "readOnly": false,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [
+      {
+       "id": "sess-1",
+       "cwd": "/work/proj",
+       "title": null,
+       "lastModified": 1763299000000,
+       "status": "idle"
+      }
+     ],
+     "skills": [],
+     "cwd": "/work/proj",
+     "agentCwd": null,
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"sess-1\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"sess-1\",\"cwd\":\"/work/proj\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/advisor",
+      "response": {
+       "status": 200,
+       "body": "{\"model\":null}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[{\"id\":\"sess-1\",\"cwd\":\"/work/proj\",\"title\":null,\"status\":\"idle\"}]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/all?limit=25",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[{\"sessionId\":\"sess-1\",\"cwd\":\"/work/proj\",\"lastModified\":1763299000000}],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/suggested-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions/sess-1/goal-messages",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "sess-1"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "/api/sessions/sess-1/stream?tail=20&tabId=tab-0b30557a9fc4e90e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"sess-1\",\"at\":1763300000000,\"load\":1763299995000}"
+    }
+   },
+   "steps": [
+    {
+     "data": "{\"type\":\"ready\",\"sessionId\":\"sess-1\"}",
+     "at": 1763300001000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "data": "{\"type\":\"sdk\",\"message\":{\"session_id\":\"sess-1\",\"type\":\"assistant\",\"message\":{\"id\":\"msg_IL\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"live\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"parent_tool_use_id\":null,\"uuid\":\"i-live\"},\"at\":1763300003000}",
+     "at": 1763300002000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300002000,
+      "messages": [
+       {
+        "uuid": "msg_IL",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "live"
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "i-live"
+        ],
+        "createdAt": 1763300003000
+       }
+      ],
+      "usage": {
+       "totalCostUsd": 0.000525,
+       "numTurns": 0,
+       "durationMs": 0,
+       "durationApiMs": 0,
+       "inputTokens": 10,
+       "outputTokens": 5,
+       "cacheReadInputTokens": 0,
+       "cacheCreationInputTokens": 0
+      }
+     }
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":true}",
+     "at": 1763300003000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300003000,
+      "messages": [
+       {
+        "uuid": "msg_IL",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "live"
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "i-live"
+        ],
+        "createdAt": 1763300003000
+       }
+      ],
+      "replaying": false,
+      "hasMoreAbove": true,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "data": "{\"type\":\"task_snapshot\",\"tasks\":[{\"taskId\":\"task-q2\",\"toolUseId\":\"toolu_Q2\",\"status\":\"completed\",\"innerMessages\":[]},{\"taskId\":\"task-q-gone\",\"toolUseId\":\"toolu_QGONE\",\"taskType\":\"local_workflow\",\"workflowName\":\"nightly\",\"status\":\"completed\",\"innerMessages\":[]}]}",
+     "at": 1763300004000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "recovered-task-toolu_QGONE",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_QGONE",
+          "name": "Workflow",
+          "input": {
+           "name": "nightly"
+          },
+          "result": {
+           "content": "",
+           "isError": false
+          }
+         }
+        ]
+       },
+       {
+        "uuid": "msg_I2",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_Q2",
+          "name": "Task",
+          "input": {
+           "description": "Found",
+           "prompt": "p"
+          },
+          "startedAt": 1763300004000
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "i-a2"
+        ]
+       },
+       {
+        "uuid": "msg_IL",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "live"
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "i-live"
+        ],
+        "createdAt": 1763300003000
+       }
+      ],
+      "tasks": [
+       [
+        "task-q2",
+        {
+         "taskId": "task-q2",
+         "toolUseId": "toolu_Q2",
+         "description": "(no description)",
+         "status": "completed"
+        }
+       ],
+       [
+        "task-q-gone",
+        {
+         "taskId": "task-q-gone",
+         "toolUseId": "toolu_QGONE",
+         "description": "(no description)",
+         "taskType": "local_workflow",
+         "workflowName": "nightly",
+         "status": "completed"
+        }
+       ]
+      ],
+      "hasMoreAbove": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/transcript?before=i-live&limit=50",
+       "response": {
+        "status": 200,
+        "body": "{\"messages\":[{\"type\":\"assistant\",\"uuid\":\"i-a2\",\"message\":{\"id\":\"msg_I2\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_Q2\",\"name\":\"Task\",\"input\":{\"description\":\"Found\",\"prompt\":\"p\"}}]}}],\"hasMore\":true}"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/transcript?before=i-a2&limit=50",
+       "response": {
+        "status": 200,
+        "body": "{\"messages\":[{\"type\":\"assistant\",\"uuid\":\"i-live\",\"message\":{\"id\":\"msg_IL\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"live\"}]}}],\"hasMore\":true}"
+       }
+      }
+     ]
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":true}",
+     "at": 1763300005000,
+     "state": {
+      "hasMoreAbove": true
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ]
+    },
+    {
+     "data": "{\"type\":\"task_snapshot\",\"tasks\":[{\"taskId\":\"task-q-400\",\"toolUseId\":\"toolu_Q400\",\"status\":\"killed\",\"innerMessages\":[]}]}",
+     "at": 1763300006000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "recovered-task-toolu_Q400",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_Q400",
+          "name": "Agent",
+          "input": {
+           "subagent_type": "Agent",
+           "description": "",
+           "prompt": ""
+          },
+          "result": {
+           "content": "",
+           "isError": false
+          }
+         }
+        ]
+       },
+       {
+        "uuid": "recovered-task-toolu_QGONE",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_QGONE",
+          "name": "Workflow",
+          "input": {
+           "name": "nightly"
+          },
+          "result": {
+           "content": "",
+           "isError": false
+          }
+         }
+        ]
+       },
+       {
+        "uuid": "msg_I2",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "tool_use",
+          "id": "toolu_Q2",
+          "name": "Task",
+          "input": {
+           "description": "Found",
+           "prompt": "p"
+          },
+          "startedAt": 1763300004000
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "i-a2"
+        ]
+       },
+       {
+        "uuid": "msg_IL",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "live"
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "i-live"
+        ],
+        "createdAt": 1763300003000
+       }
+      ],
+      "tasks": [
+       [
+        "task-q2",
+        {
+         "taskId": "task-q2",
+         "toolUseId": "toolu_Q2",
+         "description": "(no description)",
+         "status": "completed"
+        }
+       ],
+       [
+        "task-q-gone",
+        {
+         "taskId": "task-q-gone",
+         "toolUseId": "toolu_QGONE",
+         "description": "(no description)",
+         "taskType": "local_workflow",
+         "workflowName": "nightly",
+         "status": "completed"
+        }
+       ],
+       [
+        "task-q-400",
+        {
+         "taskId": "task-q-400",
+         "toolUseId": "toolu_Q400",
+         "description": "(no description)",
+         "status": "killed"
+        }
+       ]
+      ],
+      "hasMoreAbove": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/transcript?before=recovered-task-toolu_QGONE&limit=50",
+       "response": {
+        "status": 400,
+        "body": "{\"error\":\"before uuid not found\"}"
+       }
+      }
+     ]
+    },
+    {
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":true}",
+     "at": 1763300007000,
+     "state": {
+      "hasMoreAbove": true
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/pending-prompts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+       }
+      }
+     ]
+    },
+    {
+     "data": "{\"type\":\"task_snapshot\",\"tasks\":[{\"taskId\":\"task-q-net\",\"toolUseId\":\"toolu_QNET\",\"status\":\"completed\",\"innerMessages\":[]}]}",
+     "at": 1763300008000,
+     "state": {
+      "tasks": [
+       [
+        "task-q2",
+        {
+         "taskId": "task-q2",
+         "toolUseId": "toolu_Q2",
+         "description": "(no description)",
+         "status": "completed"
+        }
+       ],
+       [
+        "task-q-gone",
+        {
+         "taskId": "task-q-gone",
+         "toolUseId": "toolu_QGONE",
+         "description": "(no description)",
+         "taskType": "local_workflow",
+         "workflowName": "nightly",
+         "status": "completed"
+        }
+       ],
+       [
+        "task-q-400",
+        {
+         "taskId": "task-q-400",
+         "toolUseId": "toolu_Q400",
+         "description": "(no description)",
+         "status": "killed"
+        }
+       ],
+       [
+        "task-q-net",
+        {
+         "taskId": "task-q-net",
+         "toolUseId": "toolu_QNET",
+         "description": "(no description)",
+         "status": "completed"
+        }
+       ]
+      ]
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions/sess-1/transcript?before=recovered-task-toolu_Q400&limit=50",
+       "reject": "TypeError: Failed to fetch"
+      }
+     ],
+     "logs": [
+      {
+       "level": "unhandledRejection",
+       "text": "TypeError: Failed to fetch"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "task-todos_auto_cleared and the todo actions",
    "routes": [
     [

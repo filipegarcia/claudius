@@ -1027,6 +1027,17 @@ export function sortMessagesByChronology(messages: DisplayMessage[]): DisplayMes
   return messages;
 }
 
+/**
+ * The committed list plus older pages merged since (`loaded`, oldest first),
+ * sorted: what a paging loop (`jumpToUuid`, the task-orphan hunt) sees
+ * before React commits those pages into `messagesRef` (U01o / U01r).
+ */
+function withPagesLoaded(committed: DisplayMessage[], loaded: DisplayMessage[]): DisplayMessage[] {
+  if (loaded.length === 0) return committed;
+  const seen = new Set(committed.map((m) => m.uuid));
+  return sortMessagesByChronology([...loaded.filter((m) => !seen.has(m.uuid)), ...committed]);
+}
+
 export function useSession(opts?: { defaultCwd?: string | null }): ChatState & ChatActions {
   // The cwd to use when creating a *fresh* session (no resume). Workspaces
   // leave this null and let the server resolve cwd from the active-workspace
@@ -6475,29 +6486,26 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     }
   }, [hasMoreAbove, loadingOlder, fetchOlderPage]);
 
-  // Stable ref that always points to the latest `loadOlder` closure. Used by
-  // `loadUntilTasksFoundRef` below so that function doesn't go stale when
-  // hasMoreAbove / loadingOlder flip during a pagination run.
-  const loadOlderRef = useRef(loadOlder);
-  useEffect(() => {
-    loadOlderRef.current = loadOlder;
-  }, [loadOlder]);
-
-  // Populate the ref declared before applyEvent. Runs once on mount and
-  // thereafter any time loadOlder is recreated, keeping the closure fresh.
-  // The function itself reads from stable refs (messagesRef, hasMoreAboveRef,
-  // loadOlderRef) and the stable setMessages setter so it never goes stale.
+  // Populate the ref declared before applyEvent: page older history in until
+  // every orphaned task's tool_use shows, then stand in for the ones still
+  // missing at the top. Like `jumpToUuid`, it pages from its own view (the
+  // committed list plus the pages it merged): `messagesRef` and
+  // `hasMoreAboveRef` only catch up once React commits, after each `await`
+  // below has continued, so reading them re-fetched the same cursor (U01r).
   useEffect(() => {
     loadUntilTasksFoundRef.current = async (
       tasks: Array<{ toolUseId: string; entry: TaskSnapshotEntry }>,
     ) => {
+      let loaded: DisplayMessage[] = [];
+      let more = hasMoreAboveRef.current;
+      const id = sessionIdRef.current;
       // Cap at 200 pages — same defensive limit as jumpToUuid.
       for (let i = 0; i < 200; i++) {
         const stillUnlinked = tasks.filter(
-          ({ toolUseId }) => !findToolUseBlock(toolUseId, messagesRef.current),
+          ({ toolUseId }) => !findToolUseBlock(toolUseId, withPagesLoaded(messagesRef.current, loaded)),
         );
         if (stillUnlinked.length === 0) break;
-        if (!hasMoreAboveRef.current) {
+        if (!more) {
           // Reached the beginning of history without finding the parent
           // messages. Most likely cause: the SDK's automatic compaction
           // rewrote the JSONL and the original assistant messages are gone.
@@ -6555,10 +6563,22 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           });
           break;
         }
-        await loadOlderRef.current();
+        // loadOlder's guards: no session, or a page already in flight.
+        if (!id || loadingOlder) break;
+        setLoadingOlder(true);
+        let page: { fresh: DisplayMessage[]; hasMore: boolean } | null;
+        try {
+          page = await fetchOlderPage(id, withPagesLoaded(messagesRef.current, loaded));
+        } finally {
+          setLoadingOlder(false);
+        }
+        // A page that couldn't be read ends the history (fetchOlderPage
+        // cleared hasMoreAbove): the next turn stands in for what's left.
+        if (page) loaded = [...page.fresh, ...loaded];
+        more = page?.hasMore ?? false;
       }
     };
-  }, []); // intentionally empty: reads go through stable refs + stable setters (setMessages)
+  }, [loadingOlder, fetchOlderPage]);
 
   /**
    * Make sure a given uuid is loaded into `messages` state, paginating older
@@ -6578,15 +6598,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       // reading the refs alone re-fetched the same cursor and gave up after
       // the first page (U01o).
       let loaded: DisplayMessage[] = [];
-      const known = (): DisplayMessage[] => {
-        const committed = messagesRef.current;
-        if (loaded.length === 0) return committed;
-        const seen = new Set(committed.map((m) => m.uuid));
-        return sortMessagesByChronology([
-          ...loaded.filter((m) => !seen.has(m.uuid)),
-          ...committed,
-        ]);
-      };
+      const known = (): DisplayMessage[] => withPagesLoaded(messagesRef.current, loaded);
       const resolve = (): string | null => {
         for (const m of known()) {
           if (m.uuid === uuid) return m.uuid;
