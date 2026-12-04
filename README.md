@@ -83,19 +83,18 @@ For something you want kept running between shell sessions, use the Make targets
 | `make status` | — | Pid, port, last 10 log lines. |
 | `make logs` | — | `tail -F` the log file. |
 
-Both bind to **`127.0.0.1:3000`** by default — Claudius drives the SDK with filesystem and tool access, so LAN exposure is opt-in:
+Both bind to **`127.0.0.1:3000`** by default (so does `bun run dev`) — Claudius drives the SDK with filesystem and tool access, so LAN exposure is opt-in:
 
 ```bash
 PORT=8080 make up                  # different port, still loopback
-HOST=0.0.0.0 PORT=8080 make up     # reachable from your LAN (be careful)
+HOST=0.0.0.0 PORT=8080 make up     # reachable from your LAN, token required
 ```
 
-To make the override stick, drop it in `.env.local`:
+Set `HOST`/`PORT` in your shell (or export them from your profile); `claudiusd` reads its environment, not `.env.local`.
 
-```
-PORT=8080
-HOST=127.0.0.1
-```
+**LAN access needs a token.** With a non-loopback `HOST`, every request must carry `CLAUDIUS_ACCESS_TOKEN` (16+ characters). If you don't set one, `make up` generates it into `.claudius/access-token` and prints a one-time login link — open `http://<this-machine>:<port>/?token=<token>` once on each device and a cookie takes over. Scripts can send `Authorization: Bearer <token>` instead. For the dev server, run `CLAUDIUS_ACCESS_TOKEN=… bun run dev --hostname 0.0.0.0`.
+
+Independently of the token, the server refuses requests whose `Host` isn't this machine (DNS rebinding) and cross-site requests to `/api` (another tab driving Claudius). See `lib/server/request-guard.ts`.
 
 Runtime state lives in `./.claudius/` (gitignored): PID file and `logs/claudius.log`.
 

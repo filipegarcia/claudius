@@ -1,4 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  ACCESS_COOKIE,
+  TOKEN_QUERY_PARAM,
+  configuredAccessToken,
+  decide,
+  type GuardDecision,
+} from "@/lib/server/request-guard";
 
 /**
  * URL ↔ workspace cookie plumbing.
@@ -58,8 +65,76 @@ const SCOPED_ROUTES = new Set<string>([
   "workspace",
 ]);
 
+/**
+ * Who may reach the server at all — cross-site requests, DNS rebinding and
+ * LAN access. Runs first, on every route including `/api`. See
+ * lib/server/request-guard.ts for the rules.
+ */
+function guard(req: NextRequest): NextResponse | null {
+  const decision = decide(
+    {
+      method: req.method,
+      pathname: req.nextUrl.pathname,
+      host: req.headers.get("host"),
+      origin: req.headers.get("origin"),
+      secFetchSite: req.headers.get("sec-fetch-site"),
+      authorization: req.headers.get("authorization"),
+      cookie: req.headers.get("cookie"),
+      queryToken: req.nextUrl.searchParams.get(TOKEN_QUERY_PARAM),
+    },
+    configuredAccessToken(),
+  );
+  if (decision.kind === "allow") return null;
+  if (decision.kind === "login") {
+    // Drop the token from the URL so it doesn't linger in history / the bar.
+    const url = req.nextUrl.clone();
+    url.searchParams.delete(TOKEN_QUERY_PARAM);
+    const res = NextResponse.redirect(url, 303);
+    res.cookies.set(ACCESS_COOKIE, decision.cookieValue, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: url.protocol === "https:",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+    return res;
+  }
+  return denied(req, decision);
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function denied(req: NextRequest, d: Extract<GuardDecision, { kind: "deny" }>): NextResponse {
+  if (req.nextUrl.pathname === "/api" || req.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: d.message, code: d.code }, { status: d.status });
+  }
+  // Static text only — nothing from the request is echoed back.
+  const body = `<!doctype html><meta charset="utf-8"><title>Claudius</title>
+<body style="font:15px/1.5 system-ui;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#ddd;background:#0a0a0a">
+<h1 style="font-size:1.2rem">Claudius isn't reachable from here</h1><p>${escapeHtml(d.message)}</p></body>`;
+  return new NextResponse(body, {
+    status: d.status,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+/**
+ * The paths the workspace cookie plumbing below applies to: what the proxy
+ * matched before the guard widened the matcher (no `/api/`, no `/_next/`, no
+ * dotted asset paths).
+ */
+function isWorkspaceRoutable(pathname: string): boolean {
+  return !pathname.startsWith("/api/") && !pathname.startsWith("/_next/") && !pathname.includes(".");
+}
+
 export function proxy(req: NextRequest) {
+  const blocked = guard(req);
+  if (blocked) return blocked;
+
   const { pathname } = req.nextUrl;
+  if (!isWorkspaceRoutable(pathname)) return NextResponse.next();
   const first = pathname.split("/")[1] ?? "";
 
   // Job 1: cookie sync when the URL already carries a workspace id.
@@ -105,8 +180,9 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // Skip the API surface, Next's internals, and static asset fetches —
-  // none of them need the URL ↔ cookie logic, and matching everything
-  // would put the proxy on every image/script request.
-  matcher: ["/((?!api/|_next/|.*\\.).*)"],
+  // Everything except Next's build output (public JS/CSS chunks and the
+  // image optimizer): the guard has to see `/api` and every page. The
+  // workspace cookie logic narrows itself back down via
+  // `isWorkspaceRoutable`.
+  matcher: ["/((?!_next/static/|_next/image).*)"],
 };

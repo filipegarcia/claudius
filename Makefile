@@ -149,7 +149,8 @@ ci: install lint unit test
 # Ctrl-C stops it. `up` runs it detached in the background, logs to
 # .claudius/logs/claudius.log. Both bind to 127.0.0.1:3000 by default —
 # override with PORT / HOST env vars (e.g. `HOST=0.0.0.0 make up` to expose
-# on the LAN).
+# on the LAN; that requires an access token, which `make up` generates and
+# prints a login link for — see README "LAN access").
 #
 # Both auto-run `bun run build` first if no `.next` exists.
 

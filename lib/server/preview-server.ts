@@ -350,6 +350,9 @@ function buildPreviewEnv(port: number): NodeJS.ProcessEnv {
   delete env.CLAUDIUS_PACKAGED;
   delete env.CLAUDIUS_ELECTRON;
   delete env.NEXT_DEPLOYMENT_ID;
+  // The preview binds loopback only, so it doesn't need LAN token mode — and
+  // inheriting it would make the preview's own `localhost` link demand a token.
+  delete env.CLAUDIUS_ACCESS_TOKEN;
   env.NODE_ENV = "development";
   // Disable Next telemetry banner spam in the preview logs.
   env.NEXT_TELEMETRY_DISABLED = "1";
@@ -451,7 +454,9 @@ export async function startPreview(customizationId: string): Promise<PreviewStat
   // Spawn `node_modules/.bin/next dev -p <port>` directly — faster than `npx`
   // and avoids the npx network check.
   const nextBin = join(srcDir, "node_modules", ".bin", "next");
-  const child = spawn(nextBin, ["dev", "-p", String(port)], {
+  // Loopback only: a preview is a full Claudius (filesystem + shell access) and
+  // its link is `http://localhost:<port>`, which never needs another interface.
+  const child = spawn(nextBin, ["dev", "-p", String(port), "--hostname", "127.0.0.1"], {
     cwd: srcDir,
     // A scrubbed, development env — inheriting the Claudius standalone parent's
     // env verbatim wedges `next dev` (see buildPreviewEnv).
