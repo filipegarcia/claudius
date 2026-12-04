@@ -36,19 +36,26 @@
 //! **Seams.** Images, inline pastes and voice (U07c) ride the `images`
 //! field and the paste ranges' absence: an image restored with a draft or
 //! a lifted queued message is kept and sent, but nothing attaches one yet.
-//! A picked slash command is inserted as the TS inserts it; its dispatch
-//! (U07d) is still a plain send.
+//! A picked slash command is inserted as the TS inserts it.
+//!
+//! **Dispatch (U07d).** A send goes through ChatSurface's `handleSend`
+//! ([`crate::dispatch::handle_send`]): a slash command runs natively, goes
+//! to the SDK flagged as one, or toasts; a pending ask is declined; a
+//! message sent mid-turn announces "Message queued." What the host does
+//! (the help overlay, a page, the picker, the clipboard, ...) leaves as
+//! [`Out::Host`]; the session's half of the facts arrives through
+//! [`Composer::set_facts`] before a send.
 
 use std::collections::HashMap;
 
 use claudius_client::AttachedImage;
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest, TimerId};
-use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_client::types::{DisplayBlock, Role};
 use claudius_theme::prompt::{PromptColor, PromptColorState};
 use serde_json::{Value, json};
 
+use crate::dispatch::{self, Action, SendFacts, Settled, Then};
 use crate::rules::{
     self, FailedSendPlacement, LiftedPrompt, NoticePlacement, PendingDraft, encode_uri_component,
 };
@@ -65,6 +72,10 @@ pub const DRAFT_SAVE_MS: f64 = 500.0;
 pub const DOUBLE_ESCAPE_MS: f64 = 500.0;
 /// The invisible-characters notice's life (PromptInput.tsx:1316).
 pub const NOTICE_MS: f64 = 4000.0;
+/// `announce`'s delay before the live region speaks, and its life
+/// (ChatSurface.tsx:1924).
+pub const ANNOUNCE_DELAY_MS: f64 = 100.0;
+pub const ANNOUNCE_MS: f64 = 5000.0;
 
 const JSON_HEADERS: &[(&str, &str)] = &[("Content-Type", "application/json")];
 
@@ -90,6 +101,9 @@ pub enum Out {
     },
     /// `onNotice(message)`: ChatSurface's toast.
     Notice(String),
+    /// A slash command's host half (U07d): an overlay, a page, a picker,
+    /// the clipboard, ...
+    Host(dispatch::Host),
 }
 
 /// The bound session as the composer reads it.
@@ -251,6 +265,8 @@ enum Req {
     Agents(String),
     /// `useEmojiCompletionEnabled`'s settings read.
     EmojiSetting,
+    /// A slash command's request (U07d).
+    Native(Then),
 }
 
 /// What a call's resolution continues with.
@@ -265,6 +281,8 @@ enum CallThen {
     Pick,
     /// The queue strip's Edit (`liftQueued`).
     Lift,
+    /// A slash command's continuation (U07d).
+    Native(Then),
 }
 
 /// The composer.
@@ -314,6 +332,16 @@ pub struct Composer {
     cwd: Option<String>,
     slash_commands: Vec<String>,
     skills: Vec<String>,
+    // ---- the dispatch (U07d)
+    /// The session's and the host's facts as last set ([`Self::set_facts`]).
+    facts: SendFacts,
+    /// ChatSurface's `clearedFromSessionId`, by the session `/clear` made.
+    cleared_from: HashMap<String, String>,
+    /// The live region's text (`liveAnnouncement`).
+    announcement: String,
+    /// What the armed first timer will say.
+    announce_next: String,
+    announce_timer: Option<TimerId>,
     /// The pickers' requests, out with the entry point's effects.
     menu_out: Vec<Out>,
     // ---- bookkeeping ----
@@ -329,6 +357,10 @@ pub struct Composer {
 enum Timer {
     Save,
     Notice,
+    /// `announce`'s first timer: speak the message.
+    Announce,
+    /// Its second: empty the region again.
+    Unannounce,
 }
 
 impl Default for Composer {
@@ -479,6 +511,11 @@ impl Composer {
             cwd: None,
             slash_commands: Vec::new(),
             skills: Vec::new(),
+            facts: SendFacts::default(),
+            cleared_from: HashMap::new(),
+            announcement: String::new(),
+            announce_next: String::new(),
+            announce_timer: None,
             menu_out: Vec::new(),
             dirty: false,
             next_id: 0,
@@ -551,6 +588,49 @@ impl Composer {
     /// The prompt accent for the bound session (`activePromptColor`).
     pub fn prompt_color(&self) -> Option<PromptColor> {
         self.prompt_color.active(self.session_id.as_deref())
+    }
+
+    /// The polite live region's text ("Message queued." while it speaks).
+    pub fn announcement(&self) -> &str {
+        &self.announcement
+    }
+
+    /// The session `/clear` left for `session_id` (`/rewind`'s target).
+    pub fn cleared_from(&self, session_id: &str) -> Option<&str> {
+        self.cleared_from.get(session_id).map(String::as_str)
+    }
+
+    /// The session's and the host's half of what a send reads (the view
+    /// sets it from the bound session's state before each send). The
+    /// composer adds its own: the SDK command list, the prompt color, the
+    /// session `/clear` left.
+    pub fn set_facts(&mut self, facts: SendFacts) {
+        self.facts = facts;
+    }
+
+    /// What `handleSend` reads now, over `view` when the caller has one
+    /// (else the facts' own status, and the init's names as observed).
+    fn send_facts(&self, view: Option<&SessionView>) -> SendFacts {
+        let mut f = self.facts.clone();
+        f.session_id = self.session_id.clone();
+        match view {
+            Some(v) => {
+                f.pending = v.pending;
+                f.slash_commands = v.slash_commands.clone();
+            }
+            None => f.slash_commands = self.slash_commands.clone(),
+        }
+        f.sdk_commands = match (&self.sdk_commands, &self.session_id) {
+            (Some((for_id, list)), Some(id)) if for_id == id => list.clone(),
+            _ => None,
+        };
+        f.prompt_color = self.prompt_color();
+        f.cleared_from = self
+            .session_id
+            .as_ref()
+            .and_then(|id| self.cleared_from.get(id))
+            .cloned();
+        f
     }
 
     /// `disabled={inputDisabled || bashRunning}` (PromptInput.tsx:2221).
@@ -1176,25 +1256,14 @@ impl Composer {
             images: self.images.clone(),
         };
         self.send_failed = None;
-        let token = self.id();
-        self.calls.insert(
-            token,
-            CallThen::Send {
-                session_id: self.session_id.clone(),
-                sent,
-            },
-        );
-        out.push(Out::Call {
-            token: Some(token),
-            call: SessionCall::Send {
-                text: wire,
-                images: self.images.clone(),
-                opts: SendOpts {
-                    reports_failure_inline: true,
-                    ..SendOpts::default()
-                },
-            },
-        });
+        // `onSend(wire, images)`: ChatSurface's `handleSend` (U07d).
+        let facts = self.send_facts(Some(view));
+        let actions = dispatch::handle_send(&wire, !self.images.is_empty(), false, &facts);
+        let then = CallThen::Send {
+            session_id: self.session_id.clone(),
+            sent,
+        };
+        self.run_actions(&mut out, actions, Some(then));
         if strip.removed_count > 0 {
             self.note_invisible(&mut out, strip.removed_count, true);
         }
@@ -1354,20 +1423,115 @@ impl Composer {
     /// A suggestion chip (ChatSurface.tsx:2856): `handleSend(s, undefined,
     /// { fromSuggestion: true })`; the box is untouched.
     pub fn pick_suggestion(&mut self, s: &str) -> Vec<Out> {
-        let token = self.id();
-        self.calls.insert(token, CallThen::Pick);
-        vec![Out::Call {
-            token: Some(token),
-            call: SessionCall::Send {
-                text: s.to_owned(),
-                images: Vec::new(),
-                opts: SendOpts {
-                    reports_failure_inline: true,
-                    from_suggestion: true,
-                    ..SendOpts::default()
-                },
-            },
-        }]
+        let mut out = Vec::new();
+        let facts = self.send_facts(None);
+        let actions = dispatch::handle_send(s, false, true, &facts);
+        self.run_actions(&mut out, actions, Some(CallThen::Pick));
+        self.commit_into(&mut out);
+        out
+    }
+
+    /// Runs what `handleSend` / `runNative` did. `delivered` continues the
+    /// send whose promise `handleSend` returns (one at most).
+    fn run_actions(
+        &mut self,
+        out: &mut Vec<Out>,
+        actions: Vec<Action>,
+        delivered: Option<CallThen>,
+    ) {
+        let mut delivered = delivered;
+        for a in actions {
+            match a {
+                Action::DeclineAsk { request_id } => out.push(Out::Call {
+                    token: None,
+                    call: SessionCall::SubmitAskAnswer {
+                        request_id,
+                        answers: json!([]),
+                    },
+                }),
+                Action::Send {
+                    text,
+                    images,
+                    opts,
+                    delivered: d,
+                } => {
+                    let then = if d { delivered.take() } else { None };
+                    let token = then.map(|then| {
+                        let t = self.id();
+                        self.calls.insert(t, then);
+                        t
+                    });
+                    out.push(Out::Call {
+                        token,
+                        call: SessionCall::Send {
+                            text,
+                            images: if images {
+                                self.images.clone()
+                            } else {
+                                Vec::new()
+                            },
+                            opts: opts.unwrap_or_default(),
+                        },
+                    });
+                }
+                Action::Announce(msg) => self.announce(out, msg),
+                Action::Toast { text, .. } => out.push(Out::Notice(text)),
+                Action::Host(h) => out.push(Out::Host(h)),
+                Action::Call { call, then } => {
+                    let token = then.map(|then| {
+                        let t = self.id();
+                        self.calls.insert(t, CallThen::Native(then));
+                        t
+                    });
+                    out.push(Out::Call { token, call });
+                }
+                Action::Fetch {
+                    method,
+                    url,
+                    headers,
+                    body,
+                    then,
+                } => {
+                    let id = FetchId(self.id());
+                    self.fetches.insert(id, Req::Native(then));
+                    out.push(Out::Fetch(FetchRequest {
+                        id,
+                        method,
+                        url,
+                        headers,
+                        body,
+                    }));
+                }
+                Action::PromptColor { session_id, color } => {
+                    self.prompt_color.set(&session_id, color);
+                }
+                Action::ClearedFrom { session, from } => {
+                    self.cleared_from.insert(session, from);
+                }
+                Action::ForgetClearedFrom { session } => {
+                    if let Some(s) = session {
+                        self.cleared_from.remove(&s);
+                    }
+                }
+                // The native clipboard write can't fail: its `.then` runs
+                // at once.
+                Action::Copy { text } => {
+                    out.push(Out::Host(dispatch::Host::Copy(text)));
+                    let more = dispatch::settle(&Then::Copied, Settled::Call(None));
+                    self.run_actions(out, more, None);
+                }
+            }
+        }
+    }
+
+    /// `announce(message)` (ChatSurface.tsx:1924): empty the region, speak
+    /// 100 ms later, empty it again 5 s after that.
+    fn announce(&mut self, out: &mut Vec<Out>, message: String) {
+        let old = self.announce_timer.take();
+        self.clear_timer(out, old);
+        self.announcement.clear();
+        self.announce_next = message;
+        self.announce_timer = Some(self.set_timer(out, Timer::Announce, ANNOUNCE_DELAY_MS));
     }
 
     /// The queue strip's Edit (`liftQueued`, ChatSurface.tsx:1093).
@@ -1477,6 +1641,10 @@ impl Composer {
                 }
             }
             CallThen::Pick => {}
+            CallThen::Native(then) => {
+                let actions = dispatch::settle(&then, Settled::Call(value.as_ref()));
+                self.run_actions(&mut out, actions, None);
+            }
             CallThen::Lift => {
                 let Some(item) = value.filter(|v| !v.is_null()) else {
                     return out;
@@ -1587,6 +1755,10 @@ impl Composer {
             Req::FsList => self.fs_list_settled(id, outcome),
             Req::Agents(for_id) => self.agents_settled(id, for_id, outcome),
             Req::EmojiSetting => self.emoji_setting_settled(id, outcome),
+            Req::Native(then) => {
+                let actions = dispatch::settle(&then, Settled::Fetch(outcome));
+                self.run_actions(&mut out, actions, None);
+            }
         }
         self.commit_into(&mut out);
         out
@@ -1616,6 +1788,17 @@ impl Composer {
                     self.notice_timer = None;
                 }
                 self.invisible_notice = None;
+            }
+            Some(Timer::Announce) => {
+                self.announcement = std::mem::take(&mut self.announce_next);
+                self.announce_timer =
+                    Some(self.set_timer(&mut out, Timer::Unannounce, ANNOUNCE_MS));
+            }
+            Some(Timer::Unannounce) => {
+                if self.announce_timer == Some(id) {
+                    self.announce_timer = None;
+                }
+                self.announcement.clear();
             }
             None => {}
         }

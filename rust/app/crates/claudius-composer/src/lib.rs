@@ -18,10 +18,15 @@
 //!   model keeps the open menu ([`model::PickerState`], [`model::Menu`])
 //!   and the view draws it over the box.
 //!
-//! Seams left for the next slices: the picked slash command's dispatch
-//! (U07d) still sends as plain text; images, inline pastes and voice
+//! - [`dispatch`] (U07d, U10c): ChatSurface's `handleSend` and
+//!   `runNative`, pure: the composer's send becomes the [`dispatch::Action`]s
+//!   the TS performs (a native command, a slash send, a toast, the help
+//!   overlay, the pending ask's decline, "Message queued.").
+//!
+//! Seams left for the next slices: images, inline pastes and voice
 //! (U07c) attach through the editor's paste hook ([`view::ComposerView`]'s
 //! `on_paste`) into the composer's `images`.
+pub mod dispatch;
 pub mod emoji;
 pub mod fixture;
 pub mod mention;
@@ -33,4 +38,4 @@ pub mod view;
 
 pub use model::{Composer, Out, SessionView};
 pub use target::{ComposerTarget, Resolutions, SessionCall};
-pub use view::ComposerView;
+pub use view::{ComposerEvent, ComposerView, HostFacts};

@@ -200,6 +200,8 @@ pub struct Shell {
     pub(crate) files: crate::files::FilesSlot,
     /// The open overlay (U10a): the palette, the cheatsheet or the help.
     pub(crate) overlay: crate::overlays::OverlaySlot,
+    /// The composer's slash commands' host half (U07d).
+    pub(crate) slash: crate::composer_host::SlashHost,
     pub(crate) chat: Option<ChatSlot>,
     icons: HashMap<String, IconEntry>,
     pub(crate) store: LocalStore,
@@ -363,6 +365,7 @@ impl Shell {
             settings_subscription: None,
             files: Default::default(),
             overlay: Default::default(),
+            slash: Default::default(),
             chat: None,
             icons: HashMap::new(),
             store,
@@ -601,6 +604,7 @@ impl Shell {
     pub fn set_composer_target(&mut self, target: Arc<dyn ComposerTarget>, cx: &mut Context<Self>) {
         self.composer_target = Some(target);
         self.composer = None;
+        self.slash.sub = None;
         cx.notify();
     }
 
@@ -621,13 +625,22 @@ impl Shell {
             return;
         };
         let theme = self.theme;
-        let composer = self
-            .composer
-            .get_or_insert_with(|| cx.new(|cx| ComposerView::new(target, theme, window, cx)))
-            .clone();
+        if self.composer.is_none() {
+            let view = cx.new(|cx| ComposerView::new(target, theme, window, cx));
+            // A slash command's host half (U07d).
+            self.slash.sub = Some(cx.subscribe_in(
+                &view,
+                window,
+                |this: &mut Shell, _, e, window, cx| this.on_composer_event(e, window, cx),
+            ));
+            self.composer = Some(view);
+        }
+        let composer = self.composer.clone().expect("made above");
         let tab = self.chat_tab();
+        let host = self.composer_host_facts(cx);
         composer.update(cx, |v, cx| {
             v.set_theme(theme, cx);
+            v.set_host_facts(host);
             v.set_session(tab.as_deref(), window, cx);
         });
     }
@@ -1126,7 +1139,7 @@ impl Shell {
 
     /// Focus mode and the route memory into the store (`useFocusMode`'s
     /// write, `WorkspaceSwitcher`'s `setLastPath` on each pathname).
-    fn persist_ui(&mut self) {
+    pub(crate) fn persist_ui(&mut self) {
         self.store.set_focus(self.state.focus());
         if let Some(id) = self.state.route().workspace().map(str::to_owned) {
             let pathname = self.state.route().pathname();

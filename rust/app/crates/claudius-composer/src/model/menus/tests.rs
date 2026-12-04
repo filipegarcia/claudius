@@ -551,3 +551,41 @@ fn escape_closes_the_emoji_picker() {
     assert!(c.menu().is_none());
     assert_eq!(c.value(), ":smi");
 }
+
+/// A user `/usage` in the bound session's SDK list (no `builtin` row of
+/// that name) runs instead of Claudius's dialog (ChatSurface.tsx:1979):
+/// it goes out as a slash command. The list of a session the box has left
+/// doesn't count.
+#[test]
+fn the_sessions_user_command_shadows_a_builtin_dialog() {
+    let mut c = Composer::new();
+    let outs = c.bind(Some("s1"));
+    let seed = get(&outs, "/api/sessions/s1/prompt-draft").unwrap();
+    c.fetch_settled(seed, &ok(json!({"text": ""})));
+    let cmds = get(&outs, "/api/sessions/s1/commands").unwrap();
+    c.fetch_settled(
+        cmds,
+        &ok(json!({"commands": [{"name": "usage", "description": "Mine."}]})),
+    );
+    typed(&mut c, "/usage");
+    let outs = c.submit(&session());
+    assert_eq!(sends(&outs), ["/usage"]);
+    let slash = outs.iter().any(|o| {
+        matches!(o, Out::Call { call: SessionCall::Send { opts, .. }, .. } if opts.as_slash_command)
+    });
+    assert!(slash, "flagged as a slash command");
+    // Another session's list: the built-in dialog (a page), nothing sent.
+    let mut c = Composer::new();
+    let a = c.bind(Some("a"));
+    let outs = c.bind(Some("s1"));
+    let seed = get(&outs, "/api/sessions/s1/prompt-draft").unwrap();
+    c.fetch_settled(seed, &ok(json!({"text": ""})));
+    let cmds = get(&a, "/api/sessions/a/commands").unwrap();
+    c.fetch_settled(
+        cmds,
+        &ok(json!({"commands": [{"name": "usage", "description": "Mine."}]})),
+    );
+    typed(&mut c, "/usage");
+    let outs = c.submit(&session());
+    assert!(sends(&outs).is_empty());
+}

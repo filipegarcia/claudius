@@ -903,3 +903,25 @@ fn session_view_reads_the_chat_state() {
     assert_eq!(v.sdk_queued_turns, 2.0);
     assert_eq!(v.suggestions, vec!["next?".to_owned()]);
 }
+
+/// `/plan <text>` switches to plan mode and sends the text, but
+/// `handleSend` returns `undefined` (`runNative` handled it): the send has
+/// no `delivered` promise, so a failed one isn't put back in the box.
+#[test]
+fn plan_with_text_sends_it_without_the_delivered_promise() {
+    let mut c = seeded();
+    typed(&mut c, "/plan write the tests first");
+    let outs = c.submit(&view(false));
+    let send = outs.iter().find_map(|o| match o {
+        Out::Call {
+            token,
+            call: SessionCall::Send { text, opts, .. },
+        } => Some((*token, text.clone(), opts.as_slash_command)),
+        _ => None,
+    });
+    assert_eq!(send, Some((None, "write the tests first".into(), false)));
+    assert!(calls(&outs).contains(&&SessionCall::SetPermissionMode {
+        mode: "plan".into()
+    }));
+    assert_eq!(c.value(), "");
+}

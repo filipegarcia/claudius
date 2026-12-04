@@ -67,6 +67,8 @@ struct Inner {
     emoji_completion: Option<bool>,
     /// Every request the fixture answered (method, url, body), for tests.
     requests: Vec<(String, String, Option<String>)>,
+    /// Every session call (the session's id and the call), for tests.
+    calls: Vec<(String, SessionCall)>,
 }
 
 impl Default for Inner {
@@ -84,6 +86,7 @@ impl Default for Inner {
             fs_failure: None,
             emoji_completion: None,
             requests: Vec::new(),
+            calls: Vec::new(),
         }
     }
 }
@@ -269,6 +272,11 @@ impl FixtureComposer {
         self.inner.lock().unwrap().requests.clone()
     }
 
+    /// The session calls run so far (the session's id and the call).
+    pub fn calls(&self) -> Vec<(String, SessionCall)> {
+        self.inner.lock().unwrap().calls.clone()
+    }
+
     /// A session's stored draft row.
     pub fn draft(&self, id: &str) -> Option<Value> {
         self.inner.lock().unwrap().drafts.get(id).cloned()
@@ -452,6 +460,7 @@ impl FixtureComposer {
         }
         let (log, value) = {
             let mut inner = self.inner.lock().unwrap();
+            inner.calls.push((id.to_owned(), call.clone()));
             let fx = Self::fx(&mut inner, id);
             let value = match call {
                 SessionCall::Send { text, .. } => {
@@ -549,6 +558,20 @@ impl FixtureComposer {
                     }
                     None
                 }
+                // The slash commands' calls (U07d): logged; the offline
+                // demo makes no new session (`null`), and a rename or a
+                // goal succeeds.
+                SessionCall::CreateNewSession => Some(Value::Null),
+                SessionCall::RenameTitle { .. }
+                | SessionCall::SetGoal { .. }
+                | SessionCall::ClearGoal => Some(json!({"ok": true})),
+                SessionCall::SubmitAskAnswer { .. }
+                | SessionCall::SetModel { .. }
+                | SessionCall::SetPermissionMode { .. }
+                | SessionCall::SetEffort { .. }
+                | SessionCall::SetUltracode { .. }
+                | SessionCall::SetAdvisorModel { .. }
+                | SessionCall::RequestRecap { .. } => None,
             };
             (fx.log.clone(), value)
         };
@@ -628,6 +651,14 @@ impl FixtureComposer {
                 ok_json(json!({"ok": true}))
             }
             ("GET", "prompt-color") => ok_json(json!({"color": inner.colors.get(&id)})),
+            // `/color`'s save (U07d).
+            ("POST", "prompt-color") => {
+                match body.get("color").and_then(Value::as_str) {
+                    Some(c) => inner.colors.insert(id, c.to_owned()),
+                    None => inner.colors.remove(&id),
+                };
+                ok_json(json!({"ok": true}))
+            }
             ("GET", "commands") => ok_json(json!({ "commands": inner.commands })),
             ("GET", "agents") => ok_json(json!({ "agents": inner.agents })),
             ("POST", "bash") => {

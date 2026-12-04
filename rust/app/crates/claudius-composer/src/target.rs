@@ -75,6 +75,29 @@ pub enum SessionCall {
     CancelQueued { qid: String },
     /// `interrupt()`.
     Interrupt,
+    // ---- `handleSend`'s slash commands (U07d)
+    /// `submitAskAnswer(requestId, answers)`: `[]` declines the ask.
+    SubmitAskAnswer { request_id: String, answers: Value },
+    /// `createNewSession()` (`/clear`): resolves with the new id or `null`.
+    CreateNewSession,
+    /// `renameTitle(title)`: resolves with `{ ok, error?, warning? }`.
+    RenameTitle { title: String },
+    /// `setGoal(text)`: resolves with `{ ok, error? }`.
+    SetGoal { text: String },
+    /// `clearGoal()`: resolves with `{ ok, error? }`.
+    ClearGoal,
+    /// `setModel(model, source)`.
+    SetModel { model: String, source: String },
+    /// `setPermissionMode(mode)`.
+    SetPermissionMode { mode: String },
+    /// `setEffort(level, { sessionOnly })`.
+    SetEffort { level: String, session_only: bool },
+    /// `setUltracode(on)`.
+    SetUltracode { on: bool },
+    /// `setAdvisorModel(model)` (`None`: off).
+    SetAdvisorModel { model: Option<String> },
+    /// `requestRecap(origin)`.
+    RequestRecap { origin: String },
 }
 
 impl SessionCall {
@@ -100,6 +123,27 @@ impl SessionCall {
             SessionCall::SendAllQueuedNow => state.send_all_queued_now(env),
             SessionCall::CancelQueued { qid } => state.cancel_queued(qid, env),
             SessionCall::Interrupt => state.interrupt(env),
+            SessionCall::SubmitAskAnswer {
+                request_id,
+                answers,
+            } => state.submit_ask_answer(request_id, answers, env),
+            SessionCall::CreateNewSession => state.create_new_session(env),
+            SessionCall::RenameTitle { title } => state.rename_title(title, env),
+            SessionCall::SetGoal { text } => state.set_goal(text, env),
+            SessionCall::ClearGoal => state.clear_goal(env),
+            SessionCall::SetModel { model, source } => {
+                state.set_model(Some(model), Some(source), env)
+            }
+            SessionCall::SetPermissionMode { mode } => state.set_permission_mode(mode, env),
+            SessionCall::SetEffort {
+                level,
+                session_only,
+            } => state.set_effort(level, *session_only, env),
+            SessionCall::SetUltracode { on } => state.set_ultracode(*on, env),
+            SessionCall::SetAdvisorModel { model } => {
+                state.set_advisor_model(model.as_deref(), env)
+            }
+            SessionCall::RequestRecap { origin } => state.request_recap(Some(origin), env),
         }
     }
 
@@ -109,6 +153,10 @@ impl SessionCall {
         match self {
             SessionCall::Send { .. } => Some(Action::Send),
             SessionCall::EditQueued { qid } => Some(Action::EditQueued { qid: qid.clone() }),
+            SessionCall::CreateNewSession => Some(Action::CreateNewSession),
+            SessionCall::RenameTitle { .. } => Some(Action::RenameTitle),
+            SessionCall::SetGoal { .. } => Some(Action::SetGoal),
+            SessionCall::ClearGoal => Some(Action::ClearGoal),
             _ => None,
         }
     }

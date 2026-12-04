@@ -23,6 +23,14 @@
 //! view; a hover moves the highlight, a press picks without taking focus
 //! from the editor.
 //!
+//! A send goes through ChatSurface's `handleSend` (U07d,
+//! [`crate::dispatch`]): before it, the view reads the bound session's
+//! [`SendFacts`] off its state; what a slash command asks of the host
+//! leaves as a [`ComposerEvent::Host`] (the shell opens the help overlay, a
+//! page, the status line's picker, ...). "Message queued." is the model's
+//! [`Composer::announcement`]: GPUI has no accessibility tree yet, so the
+//! polite live region is state only (nothing is drawn, as `sr-only`).
+//!
 //! Seams: the paste hook (`Textarea::on_paste`) and the paperclip are
 //! where U07c's attachments come in.
 
@@ -47,6 +55,7 @@ use gpui_kit::{
 };
 use serde_json::json;
 
+use crate::dispatch::{Host, PickerClaim, SendFacts};
 use crate::model::{AtMenuView, Composer, EmojiMenu, Key, Menu, Out, SessionView, SlashMenu};
 use crate::rules::{self, HintState};
 use crate::target::{ComposerTarget, SessionCall};
@@ -81,6 +90,23 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
 }
 
+/// What the composer tells its host.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ComposerEvent {
+    /// A slash command's host half (U07d).
+    Host(Host),
+}
+
+/// What the host knows that `handleSend` reads: whether a model picker
+/// claims a bare `/model` / `/effort` / `/fast`, and the workspace.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HostFacts {
+    pub picker: PickerClaim,
+    pub workspace_id: Option<String>,
+    /// Focus mode is at zen (`/zen` leaves it).
+    pub is_zen: bool,
+}
+
 /// The composer view.
 pub struct ComposerView {
     target: Arc<dyn ComposerTarget>,
@@ -100,9 +126,12 @@ pub struct ComposerView {
     /// The open picker's scroll, and the row it last scrolled to.
     menu_scroll: ScrollHandle,
     scrolled_to: Option<(&'static str, usize)>,
+    host: HostFacts,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
 }
+
+impl gpui_kit::EventEmitter<ComposerEvent> for ComposerView {}
 
 impl ComposerView {
     pub fn new(
@@ -189,6 +218,7 @@ impl ComposerView {
             focus_on_bind: true,
             menu_scroll: ScrollHandle::new(),
             scrolled_to: None,
+            host: HostFacts::default(),
             _subs: vec![on_edit, on_sudo, intercept, on_release, on_quit],
             _listen: listen,
         }
@@ -262,8 +292,33 @@ impl ComposerView {
     /// Clicks and keys, for tests and hosts: Send / Queue.
     pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toast = None;
+        self.refresh_facts();
         let outs = self.model.submit(&self.view);
         self.run(outs, window, cx);
+    }
+
+    /// What the host knows for the next send (the picker's claim, the
+    /// workspace).
+    pub fn set_host_facts(&mut self, host: HostFacts) {
+        self.host = host;
+    }
+
+    /// The bound session's [`SendFacts`], read now, with the host's.
+    fn refresh_facts(&mut self) {
+        let mut facts = SendFacts::default();
+        if let Some(id) = self.model.session_id() {
+            self.target.read(id, &mut |s| facts = SendFacts::of(s));
+        }
+        facts.picker = self.host.picker;
+        facts.workspace_id = self.host.workspace_id.clone();
+        facts.is_zen = self.host.is_zen;
+        facts.is_electron = true;
+        // A cosmetic pick (a bare `/color`): the clock's low bits.
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        facts.random = f64::from(nanos % 1_000_000) / 1_000_000.0;
+        self.model.set_facts(facts);
     }
 
     /// Replaces the draft (`draftInjection`'s replace mode: a prefill, a
@@ -366,6 +421,9 @@ impl ComposerView {
             end: sel.end,
         };
         let now = self.now_ms();
+        if key == "Enter" {
+            self.refresh_facts();
+        }
         let outcome = self.model.key(&k, sel, &self.view, now, composing);
         let mut handled = outcome.handled;
         self.toast = if outcome.out.iter().any(|o| {
@@ -508,6 +566,7 @@ impl ComposerView {
                     self.timers.remove(&id);
                 }
                 Out::Notice(msg) => self.toast = Some(msg),
+                Out::Host(h) => cx.emit(ComposerEvent::Host(h)),
             }
         }
         self.sync_editor(window, cx);
@@ -552,6 +611,7 @@ impl ComposerView {
                 .child(s.clone())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let pick = pick.clone();
+                    this.refresh_facts();
                     this.act(window, cx, |m| m.pick_suggestion(&pick));
                 }))
         });

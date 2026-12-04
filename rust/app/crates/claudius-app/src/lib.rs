@@ -8,6 +8,7 @@
 
 mod card_host;
 pub mod chat;
+pub mod composer_host;
 pub mod data;
 pub mod engine;
 mod files;

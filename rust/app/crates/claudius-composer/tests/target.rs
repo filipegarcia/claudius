@@ -143,3 +143,74 @@ fn resolutions_pair_each_action_with_its_oldest_caller() {
     assert!(r.is_empty());
     let _ = FetchOutcome::Failed(String::new());
 }
+
+/// `handleSend`'s calls (U07d) reach the state: the ask's decline posts
+/// empty answers, and `/clear`, `/rename` and `/goal`'s promises resolve
+/// as their actions.
+#[test]
+fn the_slash_commands_calls_reach_the_state() {
+    let mut env = FixedEnv::new(1_000.0);
+    let mut s = ready("s1");
+    let decline = SessionCall::SubmitAskAnswer {
+        request_id: "r1".into(),
+        answers: json!([]),
+    };
+    let p = posts(&decline.apply(&mut s, &mut env));
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].0, "/api/sessions/s1/ask-answer");
+    assert_eq!(p[0].1, Some(json!({"requestId": "r1", "answers": []})));
+    assert_eq!(decline.resolves_as(), None);
+    for (call, action) in [
+        (
+            SessionCall::CreateNewSession,
+            Some(Action::CreateNewSession),
+        ),
+        (
+            SessionCall::RenameTitle { title: "T".into() },
+            Some(Action::RenameTitle),
+        ),
+        (
+            SessionCall::SetGoal { text: "G".into() },
+            Some(Action::SetGoal),
+        ),
+        (SessionCall::ClearGoal, Some(Action::ClearGoal)),
+        (
+            SessionCall::SetModel {
+                model: "m".into(),
+                source: "chat_command".into(),
+            },
+            None,
+        ),
+        (
+            SessionCall::SetPermissionMode {
+                mode: "plan".into(),
+            },
+            None,
+        ),
+        (
+            SessionCall::SetEffort {
+                level: "high".into(),
+                session_only: false,
+            },
+            None,
+        ),
+        (SessionCall::SetUltracode { on: true }, None),
+        (
+            SessionCall::SetAdvisorModel {
+                model: Some("opus".into()),
+            },
+            None,
+        ),
+        (
+            SessionCall::RequestRecap {
+                origin: "slash".into(),
+            },
+            None,
+        ),
+    ] {
+        let mut s = ready("s1");
+        let effects = call.apply(&mut s, &mut env);
+        assert!(!effects.is_empty(), "{call:?}");
+        assert_eq!(call.resolves_as(), action, "{call:?}");
+    }
+}
