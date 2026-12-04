@@ -19,7 +19,9 @@ import { toolInputMatches, toolInputTextFields, toolInputTextKeys } from "@/lib/
 import type { TaskResourceLink } from "@/lib/shared/events";
 import { webFetchOutcome, type WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
 import { SEARCH_FOUND_PREVIEW, searchFoundLabel, type SearchFound } from "@/lib/shared/search-found";
+import { useChatPane } from "@/lib/client/chat-pane";
 import { Markdown } from "./Markdown";
+import { RunInBackgroundButton } from "./RunInBackgroundButton";
 import { FilePreview } from "./FilePreview";
 import { safePrettyJson } from "@/lib/shared/json-syntax";
 
@@ -64,6 +66,11 @@ const SCHEDULE_ACTION_LABELS: Record<string, string> = {
 };
 
 type Props = {
+  /**
+   * The tool_use id. CC 2.1.337 — a running Skill row offers "Run in
+   * background", which targets this one call.
+   */
+  toolUseId?: string;
   name: string;
   input: Record<string, unknown>;
   result?: {
@@ -143,6 +150,7 @@ type Props = {
 
 export function ToolCall({
   name,
+  toolUseId,
   input,
   result,
   startedAt,
@@ -285,6 +293,10 @@ export function ToolCall({
       ? Object.fromEntries(Object.entries(input).filter(([k]) => !toolInputTextKeys(name).includes(k)))
       : input;
   const elapsedSeconds = useElapsedSeconds(startedAt, status === "running");
+  // CC 2.1.337 — "Run in background" for a running skill (main thread only:
+  // the caller passes `toolUseId` only for top-level rows).
+  const pane = useChatPane();
+  const canRunInBackground = name === "Skill" && !disconnected;
   return (
     <div
       data-testid="tool-call"
@@ -403,6 +415,9 @@ export function ToolCall({
           )}
           {status === "running" && (
             <>
+              {canRunInBackground && pane.sessionId && toolUseId && (
+                <RunInBackgroundButton sessionId={pane.sessionId} toolUseId={toolUseId} />
+              )}
               {elapsedSeconds != null && (
                 <span
                   data-testid="tool-call-elapsed"

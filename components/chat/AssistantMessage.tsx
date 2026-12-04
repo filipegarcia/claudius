@@ -250,6 +250,7 @@ export function AssistantMessage({
               <ToolCall
                 key={i}
                 name={b.name}
+                toolUseId={b.id}
                 input={b.input}
                 result={b.result}
                 startedAt={b.startedAt}
