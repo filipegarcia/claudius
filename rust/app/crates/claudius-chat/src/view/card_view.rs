@@ -13,6 +13,7 @@
 //! lays out as its [`PreBox`]: `white-space: pre` keeps each line whole and
 //! the box scrolls sideways.
 
+use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -26,6 +27,7 @@ use gpui_kit::{
     Window, div, img, px,
 };
 
+use super::pre_wrap::PreWrapText;
 use super::{Colors, TranscriptView, a, h, icon, kb, step, text_px};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
@@ -83,25 +85,35 @@ where
     )
 }
 
-/// A `<pre>`'s scroll box (`overflow-auto`, `max-h-*`) around `body`.
-/// Wrapped text scrolls down; `white-space: pre` text keeps each line whole
-/// and the box scrolls sideways too: in a row flex the text's box takes its
-/// longest line's width, not the box's (`{selector}-text`).
+/// A `<pre>`'s scroll box (`overflow-auto`, `max-h-*`) around `text`
+/// (colored by `highlights`, sorted). `white-space: pre` text keeps each
+/// line whole and the box scrolls sideways: in a row flex the text's box
+/// takes its longest line's width, not the box's (`{selector}-text`).
+/// `pre-wrap` text wraps at its break opportunities, and a run with none
+/// that doesn't fit stays whole, so the box scrolls sideways too (U06f,
+/// [`PreWrapText`]; `{selector}-wrap` is its box).
 fn pre_scroll(
     d: Stateful<Div>,
     b: PreBox,
-    body: impl IntoElement,
+    text: String,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
     selector: &'static str,
 ) -> Stateful<Div> {
-    let d = d.max_h(px(b.max_h));
+    let d = d.max_h(px(b.max_h)).overflow_scroll();
     if b.wrap {
-        d.overflow_y_scroll().child(body)
+        // Not stretched (`items_start`): the text reports its widest line.
+        d.flex().flex_col().items_start().child(
+            div()
+                .debug_selector(move || format!("{selector}-wrap"))
+                .flex_none()
+                .child(PreWrapText::new(text).with_highlights(highlights)),
+        )
     } else {
-        d.flex().overflow_scroll().child(
+        d.flex().child(
             div()
                 .debug_selector(move || format!("{selector}-text"))
                 .whitespace_nowrap()
-                .child(body),
+                .child(StyledText::new(text).with_highlights(highlights)),
         )
     }
 }
@@ -311,7 +323,13 @@ impl TranscriptView {
         div()
             .flex()
             .flex_col()
-            .child(pre_scroll(scroll, b, p.text.to_string(), selector))
+            .child(pre_scroll(
+                scroll,
+                b,
+                p.text.to_string(),
+                Vec::new(),
+                selector,
+            ))
             .children(self.more(&p.key, p.fold, c, cx))
     }
 
@@ -399,12 +417,7 @@ impl TranscriptView {
                 .font_family(fonts::MONO)
                 .text_color(a(c.foreground, 80.));
             out = out
-                .child(pre_scroll(
-                    scroll,
-                    b,
-                    StyledText::new(text).with_highlights(runs),
-                    "json-block",
-                ))
+                .child(pre_scroll(scroll, b, text, runs, "json-block"))
                 .children(self.more(&format!("{}/more", j.key), j.more, c, cx));
         }
         out.into_any_element()

@@ -310,6 +310,99 @@ impl Script {
         self
     }
 
+    /// A `stream_event` reply of three blocks, each streamed in `chunks`
+    /// deltas: thinking (`thinking_delta`), a `tool_use` named `tool`
+    /// (`input_json_delta`, its input's JSON split up), then text; with a
+    /// subagent's delta (under `subagent`) between the first two. Then the
+    /// final assistant splits and `message_stop`.
+    pub fn stream_blocks(
+        &mut self,
+        msg_id: &str,
+        tool: (&str, &str, Value),
+        subagent: &str,
+        chunks: usize,
+    ) -> &mut Self {
+        let se = |s: &mut Script, ev: Value, parent: Value| {
+            let uuid = s.uuid("se");
+            s.sdk(
+                json!({"type": "stream_event", "event": ev, "parent_tool_use_id": parent, "uuid": uuid}),
+                false,
+            );
+        };
+        let split = |text: &str| -> Vec<String> {
+            let chars: Vec<char> = text.chars().collect();
+            let n = chars.len().div_ceil(chunks.max(1)).max(1);
+            chars.chunks(n).map(|c| c.iter().collect()).collect()
+        };
+        let (tool_id, tool_name, input) = tool;
+        let thinking = "Reading the list first, then the one row that changed.";
+        let text = "Only the **streaming** row rebuilds; the others keep theirs.";
+        se(
+            self,
+            json!({"type": "message_start", "message": {"id": msg_id, "type": "message", "role": "assistant",
+                "model": "claude-opus-4-5", "content": [], "stop_reason": null,
+                "usage": {"input_tokens": 12, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}),
+            Value::Null,
+        );
+        let blocks = [
+            (
+                json!({"type": "thinking", "thinking": ""}),
+                "thinking_delta",
+                "thinking",
+                thinking.to_owned(),
+            ),
+            (
+                json!({"type": "tool_use", "id": tool_id, "name": tool_name, "input": {}}),
+                "input_json_delta",
+                "partial_json",
+                input.to_string(),
+            ),
+            (
+                json!({"type": "text", "text": ""}),
+                "text_delta",
+                "text",
+                text.to_owned(),
+            ),
+        ];
+        for (index, (start, kind, field, body)) in blocks.into_iter().enumerate() {
+            se(
+                self,
+                json!({"type": "content_block_start", "index": index, "content_block": start}),
+                Value::Null,
+            );
+            for c in split(&body) {
+                se(
+                    self,
+                    json!({"type": "content_block_delta", "index": index, "delta": {"type": kind, field: c}}),
+                    Value::Null,
+                );
+            }
+            se(
+                self,
+                json!({"type": "content_block_stop", "index": index}),
+                Value::Null,
+            );
+            if index == 0 {
+                // A subagent's own stream, scoped to its Task.
+                se(
+                    self,
+                    json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "inner"}}),
+                    json!(subagent),
+                );
+            }
+        }
+        self.thinking(msg_id, thinking);
+        self.tool(msg_id, tool_id, tool_name, input);
+        self.text(msg_id, text);
+        se(
+            self,
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 200}}),
+            Value::Null,
+        );
+        se(self, json!({"type": "message_stop"}), Value::Null);
+        self
+    }
+
     pub fn result(&mut self) -> &mut Self {
         let uuid = self.uuid("res");
         self.sdk(

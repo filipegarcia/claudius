@@ -4,8 +4,13 @@
 //! whose clock is each event's recorded time. A streaming session keeps
 //! the rest of its log back and applies it one event at a time
 //! ([`FixtureTranscripts::advance`], or a player thread when the app runs).
+//!
+//! Each applied event bumps the session's revision; a main-thread stream
+//! delta (`content_block_delta`) is logged as a change to its message
+//! alone ([`delta_anchor`]), anything else as a change to everything, so
+//! [`TranscriptSource::read_since`] can hint which rows to rebuild (U05d).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -15,7 +20,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde_json::Value;
 
 use crate::script;
-use crate::source::{TranscriptChange, TranscriptSource};
+use crate::source::{Changed, Revision, TranscriptChange, TranscriptSource, new_epoch};
 
 /// One recorded SSE message: when it arrived and its `data`.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,12 +60,131 @@ pub fn replay(tab_id: &str, lines: &[EventLine]) -> ChatState {
     state
 }
 
+/// How many applied events a session remembers the changes of; a reader
+/// further behind is told everything changed.
+const CHANGE_LOG: usize = 256;
+
+/// The message a main-thread stream delta writes, as
+/// `ChatState::on_stream_event` picks it: the scope's open message (the
+/// last `message_start`'s id), else the envelope's uuid. `None` for any
+/// other event. Such a delta writes that message's blocks and the delta
+/// scratch, nothing else (`tests::a_delta_writes_only_its_message` holds
+/// the client to it over every recorded log).
+pub fn delta_anchor(state: &ChatState, data: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(data).ok()?;
+    if v.get("type")?.as_str()? != "sdk" {
+        return None;
+    }
+    let msg = v.get("message")?;
+    if msg.get("type")?.as_str()? != "stream_event"
+        || msg.get("event")?.get("type")?.as_str()? != "content_block_delta"
+    {
+        return None;
+    }
+    // `parent_tool_use_id` as a string scopes the delta (a non-empty one
+    // to a subagent's list, not the transcript's messages).
+    let scope = match msg.get("parent_tool_use_id") {
+        Some(Value::String(p)) if !p.is_empty() => return None,
+        Some(Value::String(p)) => p.as_str(),
+        _ => "",
+    };
+    match state.scope_message_id.get(scope) {
+        Some(a) => Some(a.clone()),
+        None => Some(
+            msg.get("uuid")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        ),
+    }
+}
+
+/// Applies `line`; what it changed.
+fn apply_logged(state: &mut ChatState, env: &mut FixedEnv, line: &EventLine) -> Changed {
+    let anchor = delta_anchor(state, &line.data);
+    let len = state.messages.len();
+    #[cfg(debug_assertions)]
+    let before = anchor.is_some().then(|| state.clone());
+    apply(state, env, line);
+    let Some(anchor) = anchor else {
+        return Changed::Everything;
+    };
+    if state.messages.len() != len {
+        return Changed::Everything;
+    }
+    // `iter_mut().find`: the first message with the anchor's uuid.
+    let at = state.messages.iter().position(|m| m.uuid == anchor);
+    #[cfg(debug_assertions)]
+    if let Some(mut before) = before {
+        if let Some(i) = at {
+            before.messages[i] = state.messages[i].clone();
+        }
+        before.scratch = state.scratch.clone();
+        assert!(
+            before == *state,
+            "a stream delta changed more than its message"
+        );
+    }
+    // No such message (the contract test finds none): don't guess.
+    match at {
+        Some(i) => Changed::Messages(vec![i]),
+        None => Changed::Everything,
+    }
+}
+
 struct Session {
     base: (ChatState, FixedEnv),
     state: ChatState,
     env: FixedEnv,
     stream: Vec<EventLine>,
     next: usize,
+    /// The line of history the state is on, and its count of changes.
+    epoch: u64,
+    rev: u64,
+    /// The latest changes, by the revision they made.
+    log: VecDeque<(u64, Changed)>,
+}
+
+impl Session {
+    fn revision(&self) -> Revision {
+        Revision {
+            epoch: self.epoch,
+            rev: self.rev,
+        }
+    }
+
+    /// What changed since `since`.
+    fn changed_since(&self, since: Option<Revision>) -> Changed {
+        let Some(since) = since.filter(|s| s.epoch == self.epoch && s.rev <= self.rev) else {
+            return Changed::Everything;
+        };
+        if since.rev == self.rev {
+            return Changed::Nothing;
+        }
+        // The log must reach back to the change right after `since`.
+        if self.log.front().is_none_or(|(rev, _)| *rev > since.rev + 1) {
+            return Changed::Everything;
+        }
+        self.log
+            .iter()
+            .filter(|(rev, _)| *rev > since.rev)
+            .fold(Changed::Nothing, |acc, (_, c)| acc.then(c.clone()))
+    }
+
+    fn record(&mut self, changed: Changed) {
+        self.rev += 1;
+        if self.log.len() == CHANGE_LOG {
+            self.log.pop_front();
+        }
+        self.log.push_back((self.rev, changed));
+    }
+
+    /// A new line of history (the state was replaced).
+    fn rebase(&mut self) {
+        self.epoch = new_epoch();
+        self.rev = 0;
+        self.log.clear();
+    }
 }
 
 /// Recorded sessions by id, with change notifications.
@@ -102,6 +226,86 @@ pub mod golden {
     pub const STREAMED: &str = include_str!("../fixtures/golden-streamed.jsonl");
     pub const TOOLS: &str = include_str!("../fixtures/golden-tools.jsonl");
     pub const COMPACTION: &str = include_str!("../fixtures/golden-compaction.jsonl");
+}
+
+/// Every log the fixture knows, each with the session id it was made
+/// for: the recorded ones, and the script's (the demo and a three-block
+/// stream with their streams appended). What tests replay event by event
+/// to hold the client and the rows to their contracts (U05d).
+pub fn logs() -> Vec<(String, Vec<EventLine>)> {
+    let mut out: Vec<(String, Vec<EventLine>)> = [
+        (ids::COMPACTION, golden::COMPACTION),
+        (ids::BUBBLES, golden::BUBBLES),
+        (ids::HOOKS, golden::HOOKS),
+        (ids::PILLS, golden::PILLS),
+        (ids::STREAMED, golden::STREAMED),
+        (ids::TOOLS, golden::TOOLS),
+    ]
+    .into_iter()
+    .map(|(id, log)| (id.to_owned(), parse_log(log)))
+    .collect();
+    let (mut demo, stream) = script::demo(ids::DEMO, DEMO_START_MS, 60.0);
+    demo.extend(stream);
+    out.push((ids::DEMO.to_owned(), demo));
+    for (id, running) in [(ids::CARDS, false), (ids::CARDS_RUNNING, true)] {
+        let mut log = script::tool_cards(id, DEMO_START_MS, CARDS_ROOT, running);
+        if running {
+            // A reply streams under the running card: a Workflow's
+            // input, which opens its card while it runs.
+            let mut s = script::Script::new(id, DEMO_START_MS + 1e7);
+            s.stream_blocks(
+                "msg_S1",
+                (
+                    "toolu_S1",
+                    "Workflow",
+                    serde_json::json!({"script": "steps", "args": {"n": 2}}),
+                ),
+                "toolu_S0",
+                5,
+            );
+            log.extend(s.lines());
+        }
+        out.push((id.to_owned(), log));
+    }
+    let mut blocks = script::Script::new("blocks", DEMO_START_MS);
+    blocks
+        .ready()
+        .replay_done()
+        .user("Stream every kind of block.")
+        .running(true);
+    blocks
+        .stream_blocks(
+            "msg_B1",
+            (
+                "toolu_B1",
+                "Bash",
+                serde_json::json!({"command": "ls -la", "description": "List"}),
+            ),
+            "toolu_B0",
+            4,
+        )
+        .result()
+        .running(false);
+    out.push(("blocks".to_owned(), blocks.lines()));
+    for (id, log) in [
+        ("parity", script::parity_turns("parity", DEMO_START_MS)),
+        (
+            "synthetic",
+            script::synthetic("synthetic", 150, DEMO_START_MS),
+        ),
+        (
+            "limits",
+            script::limit_turns("limits", DEMO_START_MS, serde_json::json!({})),
+        ),
+        ("hooks", script::hooks_turn("hooks", DEMO_START_MS)),
+        ("markdown", script::markdown_turn("markdown", DEMO_START_MS)),
+        ("math", script::math_turn("math", DEMO_START_MS)),
+        ("code", script::code_turn("code", DEMO_START_MS)),
+        ("long", script::long_turn("long", DEMO_START_MS, 6)),
+    ] {
+        out.push((id.to_owned(), log));
+    }
+    out
 }
 
 /// The demo's clock: 2026-11-26T09:00:00Z.
@@ -159,6 +363,9 @@ impl FixtureTranscripts {
             env,
             stream,
             next: 0,
+            epoch: new_epoch(),
+            rev: 0,
+            log: VecDeque::new(),
         };
         self.sessions.lock().unwrap().insert(id.to_owned(), session);
         self.notify(id);
@@ -171,7 +378,8 @@ impl FixtureTranscripts {
             match sessions.get_mut(id) {
                 Some(s) if s.next < s.stream.len() => {
                     let line = s.stream[s.next].clone();
-                    apply(&mut s.state, &mut s.env, &line);
+                    let changed = apply_logged(&mut s.state, &mut s.env, &line);
+                    s.record(changed);
                     s.next += 1;
                     true
                 }
@@ -198,6 +406,7 @@ impl FixtureTranscripts {
                 Some(s) => {
                     (s.state, s.env) = s.base.clone();
                     s.next = 0;
+                    s.rebase();
                     true
                 }
                 None => false,
@@ -265,6 +474,22 @@ impl TranscriptSource for FixtureTranscripts {
         match sessions.get(session_id) {
             Some(s) => {
                 f(&s.state);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn read_since(
+        &self,
+        session_id: &str,
+        since: Option<Revision>,
+        f: &mut dyn FnMut(&ChatState, Revision, &Changed),
+    ) -> bool {
+        let sessions = self.sessions.lock().unwrap();
+        match sessions.get(session_id) {
+            Some(s) => {
+                f(&s.state, s.revision(), &s.changed_since(since));
                 true
             }
             None => false,
@@ -354,6 +579,189 @@ mod tests {
         drop(src.subscribe());
         src.advance(ids::DEMO);
         assert!(src.subscribers.lock().unwrap().is_empty());
+    }
+
+    /// What `delta_anchor` and the change log rely on, held here and not
+    /// only under `debug_assertions`: over every log, a main-thread delta
+    /// writes its anchor message and the delta scratch, nothing else.
+    #[test]
+    fn a_delta_writes_only_its_message() {
+        let mut deltas = 0;
+        for (id, log) in logs() {
+            let mut state = ChatState::new(&id);
+            let mut env = FixedEnv::new(log.first().map_or(0.0, |l| l.at));
+            for line in &log {
+                let anchor = delta_anchor(&state, &line.data);
+                let mut before = state.clone();
+                apply(&mut state, &mut env, line);
+                let Some(anchor) = anchor else { continue };
+                deltas += 1;
+                assert_eq!(
+                    before.messages.len(),
+                    state.messages.len(),
+                    "{id}: {}",
+                    line.data
+                );
+                let at = state.messages.iter().position(|m| m.uuid == anchor);
+                let i = at.unwrap_or_else(|| panic!("{id}: no message {anchor}"));
+                before.messages[i] = state.messages[i].clone();
+                before.scratch = state.scratch.clone();
+                assert!(before == state, "{id}: a delta changed more: {}", line.data);
+            }
+        }
+        assert!(deltas > 150, "{deltas} deltas");
+    }
+
+    #[test]
+    fn only_a_main_thread_content_delta_has_an_anchor() {
+        let mut state = ChatState::new("s");
+        let se = |event: &str, parent: &str| {
+            format!(
+                r#"{{"type":"sdk","message":{{"type":"stream_event","event":{{"type":"{event}"}},"parent_tool_use_id":{parent},"uuid":"env"}}}}"#
+            )
+        };
+        // No open message: the envelope's uuid.
+        assert_eq!(
+            delta_anchor(&state, &se("content_block_delta", "null")).as_deref(),
+            Some("env")
+        );
+        state.scope_message_id.insert(String::new(), "msg_1".into());
+        state
+            .scope_message_id
+            .insert("toolu_T".into(), "msg_sub".into());
+        for parent in ["null", "\"\""] {
+            assert_eq!(
+                delta_anchor(&state, &se("content_block_delta", parent)).as_deref(),
+                Some("msg_1"),
+                "{parent}"
+            );
+        }
+        // A subagent's, another stream event, another message, not JSON.
+        for data in [
+            se("content_block_delta", "\"toolu_T\""),
+            se("content_block_start", "null"),
+            se("message_start", "null"),
+            r#"{"type":"sdk","message":{"type":"assistant","uuid":"a"}}"#.to_owned(),
+            r#"{"type":"status","message":{"type":"stream_event","event":{"type":"content_block_delta"}}}"#.to_owned(),
+            "not json".to_owned(),
+        ] {
+            assert_eq!(delta_anchor(&state, &data), None, "{data}");
+        }
+    }
+
+    fn since(
+        src: &FixtureTranscripts,
+        id: &str,
+        since: Option<Revision>,
+    ) -> (Revision, Changed, usize) {
+        let mut out = None;
+        assert!(src.read_since(id, since, &mut |s, rev, c| out =
+            Some((rev, c.clone(), s.messages.len()))));
+        out.expect("a read")
+    }
+
+    /// A stream of `n` text deltas after a prompt.
+    fn deltas(n: usize) -> (Vec<EventLine>, Vec<EventLine>) {
+        let mut s = script::Script::new("d", DEMO_START_MS);
+        s.ready().replay_done().user("Go.").running(true);
+        let history = s.take();
+        s.stream("msg_1", &script::word_chunks(&"word ".repeat(n)), 16.0);
+        let mut stream = s.lines();
+        // From the first delta on.
+        let first = stream
+            .iter()
+            .position(|l| l.data.contains("content_block_delta"))
+            .unwrap();
+        let mut history = history;
+        history.extend(stream.drain(..first));
+        (history, stream)
+    }
+
+    #[test]
+    fn each_event_is_logged_as_what_it_changed() {
+        let src = FixtureTranscripts::new();
+        let (history, stream) = script::demo("d", DEMO_START_MS, 60.0);
+        src.insert_streaming("d", &history, stream.clone());
+        assert!(!src.read_since("nope", None, &mut |_, _, _| {}));
+        let (mut rev, c, _) = since(&src, "d", None);
+        assert_eq!((rev.rev, c), (0, Changed::Everything));
+        assert_eq!(since(&src, "d", Some(rev)).1, Changed::Nothing);
+        let (mut by_message, mut everything) = (0, 0);
+        for line in &stream {
+            assert!(src.advance("d"));
+            let (next, c, len) = since(&src, "d", Some(rev));
+            assert_eq!((next.epoch, next.rev), (rev.epoch, rev.rev + 1));
+            match c {
+                Changed::Messages(ix) => {
+                    assert!(line.data.contains("content_block_delta"));
+                    // The streaming reply, the last message.
+                    assert_eq!(ix, [len - 1]);
+                    by_message += 1;
+                }
+                Changed::Everything => {
+                    assert!(!line.data.contains("content_block_delta"));
+                    everything += 1;
+                }
+                Changed::Nothing => panic!("an event changed nothing"),
+            }
+            rev = next;
+        }
+        assert!(
+            by_message > 20 && everything > 3,
+            "{by_message} / {everything}"
+        );
+    }
+
+    #[test]
+    fn a_reader_off_the_log_or_on_another_history_reads_everything() {
+        let src = FixtureTranscripts::new();
+        let (history, stream) = deltas(CHANGE_LOG + 10);
+        src.insert_streaming("d", &history, stream);
+        let (start, _, len) = since(&src, "d", None);
+        let at = |rev: u64| Revision { rev, ..start };
+        for _ in 0..5 {
+            src.advance("d");
+        }
+        // Five deltas to one message fold into one change.
+        assert_eq!(
+            since(&src, "d", Some(start)).1,
+            Changed::Messages(vec![len - 1])
+        );
+        // A revision the source hasn't reached, or another source's.
+        assert_eq!(since(&src, "d", Some(at(6))).1, Changed::Everything);
+        let other = Revision {
+            epoch: new_epoch(),
+            rev: 5,
+        };
+        assert_eq!(since(&src, "d", Some(other)).1, Changed::Everything);
+        for _ in 5..CHANGE_LOG + 1 {
+            src.advance("d");
+        }
+        // The log holds the last CHANGE_LOG changes: a reader one change
+        // behind its start still folds them, one more behind can't.
+        let (now, _, _) = since(&src, "d", None);
+        assert_eq!(now.rev, CHANGE_LOG as u64 + 1);
+        assert_eq!(
+            since(&src, "d", Some(at(1))).1,
+            Changed::Messages(vec![len - 1])
+        );
+        assert_eq!(since(&src, "d", Some(at(0))).1, Changed::Everything);
+        // A restart starts another history: the old revisions mean nothing.
+        src.restart("d");
+        let (fresh, c, _) = since(&src, "d", Some(now));
+        assert!(fresh.epoch != now.epoch && fresh.rev == 0 && c == Changed::Everything);
+        assert_eq!(since(&src, "d", Some(fresh)).1, Changed::Nothing);
+        // Its log starts over too: one delta later, just that delta.
+        src.advance("d");
+        assert_eq!(
+            since(&src, "d", Some(fresh)).1,
+            Changed::Messages(vec![len - 1])
+        );
+        // So does a new insert under the same id.
+        let (history, stream) = deltas(3);
+        src.insert_streaming("d", &history, stream);
+        let (again, c, _) = since(&src, "d", Some(fresh));
+        assert!(again.epoch != fresh.epoch && c == Changed::Everything);
     }
 
     #[test]

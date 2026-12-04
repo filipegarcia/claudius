@@ -61,6 +61,8 @@ mod shots {
             "limits",
             &script::limit_turns("limits", t, serde_json::json!({})),
         );
+        src.insert("json-token", &json_token_turn(t));
+        src.insert("jump", &jump_turns(t));
         src.insert(
             "cards-running",
             &script::tool_cards("cards-running", t, CARDS_ROOT, true),
@@ -122,6 +124,64 @@ mod shots {
             for p in parts {
                 view.toggle(format!("{k}/{p}"), cx);
             }
+        }
+    }
+
+    /// A Workflow whose args hold an unbreakable 300-character token and
+    /// a run of words (U06f).
+    fn json_token_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        let mut s = Script::new("json-token", t);
+        s.ready().replay_done();
+        s.user("Run the workflow with the long token.");
+        s.tool(
+            "msg_J1",
+            "toolu_W",
+            "Workflow",
+            serde_json::json!({"script": "export default 1", "args": {
+                "token": "a".repeat(300), "words": "word ".repeat(60)}}),
+        );
+        s.tool_result("toolu_W", "done", false);
+        s.result();
+        s.lines()
+    }
+
+    /// Three turns with long replies (U05m).
+    fn jump_turns(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        let mut s = Script::new("jump", t);
+        s.ready().replay_done();
+        for (n, msg) in ["msg_A", "msg_B", "msg_C"].into_iter().enumerate() {
+            s.user(&format!("Prompt number {n} asks for a long reply"));
+            let reply: String = (1..=60)
+                .map(|i| format!("{i}. Line {i} of reply {n}.\n"))
+                .collect();
+            s.text(msg, &reply);
+            s.result();
+        }
+        s.lines()
+    }
+
+    /// Halfway down the pinned prompt's reply: the prompt sticks.
+    fn pinned_scrolled(view: &mut TranscriptView, _: &mut Context<TranscriptView>) {
+        if let Some((g, _)) = view.pinned() {
+            view.list_state().set_follow_mode(FollowMode::Normal);
+            view.list_state().scroll_to(ListOffset {
+                item_ix: g.row + 1,
+                offset_in_item: px(400.),
+            });
+        }
+    }
+
+    /// [`pinned_scrolled`], then the sticky prompt's click.
+    fn pinned_jumped(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        pinned_scrolled(view, cx);
+        let uuid = view
+            .pinned()
+            .and_then(|(g, _)| match &view.transcript().rows[g.row] {
+                Row::User(u) => Some(u.uuid.clone()),
+                _ => None,
+            });
+        if let Some(uuid) = uuid {
+            view.jump_to_message(&uuid, cx);
         }
     }
 
@@ -411,6 +471,24 @@ mod shots {
                 session: "limits",
                 height: 420.,
                 setup: limits_counting,
+            },
+            Scene {
+                name: "u06f-json-long-token",
+                session: "json-token",
+                height: 560.,
+                setup: |v, cx| open_cards(v, cx, &["toolu_W"], &["args"]),
+            },
+            Scene {
+                name: "u05m-pinned-before-jump",
+                session: "jump",
+                height: 600.,
+                setup: pinned_scrolled,
+            },
+            Scene {
+                name: "u05m-pinned-after-jump",
+                session: "jump",
+                height: 600.,
+                setup: pinned_jumped,
             },
             Scene {
                 name: "cards-failed",

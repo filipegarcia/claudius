@@ -96,6 +96,17 @@ pub fn is_message_hidden(m: &DisplayMessage, level: Verbose) -> bool {
         && !m.blocks.iter().any(|b| keeps_block(b, level))
 }
 
+/// One message's part of [`visible_messages`] before ultra-compact's
+/// collapse (which reads its neighbours): the blocks it keeps, `None` when
+/// it doesn't show.
+pub(crate) fn kept_if_shown(m: &DisplayMessage, level: Verbose) -> Option<Vec<usize>> {
+    if m.role == Role::User {
+        return Some((0..m.blocks.len()).collect());
+    }
+    let kept = kept_blocks(&m.blocks, level);
+    (!kept.is_empty() || level.keeps_everything()).then_some(kept)
+}
+
 /// `filterMessagesByVerbose`: the indices (into `messages`) of the messages
 /// that show, each with the blocks it keeps. `ultra-compact` also collapses
 /// every run of assistant messages to its last one
@@ -103,15 +114,9 @@ pub fn is_message_hidden(m: &DisplayMessage, level: Verbose) -> bool {
 pub fn visible_messages(messages: &[&DisplayMessage], level: Verbose) -> Vec<(usize, Vec<usize>)> {
     let mut out: Vec<(usize, Vec<usize>)> = Vec::with_capacity(messages.len());
     for (i, m) in messages.iter().enumerate() {
-        if m.role == Role::User {
-            out.push((i, (0..m.blocks.len()).collect()));
-            continue;
+        if let Some(kept) = kept_if_shown(m, level) {
+            out.push((i, kept));
         }
-        let kept = kept_blocks(&m.blocks, level);
-        if kept.is_empty() && !level.keeps_everything() {
-            continue;
-        }
-        out.push((i, kept));
     }
     if level != Verbose::UltraCompact {
         return out;
@@ -201,6 +206,11 @@ mod tests {
         assert!(!is_message_hidden(&empty, Verbose::Verbose));
         let u = DisplayMessage::new("u", Role::User, vec![]);
         assert!(!is_message_hidden(&u, Verbose::UltraCompact));
+        // The list agrees: at a level that keeps everything, even a reply
+        // with no block shows.
+        let shown = |m: &DisplayMessage, level| !visible_messages(&[m], level).is_empty();
+        assert!(shown(&empty, Verbose::Verbose) && shown(&empty, Verbose::UltraVerbose));
+        assert!(!shown(&empty, Verbose::Normal) && !shown(&a, Verbose::Normal));
     }
 
     #[test]

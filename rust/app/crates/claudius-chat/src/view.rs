@@ -26,6 +26,7 @@ mod lightbox;
 mod limit_panels;
 mod math_view;
 mod pill_view;
+pub mod pre_wrap;
 
 pub use card_view::CardAction;
 pub use lightbox::label as lightbox_label;
@@ -58,9 +59,9 @@ use crate::markdown::{MarkdownCache, MarkdownStats};
 use crate::rate_limit::{self, Levers};
 use crate::rows::{
     AssistantBlock, AssistantRow, Fold, InlinePart, Pill, Placeholder, Row, RowBuilder, SystemRow,
-    ThinkingBody, Thumb, Toggle, Tone, Transcript, UserRow, UserSegment, ViewOptions,
+    ThinkingBody, Thumb, Toggle, Tone, Transcript, Updated, UserRow, UserSegment, ViewOptions,
 };
-use crate::source::TranscriptSource;
+use crate::source::{Changed, Revision, TranscriptSource};
 use crate::verbose::{self, Verbose};
 
 /// Rows laid out past each edge of the viewport.
@@ -206,6 +207,27 @@ impl PinnedGroup {
     }
 }
 
+/// Whether `r` draws something the clock changes at `now`: a running
+/// card's timer, or a rate-limit countdown that hasn't reached its reset.
+fn ticks(r: &Row, now: f64) -> bool {
+    match r {
+        Row::Assistant(a) => {
+            a.blocks.iter().any(|b| match b {
+                AssistantBlock::Tool(t) => t.card.ticking(),
+                _ => false,
+            }) || a
+                .rate_limit_hit
+                .as_ref()
+                .is_some_and(|hit| rate_limit::counting_down(hit.resets_at, now))
+        }
+        Row::System(SystemRow {
+            pill: Pill::RateLimit { resets_at, .. },
+            ..
+        }) => rate_limit::counting_down(*resets_at, now),
+        _ => false,
+    }
+}
+
 /// The base64 thumbnails decoded so far (most recent last).
 const THUMB_CACHE: usize = 64;
 
@@ -228,6 +250,8 @@ pub struct TranscriptView {
     theme: ThemeName,
     opts: ViewOptions,
     builder: RowBuilder,
+    /// The source's revision the rows were last built from (U05d).
+    seen: Option<Revision>,
     transcript: Transcript,
     list: ListState,
     md: MarkdownCache,
@@ -325,6 +349,7 @@ impl TranscriptView {
             theme,
             opts: ViewOptions::default(),
             builder: RowBuilder::default(),
+            seen: None,
             transcript: Transcript {
                 placeholder: Placeholder::Splash,
                 rows: Vec::new(),
@@ -572,22 +597,7 @@ impl TranscriptView {
     /// timer, or a rate-limit countdown that hasn't reached its reset.
     fn needs_tick(&self) -> bool {
         let now = self.clock_ms();
-        self.transcript.rows.iter().any(|r| match r {
-            Row::Assistant(a) => {
-                a.blocks.iter().any(|b| match b {
-                    AssistantBlock::Tool(t) => t.card.ticking(),
-                    _ => false,
-                }) || a
-                    .rate_limit_hit
-                    .as_ref()
-                    .is_some_and(|hit| rate_limit::counting_down(hit.resets_at, now))
-            }
-            Row::System(SystemRow {
-                pill: Pill::RateLimit { resets_at, .. },
-                ..
-            }) => rate_limit::counting_down(*resets_at, now),
-            _ => false,
-        })
+        self.transcript.rows.iter().any(|r| ticks(r, now))
     }
 
     /// Starts or stops the tick to match the rows (each tick asks again:
@@ -683,55 +693,115 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// `jumpToMessageTop` (`MessageList.tsx:530`, a prompt's `onJumpTo`):
+    /// puts the top of the prompt's turn at the top of the list, so the
+    /// reply reads from its start. A turn (`groupTurns`' `<section>`)
+    /// starts at its prompt's row: the pills before it belong to the
+    /// message before. Stops following the tail (the list resumes it at
+    /// the bottom); a prompt not on the list does nothing.
+    pub fn jump_to_message(&mut self, uuid: &str, cx: &mut Context<Self>) {
+        let Some(ix) = self
+            .transcript
+            .rows
+            .iter()
+            .position(|r| matches!(r, Row::User(u) if u.uuid == uuid))
+        else {
+            return;
+        };
+        self.list.scroll_to(ListOffset {
+            item_ix: ix,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    }
+
     /// Reads the session again and splices the list where rows changed.
     ///
     /// A reply's text blocks are marked expanded while it streams, so it
     /// doesn't fold under the reader when it finishes ("Show less" folds
     /// it).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        let mut built = None;
-        let (builder, opts) = (&mut self.builder, &mut self.opts);
-        let found = self.source.read(&self.session_id, &mut |state| {
-            for m in &state.messages {
-                if m.role != Role::Assistant {
-                    continue;
-                }
-                if m.streaming == Some(true) {
-                    for i in 0..m.blocks.len() {
-                        opts.toggled.insert(Toggle::Fold(m.uuid.clone(), i).key());
+        let mut updated = None;
+        let mut seen = None;
+        let (builder, opts, transcript) = (&mut self.builder, &mut self.opts, &mut self.transcript);
+        let since = self.seen;
+        self.source
+            .read_since(&self.session_id, since, &mut |state, rev, changed| {
+                seen = Some(rev);
+                // Only the changed messages can have started streaming or a
+                // live card (U05d: a delta doesn't walk the transcript).
+                let all: Vec<usize>;
+                let scan: &[usize] = match changed {
+                    Changed::Everything => {
+                        all = (0..state.messages.len()).collect();
+                        &all
                     }
-                }
-                // A Workflow / ProposeGoal card first seen running stays
-                // open when its result lands (`useState(!result)`).
-                for (i, b) in m.blocks.iter().enumerate() {
-                    if let DisplayBlock::ToolUse {
-                        name, result: None, ..
-                    } = b
-                        && matches!(
-                            CardKind::of(name),
-                            CardKind::Workflow | CardKind::ProposeGoal
-                        )
-                    {
-                        let key = Toggle::Tool(m.uuid.clone(), i).key();
-                        if !opts.opened_live.contains(&key) {
-                            opts.opened_live.insert(key);
+                    Changed::Nothing => &[],
+                    Changed::Messages(ix) => ix,
+                };
+                for m in scan.iter().filter_map(|&i| state.messages.get(i)) {
+                    if m.role != Role::Assistant {
+                        continue;
+                    }
+                    if m.streaming == Some(true) {
+                        for i in 0..m.blocks.len() {
+                            opts.toggled.insert(Toggle::Fold(m.uuid.clone(), i).key());
+                        }
+                    }
+                    // A Workflow / ProposeGoal card first seen running stays
+                    // open when its result lands (`useState(!result)`).
+                    for (i, b) in m.blocks.iter().enumerate() {
+                        if let DisplayBlock::ToolUse {
+                            name, result: None, ..
+                        } = b
+                            && matches!(
+                                CardKind::of(name),
+                                CardKind::Workflow | CardKind::ProposeGoal
+                            )
+                        {
+                            let key = Toggle::Tool(m.uuid.clone(), i).key();
+                            if !opts.opened_live.contains(&key) {
+                                opts.opened_live.insert(key);
+                            }
                         }
                     }
                 }
-            }
-            built = Some(builder.build(state, opts));
-        });
-        let next = match built {
-            Some(t) if found => t,
-            _ => Transcript {
-                placeholder: Placeholder::Splash,
-                rows: Vec::new(),
-                last_user_uuid: String::new(),
-                replaying: false,
-            },
-        };
+                updated = Some(builder.update(transcript, state, opts, changed));
+            });
+        // Not found (no read): the next read starts over.
+        self.seen = seen;
         self.rebuilds += 1;
-        let old = std::mem::replace(&mut self.transcript, next);
+        let old = match updated {
+            // Only these replies changed, each in place under its key: no
+            // prompt (the pin, the lightbox's thumbnail) or pill moved. A
+            // timer one of them started starts the ticker; one that ended
+            // is the ticker's next check (U05d).
+            Some(Updated::Rows(rows)) => {
+                if !rows.is_empty() {
+                    for &r in &rows {
+                        self.list.remeasure_items(r..r + 1);
+                    }
+                    let now = self.clock_ms();
+                    if self.ticker.is_none()
+                        && rows.iter().any(|&r| ticks(&self.transcript.rows[r], now))
+                    {
+                        self.sync_ticker(cx);
+                    }
+                    cx.notify();
+                }
+                return;
+            }
+            Some(Updated::Built(old)) => old,
+            None => std::mem::replace(
+                &mut self.transcript,
+                Transcript {
+                    placeholder: Placeholder::Splash,
+                    rows: Vec::new(),
+                    last_user_uuid: String::new(),
+                    replaying: false,
+                },
+            ),
+        };
         if !self.lightbox_still_shown() {
             self.lightbox = None;
         }
@@ -1040,13 +1110,38 @@ impl TranscriptView {
         kind: &'static str,
         cx: &mut Context<Self>,
     ) -> Div {
+        // `UserMessage.tsx:113-123`: the bubble is `onJumpTo`'s target
+        // (`cursor-pointer hover:border-accent/40`, "Scroll to this
+        // message"), skipped while text is selected so selecting to copy
+        // doesn't scroll. The sticky copy jumps to the same row.
+        let jump_uuid = u.uuid.clone();
         let mut bubble = div()
-            .debug_selector(|| "user-bubble".into())
+            .id(SharedString::from(format!("bubble-{kind}-{}", u.uuid)))
+            .debug_selector(move || {
+                if kind == "pin" {
+                    "sticky-bubble".into()
+                } else {
+                    "user-bubble".into()
+                }
+            })
             .max_w(relative(0.8))
             .min_w_0()
             .rounded(px(16.))
             .border_1()
             .border_color(h(c.border))
+            .cursor_pointer()
+            .hover(|s| s.border_color(a(c.accent, 40.)))
+            .tooltip(tip(if u.pending {
+                "Sending…"
+            } else {
+                "Scroll to this message"
+            }
+            .to_owned()))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if gpui_kit::base::TextSelection::selected_text(window, cx).is_empty() {
+                    this.jump_to_message(&jump_uuid, cx);
+                }
+            }))
             .bg(h(c.panel_2))
             .px(px(16.))
             .py(px(8.))
@@ -1089,7 +1184,11 @@ impl TranscriptView {
                     .children(icon("Users", 12., h(c.accent)))
                     .child(div().min_w_0().child(preview.clone()))
                     .child(if *open { "▾" } else { "▸" })
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        // `stopPropagation`: not the bubble's jump.
+                        cx.stop_propagation();
+                        this.toggle(key.clone(), cx)
+                    })),
             );
         }
         for (n, seg) in u.body.iter().enumerate() {
@@ -1164,6 +1263,7 @@ impl TranscriptView {
             .child(
                 mono(div())
                     .id(SharedString::from(format!("bash-{uuid}-{n}")))
+                    .debug_selector(|| "bash-header".into())
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -1176,7 +1276,11 @@ impl TranscriptView {
                     .cursor_pointer()
                     .children(icon("Terminal", 12., h(step("amber-300"))))
                     .child(format!("$ {command}"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        // `stopPropagation`: not the bubble's jump.
+                        cx.stop_propagation();
+                        this.toggle(key.clone(), cx)
+                    })),
             )
             .when(open, |d| {
                 let empty = stdout.is_empty() && stderr.is_empty();
@@ -1359,9 +1463,11 @@ impl TranscriptView {
                             }
                             _ => "Show less".to_owned(),
                         })
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.toggle(toggle.clone(), cx)),
-                        ),
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            // A prompt's fold isn't its bubble's jump.
+                            cx.stop_propagation();
+                            this.toggle(toggle.clone(), cx)
+                        })),
                 ),
             )
             .into_any_element()

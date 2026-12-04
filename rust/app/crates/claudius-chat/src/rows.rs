@@ -41,6 +41,7 @@ use crate::cards::{self, Card, CardKind, FileLink};
 use crate::math;
 use crate::prepass;
 use crate::rate_limit::{self, Levers};
+use crate::source::Changed;
 use crate::text::{self, Segment, truthy};
 use crate::verbose::{self, Verbose};
 
@@ -183,6 +184,17 @@ pub struct Transcript {
     pub last_user_uuid: String,
     /// `replaying`.
     pub replaying: bool,
+}
+
+/// What [`RowBuilder::update`] did to the transcript it was handed.
+#[derive(Debug, PartialEq)]
+pub enum Updated {
+    /// A full build replaced it; the transcript it replaced.
+    Built(Transcript),
+    /// Only these rows (indices into its `rows`) were replaced, each by
+    /// its message's new row under the same key; none when no shown
+    /// message changed.
+    Rows(Vec<usize>),
 }
 
 /// One list item.
@@ -477,8 +489,18 @@ impl ToolRow {
 /// and session-wide inputs, keeps its row; a rebuilt row keeps the `Arc`
 /// of any text that didn't change. So a streaming delta rebuilds one row
 /// (U00a: the stream must not cost the whole transcript per delta).
+///
+/// [`Self::update`] takes the source's hint (U05d): when only some
+/// messages changed (a stream delta), their rows are replaced in the last
+/// build's transcript without walking the others, as long as nothing the
+/// walk decides moves (the order, which messages show, the options);
+/// otherwise it builds as [`Self::build`] does.
 #[derive(Default)]
 pub struct RowBuilder {
+    /// The last build, and where its messages sit (for a patch).
+    last: Option<Last>,
+    /// Rows the last build (or patch) made rather than kept.
+    rebuilt: usize,
     cache: HashMap<String, Arc<str>>,
     next: HashMap<String, Arc<str>>,
     /// The last build's message rows, in order.
@@ -489,6 +511,16 @@ pub struct RowBuilder {
     /// The next in-order `memo` slot to try.
     cursor: usize,
     inputs: Option<Inputs>,
+}
+
+/// The last build's layout over the state's messages.
+struct Last {
+    /// Its row count.
+    rows: usize,
+    /// Each state message's position in the chronological order (`memo`'s).
+    pos_of: Vec<usize>,
+    /// Each chronological position's row in `transcript.rows`.
+    row_at: Vec<Option<usize>>,
 }
 
 /// A message, its row (none when the level hides it) and what that was
@@ -676,11 +708,147 @@ impl RowBuilder {
         self.cursor = 0;
         self.memo_index = None;
         self.memo_next.clear();
-        let out = build(state, opts, self);
+        self.rebuilt = 0;
+        let (out, pos_of, row_at) = build(state, opts, self);
         self.cache = std::mem::take(&mut self.next);
         std::mem::swap(&mut self.memo, &mut self.memo_next);
         self.memo_next.clear();
+        self.last = Some(Last {
+            rows: out.rows.len(),
+            pos_of,
+            row_at,
+        });
         out
+    }
+
+    /// Brings `t`, the transcript the last [`Self::build`] or update left
+    /// (the caller's copy), up to date with `state`, told what changed
+    /// since the state that read ([`TranscriptSource::read_since`]): the
+    /// changed messages' rows are replaced in place when nothing the full
+    /// walk decides can move, else `t` is rebuilt.
+    ///
+    /// [`TranscriptSource::read_since`]: crate::source::TranscriptSource::read_since
+    pub fn update(
+        &mut self,
+        t: &mut Transcript,
+        state: &ChatState,
+        opts: &ViewOptions,
+        changed: &Changed,
+    ) -> Updated {
+        match self.patch(t, state, opts, changed) {
+            Some(rows) => Updated::Rows(rows),
+            None => Updated::Built(std::mem::replace(t, self.build(state, opts))),
+        }
+    }
+
+    /// Rows the last build or update made rather than kept.
+    pub fn rebuilt(&self) -> usize {
+        self.rebuilt
+    }
+
+    /// The changed messages' rows replaced in `t`; `None` (and `t` as it
+    /// was) when that could move rows (an order, visibility or option
+    /// change, a prompt, ultra-compact's collapse) or `t` isn't the last
+    /// build's, so a full build must decide.
+    fn patch(
+        &mut self,
+        t: &mut Transcript,
+        state: &ChatState,
+        opts: &ViewOptions,
+        changed: &Changed,
+    ) -> Option<Vec<usize>> {
+        let indices: &[usize] = match changed {
+            Changed::Everything => return None,
+            Changed::Nothing => &[],
+            Changed::Messages(ix) => ix,
+        };
+        let last = self.last.as_ref()?;
+        let same_opts = self.inputs.as_ref().is_some_and(|i| i.opts == *opts);
+        if !same_opts
+            || opts.verbose == Verbose::UltraCompact
+            || last.pos_of.len() != state.messages.len()
+            || last.rows != t.rows.len()
+        {
+            return None;
+        }
+        // Check every change first: a refusal leaves everything untouched.
+        let mut work = Vec::with_capacity(indices.len());
+        for &i in indices {
+            let m = state.messages.get(i)?;
+            let pos = *last.pos_of.get(i)?;
+            let memo = self.memo.get(pos)?.as_ref()?;
+            let old = &memo.message;
+            // (A prompt's memo row is a `Row::User`: `in_t` refuses it.)
+            let same_place = old.uuid == m.uuid
+                && m.role == Role::Assistant
+                && old.created_at.map(f64::to_bits) == m.created_at.map(f64::to_bits);
+            // The row `t` holds for it is the one the memo made.
+            let in_t = match (last.row_at.get(pos)?, &memo.row) {
+                (Some(r), Some(Row::Assistant(a))) => {
+                    matches!(t.rows.get(*r), Some(Row::Assistant(b)) if Arc::ptr_eq(a, b))
+                }
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_place || !in_t {
+                return None;
+            }
+            if message_eq(old, m) {
+                continue;
+            }
+            let kept = verbose::kept_if_shown(m, opts.verbose);
+            if kept.is_some() != memo.row.is_some() {
+                return None;
+            }
+            work.push((i, pos, kept));
+        }
+        self.rebuilt = 0;
+        let mut replaced = Vec::with_capacity(work.len());
+        if work.is_empty() {
+            return Some(replaced);
+        }
+        let disconnected = state.stream_status == "reconnecting";
+        let pending_ask = state
+            .pending_asks
+            .first()
+            .and_then(|p| p.0.get("toolUseId"))
+            .and_then(Value::as_str);
+        let tasks = cards::task_index(state);
+        let ctx = cards::Ctx {
+            opts,
+            state,
+            tasks: &tasks,
+            disconnected,
+            expand_all: verbose::expand_all(opts.verbose),
+            pending_ask,
+        };
+        let row_at = std::mem::take(&mut self.last.as_mut()?.row_at);
+        for (i, pos, kept) in work {
+            let m = &state.messages[i];
+            let row = kept
+                .as_ref()
+                .map(|kept| Row::Assistant(Arc::new(assistant_row(m, kept, &ctx, self))));
+            if let (Some(r), Some(row)) = (row_at[pos], &row) {
+                t.rows[r] = row.clone();
+                replaced.push(r);
+                self.rebuilt += 1;
+            }
+            self.memo[pos] = Some(Box::new(Memo {
+                message: m.clone(),
+                real: is_real_user_display_message(m),
+                kept: kept.unwrap_or_default(),
+                joins: joins_of(m, &tasks, state),
+                row,
+            }));
+        }
+        if let Some(last) = self.last.as_mut() {
+            last.row_at = row_at;
+        }
+        // The texts the patch kept or made join the cache (the next full
+        // build drops the ones nothing reads).
+        let next = std::mem::take(&mut self.next);
+        self.cache.extend(next);
+        Some(replaced)
     }
 
     /// Takes the last build's memo of `uuid`: the next one in order when it
@@ -720,9 +888,9 @@ pub fn rows(state: &ChatState, opts: &ViewOptions) -> Transcript {
     RowBuilder::default().build(state, opts)
 }
 
-/// `sortMessagesByChronology` over references: a stable sort by
+/// `sortMessagesByChronology` as an order of indices: a stable sort by
 /// `createdAt`, a message without one taking the last time before it.
-fn chronological(messages: &[DisplayMessage]) -> Vec<&DisplayMessage> {
+fn chronological(messages: &[DisplayMessage]) -> Vec<usize> {
     let mut last = f64::NEG_INFINITY;
     let at: Vec<f64> = messages
         .iter()
@@ -742,7 +910,7 @@ fn chronological(messages: &[DisplayMessage]) -> Vec<&DisplayMessage> {
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(&b))
     });
-    order.into_iter().map(|i| &messages[i]).collect()
+    order
 }
 
 /// `lastUserUuid`: the real prompt with the latest `createdAt` (ties go to
@@ -766,8 +934,20 @@ fn last_user_uuid(messages: &[&DisplayMessage], real: &[bool]) -> String {
     if best.is_empty() { fallback } else { best }.to_owned()
 }
 
-fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> Transcript {
-    let messages = chronological(&state.messages);
+/// The transcript, each message's chronological position and each
+/// position's row.
+fn build(
+    state: &ChatState,
+    opts: &ViewOptions,
+    b: &mut RowBuilder,
+) -> (Transcript, Vec<usize>, Vec<Option<usize>>) {
+    let order = chronological(&state.messages);
+    let mut pos_of = vec![0; order.len()];
+    for (pos, &i) in order.iter().enumerate() {
+        pos_of[i] = pos;
+    }
+    let mut row_at = vec![None; order.len()];
+    let messages: Vec<&DisplayMessage> = order.iter().map(|&i| &state.messages[i]).collect();
     // What's unchanged since the last build.
     let mut memos: Vec<Option<Box<Memo>>> = messages
         .iter()
@@ -814,12 +994,14 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> Transcrip
     };
     if placeholder != Placeholder::List {
         pills(b, "", &mut rows);
-        return Transcript {
+        let t = Transcript {
             placeholder,
             rows,
             last_user_uuid: last_user,
             replaying: state.replaying,
         };
+        // No message rows: a patch has nothing to place.
+        return (t, Vec::new(), Vec::new());
     }
     if has_more_above {
         rows.push(Row::Older {
@@ -880,6 +1062,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> Transcrip
                 memo
             }
             (_, kept) => {
+                b.rebuilt += usize::from(kept.is_some());
                 let row = kept.as_ref().map(|kept| {
                     if m.role == Role::User {
                         Row::User(Arc::new(user_row(m, &last_user, state, opts, b)))
@@ -901,6 +1084,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> Transcrip
             }
         };
         if let Some(row) = &memo.row {
+            row_at[i] = Some(rows.len());
             rows.push(row.clone());
             if !grouped.is_empty() {
                 pills(b, &m.uuid, &mut rows);
@@ -913,12 +1097,13 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> Transcrip
     if state.pending && state.pending_asks.is_empty() {
         rows.push(Row::Working { disconnected });
     }
-    Transcript {
+    let t = Transcript {
         placeholder,
         rows,
         last_user_uuid: last_user,
         replaying: state.replaying,
-    }
+    };
+    (t, pos_of, row_at)
 }
 
 fn toggled(opts: &ViewOptions, t: Toggle) -> bool {
