@@ -318,6 +318,12 @@ impl ComposerView {
         &self.model
     }
 
+    /// Keeps `/clear`'s `cleared:<id>` keys in the window's
+    /// `sessionStorage` (U07k; [`Composer::set_session_storage`]).
+    pub fn set_session_storage(&mut self, storage: std::sync::Arc<dyn crate::SessionStorage>) {
+        self.model.set_session_storage(storage);
+    }
+
     /// The bound session as last read.
     pub fn session(&self) -> &SessionView {
         &self.view
@@ -420,6 +426,29 @@ impl ComposerView {
     /// command's dispatch is U07b's).
     pub fn set_prompt_color(&mut self, color: Option<PromptColor>, cx: &mut Context<Self>) {
         self.model.set_prompt_color(color);
+        cx.notify();
+    }
+
+    /// The cleared-from banner's Rewind (U07j, [`Composer::rewind_cleared`]).
+    pub fn rewind_cleared(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(window, cx, Composer::rewind_cleared);
+    }
+
+    /// The cleared-from banner's × (U07j).
+    pub fn dismiss_cleared(&mut self, cx: &mut Context<Self>) {
+        self.model.dismiss_cleared();
+        cx.notify();
+    }
+
+    /// The header's Clear, once confirmed (U07j, [`Composer::clear_session`]).
+    pub fn clear_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.act(window, cx, Composer::clear_session);
+    }
+
+    /// ChatSurface's `showToast(text)` from the page (U07i: an export that
+    /// failed), until the next send.
+    pub fn show_toast(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.toast = Some(text.into());
         cx.notify();
     }
 

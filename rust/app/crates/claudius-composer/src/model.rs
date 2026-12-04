@@ -62,6 +62,7 @@ use claudius_client::types::{DisplayBlock, Role};
 use claudius_theme::prompt::{PromptColor, PromptColorState};
 use serde_json::{Value, json};
 
+use crate::cleared::{ClearedFrom, SessionStorage};
 use crate::dispatch::{self, Action, SendFacts, Settled, Then};
 use crate::intake::{self, PasteRange, PendingPaste};
 use crate::rules::{
@@ -380,8 +381,9 @@ pub struct Composer {
     // ---- the dispatch (U07d)
     /// The session's and the host's facts as last set ([`Self::set_facts`]).
     facts: SendFacts,
-    /// ChatSurface's `clearedFromSessionId`, by the session `/clear` made.
-    cleared_from: HashMap<String, String>,
+    /// ChatSurface's `clearedFromSessionId`, by the session `/clear` made:
+    /// the window's `cleared:<id>` keys (U07k).
+    cleared_from: ClearedFrom,
     /// The live region's text (`liveAnnouncement`).
     announcement: String,
     /// What the armed first timer will say.
@@ -561,7 +563,7 @@ impl Composer {
             slash_commands: Vec::new(),
             skills: Vec::new(),
             facts: SendFacts::default(),
-            cleared_from: HashMap::new(),
+            cleared_from: ClearedFrom::default(),
             announcement: String::new(),
             announce_next: String::new(),
             announce_timer: None,
@@ -655,9 +657,18 @@ impl Composer {
         &self.announcement
     }
 
-    /// The session `/clear` left for `session_id` (`/rewind`'s target).
-    pub fn cleared_from(&self, session_id: &str) -> Option<&str> {
-        self.cleared_from.get(session_id).map(String::as_str)
+    /// The session `/clear` left for `session_id` (`/rewind`'s target):
+    /// `sessionStorage.getItem(`cleared:${id}`)`.
+    pub fn cleared_from(&self, session_id: &str) -> Option<String> {
+        self.cleared_from.get(session_id)
+    }
+
+    /// Keeps the `cleared:<id>` keys in `storage` (the window's
+    /// `sessionStorage`) from now on, so a composer made later over the
+    /// same storage reads them (U07k). Set it before the composer is used:
+    /// what its own storage held stays there.
+    pub fn set_session_storage(&mut self, storage: std::sync::Arc<dyn SessionStorage>) {
+        self.cleared_from = ClearedFrom::with(storage);
     }
 
     /// The session's and the host's half of what a send reads (the view
@@ -688,8 +699,7 @@ impl Composer {
         f.cleared_from = self
             .session_id
             .as_ref()
-            .and_then(|id| self.cleared_from.get(id))
-            .cloned();
+            .and_then(|id| self.cleared_from.get(id));
         f
     }
 
@@ -1549,6 +1559,59 @@ impl Composer {
         out
     }
 
+    // ---- the cleared-from banner and the header's Clear (U07j)
+
+    /// The cleared-from banner's Rewind (`onRewind`, ChatSurface.tsx:2673):
+    /// nothing without a cleared-from (`if (!clearedFromSessionId)
+    /// return`); else it is forgotten for the bound session (:2676, :2678),
+    /// the router goes to the session `/clear` left (:2680) and the toast
+    /// says so (:2681).
+    pub fn rewind_cleared(&mut self) -> Vec<Out> {
+        let mut out = Vec::new();
+        let Some(sid) = self.session_id.clone() else {
+            return out;
+        };
+        let Some(target) = self.cleared_from.get(&sid) else {
+            return out;
+        };
+        let actions = vec![
+            Action::ForgetClearedFrom { session: Some(sid) },
+            Action::Host(dispatch::Host::Navigate(format!(
+                "/?session={}",
+                encode_uri_component(&target)
+            ))),
+            Action::Toast {
+                text: "Resuming previous session\u{2026}".into(),
+                ms: None,
+            },
+        ];
+        self.run_actions(&mut out, actions, None);
+        out
+    }
+
+    /// The banner's × (`onDismiss`, ChatSurface.tsx:2683): forgotten for
+    /// the bound session, nowhere to go.
+    pub fn dismiss_cleared(&mut self) {
+        if let Some(sid) = &self.session_id {
+            self.cleared_from.remove(sid);
+        }
+    }
+
+    /// The header's Clear once confirmed (StatusLine's `onClear`,
+    /// ChatSurface.tsx:2481): `createNewSession()`, whose new session
+    /// remembers this one (:2498, `/clear`'s `.then`), with no toast.
+    pub fn clear_session(&mut self) -> Vec<Out> {
+        let mut out = Vec::new();
+        let actions = vec![Action::Call {
+            call: SessionCall::CreateNewSession,
+            then: Some(Then::Cleared {
+                old: self.session_id.clone(),
+            }),
+        }];
+        self.run_actions(&mut out, actions, None);
+        out
+    }
+
     /// Runs what `handleSend` / `runNative` did. `delivered` continues the
     /// send whose promise `handleSend` returns (one at most).
     fn run_actions(
@@ -1624,7 +1687,7 @@ impl Composer {
                     self.prompt_color.set(&session_id, color);
                 }
                 Action::ClearedFrom { session, from } => {
-                    self.cleared_from.insert(session, from);
+                    self.cleared_from.insert(&session, &from);
                 }
                 Action::ForgetClearedFrom { session } => {
                     if let Some(s) = session {

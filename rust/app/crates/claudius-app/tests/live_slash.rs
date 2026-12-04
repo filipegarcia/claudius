@@ -291,8 +291,9 @@ fn slash_commands_reach_the_live_session_as_the_ts_sends_them() {
         cx.read(|cx| {
             let c = shell.read(cx).composer()?;
             let m = c.read(cx).model();
-            (m.session_id() == Some(s2.as_str()) && m.cleared_from(&s2) == Some(s1.as_str()))
-                .then_some(())
+            (m.session_id() == Some(s2.as_str())
+                && m.cleared_from(&s2).as_deref() == Some(s1.as_str()))
+            .then_some(())
         })
     });
 

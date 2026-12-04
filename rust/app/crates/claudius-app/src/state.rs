@@ -538,6 +538,11 @@ impl ShellState {
         self.on_strip(|s| s.close(id))
     }
 
+    /// The header Clear's tab filter ([`TabStrip::drop_tab`]).
+    pub fn drop_tab(&mut self, id: &str) -> Vec<Effect> {
+        self.on_strip(|s| s.drop_tab(id))
+    }
+
     pub fn close_active_tab(&mut self) -> Vec<Effect> {
         self.on_strip(TabStrip::close_active)
     }

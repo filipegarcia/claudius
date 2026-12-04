@@ -548,6 +548,9 @@ pub const DEFAULT_AGENT_TITLE: &str =
 pub const COST_TITLE: &str = "Session cost & usage";
 /// The elapsed chip's tooltip (StatusLine.tsx:691).
 pub const ELAPSED_TITLE: &str = "Elapsed time for the current turn";
+/// The Clear button's tooltip (StatusLine.tsx:623).
+pub const CLEAR_TITLE: &str =
+    "Clear \u{2014} start a new session. Prior session is preserved on disk.";
 /// The done chip's tooltip (StatusLine.tsx:711).
 pub const DONE_TITLE: &str = "Wall-clock time the last turn finished";
 

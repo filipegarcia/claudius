@@ -15,7 +15,7 @@
 //! |---|---|---|
 //! | `claudius:boot-pending` | the boot guard (`markBootAttempt`, `clearBootAttemptFor`) | this store |
 //! | `claudius:boot-force` | "Open anyway" (`openSkippedBootSession`) | this store |
-//! | `cleared:<session>` | ChatSurface's `/clear` and its Clear button | the window's composer (`claudius-composer`'s `cleared_from`), one per window too |
+//! | `cleared:<session>` | ChatSurface's `/clear` and its Clear button | this store, through each composer the shell makes (U07k) |
 //! | `claudius.autofix-draft` | Customize's "Auto-fix conflicts", read by `?prefill=1` | none: no Customize (U17) |
 //! | `claudius.queue.<session>` | the pre-server-queue client, drained on mount | none: a native client never wrote it |
 //!
@@ -88,6 +88,21 @@ impl TabStorage for TabStore {
     fn remove_item(&mut self, key: &str) -> Result<(), JsThrow> {
         self.remove(key);
         Ok(())
+    }
+}
+
+/// The composer's `cleared:<id>` keys (U07k), in the window's storage.
+impl claudius_composer::SessionStorage for TabStore {
+    fn get_item(&self, key: &str) -> Option<String> {
+        self.get(key)
+    }
+
+    fn set_item(&self, key: &str, value: &str) {
+        self.set(key, value);
+    }
+
+    fn remove_item(&self, key: &str) {
+        self.remove(key);
     }
 }
 

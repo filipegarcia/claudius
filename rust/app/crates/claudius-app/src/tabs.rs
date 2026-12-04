@@ -144,6 +144,14 @@ impl TabStrip {
         }
     }
 
+    /// The header Clear's `setOpenTabs((prev) => prev.filter((x) => x !==
+    /// oldId))` (ChatSurface.tsx:2511): the tab goes and nothing else
+    /// changes: the bound session stays until the new one binds, nothing
+    /// is remembered for ⌘⇧T, and a pin stays (the save drops it).
+    pub fn drop_tab(&mut self, id: &str) {
+        self.tabs.retain(|t| t != id);
+    }
+
     /// `closeActiveTab` (⌘W): closes the bound session's tab.
     pub fn close_active(&mut self) {
         if let Some(id) = self.bound.clone() {

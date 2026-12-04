@@ -328,11 +328,7 @@ fn clear_makes_a_new_session_and_remembers_the_old_one() {
     );
     assert_eq!(box_text(&view, cx), "");
     assert_eq!(
-        cx.update(|_, cx| view
-            .read(cx)
-            .model()
-            .cleared_from("dispatch-s2")
-            .map(str::to_owned)),
+        cx.update(|_, cx| view.read(cx).model().cleared_from("dispatch-s2")),
         Some(S1.to_owned())
     );
 }

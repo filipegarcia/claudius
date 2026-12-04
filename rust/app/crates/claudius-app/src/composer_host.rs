@@ -8,10 +8,13 @@
 //! opens the goal banner's editor; `/focus` and `/zen` set focus mode;
 //! `/theme` fixes the appearance; `/copy` writes the clipboard.
 //!
+//! `/export`'s page is a download, saved natively (U07i, `download.rs`).
+//!
 //! Named seams (nothing visible yet, the request is kept for tests):
 //! the overlays U10b hasn't built (`skills`, `cost`, `status`, `rename`,
-//! `context`, `worktrees`, `diff`, `output-style`, `mobile`), `/export`'s
-//! page download and the advisor picker (U09d).
+//! `context`, `worktrees`, `diff`, `output-style`, `mobile`), a page that
+//! isn't a download (none today; `/export` with nothing to fetch it over)
+//! and the advisor picker (U09d).
 
 use claudius_composer::dispatch::{Host, PickerClaim};
 use claudius_composer::{ComposerEvent, HostFacts};
@@ -28,7 +31,8 @@ use crate::shell::{Appearance, Shell};
 pub enum Seam {
     /// `setOverlay(name)` for an overlay not built yet (U10b).
     Overlay(&'static str),
-    /// `/export`'s `window.open("/api/sessions/export/<id>")`.
+    /// `window.open(url)` on a page that isn't a download, or with no
+    /// live chat or page fetch to download it over.
     Page(String),
     /// `OPEN_ADVISOR_PICKER_EVENT` (U09d).
     AdvisorPicker,
@@ -88,7 +92,17 @@ impl Shell {
         let ComposerEvent::Host(h) = e;
         match h.clone() {
             Host::Help { topic } => self.open_help(topic, window, cx),
-            Host::Navigate(url) => self.open_url(&url, cx),
+            Host::Navigate(url) => {
+                // `router.push("/?…")` (`/rewind`, `/resume`, the
+                // cleared-from banner's Rewind) leaves the chat page for
+                // `RootPage`, which sends the browser back to the workspace
+                // (R1): the chat mounts anew and boots from the URL's
+                // `?session=`. The same page load (a client navigation).
+                if leaves_for_the_root(&url) {
+                    self.chat = None;
+                }
+                self.open_url(&url, cx)
+            }
             Host::External(url) => cx.open_url(&url),
             // `requestOpenModelPicker()`: opens the model picker, or keeps
             // it open.
@@ -119,7 +133,12 @@ impl Shell {
             }
             Host::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             Host::Overlay(name) => self.slash.seams.push(Seam::Overlay(name)),
-            Host::OpenPage(url) => self.slash.seams.push(Seam::Page(url)),
+            // `/export`'s download (U07i); any other page stays a seam.
+            Host::OpenPage(url) => {
+                if !(crate::download::is_download(&url) && self.download(&url, window, cx)) {
+                    self.slash.seams.push(Seam::Page(url));
+                }
+            }
             Host::AdvisorPicker => self.slash.seams.push(Seam::AdvisorPicker),
             // `setGoalEditNonce(n + 1)`: the goal banner opens its editor
             // while it is mounted (`session.sessionId && !isZen`,
@@ -135,6 +154,12 @@ impl Shell {
     }
 }
 
+/// Whether a pushed URL is the chat root (`/`, with any query): another
+/// page than the workspace chat's.
+fn leaves_for_the_root(url: &str) -> bool {
+    url.split(['?', '#']).next() == Some("/")
+}
+
 /// SessionCard's claim of a bare `/fast` (SessionCard.tsx:216): before
 /// the picker has loaded a list, support is unknown and the card claims
 /// it; after, only when the session's model (`findModelEntry`) supports
@@ -146,5 +171,20 @@ fn claims_fast(v: &claudius_status::StatusLineView) -> bool {
                 .is_some_and(|m| m.supports_fast_mode)
         }
         ModelList::Loading | ModelList::Failed(_) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_push_to_the_root_leaves_the_chat_page() {
+        // `router.push("/?session=…")` (ChatSurface.tsx:1900, :2680) goes
+        // through `RootPage`; a workspace page or another route doesn't.
+        assert!(super::leaves_for_the_root("/?session=s1"));
+        assert!(super::leaves_for_the_root("/"));
+        assert!(super::leaves_for_the_root("/#x"));
+        assert!(!super::leaves_for_the_root("/settings"));
+        assert!(!super::leaves_for_the_root("/wks_1?session=s1"));
+        assert!(!super::leaves_for_the_root(""));
     }
 }

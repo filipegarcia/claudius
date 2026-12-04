@@ -29,6 +29,7 @@
 //!   file paste, a file drop and the paperclip's open dialog attach through
 //!   [`model::Composer::ingest`]; voice dictation is a seam (no mic button,
 //!   as the TS without `getUserMedia`).
+pub mod cleared;
 pub mod dispatch;
 pub mod emoji;
 pub mod fixture;
@@ -40,6 +41,7 @@ pub mod slash;
 pub mod target;
 pub mod view;
 
+pub use cleared::{MemSessionStorage, SessionStorage};
 pub use model::{Composer, Out, SessionView};
 pub use target::{ComposerTarget, Resolutions, SessionCall};
 pub use view::{ComposerEvent, ComposerView, HostFacts};

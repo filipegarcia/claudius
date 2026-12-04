@@ -475,3 +475,35 @@ fn no_chat_draws_nothing() {
     assert!(!drawn(cx, "status-line"));
     assert!(view.read_with(cx, |v, _| v.model().is_none()));
 }
+
+#[gpui::test]
+fn the_clear_button_shows_with_the_page_s_handler_and_runs_it() {
+    // `{onClear && <button onClick={onClear}>…}` (StatusLine.tsx:620): no
+    // handler, no button; the label only on a wide row (`@3xl/statusline`).
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    assert!(!drawn(cx, "status-line-clear"));
+    let clicks = std::rc::Rc::new(std::cell::Cell::new(0));
+    let n = clicks.clone();
+    view.update(cx, |v, cx| {
+        v.set_on_clear(move |_, _| n.set(n.get() + 1), cx)
+    });
+    settle(cx);
+    assert!(drawn(cx, "status-line-clear"));
+    assert!(drawn(cx, "status-line-clear-label"));
+    // After the meters, before the mode selector.
+    let clear = cx.debug_bounds("status-line-clear").unwrap();
+    let mode = cx.debug_bounds("mode-selector-trigger").unwrap();
+    assert!(clear.right() <= mode.left(), "{clear:?} {mode:?}");
+    click(cx, "status-line-clear");
+    assert_eq!(clicks.get(), 1);
+    assert!(chat.posts().is_empty(), "nothing reaches the chat itself");
+    // A narrow row: the eraser alone.
+    cx.simulate_resize(size(px(600.), px(720.)));
+    settle(cx);
+    assert!(drawn(cx, "status-line-clear"));
+    assert!(!drawn(cx, "status-line-clear-label"));
+    click(cx, "status-line-clear");
+    assert_eq!(clicks.get(), 2);
+}

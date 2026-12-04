@@ -170,6 +170,33 @@ fn close_all_keeps_the_pins_and_the_binding() {
 }
 
 #[test]
+fn the_header_clear_drops_the_tab_and_keeps_the_binding() {
+    // ChatSurface.tsx:2511: `setOpenTabs((prev) => prev.filter((x) => x !==
+    // oldId))`, no `closeTab()`: no neighbour binds, nothing to reopen.
+    let mut s = hydrated(&["a", "b", "c"], &["b"], "c");
+    s.drop_tab("c");
+    assert_eq!(s.tabs(), ids(&["b", "a"]));
+    assert_eq!(s.bound(), Some("c"));
+    assert_eq!(s.active(), None, "the bound session isn't a tab any more");
+    s.reopen();
+    assert_eq!(s.tabs(), ids(&["b", "a"]), "nothing was remembered");
+    // The new session binds and joins the strip.
+    s.bind("d");
+    assert_eq!(s.tabs(), ids(&["b", "a", "d"]));
+    assert_eq!(s.active(), Some("d"));
+    // A pinned tab's pin stays; what is saved leaves it out.
+    s.drop_tab("b");
+    assert_eq!(s.pinned(), ids(&["b"]));
+    let put = s.persist("/w", &[]).expect("hydrated");
+    assert_eq!(put.tabs, Some(ids(&["a", "d"])));
+    assert_eq!(put.pinned, Some(Vec::new()));
+    // An id not in the strip: nothing changes.
+    let before = s.clone();
+    s.drop_tab("zz");
+    assert_eq!(s, before);
+}
+
+#[test]
 fn pins_sort_first_and_reorder_stays_in_its_group() {
     let mut s = hydrated(&["a", "b", "c", "d"], &[], "a");
     s.toggle_pin("c");

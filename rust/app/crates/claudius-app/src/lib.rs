@@ -8,9 +8,11 @@
 
 mod card_host;
 pub mod chat;
+pub mod chat_banners;
 mod chrome;
 pub mod composer_host;
 pub mod data;
+pub mod download;
 pub mod engine;
 mod files;
 pub mod fixture;

@@ -311,6 +311,25 @@ impl LiveChat {
             .spawn(async move { f(transport.fetch_outcome(&req).await) });
     }
 
+    /// A page load's GET (`window.open(url)`, U07i: `/export`'s download)
+    /// over the chat's transport on its runtime: the response as the
+    /// browser gets it, headers and bytes. The receiver may be polled from
+    /// any executor.
+    pub fn get(
+        &self,
+        url: &str,
+    ) -> futures::channel::oneshot::Receiver<
+        Result<claudius_transport::Response, claudius_transport::TransportError>,
+    > {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        let transport = self.inner.transport.clone();
+        let req = claudius_transport::Request::get(url);
+        self.inner.rt.spawn(async move {
+            let _ = tx.send(transport.fetch(req).await);
+        });
+        rx
+    }
+
     /// Runs `f` on the machine (an action, `switch_session`, ...) after
     /// every earlier call, and the effects it asks for; its sequence number
     /// (see [`ChatSnapshot::applied`]).

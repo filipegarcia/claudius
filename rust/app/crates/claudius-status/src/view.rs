@@ -13,11 +13,15 @@
 //! elapsed timers). The row's width is measured each frame for the
 //! `@3xl/statusline` labels (768 px and up).
 //!
+//! The Clear button (U07j) draws once the host hands it the page's
+//! handler ([`StatusLineView::set_on_clear`], `onClear`).
+//!
 //! Not drawn yet (named seams): the workspace chip, the session picker,
-//! the agent picker's menu (the pill shows), the Compact / Clear buttons,
+//! the agent picker's menu (the pill shows), the Compact button,
 //! the notification menu, the verbosity selector, the focus toggle and
 //! the model picker's advisor and "More models" sections.
 
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -176,8 +180,13 @@ pub struct StatusLineView {
     context_task: Option<((String, bool), Task<()>)>,
     ticker: Option<Task<()>>,
     ticks: usize,
+    /// The page's `onClear` (the Clear button shows with it).
+    on_clear: Option<ClearHandler>,
     _listen: Task<()>,
 }
+
+/// What the Clear button runs (`onClear`).
+type ClearHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 impl StatusLineView {
     pub fn new(target: Arc<dyn StatusTarget>, theme: ThemeName, cx: &mut Context<Self>) -> Self {
@@ -205,6 +214,7 @@ impl StatusLineView {
             context_task: None,
             ticker: None,
             ticks: 0,
+            on_clear: None,
             _listen: listen,
         };
         view.refresh(cx);
@@ -223,6 +233,17 @@ impl StatusLineView {
     pub fn set_now(&mut self, now_ms: f64, cx: &mut Context<Self>) {
         self.now_ms = Some(now_ms);
         self.utc = true;
+        cx.notify();
+    }
+
+    /// The page's `onClear` (StatusLine.tsx:620, ChatSurface.tsx:2481): the
+    /// Clear button shows (outside zen) and runs it.
+    pub fn set_on_clear(
+        &mut self,
+        f: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.on_clear = Some(Rc::new(f));
         cx.notify();
     }
 
@@ -727,6 +748,38 @@ fn right_cluster(
                 })
                 .child(ctx.text.clone())
                 .tooltip(tip(ctx.level.title().into())),
+        );
+    }
+    // `{onClear && <button …>}` (StatusLine.tsx:620): after Compact (not
+    // drawn yet), the label only on a wide row.
+    if let Some(on_clear) = this.on_clear.clone() {
+        row = row.child(
+            div()
+                .id("status-line-clear")
+                .debug_selector(|| "status-line-clear".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(hsla(c.border))
+                .bg(hsla(c.panel_2))
+                .hover(|d| d.bg(hsla(c.panel)))
+                .px(px(6.))
+                .py(px(2.))
+                .cursor_pointer()
+                .children(icon("Eraser", 12., hsla(c.muted)))
+                .when(wide, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "status-line-clear-label".into())
+                            .text_size(px(10.))
+                            .child("Clear"),
+                    )
+                })
+                .tooltip(tip(crate::line::CLEAR_TITLE.into()))
+                .on_click(move |_, window, cx| on_clear(window, cx)),
         );
     }
     row = row.child(mode_selector(this, m, c, wide, cx));

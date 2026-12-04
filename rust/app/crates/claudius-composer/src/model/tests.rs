@@ -1,7 +1,9 @@
 //! The composer's rules, one test each, named after the TS behavior.
 
 use super::*;
+use crate::cleared::MemSessionStorage;
 use crate::rules::SentPrompt;
+use std::sync::Arc;
 
 fn view(pending: bool) -> SessionView {
     SessionView {
@@ -1299,4 +1301,126 @@ fn a_model_write_diffs_with_the_caret_at_the_end() {
     );
     assert_eq!(c.value(), format!("{p}@x "));
     assert_eq!(c.paste_ranges(), &[PasteRange { start: 0, end: n }]);
+}
+
+// ------------------------------------ the cleared-from banner (U07j)
+
+fn notices(outs: &[Out]) -> Vec<&str> {
+    outs.iter()
+        .filter_map(|o| match o {
+            Out::Notice(n) => Some(n.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hosts(outs: &[Out]) -> Vec<&dispatch::Host> {
+    outs.iter()
+        .filter_map(|o| match o {
+            Out::Host(h) => Some(h),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_banner_s_rewind_forgets_navigates_and_toasts() {
+    // ChatSurface.tsx:2673: setClearedFromSessionId(null), removeItem,
+    // router.push(`/?session=${encodeURIComponent(target)}`), the toast.
+    let mut c = seeded_to("s2", "");
+    c.cleared_from.insert("s2", "old one/1");
+    let outs = c.rewind_cleared();
+    assert_eq!(
+        hosts(&outs),
+        [&dispatch::Host::Navigate("/?session=old%20one%2F1".into())]
+    );
+    assert_eq!(notices(&outs), ["Resuming previous session\u{2026}"]);
+    assert_eq!(c.cleared_from("s2"), None);
+    // Only the router and the toast: nothing reaches the session.
+    assert_eq!(outs.len(), 2, "{outs:?}");
+}
+
+#[test]
+fn the_banner_s_rewind_with_no_cleared_from_does_nothing() {
+    // `if (!clearedFromSessionId) return;`
+    let mut c = seeded_to("s2", "");
+    c.cleared_from.insert("s3", "s1");
+    assert!(c.rewind_cleared().is_empty());
+    assert_eq!(
+        c.cleared_from("s3").as_deref(),
+        Some("s1"),
+        "another session's stays"
+    );
+    // Unbound: no session, no cleared-from.
+    let mut c = Composer::new();
+    c.cleared_from.insert("s2", "s1");
+    assert!(c.rewind_cleared().is_empty());
+    assert_eq!(c.cleared_from("s2").as_deref(), Some("s1"));
+}
+
+#[test]
+fn the_banner_s_dismiss_forgets_the_bound_session_s_only() {
+    // ChatSurface.tsx:2683: setClearedFromSessionId(null) and the bound
+    // session's key removed; no navigation.
+    let mut c = seeded_to("s2", "");
+    c.cleared_from.insert("s2", "s1");
+    c.cleared_from.insert("s3", "s1");
+    c.dismiss_cleared();
+    assert_eq!(c.cleared_from("s2"), None);
+    assert_eq!(c.cleared_from("s3").as_deref(), Some("s1"));
+    let mut unbound = Composer::new();
+    unbound.cleared_from.insert("s2", "s1");
+    unbound.dismiss_cleared();
+    assert_eq!(unbound.cleared_from("s2").as_deref(), Some("s1"));
+}
+
+#[test]
+fn the_header_s_clear_makes_a_session_that_remembers_this_one() {
+    // ChatSurface.tsx:2481: createNewSession().then((newId) => { if (oldId
+    // && newId) { setItem(`cleared:${newId}`, oldId); setClearedFrom(oldId) }})
+    // with no toast (only `/clear` toasts).
+    let mut c = seeded_to("s1", "");
+    let outs = c.clear_session();
+    assert_eq!(calls(&outs), [&SessionCall::CreateNewSession]);
+    assert!(notices(&outs).is_empty());
+    let t = token(&outs);
+    let more = c.call_resolved(t, Some(json!("s9")), 0.0);
+    assert!(notices(&more).is_empty());
+    assert_eq!(c.cleared_from("s9").as_deref(), Some("s1"));
+    // A create that failed (`null`) remembers nothing.
+    let store = Arc::new(MemSessionStorage::default());
+    c.set_session_storage(store.clone());
+    let outs = c.clear_session();
+    c.call_resolved(token(&outs), Some(Value::Null), 0.0);
+    assert_eq!(store.items_sorted(), []);
+    // Unbound (`oldId` null): the session is still made, nothing remembered.
+    let mut c = Composer::new();
+    let outs = c.clear_session();
+    assert_eq!(calls(&outs), [&SessionCall::CreateNewSession]);
+    c.call_resolved(token(&outs), Some(json!("s9")), 0.0);
+    assert_eq!(c.cleared_from("s9"), None);
+}
+
+#[test]
+fn cleared_from_lives_in_the_window_s_storage_under_cleared_id() {
+    // U07k: `sessionStorage.setItem(`cleared:${newId}`, oldId)` (:1226,
+    // :2499), read on bind (:337), removed on rewind / dismiss (:2678,
+    // :2686); a composer made later over the same storage reads it.
+    let store = Arc::new(MemSessionStorage::default());
+    let mut c = seeded_to("s1", "");
+    c.set_session_storage(store.clone());
+    let outs = c.clear_session();
+    c.call_resolved(token(&outs), Some(json!("s9")), 0.0);
+    assert_eq!(store.items_sorted(), [("cleared:s9".into(), "s1".into())]);
+    let mut again = seeded_to("s9", "");
+    assert_eq!(again.cleared_from("s9"), None, "its own storage is empty");
+    again.set_session_storage(store.clone());
+    assert_eq!(again.cleared_from("s9").as_deref(), Some("s1"));
+    again.dismiss_cleared();
+    assert_eq!(store.items_sorted(), []);
+    assert_eq!(c.cleared_from("s9"), None, "one storage, both composers");
+    // The rewind removes it too.
+    store.set_item("cleared:s9", "s1");
+    again.rewind_cleared();
+    assert_eq!(store.items_sorted(), []);
 }

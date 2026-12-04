@@ -207,6 +207,8 @@ pub struct Shell {
     pub(crate) chrome: crate::chrome::Chrome,
     /// The composer's slash commands' host half (U07d).
     pub(crate) slash: crate::composer_host::SlashHost,
+    /// `/export`'s downloads (U07i).
+    pub(crate) downloads: crate::download::Downloads,
     pub(crate) chat: Option<ChatSlot>,
     /// The window's `sessionStorage` and page loads, which its chats
     /// share (U04f).
@@ -375,6 +377,7 @@ impl Shell {
             overlay: Default::default(),
             chrome: Default::default(),
             slash: Default::default(),
+            downloads: Default::default(),
             chat: None,
             tab: WindowTab::new(),
             icons: HashMap::new(),
@@ -515,8 +518,18 @@ impl Shell {
             Some(v) => v.update(cx, |v, cx| v.set_theme(theme, cx)),
             None if self.chat_tab().is_some() => {
                 let target: Arc<dyn claudius_status::StatusTarget> = Arc::new(target);
-                self.status_view =
-                    Some(cx.new(|cx| claudius_status::StatusLineView::new(target, theme, cx)));
+                // The header's Clear (U07j).
+                let shell = cx.entity().downgrade();
+                self.status_view = Some(cx.new(|cx| {
+                    let mut v = claudius_status::StatusLineView::new(target, theme, cx);
+                    v.set_on_clear(
+                        move |window, cx| {
+                            shell.update(cx, |s, cx| s.clear_session(window, cx)).ok();
+                        },
+                        cx,
+                    );
+                    v
+                }));
             }
             None => {}
         }
@@ -637,6 +650,9 @@ impl Shell {
         let theme = self.theme;
         if self.composer.is_none() {
             let view = cx.new(|cx| ComposerView::new(target, theme, window, cx));
+            // `/clear`'s `cleared:<id>` keys in the window's storage (U07k).
+            let storage = Arc::new(self.tab_store().clone());
+            view.update(cx, |v, _| v.set_session_storage(storage));
             // A slash command's host half (U07d).
             self.slash.sub = Some(cx.subscribe_in(
                 &view,

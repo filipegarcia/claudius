@@ -315,6 +315,9 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
             .size_full()
             .children(prompts.as_ref().map(|p| p.banner.clone()))
             .children(goal_banner(this, &tab.id))
+            // SkippedSessionNotice and ClearedFromBanner (U04j, U07j).
+            .children(crate::chat_banners::skipped_notice_el(this, &tab.id, cx))
+            .children(crate::chat_banners::cleared_banner_el(this, &tab.id, cx))
             .child(
                 div()
                     .flex()
