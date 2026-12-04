@@ -248,7 +248,7 @@ type Status =
    * red banner. `message` is the raw error for diagnostics.
    */
   | { kind: "offline"; message: string }
-  | { kind: "available"; version: string }
+  | { kind: "available"; version: string; size?: number }
   | { kind: "downloading"; percent: number }
   /**
    * Unpacking + staging the downloaded bundle. Its own state so the update
@@ -828,13 +828,13 @@ function bootstrap(): void {
           targetRelease: parsed && parsed.version === info.version ? parsed.release : null,
           files: info.files as ReleaseFile[],
         };
-        broadcast({ kind: "available", version: label });
+        broadcast({ kind: "available", version: label, size: updateDownloadSize(info.files as ReleaseFile[]) });
         return;
       }
       broadcast({ kind: "manual-download", version: label, url: RELEASES_URL });
       return;
     }
-    broadcast({ kind: "available", version: label });
+    broadcast({ kind: "available", version: label, size: updateDownloadSize(info.files as ReleaseFile[]) });
   });
   u.on("update-not-available", (info) => {
     // electron-updater compares semver only, so `v0.3.289.1` looks identical
@@ -893,6 +893,13 @@ function bootstrap(): void {
  * `downloadUpdate()` when its own check said "available". Everywhere else
  * (Linux AppImage/deb/rpm, Windows) points at the Releases page.
  */
+/** Byte size of the macOS zip we'd download, when the feed reports it. */
+function updateDownloadSize(files: ReleaseFile[] | undefined): number | undefined {
+  if (process.platform !== "darwin" || !files) return undefined;
+  const size = pickMacZip(files, process.arch)?.size;
+  return typeof size === "number" && size > 0 ? size : undefined;
+}
+
 function offerRerelease(r: Rerelease, files: ReleaseFile[]): void {
   if (process.platform === "darwin") {
     pendingMacUpdate = {
@@ -902,7 +909,7 @@ function offerRerelease(r: Rerelease, files: ReleaseFile[]): void {
       targetRelease: r.release,
       files,
     };
-    broadcast({ kind: "available", version: r.label });
+    broadcast({ kind: "available", version: r.label, size: updateDownloadSize(files) });
     return;
   }
   broadcast({ kind: "manual-download", version: r.label, url: RELEASES_URL });

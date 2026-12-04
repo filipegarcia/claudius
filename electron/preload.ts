@@ -149,7 +149,7 @@ const api = {
           | { kind: "checking" }
           | { kind: "up-to-date"; version: string }
           | { kind: "offline"; message: string }
-          | { kind: "available"; version: string }
+          | { kind: "available"; version: string; size?: number }
           | { kind: "downloading"; percent: number }
           | { kind: "installing"; version: string }
           | { kind: "downloaded"; version: string }
