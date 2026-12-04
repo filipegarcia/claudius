@@ -203,6 +203,8 @@ pub struct Shell {
     pub(crate) files: crate::files::FilesSlot,
     /// The open overlay (U10a): the palette, the cheatsheet or the help.
     pub(crate) overlay: crate::overlays::OverlaySlot,
+    /// The tab drags, the nav glyph and the workspaces drawer (U04c).
+    pub(crate) chrome: crate::chrome::Chrome,
     /// The composer's slash commands' host half (U07d).
     pub(crate) slash: crate::composer_host::SlashHost,
     pub(crate) chat: Option<ChatSlot>,
@@ -371,6 +373,7 @@ impl Shell {
             settings_subscription: None,
             files: Default::default(),
             overlay: Default::default(),
+            chrome: Default::default(),
             slash: Default::default(),
             chat: None,
             tab: WindowTab::new(),
@@ -1548,10 +1551,12 @@ impl Render for Shell {
         crate::files::sync(self, window, cx);
         crate::overlays::sync(self, window, cx);
         self.sync_chat_prompts(cx);
+        crate::chrome::sync(self, window, cx);
         let root = div()
             .track_focus(&self.focus)
             .size_full()
-            .on_key_down(cx.listener(Self::prompt_key));
+            .on_key_down(cx.listener(Self::prompt_key))
+            .on_key_down(cx.listener(crate::chrome::on_key));
         on_actions(root, cx).child(crate::ui::shell(self, window, cx))
     }
 }

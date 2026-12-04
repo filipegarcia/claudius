@@ -255,6 +255,12 @@ impl TabStatus {
             TabStatus::NeedsInput => "needs_input",
         }
     }
+
+    /// Whether its dot pulses (`animate-pulse`): a running turn, and a
+    /// session blocked on a prompt (U04c).
+    pub fn pulses(self) -> bool {
+        matches!(self, TabStatus::Running | TabStatus::NeedsInput)
+    }
 }
 
 impl From<LiveStatus> for TabStatus {

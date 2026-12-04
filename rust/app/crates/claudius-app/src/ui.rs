@@ -8,6 +8,7 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{AnimationExt as _, CursorStyle, MouseDownEvent, SpringAnimation, SpringConfig};
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
@@ -23,6 +24,9 @@ use crate::tabs::{TabView, short_id, shortcut_for_tab_index};
 /// The claudius version the rail shows (`CLAUDIUS_VERSION_DISPLAY`: the
 /// SDK's version from `package.json`, then the release, `0` locally).
 pub const VERSION_DISPLAY: &str = "v0.3.327.0";
+
+/// The title bar's height (`--titlebar-height`, 32 px in the desktop app).
+const TITLE_BAR_PX: f32 = 32.;
 
 /// The palette's colors and the Tailwind steps the shell uses.
 #[derive(Clone, Copy)]
@@ -107,20 +111,26 @@ fn fmt(b: Binding) -> String {
     shortcuts::format_binding(b, cfg!(target_os = "macos"))
 }
 
-/// The whole window.
+/// The whole window. Below `lg` the workspace rail is the drawer's
+/// (U04c); the strip's drags follow the pointer anywhere in the window.
 pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let c = Colors::of(this.theme);
     let focus = this.state.effective_focus();
     let listed = this.state.is_listed();
+    let narrow = crate::chrome::is_narrow(window.viewport_size().width);
+    let rails = listed && this.state.active_workspace().is_some();
+    let drawer = rails && narrow && focus.shows_workspace_rail() && this.drawer_open();
     let body = div()
         .flex()
         .flex_1()
         .min_h_0()
-        .when(listed && this.state.active_workspace().is_some(), |d| {
-            d.when(focus.shows_workspace_rail(), |d| {
-                d.child(workspace_rail(this, &c, cx))
+        .when(rails, |d| {
+            d.when(focus.shows_workspace_rail() && !narrow, |d| {
+                d.child(workspace_rail(this, &c, false, cx))
             })
-            .when(focus.shows_nav_rail(), |d| d.child(nav_rail(this, &c, cx)))
+            .when(focus.shows_nav_rail(), |d| {
+                d.child(nav_rail(this, &c, narrow, cx))
+            })
         })
         .child(main_column(this, &c, window, cx));
     div()
@@ -133,11 +143,133 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .font_family(fonts::SANS)
         .child(title_bar(this, &c, cx))
         .child(body)
+        .when(drawer, |d| d.child(workspace_drawer(this, &c, cx)))
+        .when_some(this.tab_drag(), |d, drag| {
+            d.child(drag_clone(this, drag, &c))
+        })
         .when_some(this.confirm(), |d, confirm| {
             d.child(confirm_dialog(&confirm.message, &c, cx))
         })
         .children(crate::overlays::element(this, cx))
+        .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| {
+            if e.pressed_button == Some(MouseButton::Left) {
+                this.pointer_moved((f32::from(e.position.x), f32::from(e.position.y)), cx);
+            } else {
+                // The button came up where we didn't see it: the end of
+                // the press, as `pointercancel` is the React strip's.
+                this.pointer_released(cx);
+            }
+        }))
+        .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.pointer_released(cx)))
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| this.pointer_released(cx)),
+        )
         .into_any_element()
+}
+
+/// The drawer below `lg` (`WorkspaceSwitcher`'s `mobileOpen`): a
+/// `bg-black/40` backdrop under the title bar that closes it on a click,
+/// and the rail over the left edge, `shadow-2xl`.
+fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+    deferred(
+        div()
+            .absolute()
+            .top(px(TITLE_BAR_PX))
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .child(
+                div()
+                    .id("workspace-drawer-backdrop")
+                    .debug_selector(|| "workspace-drawer-backdrop".into())
+                    .occlude()
+                    .absolute()
+                    .inset_0()
+                    .bg(gpui_kit::black().opacity(0.4))
+                    .on_click(cx.listener(|this, _, _, cx| this.close_drawer(cx))),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "workspace-drawer".into())
+                    .occlude()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .bottom_0()
+                    .shadow_2xl()
+                    .child(workspace_rail(this, c, true, cx)),
+            ),
+    )
+    .with_priority(1)
+    .into_any_element()
+}
+
+/// The dragged tab's clone under the pointer (`session-tab-drag-clone`,
+/// `position: fixed`, `z-60`): `rounded-sm border bg-[var(--background)]
+/// px-2 text-[11px] shadow-xl`, the tab's own width and height.
+fn drag_clone(this: &Shell, drag: &crate::tab_drag::TabDrag, c: &Colors) -> AnyElement {
+    let views = this.state.tab_views(
+        this.state
+            .active_workspace()
+            .and_then(|ws| this.bound_state(&ws.id)),
+        this.now_year,
+    );
+    let Some(t) = views.get(drag.from) else {
+        return div().into_any_element();
+    };
+    let shortcut = shortcut_for_tab_index(drag.from, views.len());
+    let (x, y) = drag.clone_origin();
+    deferred(
+        div()
+            .debug_selector(|| "tab-drag-clone".into())
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(drag.width))
+            .h(px(drag.height))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(8.))
+            .rounded(px(2.))
+            .border_1()
+            .border_color(c.border)
+            .bg(c.background)
+            .text_color(c.foreground)
+            .map(text_px(11.))
+            .shadow_xl()
+            .overflow_hidden()
+            .when(t.compact(), |d| d.child(icon(IconName::Pin, 10., c.accent)))
+            .when(!t.compact(), |d| {
+                d.child(status_dot(t.status, "tab-drag-clone-dot".into(), c))
+                    .when(t.pinned, |d| d.child(icon(IconName::Pin, 12., c.accent)))
+                    .when_some(shortcut, |d, n| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .font_family(fonts::MONO)
+                                .map(text_px(9.))
+                                .text_color(c.muted)
+                                .child(n.to_string()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(this.label_width()))
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .child(if t.label.is_empty() {
+                                short_id(&t.id)
+                            } else {
+                                t.label.clone()
+                            }),
+                    )
+            }),
+    )
+    .with_priority(2)
+    .into_any_element()
 }
 
 /// `TitleBar.tsx`: 32px, `bg-[var(--panel-2)]`, "Claudius" centered, the
@@ -212,7 +344,7 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         .flex()
         .flex_none()
         .items_center()
-        .h(px(32.))
+        .h(px(TITLE_BAR_PX))
         .pl(px(78.))
         .pr(px(8.))
         .gap(px(4.))
@@ -237,8 +369,10 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
 
 // ---- the workspace rail ---------------------------------------------------
 
-/// `WorkspaceSwitcher.tsx`'s desktop aside: `w-14`, `bg-[var(--background)]`.
-fn workspace_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+/// `WorkspaceSwitcher.tsx`'s aside: `w-14`, `bg-[var(--background)]`,
+/// inline or (`drawer`) in the narrow window's drawer, where a tile also
+/// closes the drawer (`closeMobileIfOpen`).
+fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell>) -> AnyElement {
     let state = &this.state;
     let active = state.active_workspace().map(|w| w.id.clone());
     let route_path = state.route().pathname();
@@ -312,6 +446,7 @@ fn workspace_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEleme
             })
             .tooltip(tooltip(title.join("\n")))
             .on_click(cx.listener(move |this, _, _, cx| {
+                this.close_drawer(cx);
                 let id = id.clone();
                 this.update_state(cx, |s| s.select_workspace(&id));
             }))
@@ -344,6 +479,7 @@ fn workspace_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEleme
             ))
             .tooltip(tooltip(t.label.into()))
             .on_click(cx.listener(move |this, _, _, cx| {
+                this.close_drawer(cx);
                 let route = route.clone();
                 this.update_state(cx, |s| s.navigate(route));
             }))
@@ -358,12 +494,19 @@ fn workspace_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEleme
     let dim = c.alpha(c.muted, 60.);
     div()
         .id("workspace-rail")
-        .debug_selector(|| "workspace-rail".into())
+        .debug_selector(move || {
+            if drawer {
+                "workspace-drawer-rail".into()
+            } else {
+                "workspace-rail".into()
+            }
+        })
         .flex()
         .flex_col()
         .items_center()
         .flex_none()
         .h_full()
+        .when(drawer, |d| d.overflow_y_scroll())
         .w(px(56.))
         .gap(px(8.))
         .py(px(12.))
@@ -486,9 +629,10 @@ fn parse_hex(s: &str) -> Option<Hsla> {
 
 // ---- the nav rail ---------------------------------------------------------
 
-/// `SideNav.tsx`'s aside: `w-14`, `bg-[var(--panel)]`, the glyph, then the
-/// tiles.
-fn nav_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+/// `SideNav.tsx`'s aside: `w-14`, `bg-[var(--panel)]`, the hamburger in a
+/// `narrow` window, the glyph, then the tiles.
+fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> AnyElement {
+    let toggle = narrow.then(|| drawer_toggle(this, c, cx));
     let route = this.state.route().clone();
     let items = this.state.nav_items();
     let tiles = items.into_iter().map(|it| {
@@ -548,22 +692,80 @@ fn nav_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         .border_r_1()
         .border_color(c.border)
         .bg(c.panel)
-        .child(
-            // `AnimatedGlyph` at rest: 𐌂 on the accent.
-            div()
-                .mb(px(8.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(32.))
-                .rounded(px(6.))
-                .bg(c.accent)
-                .text_color(Colors::white())
-                .text_size(px(16.))
-                .child("\u{10302}"),
-        )
+        .children(toggle)
+        .child(animated_glyph(this, c))
         .children(tiles)
+        .into_any_element()
+}
+
+/// The hamburger (`sidenav-workspaces-toggle`, `lg:hidden`): `h-9 w-9
+/// rounded-md`, `bg-[var(--panel-2)]` while the drawer is open.
+fn drawer_toggle(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+    let open = this.drawer_open();
+    div()
+        .id("sidenav-workspaces-toggle")
+        .debug_selector(|| "sidenav-workspaces-toggle".into())
+        .mb(px(4.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(36.))
+        .rounded(px(6.))
+        .when(open, |d| d.bg(c.panel_2))
+        .hover(|d| d.bg(c.panel_2))
+        .child(icon(
+            IconName::Menu,
+            18.,
+            if open { c.foreground } else { c.muted },
+        ))
+        .tooltip(tooltip("Show workspaces".into()))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx)))
+        .into_any_element()
+}
+
+/// `AnimatedGlyph`: 𐌂 on the accent at rest; while the chat works, the
+/// Old Italic letters a step every 350 ms, each fading in
+/// (`animate-glyph-fade`: opacity, a 2 px rise and a 0.92 scale over its
+/// first 40 %, eased out; drawn as a font size here, GPUI having no
+/// transforms).
+fn animated_glyph(this: &Shell, c: &Colors) -> AnyElement {
+    let (index, running) = this.glyph();
+    let letter = crate::motion::OLD_ITALIC[index];
+    let glyph = div()
+        .relative()
+        .text_size(px(16.))
+        .line_height(px(16.))
+        .child(letter);
+    let glyph = if running {
+        glyph
+            .debug_selector(move || format!("nav-glyph-running-{index}"))
+            .with_animation(
+                ElementId::Name(format!("nav-glyph-{index}").into()),
+                // The keyframes hold after 40 %: animate only that part.
+                gpui_kit::Animation::new(crate::motion::GLYPH_STEP.mul_f32(0.4)),
+                |d, t| {
+                    let (opacity, dy, scale) = crate::motion::glyph_fade(t * 0.4);
+                    d.opacity(opacity).top(px(dy)).text_size(px(16. * scale))
+                },
+            )
+            .into_any_element()
+    } else {
+        glyph
+            .debug_selector(|| "nav-glyph".into())
+            .into_any_element()
+    };
+    div()
+        .mb(px(8.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(32.))
+        .rounded(px(6.))
+        .bg(c.accent)
+        .text_color(Colors::white())
+        .child(glyph)
         .into_any_element()
 }
 
@@ -589,8 +791,10 @@ fn main_column(
         .into_any_element()
 }
 
-/// `StatusDot`: running pulses the accent, needs-input pulses amber.
-fn status_dot(status: TabStatus, c: &Colors) -> Div {
+/// `StatusDot`: running pulses the accent, needs-input pulses amber
+/// (`animate-pulse`, U04c); the rest are still. `selector` names it for
+/// tests, `<selector>-pulse` while it pulses.
+fn status_dot(status: TabStatus, selector: String, c: &Colors) -> AnyElement {
     let tone = match status {
         TabStatus::Running => c.accent,
         TabStatus::NeedsInput | TabStatus::Starting => Colors::step("amber-400"),
@@ -598,7 +802,27 @@ fn status_dot(status: TabStatus, c: &Colors) -> Div {
         TabStatus::Idle => Colors::step("emerald-400"),
         TabStatus::Background => c.alpha(c.muted, 60.),
     };
-    div().flex_none().size(px(6.)).rounded_full().bg(tone)
+    let dot = div().flex_none().size(px(6.)).rounded_full().bg(tone);
+    if !status.pulses() {
+        return dot
+            .debug_selector(move || selector.clone())
+            .into_any_element();
+    }
+    let selector = format!("{selector}-pulse");
+    dot.debug_selector({
+        let selector = selector.clone();
+        move || selector.clone()
+    })
+    .with_animation(
+        ElementId::Name(selector.into()),
+        // An opacity a frame at 30 fps is smooth for a 2 s cycle, and
+        // halves the shell's redraws while a session runs.
+        gpui_kit::Animation::new(crate::motion::PULSE)
+            .repeat()
+            .with_max_fps(30.),
+        |d, t| d.opacity(crate::motion::pulse_opacity(t)),
+    )
+    .into_any_element()
 }
 
 /// `SessionTabs.tsx`: `h-9`, `bg-[var(--panel)]`, the tabs (the ones that
@@ -617,11 +841,9 @@ fn tab_strip(
     let bound_state = this.bound_state(&ws_id);
     let views = this.state.tab_views(bound_state, this.now_year);
     let len = views.len();
-    let label_w = this
-        .state
-        .strip(&ws_id)
-        .map(|s| s.label_max_width())
-        .unwrap_or(crate::data::TAB_LABEL_DEFAULT) as f32;
+    // `liveWidth ?? labelMaxWidth ?? 180` (U04c: the handle's drag).
+    let label_w = this.label_width();
+    let drag = this.tab_drag().cloned();
     let hidden = this.hidden_tabs().to_vec();
     let visible: Vec<(usize, TabView)> = views
         .iter()
@@ -632,7 +854,7 @@ fn tab_strip(
     let visible_ids: Vec<String> = visible.iter().map(|(_, t)| t.id.clone()).collect();
     let tabs = visible
         .into_iter()
-        .map(|(i, t)| tab(&t, i, len, label_w, c, cx))
+        .map(|(i, t)| tab(&t, i, len, label_w, drag.as_ref(), c, cx))
         .collect::<Vec<_>>();
     let new_tab = div()
         .id("tabs-new")
@@ -662,8 +884,25 @@ fn tab_strip(
                 .zip(bounds.iter())
                 .map(|(id, b)| (id.clone(), f32::from(b.size.width)))
                 .collect();
+            // Each drawn tab's box, for the reorder drag (U04c).
+            let rects = visible_ids
+                .iter()
+                .zip(bounds.iter())
+                .map(|(id, b)| {
+                    let rect = crate::tab_drag::Rect {
+                        left: f32::from(b.origin.x),
+                        top: f32::from(b.origin.y),
+                        width: f32::from(b.size.width),
+                        height: f32::from(b.size.height),
+                    };
+                    (id.clone(), rect)
+                })
+                .collect();
             entity
-                .update(cx, |this, cx| this.measured(None, widths, cx))
+                .update(cx, |this, cx| {
+                    this.set_tab_rects(rects);
+                    this.measured(None, widths, cx)
+                })
                 .ok();
         });
     let entity = cx.entity().downgrade();
@@ -742,12 +981,16 @@ fn tab_strip(
 }
 
 /// One tab. A pinned tab that isn't active is compact (its pin and
-/// number).
+/// number). While a tab drags (U04c) the dragged one keeps its slot but
+/// draws nothing (its clone follows the pointer), and the others slide to
+/// open the slot it would drop into (`transition: transform 140ms ease`,
+/// a spring here).
 fn tab(
     t: &TabView,
     idx: usize,
     len: usize,
     label_w: f32,
+    drag: Option<&crate::tab_drag::TabDrag>,
     c: &Colors,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -772,6 +1015,8 @@ fn tab(
     let selector = format!("tab-{idx}");
     let close_selector = format!("tab-close-{idx}");
     let pin_selector = format!("tab-pin-{idx}");
+    let resize_selector = format!("tab-resize-{idx}");
+    let label_selector = format!("tab-label-{idx}");
     let number = || {
         shortcut.map(|n| {
             div()
@@ -809,15 +1054,18 @@ fn tab(
                 .children(number())
         })
         .when(!compact, |d| {
-            d.child(status_dot(t.status, c)).children(number()).child(
-                div()
-                    .min_w_0()
-                    .max_w(px(label_w))
-                    .truncate()
-                    .font_family(fonts::MONO)
-                    .when(t.active, |d| d.font_weight(FontWeight::MEDIUM))
-                    .child(t.label.clone()),
-            )
+            d.child(status_dot(t.status, format!("tab-dot-{idx}"), c))
+                .children(number())
+                .child(
+                    div()
+                        .debug_selector(move || label_selector.clone())
+                        .min_w_0()
+                        .max_w(px(label_w))
+                        .truncate()
+                        .font_family(fonts::MONO)
+                        .when(t.active, |d| d.font_weight(FontWeight::MEDIUM))
+                        .child(t.label.clone()),
+                )
         });
     let pin = (!compact).then(|| {
         small_button(
@@ -832,6 +1080,8 @@ fn tab(
         .when(!t.pinned, |d| {
             d.opacity(0.).group_hover("tab", |s| s.opacity(1.))
         })
+        // `data-no-drag`: a press here never drags the tab.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let id = pin_id.clone();
@@ -849,17 +1099,50 @@ fn tab(
         .when(!t.active, |d| {
             d.opacity(0.).group_hover("tab", |s| s.opacity(1.))
         })
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let id = close_id.clone();
             this.update_state(cx, |s| s.close_tab(&id));
         }))
     });
-    div()
+    // The labels' resize handle on the right edge (`role="separator"`,
+    // `w-1 cursor-ew-resize`, seen on hover), not on a compact tab: every
+    // label follows it, and the width saves on release (U04c).
+    let handle = (!compact).then(|| {
+        div()
+            .id(ElementId::Name(format!("tab-resize-{}", t.id).into()))
+            .debug_selector(move || resize_selector.clone())
+            .absolute()
+            .right_0()
+            .top_0()
+            .h_full()
+            .w(px(4.))
+            .cursor(CursorStyle::ResizeLeftRight)
+            .opacity(0.)
+            .group_hover("tab", |s| s.opacity(0.6))
+            .hover(|s| s.bg(c.alpha(c.accent, 40.)).opacity(1.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.press_label_handle(f32::from(e.position.x));
+                }),
+            )
+    });
+    let dragged = drag.is_some_and(|d| d.id == t.id);
+    let press_id = t.id.clone();
+    let el = div()
         .id(ElementId::Name(format!("tab-{}", t.id).into()))
         .debug_selector(move || selector.clone())
         .group("tab")
         .relative()
+        .cursor(if drag.is_some() {
+            CursorStyle::ClosedHand
+        } else {
+            CursorStyle::OpenHand
+        })
+        .when(dragged, |d| d.opacity(0.))
         .flex()
         .flex_none()
         .items_center()
@@ -888,6 +1171,7 @@ fn tab(
         .child(body)
         .children(pin)
         .children(close)
+        .children(handle)
         .tooltip(tooltip(format!(
             "{}\n{}{hint}",
             if t.label.is_empty() {
@@ -904,12 +1188,38 @@ fn tab(
                 this.update_state(cx, |s| s.close_tab(&id));
             })
         })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                let pos = (f32::from(e.position.x), f32::from(e.position.y));
+                this.press_tab(&press_id, idx, pos);
+            }),
+        )
         .on_click(cx.listener(move |this, _, _, cx| {
+            // A drag's release isn't a select.
+            if this.tab_click_suppressed() {
+                return;
+            }
             let id = id.clone();
             this.update_state(cx, |s| s.select_tab(&id));
-        }))
-        .into_any_element()
+        }));
+    match drag {
+        Some(d) => el
+            .with_spring(
+                ElementId::Name(format!("tab-shift-{}", t.id).into()),
+                SpringAnimation::new(SHIFT_SPRING)
+                    .to(px(d.shift(idx)))
+                    .from(px(0.)),
+                |el, x| el.left(x),
+            )
+            .into_any_element(),
+        None => el.into_any_element(),
+    }
 }
+
+/// The slide's spring: critically damped, settled in about the
+/// transition's 140 ms.
+const SHIFT_SPRING: SpringConfig = SpringConfig::new(1130., 67.2, 1.);
 
 /// The hidden tabs' popover (`w-72`, under the chevron, right-aligned).
 fn overflow_menu(
@@ -940,7 +1250,7 @@ fn overflow_menu(
                 .py(px(6.))
                 .map(text_px(11.))
                 .hover(|d| d.bg(c.panel_2))
-                .child(status_dot(t.status, c))
+                .child(status_dot(t.status, format!("overflow-dot-{i}"), c))
                 .child(
                     div()
                         .flex_1()

@@ -8,12 +8,14 @@
 
 mod card_host;
 pub mod chat;
+mod chrome;
 pub mod composer_host;
 pub mod data;
 pub mod engine;
 mod files;
 pub mod fixture;
 pub mod live;
+pub mod motion;
 pub mod nav;
 pub mod overlays;
 pub mod rail;
@@ -26,6 +28,7 @@ pub mod shortcuts;
 pub mod state;
 pub mod status;
 pub mod store;
+pub mod tab_drag;
 pub mod tab_store;
 pub mod tabs;
 pub mod targets;

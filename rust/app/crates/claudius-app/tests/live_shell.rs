@@ -27,6 +27,7 @@ use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::{FOCUS_KEY, LAST_PATH_KEY, LocalStore};
 use claudius_gpui_theme::ThemeName;
+use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
@@ -41,6 +42,13 @@ struct Recorded {
     inner: Arc<TransportShellData>,
     actives: Mutex<Vec<Option<String>>>,
     session_reads: Mutex<Vec<String>>,
+    /// The first chat's UI effects wait on this (U04k). Its `?session=`
+    /// writer is a timer on the engine's runtime (real time, 500 ms after
+    /// the bind; GPUI's test clock doesn't hold it), and under load the
+    /// test can take longer than that to see the bind: the boot-route
+    /// check then saw the writer's route. Held, the writer's
+    /// `replaceState` reaches the shell only once the test lets it.
+    hold_ui: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl ShellData for Recorded {
@@ -85,7 +93,22 @@ impl ShellData for Recorded {
         pathname: &str,
         page: claudius_app::tab_store::TabPage,
     ) -> Option<ChatPage> {
-        self.inner.open_chat_on(ws, href, pathname, page)
+        let mut page = self.inner.open_chat_on(ws, href, pathname, page)?;
+        if let Some(gate) = self.hold_ui.lock().unwrap().take() {
+            // The same effects in the same order, from when the gate opens
+            // (or the test drops it) until the chat unmounts.
+            let (tx, rx) = futures::channel::mpsc::unbounded();
+            let mut ui = std::mem::replace(&mut page.ui, rx);
+            std::thread::spawn(move || {
+                let _ = gate.recv();
+                while let Some(e) = block_on(ui.next()) {
+                    if tx.unbounded_send(e).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        Some(page)
     }
     fn has_live_chat(&self) -> bool {
         self.inner.has_live_chat()
@@ -235,10 +258,12 @@ fn the_shell_runs_over_the_in_process_engine() {
         Arc::new(AppleTextSystem::new()),
     );
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let (release_ui, held_ui) = std::sync::mpsc::channel();
     let recorded = Arc::new(Recorded {
         inner: w.data.clone(),
         actives: Mutex::default(),
         session_reads: Mutex::default(),
+        hold_ui: Mutex::new(Some(held_ui)),
     });
     let data: Arc<dyn ShellData> = recorded.clone();
     let store = LocalStore::open(&store_path);
@@ -254,6 +279,8 @@ fn the_shell_runs_over_the_in_process_engine() {
         (t.len() == 1 && t[0].0 == id && t[0].2).then_some(id)
     });
     let reads_at_mount = recorded.session_reads.lock().unwrap().len();
+    // The bind alone leaves the route alone: only the chat's writer
+    // (held until now) changes it.
     cx.read(|cx| {
         let s = shell.read(cx);
         assert_eq!(s.state().route(), &Route::chat(&w1.id));
@@ -261,6 +288,7 @@ fn the_shell_runs_over_the_in_process_engine() {
         assert!(s.chat_for_session(&s1).is_some());
         assert!(s.chat_for_session("nope").is_none());
     });
+    release_ui.send(()).unwrap();
     wait(cx, &shell, "ready: idle", |s| {
         (tabs(s)[0].1 == TabStatus::Idle).then_some(())
     });
@@ -297,6 +325,10 @@ fn the_shell_runs_over_the_in_process_engine() {
     wait(cx, &shell, "running", |s| {
         (tabs(s)[0].1 == TabStatus::Running).then_some(())
     });
+    // The nav glyph works while the chat is pending (U04c).
+    wait(cx, &shell, "the glyph working", |s| {
+        s.glyph().1.then_some(())
+    });
     // The transcript's working row, then the reply.
     wait_drawn(cx, "working-row", true);
     wait(cx, &shell, "idle after the turn", |s| {
@@ -305,6 +337,9 @@ fn the_shell_runs_over_the_in_process_engine() {
     });
     wait_drawn(cx, "working-row", false);
     assert!(cx.debug_bounds("assistant-message").is_some());
+    wait(cx, &shell, "the glyph at rest", |s| {
+        (!s.glyph().1).then_some(())
+    });
     cx.read(|cx| assert!(shell.read(cx).has_transcript(&s1)));
 
     // ── "+": the chat makes a session, the strip follows
@@ -345,16 +380,19 @@ fn the_shell_runs_over_the_in_process_engine() {
     // the switch mustn't pull the strip back, and until the chat is on the
     // tab the strip bound, that tab reads as starting, not as the old
     // session's dot.
-    // 80 ms apart: the transcript and the rail (its token meter) draw
-    // each chunk, and a busier stream under a loaded CPU keeps the test's
-    // executor from ever parking.
-    w.input(&w1.id, &s2, &stream_turn(150, 80));
+    // 200 ms apart, 12 s in all: the transcript and the rail (its token
+    // meter) draw each chunk, and a busier stream under a loaded CPU keeps
+    // the test's executor from ever parking. At 80 ms, a machine at a load
+    // of ~14-27 on 18 cores now and then didn't park until the turn was
+    // over, and the wait below never saw it run (2026-12-04, U04k: before
+    // U04c too).
+    w.input(&w1.id, &s2, &stream_turn(60, 200));
     wait(cx, &shell, "the second session streaming", |s| {
         let st = s.live_chat()?.state();
         (tabs(s)[1].1 == TabStatus::Running && !st.messages.is_empty()).then_some(())
     });
-    // Snapshots the shell hasn't read yet pile up.
-    std::thread::sleep(Duration::from_millis(80));
+    // Snapshots the shell hasn't read yet pile up (two chunks or more).
+    std::thread::sleep(Duration::from_millis(450));
     // ⌘⇧1, and the strip read at once (the chat is still on the old
     // session then, but for a race of microseconds that skips the check).
     let from = recorded.actives.lock().unwrap().len();
