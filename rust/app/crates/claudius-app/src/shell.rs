@@ -11,7 +11,9 @@
 //! ([`ShellState::chat_bound`]). A snapshot older than the shell's last
 //! switch is not followed back ([`ChatSync`]). The bound tab's dot reads the chat's state
 //! (`activeTabStatus`); the chat's `?session=` writer replaces the route's
-//! URL, and a page load it asks for remounts it there.
+//! URL, and a page load it asks for remounts it there. Every chat the
+//! window mounts shares the window's `sessionStorage` ([`WindowTab`],
+//! U04f).
 //!
 //! The window coming to the front re-reads the workspaces and the
 //! customizations (`useWorkspaces`' focus refetch); its visibility is the
@@ -43,6 +45,7 @@ use crate::shortcuts::{self, *};
 use crate::state::{Effect, ShellState};
 use crate::status::LiveStatus;
 use crate::store::LocalStore;
+use crate::tab_store::{TabStore, WindowTab};
 use crate::targets::{LiveComposer, LivePromptSource};
 use crate::transcripts::LiveTranscripts;
 
@@ -203,6 +206,9 @@ pub struct Shell {
     /// The composer's slash commands' host half (U07d).
     pub(crate) slash: crate::composer_host::SlashHost,
     pub(crate) chat: Option<ChatSlot>,
+    /// The window's `sessionStorage` and page loads, which its chats
+    /// share (U04f).
+    tab: WindowTab,
     icons: HashMap<String, IconEntry>,
     pub(crate) store: LocalStore,
     window_hidden: bool,
@@ -367,6 +373,7 @@ impl Shell {
             overlay: Default::default(),
             slash: Default::default(),
             chat: None,
+            tab: WindowTab::new(),
             icons: HashMap::new(),
             store,
             window_hidden: false,
@@ -655,6 +662,12 @@ impl Shell {
         self.live_chat()
             .filter(|c| c.session_id().as_deref() == Some(session_id))
             .cloned()
+    }
+
+    /// The window's `sessionStorage`, which every chat it mounts shares
+    /// (U04f).
+    pub fn tab_store(&self) -> &TabStore {
+        self.tab.storage()
     }
 
     /// The `localStorage` the shell writes.
@@ -1164,6 +1177,11 @@ impl Shell {
             } if self.state.is_loaded(id) => Some(id.clone()),
             _ => None,
         };
+        // Another workspace's page is a page load (U04f).
+        self.tab.visit(match self.state.route() {
+            Route::Workspace { id, .. } => Some(id.as_str()),
+            _ => None,
+        });
         if self.chat.as_ref().map(|c| &c.workspace) != want.as_ref() {
             self.chat = None;
             if let Some(ws) = want {
@@ -1189,7 +1207,9 @@ impl Shell {
     fn mount_chat(&mut self, ws: &str, cx: &mut Context<Self>) {
         let route = self.state.route();
         let href = format!("{PAGE_ORIGIN}{}", route.path());
-        let Some(ChatPage { chat, mut ui }) = self.data.open_chat(ws, &href, &route.pathname())
+        let page = self.tab.page(claudius_core::now_ms() as f64);
+        let Some(ChatPage { chat, mut ui }) =
+            self.data.open_chat_on(ws, &href, &route.pathname(), page)
         else {
             return;
         };
@@ -1261,9 +1281,11 @@ impl Shell {
                 }
             }
             Some(ChatEffect::AssignUrl { url }) => {
-                // A page load: the chat mounts again at the new URL.
+                // A page load: the chat mounts again at the new URL, on a
+                // new page of the window (U04f).
                 if let Some(path) = url.strip_prefix(PAGE_ORIGIN) {
                     self.chat = None;
+                    self.tab.reload();
                     let effects = self.state.open_url(path);
                     self.run(effects, cx);
                 }

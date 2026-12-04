@@ -349,6 +349,20 @@ pub trait ShellData: Send + Sync + 'static {
     fn open_chat(&self, _workspace_id: &str, _href: &str, _pathname: &str) -> Option<ChatPage> {
         None
     }
+    /// [`Self::open_chat`] on the window's page (U04f): the chat keeps its
+    /// `sessionStorage` in `page.storage`, which the window's other chats
+    /// share, and boots as page load `page.load`. By default the page is
+    /// dropped and the chat is alone in its window.
+    fn open_chat_on(
+        &self,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: crate::tab_store::TabPage,
+    ) -> Option<ChatPage> {
+        let _ = page;
+        self.open_chat(workspace_id, href, pathname)
+    }
     /// Whether [`Self::open_chat`] mounts chats (the shell then lets them
     /// boot the strip).
     fn has_live_chat(&self) -> bool {

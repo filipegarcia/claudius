@@ -78,6 +78,15 @@ impl ShellData for Recorded {
     fn open_chat(&self, ws: &str, href: &str, pathname: &str) -> Option<ChatPage> {
         self.inner.open_chat(ws, href, pathname)
     }
+    fn open_chat_on(
+        &self,
+        ws: &str,
+        href: &str,
+        pathname: &str,
+        page: claudius_app::tab_store::TabPage,
+    ) -> Option<ChatPage> {
+        self.inner.open_chat_on(ws, href, pathname, page)
+    }
     fn has_live_chat(&self) -> bool {
         self.inner.has_live_chat()
     }

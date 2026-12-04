@@ -30,22 +30,24 @@ use std::time::Duration;
 use claudius_client::effect::Effect;
 use claudius_client::lifecycle::Mount;
 use claudius_client::state::ChatState;
-use claudius_client::{ClientEnv, MemStorage, SystemEnv};
+use claudius_client::{ClientEnv, SystemEnv};
 use claudius_transport::Transport;
 use claudius_transport::driver::Driver;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use tokio::sync::{mpsc, watch};
 
 use crate::data::ActiveSessionState;
+use crate::tab_store::{TabPage, TabStore};
 
 /// How often, at most, a busy chat publishes a snapshot.
 pub const PUBLISH_EVERY: Duration = Duration::from_millis(16);
 
 /// The machine's clock and uuids are the system's; `sessionStorage` is
-/// this page's own, in memory (a browser tab's lives as long as the tab).
+/// the window's (U04f: a browser tab's outlives the page's navigations),
+/// in memory: it lives as long as the window.
 #[derive(Debug, Default)]
 pub struct AppEnv {
-    pub storage: MemStorage,
+    pub storage: TabStore,
 }
 
 impl ClientEnv for AppEnv {
@@ -199,12 +201,28 @@ impl LiveChat {
     /// Mounts a chat at `href` (`http://localhost/<workspace id>`, with the
     /// page's `?session=` / `?new=1` / `?prompt=` if any) on `rt`, its
     /// requests over `transport`. `pathname` is the route's (`usePathname`).
+    /// The chat is alone in its window ([`TabPage::new`]); see
+    /// [`Self::spawn_on`].
     pub fn spawn(
         rt: &tokio::runtime::Handle,
         transport: Arc<dyn Transport>,
         workspace_id: &str,
         href: &str,
         pathname: &str,
+    ) -> (LiveChat, UnboundedReceiver<Effect>) {
+        Self::spawn_on(rt, transport, workspace_id, href, pathname, TabPage::new())
+    }
+
+    /// [`Self::spawn`] on a window's page (U04f): the chat's
+    /// `sessionStorage` is `page.storage`, and its page load (the boot
+    /// guard's) `page.load`.
+    pub fn spawn_on(
+        rt: &tokio::runtime::Handle,
+        transport: Arc<dyn Transport>,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: TabPage,
     ) -> (LiveChat, UnboundedReceiver<Effect>) {
         let mut state = ChatState::new(new_tab_id());
         state.pathname = Some(pathname.to_owned());
@@ -215,7 +233,15 @@ impl LiveChat {
         let (tx, rx) = mpsc::unbounded_channel();
         let (ui_tx, ui_rx) = unbounded();
         let href = href.to_owned();
-        rt.spawn(host(state, transport.clone(), href, rx, snap_tx, ui_tx));
+        rt.spawn(host(
+            state,
+            transport.clone(),
+            href,
+            page,
+            rx,
+            snap_tx,
+            ui_tx,
+        ));
         let chat = LiveChat {
             inner: Arc::new(Inner {
                 workspace_id: workspace_id.to_owned(),
@@ -304,14 +330,18 @@ async fn host(
     state: ChatState,
     transport: Arc<dyn Transport>,
     href: String,
+    page: TabPage,
     mut rx: mpsc::UnboundedReceiver<(u64, ActFn)>,
     snap_tx: watch::Sender<ChatSnapshot>,
     ui_tx: UnboundedSender<Effect>,
 ) {
-    let mut driver = Driver::new(state, AppEnv::default(), transport, move |e| {
+    let env = AppEnv {
+        storage: page.storage,
+    };
+    let mut driver = Driver::new(state, env, transport, move |e| {
         let _ = ui_tx.unbounded_send(e);
     });
-    let page_load = SystemEnv.now_ms();
+    let page_load = page.load;
     driver.act(|s, env| {
         s.mount(
             Mount {

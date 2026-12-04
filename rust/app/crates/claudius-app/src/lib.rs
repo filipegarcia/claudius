@@ -26,6 +26,7 @@ pub mod shortcuts;
 pub mod state;
 pub mod status;
 pub mod store;
+pub mod tab_store;
 pub mod tabs;
 pub mod targets;
 pub mod transcripts;

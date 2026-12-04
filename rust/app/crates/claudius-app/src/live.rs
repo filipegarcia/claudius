@@ -51,6 +51,7 @@ use crate::data::{
     WorkspaceList,
 };
 use crate::engine::Backend;
+use crate::tab_store::TabPage;
 
 /// The workspace cookie (`active-workspace.ts`).
 pub const WORKSPACE_COOKIE: &str = "claudius.workspace";
@@ -308,12 +309,23 @@ impl ShellData for TransportShellData {
     }
 
     fn open_chat(&self, workspace_id: &str, href: &str, pathname: &str) -> Option<ChatPage> {
-        let (chat, ui) = LiveChat::spawn(
+        self.open_chat_on(workspace_id, href, pathname, TabPage::new())
+    }
+
+    fn open_chat_on(
+        &self,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: TabPage,
+    ) -> Option<ChatPage> {
+        let (chat, ui) = LiveChat::spawn_on(
             &self.backend.handle(),
             self.page(workspace_id),
             workspace_id,
             href,
             pathname,
+            page,
         );
         // The chat's session list moving is the shell's cue to re-read the
         // workspace's (see the module docs).
