@@ -48,7 +48,8 @@ export type ClaudiusUpdaterStatus =
   | { kind: "up-to-date"; version: string }
   /**
    * The update check couldn't reach GitHub (wifi change, VPN, DNS, captive
-   * portal). Transient and retryable — not a release-pipeline failure.
+   * portal) or GitHub answered 5xx/429. Transient and retryable — not a
+   * release-pipeline failure.
    * Added in bridgeVersion 10.
    */
   | { kind: "offline"; message: string }
