@@ -106,6 +106,20 @@ pub fn slow_turn(ms: u64) -> String {
     format!(r#"script:{{"steps":[{{"$text":"working"}},{{"$delay_ms":{ms}}}],"result":"done"}}"#)
 }
 
+/// A fake-CLI turn held open until `gate` exists (the fake CLI's
+/// `$wait_file`, at most 60 s), then its result: a test sees the turn
+/// running for as long as it needs, however loaded the machine, and ends
+/// it with [`open_gate`].
+pub fn gated_turn(gate: &std::path::Path) -> String {
+    let gate = serde_json::to_string(&gate.display().to_string()).unwrap();
+    format!(r#"script:{{"steps":[{{"$text":"working"}},{{"$wait_file":{gate}}}],"result":"done"}}"#)
+}
+
+/// Lets a [`gated_turn`] finish.
+pub fn open_gate(gate: &std::path::Path) {
+    std::fs::write(gate, b"").unwrap();
+}
+
 impl World {
     /// `POST /api/sessions/<id>/input` (as the composer sends a prompt).
     pub fn input(&self, ws: &str, sid: &str, text: &str) {

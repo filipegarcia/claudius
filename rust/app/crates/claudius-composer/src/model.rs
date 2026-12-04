@@ -121,8 +121,9 @@ pub struct SessionView {
     pub session_id: Option<String>,
     pub ready: bool,
     pub pending: bool,
-    /// `sendDisabled`: `capBreached || session.readOnly` (the cap is not
-    /// ported; read-only is the tab-claim lock).
+    /// `sendDisabled`: `capBreached || session.readOnly` (read-only is the
+    /// tab-claim lock; the cost cap is the host's, U07g:
+    /// `ComposerView::set_send_paused`).
     pub send_disabled: bool,
     pub queue: Vec<QueuedRow>,
     pub sdk_queued_turns: f64,

@@ -202,6 +202,8 @@ pub struct ComposerView {
     menu_scroll: ScrollHandle,
     scrolled_to: Option<(&'static str, usize)>,
     host: HostFacts,
+    /// The host's half of `sendDisabled` ([`Self::set_send_paused`]).
+    send_paused: bool,
     /// The chips' thumbnails, decoded once per image id (`None`: the
     /// payload doesn't decode, a placeholder shows).
     thumbs: HashMap<String, Option<Arc<Image>>>,
@@ -305,6 +307,7 @@ impl ComposerView {
             menu_scroll: ScrollHandle::new(),
             scrolled_to: None,
             host: HostFacts::default(),
+            send_paused: false,
             thumbs: HashMap::new(),
             lightbox: None,
             _subs: vec![on_edit, on_sudo, intercept, on_release, on_quit],
@@ -395,6 +398,22 @@ impl ComposerView {
     /// workspace).
     pub fn set_host_facts(&mut self, host: HostFacts) {
         self.host = host;
+    }
+
+    /// The host's half of PromptInput's `sendDisabled`
+    /// (`capBreached || session.readOnly`, ChatSurface.tsx:2923; the
+    /// session's half is [`SessionView::of`]'s): the session cost cap
+    /// (U07g). While either is on, Enter and Send do nothing.
+    pub fn set_send_paused(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.send_paused != on {
+            self.send_paused = on;
+            self.on_session_change(window, cx);
+        }
+    }
+
+    /// PromptInput's `sendDisabled` now.
+    pub fn send_disabled(&self) -> bool {
+        self.view.send_disabled
     }
 
     /// The bound session's [`SendFacts`], read now, with the host's.
@@ -613,12 +632,19 @@ impl ComposerView {
         self.run(outs, window, cx);
     }
 
-    fn reread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The bound session as the composer reads it, with the host's half
+    /// of `sendDisabled`.
+    fn read_view(&self) -> SessionView {
         let mut view = SessionView::default();
         if let Some(id) = self.model.session_id() {
             self.target.read(id, &mut |s| view = SessionView::of(s));
         }
-        self.view = view;
+        view.send_disabled |= self.send_paused;
+        view
+    }
+
+    fn reread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = self.read_view();
         let outs = self.model.observe(&self.view);
         self.run(outs, window, cx);
     }
@@ -630,10 +656,7 @@ impl ComposerView {
     /// command names off the same [`SessionView`], so they follow it here
     /// too ([`Composer::observe`]).
     fn on_session_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut view = SessionView::default();
-        if let Some(id) = self.model.session_id() {
-            self.target.read(id, &mut |s| view = SessionView::of(s));
-        }
+        let view = self.read_view();
         if view != self.view {
             self.view = view;
             let outs = self.model.observe(&self.view);

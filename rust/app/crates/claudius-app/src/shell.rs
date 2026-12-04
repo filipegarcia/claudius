@@ -178,7 +178,7 @@ pub struct Shell {
     _rail_subs: Vec<gpui_kit::Subscription>,
     /// The chat route's composer (U07), once a target is set: one view,
     /// bound to whichever tab is shown.
-    composer_target: Option<Arc<dyn ComposerTarget>>,
+    pub(crate) composer_target: Option<Arc<dyn ComposerTarget>>,
     composer: Option<Entity<ComposerView>>,
     /// The chats' prompt cards (U08a), when a source is set.
     prompt_source: Option<Arc<dyn PromptSource>>,
@@ -211,6 +211,10 @@ pub struct Shell {
     pub(crate) slash: crate::composer_host::SlashHost,
     /// `/export`'s downloads (U07i).
     pub(crate) downloads: crate::download::Downloads,
+    /// The chat's notice panels (U04m).
+    pub(crate) notices: crate::chat_banners::Notices,
+    /// The session cost cap (U07g).
+    pub(crate) limits: crate::limits::Limits,
     pub(crate) chat: Option<ChatSlot>,
     /// The window's `sessionStorage` and page loads, which its chats
     /// share (U04f).
@@ -381,6 +385,8 @@ impl Shell {
             chrome: Default::default(),
             slash: Default::default(),
             downloads: Default::default(),
+            notices: Default::default(),
+            limits: Default::default(),
             chat: None,
             tab: WindowTab::new(),
             icons: HashMap::new(),
@@ -1592,6 +1598,8 @@ impl Render for Shell {
         self.sync_status_view(cx);
         self.sync_rail_view(window, cx);
         self.sync_composer(window, cx);
+        crate::chat_banners::sync_notices(self, window, cx);
+        crate::limits::sync_limits(self, window, cx);
         crate::files::sync(self, window, cx);
         crate::overlays::sync(self, window, cx);
         self.sync_chat_prompts(cx);

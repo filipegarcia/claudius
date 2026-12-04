@@ -1,0 +1,7096 @@
+{
+ "cases": [
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {},
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": null
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": -1
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": -1,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 9
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 9,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "0.5"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "0.5",
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "9"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "9",
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": "abc"
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "abc",
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": ""
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": "",
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": true
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": true,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": false
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": false,
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": [
+      0.5
+     ]
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [
+     0.5
+    ],
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": []
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": [],
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": null,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {},
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": null
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.4999
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 0.4999,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.5
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 0.5,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": 10
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": 10,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "0.75"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": "0.75",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "10"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": "10",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": "abc"
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": "abc",
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": true
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": true,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": [
+     1
+    ]
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": [
+     1
+    ],
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "values",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": {}
+    },
+    "overrides": {}
+   },
+   "usage": {
+    "totalCostUsd": {}
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": {},
+    "sessionSpentUsd": {},
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": false
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 1
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 0
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": ""
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": "yes"
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": null
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": {}
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": []
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": "abc"
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": 5
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": []
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": [
+     true
+    ]
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-02": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session::2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": false
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 1
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 0
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": ""
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": "yes"
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": null
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": {}
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": []
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": "abc"
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": 5
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": []
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": [
+     true
+    ]
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-02": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session::2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": false
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 1
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 0
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": ""
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": "yes"
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": null
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": {}
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": []
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": "abc"
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": 5
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": []
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": [
+     true
+    ]
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-02": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session::2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": false
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 1
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": 0
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": ""
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": "yes"
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": null
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": {}
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": []
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": "abc"
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": 5
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": []
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": [
+     true
+    ]
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-02": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "overrides",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session::2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s2",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s2:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "days",
+   "tz": "UTC",
+   "ms": 981244799999,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "UTC",
+   "ms": 981244800000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-04",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-04",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "days",
+   "tz": "America/Los_Angeles",
+   "ms": 981273599999,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "America/Los_Angeles",
+   "ms": 981273600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-04",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-04",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Asia/Tokyo",
+   "ms": 981126000000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Asia/Tokyo",
+   "ms": 981212399999,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Asia/Tokyo",
+   "ms": 981212400000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-04",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-04",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Asia/Kolkata",
+   "ms": 981224999999,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Asia/Kolkata",
+   "ms": 981225000000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-04",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-04",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Pacific/Kiritimati",
+   "ms": 981108000000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Pacific/Kiritimati",
+   "ms": 981194399999,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Pacific/Pago_Pago",
+   "ms": 981284399999,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": true,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "days",
+   "tz": "Pacific/Pago_Pago",
+   "ms": 981284400000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {
+     "session:s1:2001-02-03": true
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-04",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": "session:s1:2001-02-04",
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": "x",
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": 5,
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": [],
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {},
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": null
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of null (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": null
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": null,
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0.75,
+    "overrideKey": null,
+    "sessionOverridden": false,
+    "capBreached": true
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": "x",
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": 5,
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": [],
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {},
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": null
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of null (reading 'sessionUsd')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    }
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of undefined (reading 'session:s1:2001-02-03')"
+   }
+  },
+  {
+   "section": "throws",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": null
+   },
+   "usage": {
+    "totalCostUsd": 0.75
+   },
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "threw": "TypeError: Cannot read properties of null (reading 'session:s1:2001-02-03')"
+   }
+  },
+  {
+   "section": "usages",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": "x",
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "usages",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": 5,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "usages",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": [],
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "usages",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": [
+    0.75
+   ],
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  },
+  {
+   "section": "usages",
+   "tz": "UTC",
+   "ms": 981201600000,
+   "state": {
+    "limits": {
+     "sessionUsd": 0.5
+    },
+    "overrides": {}
+   },
+   "usage": true,
+   "sessionId": "s1",
+   "day": "2001-02-03",
+   "out": {
+    "sessionCapUsd": 0.5,
+    "sessionSpentUsd": 0,
+    "overrideKey": "session:s1:2001-02-03",
+    "sessionOverridden": false,
+    "capBreached": false
+   }
+  }
+ ]
+}

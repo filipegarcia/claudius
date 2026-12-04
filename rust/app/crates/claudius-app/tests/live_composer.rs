@@ -24,7 +24,7 @@ use claudius_gpui_theme::ThemeName;
 use claudius_transport::Request;
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
-use world::{slow_turn, world};
+use world::{gated_turn, open_gate, world};
 
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -148,8 +148,11 @@ fn the_composer_drives_the_live_chat() {
     cx.simulate_keystrokes("cmd-a backspace");
     settle(cx);
 
-    // ── a prompt typed while a turn runs queues, then goes out after it
-    cx.simulate_input(&slow_turn(1500));
+    // ── a prompt typed while a turn runs queues, then goes out after it.
+    // The turn runs until the test opens its gate: a timed one (1.5 s) could
+    // end unseen on a loaded machine, between two of the waits' polls (U07l).
+    let gate = w.root.path().join("gate-queue");
+    cx.simulate_input(&gated_turn(&gate));
     cx.simulate_keystrokes("enter");
     wait(cx, "the slow turn running", |cx| {
         let st = chat(&shell, cx)?;
@@ -160,6 +163,12 @@ fn the_composer_drives_the_live_chat() {
     wait(cx, "the queue strip", |cx| {
         cx.debug_bounds("composer-queue").map(|_| ())
     });
+    // Still held: the queued prompt waits for the turn.
+    assert!(!transcript_has(
+        &chat(&shell, cx).unwrap(),
+        "echo:after the turn"
+    ));
+    open_gate(&gate);
     wait(cx, "the queued prompt's echo", |cx| {
         let st = chat(&shell, cx)?;
         (transcript_has(&st, "echo:after the turn") && !st.pending).then_some(())
@@ -191,12 +200,17 @@ fn the_composer_drives_the_live_chat() {
     // finish, so the turn's end is the script's)
     let interrupts = || w.control_log().matches(r#""subtype":"interrupt""#).count();
     let before = interrupts();
-    cx.simulate_input(&slow_turn(1500));
+    let gate = w.root.path().join("gate-stop");
+    cx.simulate_input(&gated_turn(&gate));
     cx.simulate_keystrokes("enter");
     wait(cx, "the turn running", |cx| {
         cx.debug_bounds("composer-interrupt").map(|_| ())
     });
     click(cx, "composer-interrupt");
+    // The interrupt goes to the CLI whether or not its turn still runs (the
+    // server sends it while the CLI lives); the fake CLI reads it after its
+    // turn, so the gate opens now.
+    open_gate(&gate);
     world::wait_for("the interrupt at the CLI", LIMIT, || {
         settle(cx);
         (interrupts() > before).then_some(())

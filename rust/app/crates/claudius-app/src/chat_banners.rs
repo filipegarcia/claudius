@@ -4,6 +4,16 @@
 //! them (:2660, :2669: under the session header and the notices, above the
 //! message list), and the status line's Clear button (`onClear`, :2481).
 //!
+//! Above them, the notice panels (U04m, :2635–2659, in that order):
+//! `FastModeNoticePanel`, `ModelSwitchNoticePanel`,
+//! `ModelChatCommandNoticePanel`, `AdvisorDisabledNoticePanel`,
+//! `AutoModeOffNoticePanel` and `ModeChangeRefusedNoticePanel`. Each shows
+//! its notice in the bound session's state ([`notice_panel`], pure), fades
+//! after its `AUTO_DISMISS_MS` ([`NoticeKind::fade_ms`]: a timer armed per
+//! notice, as each panel's effect on `[notice, onDismiss]`), and its × is
+//! the hook's `dismiss…Notice()`; the advisor's Re-enable is
+//! `reEnableAdvisor(previousAdvisor)` ([`NoticeAct`]).
+//!
 //! What shows is pure ([`skipped_notice`], [`cleared_banner`],
 //! [`clear_asks_first`]). The actions are the TS's:
 //! - "Open anyway" is the bound chat's `openSkippedBootSession` (the force
@@ -19,15 +29,25 @@
 //!   binding a neighbour (`setOpenTabs(prev.filter(...))`).
 
 use std::ops::Range;
+use std::sync::Arc;
+use std::time::Duration;
 
+use claudius_agent::js::{prop, truthy};
+use claudius_client::ClientEnv;
+use claudius_client::effect::Effect;
+use claudius_client::state::ChatState;
 use claudius_client::types::Role;
-use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::{density, fonts};
+use claudius_theme::chat::ChatSize;
 use gpui_kit::assets::IconName;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, PromptLevel, StatefulInteractiveElement as _, Styled as _, StyledText,
-    TextRun, Window, div, font, px,
+    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
+    InteractiveText, IntoElement, ParentElement as _, Pixels, PromptLevel,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Task, TextRun, UnderlineStyle,
+    Window, div, font, px,
 };
+use serde_json::Value;
 
 use crate::chat::LiveChat;
 use crate::shell::Shell;
@@ -228,7 +248,7 @@ fn button(name: &'static str, amber: &Amber) -> gpui_kit::Stateful<gpui_kit::Div
 }
 
 /// The bound session's state, through the transcripts' source.
-fn read_bound<T>(
+pub(crate) fn read_bound<T>(
     this: &Shell,
     tab: &str,
     f: impl FnOnce(&claudius_client::state::ChatState) -> T,
@@ -414,6 +434,722 @@ impl Shell {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The notice panels (U04m)
+
+/// One of ChatSurface's notice panels (:2635–2659), in its mount order
+/// ([`NoticeKind::ALL`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NoticeKind {
+    /// `FastModeNoticePanel` (`session.fastModeNotice`).
+    FastMode,
+    /// `ModelSwitchNoticePanel` (`session.modelSwitchNotice`).
+    ModelSwitch,
+    /// `ModelChatCommandNoticePanel` (`session.chatCommandModelNotice`).
+    ModelChatCommand,
+    /// `AdvisorDisabledNoticePanel` (`session.advisorDisabledNotice`).
+    AdvisorDisabled,
+    /// `AutoModeOffNoticePanel` (`session.autoModeOffNotice`).
+    AutoModeOff,
+    /// `ModeChangeRefusedNoticePanel` (`session.modeChangeRefusedNotice`).
+    ModeChangeRefused,
+}
+
+impl NoticeKind {
+    /// ChatSurface's order (:2635, :2639, :2643, :2647, :2652, :2656).
+    pub const ALL: [NoticeKind; 6] = [
+        NoticeKind::FastMode,
+        NoticeKind::ModelSwitch,
+        NoticeKind::ModelChatCommand,
+        NoticeKind::AdvisorDisabled,
+        NoticeKind::AutoModeOff,
+        NoticeKind::ModeChangeRefused,
+    ];
+
+    /// The notice in the session's state (`null` when none).
+    pub fn of(self, s: &ChatState) -> &Value {
+        match self {
+            NoticeKind::FastMode => &s.fast_mode_notice,
+            NoticeKind::ModelSwitch => &s.model_switch_notice,
+            NoticeKind::ModelChatCommand => &s.chat_command_model_notice,
+            NoticeKind::AdvisorDisabled => &s.advisor_disabled_notice,
+            NoticeKind::AutoModeOff => &s.auto_mode_off_notice,
+            NoticeKind::ModeChangeRefused => &s.mode_change_refused_notice,
+        }
+    }
+
+    /// The hook's `dismiss…Notice()`.
+    pub fn dismiss(self, s: &mut ChatState) {
+        match self {
+            NoticeKind::FastMode => s.dismiss_fast_mode_notice(),
+            NoticeKind::ModelSwitch => s.dismiss_model_switch_notice(),
+            NoticeKind::ModelChatCommand => s.dismiss_chat_command_model_notice(),
+            NoticeKind::AdvisorDisabled => s.dismiss_advisor_disabled_notice(),
+            NoticeKind::AutoModeOff => s.dismiss_auto_mode_off_notice(),
+            NoticeKind::ModeChangeRefused => s.dismiss_mode_change_refused_notice(),
+        }
+    }
+
+    /// The panel's `data-pane-name` (its element's selector).
+    pub fn pane(self) -> &'static str {
+        match self {
+            NoticeKind::FastMode => "fast-mode-notice",
+            NoticeKind::ModelSwitch => "model-switch-notice",
+            NoticeKind::ModelChatCommand => "model-chat-command-notice",
+            NoticeKind::AdvisorDisabled => "advisor-disabled-notice",
+            NoticeKind::AutoModeOff => "auto-mode-off-notice",
+            NoticeKind::ModeChangeRefused => "mode-change-refused-notice",
+        }
+    }
+
+    /// The panel's × (its selector).
+    pub fn dismiss_selector(self) -> &'static str {
+        match self {
+            NoticeKind::FastMode => "fast-mode-notice-dismiss",
+            NoticeKind::ModelSwitch => "model-switch-notice-dismiss",
+            NoticeKind::ModelChatCommand => "model-chat-command-notice-dismiss",
+            NoticeKind::AdvisorDisabled => "advisor-disabled-notice-dismiss",
+            NoticeKind::AutoModeOff => "auto-mode-off-notice-dismiss",
+            NoticeKind::ModeChangeRefused => "mode-change-refused-notice-dismiss",
+        }
+    }
+
+    /// The panel's muted detail (its selector).
+    pub fn detail_selector(self) -> &'static str {
+        match self {
+            NoticeKind::FastMode => "fast-mode-notice-detail",
+            NoticeKind::ModelSwitch => "model-switch-notice-detail",
+            NoticeKind::ModelChatCommand => "model-chat-command-notice-detail",
+            NoticeKind::AdvisorDisabled => "advisor-disabled-notice-detail",
+            NoticeKind::AutoModeOff => "auto-mode-off-notice-detail",
+            NoticeKind::ModeChangeRefused => "mode-change-refused-notice-detail",
+        }
+    }
+
+    /// How long the panel shows `notice` before it dismisses it (each
+    /// panel's `useEffect(() => { if (!notice) return; setTimeout(onDismiss,
+    /// …) }, [notice, onDismiss])`), none when it stays: no notice, or a
+    /// chat-command switch with its unrecognized-model warning (CC 2.1.316,
+    /// ModelChatCommandNoticePanel.tsx:57).
+    pub fn fade_ms(self, notice: &Value) -> Option<u64> {
+        if !truthy(notice) {
+            return None;
+        }
+        Some(match self {
+            // `AUTO_DISMISS_MS = 8_000` (FastModeNoticePanel.tsx:60,
+            // ModelSwitchNoticePanel.tsx:36, AutoModeOffNoticePanel.tsx:25).
+            NoticeKind::FastMode | NoticeKind::ModelSwitch | NoticeKind::AutoModeOff => 8_000,
+            NoticeKind::ModelChatCommand => {
+                if prop(Some(notice), "unrecognizedModelWarning").is_some_and(truthy) {
+                    return None;
+                }
+                8_000
+            }
+            // "a longer window than info-only toasts" (:39).
+            NoticeKind::AdvisorDisabled => 20_000,
+            // ModeChangeRefusedNoticePanel.tsx:27.
+            NoticeKind::ModeChangeRefused => 10_000,
+        })
+    }
+}
+
+/// What a panel's click does on the bound session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoticeAct {
+    /// The × (and the fade): `dismiss…Notice()`.
+    Dismiss(NoticeKind),
+    /// AdvisorDisabledNoticePanel's Re-enable:
+    /// `reEnableAdvisor(notice.previousAdvisor)`.
+    ReEnableAdvisor(String),
+}
+
+impl NoticeAct {
+    /// Runs it on the session's state machine.
+    pub fn apply(&self, s: &mut ChatState, env: &mut dyn ClientEnv) -> Vec<Effect> {
+        match self {
+            NoticeAct::Dismiss(kind) => {
+                kind.dismiss(s);
+                Vec::new()
+            }
+            NoticeAct::ReEnableAdvisor(model) => s.re_enable_advisor(model, env),
+        }
+    }
+}
+
+/// A panel's colors: `border-{c}-500/40 bg-{c}-500/10 text-{c}-100` with
+/// the icon `text-{c}-400`; the chat-command switch's accent
+/// (`border-[var(--accent)]/30 bg-[var(--accent)]/8
+/// text-[var(--foreground)]`, the icon `text-[var(--accent)]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeTone {
+    Emerald,
+    Amber,
+    Accent,
+}
+
+/// The unrecognized-model warning under a chat-command switch
+/// (`UnrecognizedModelWarningText`): its text with the docs link's range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WarningLine {
+    pub text: String,
+    pub link: Range<usize>,
+}
+
+/// What a notice panel shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoticePanel {
+    pub kind: NoticeKind,
+    pub tone: NoticeTone,
+    pub icon: IconName,
+    /// The `font-medium` lead.
+    pub headline: String,
+    /// The muted span after it (`hidden … sm:inline`: shown from 640 px).
+    pub detail: Option<String>,
+    /// The detail is one truncated line (`truncate`).
+    pub detail_truncates: bool,
+    /// The detail's `title` (ModeChangeRefused's reason).
+    pub detail_title: Option<String>,
+    /// The ×'s `aria-label`.
+    pub dismiss_label: &'static str,
+    /// AdvisorDisabled's Re-enable: the advisor it turns back on.
+    pub re_enable: Option<String>,
+    pub warning: Option<WarningLine>,
+}
+
+/// `OPUS48_FAST_MIGRATE_HINT` (fast-mode.ts:122).
+pub use claudius_status::picker::OPUS48_FAST_MIGRATE_HINT;
+/// `UNKNOWN_MODEL_WINDOW_DOCS_URL` (model-recognition.ts:36).
+pub const UNKNOWN_MODEL_WINDOW_DOCS_URL: &str = "https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id";
+/// `UNKNOWN_MODEL_WINDOW_LINK_TEXT` (model-recognition.ts:40).
+pub const UNKNOWN_MODEL_WINDOW_LINK_TEXT: &str = "set the window";
+/// Tailwind's `sm` breakpoint (`--breakpoint-sm: 40rem`): narrower windows
+/// hide the panels' muted detail (`hidden … sm:inline`).
+pub const SM_BREAKPOINT_PX: f32 = 640.;
+
+/// `` `${v}` `` (`undefined` for a missing key; an object that can't be
+/// made a primitive throws in the TS and shows nothing here).
+fn template(v: Option<&Value>) -> String {
+    match v {
+        None => "undefined".into(),
+        Some(v) => claudius_core::js_string::to_js_string(v).unwrap_or_default(),
+    }
+}
+
+/// `{v}` as a React child: a string or a number shows, `null`,
+/// `undefined` and booleans render nothing (an object would throw).
+fn child_text(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(claudius_agent::js::number_to_string(
+            n.as_f64().unwrap_or(f64::NAN),
+        )),
+        _ => None,
+    }
+}
+
+/// `shortModel(m)` (ModelChatCommandNoticePanel.tsx:46):
+/// `m.replace(/^claude-/, "").replace(/-\d{8}$/, "")`.
+pub fn short_model(m: &str) -> String {
+    let s = m.strip_prefix("claude-").unwrap_or(m);
+    let b = s.as_bytes();
+    if b.len() >= 9 && b[b.len() - 9] == b'-' && b[b.len() - 8..].iter().all(u8::is_ascii_digit) {
+        return s[..s.len() - 9].to_owned();
+    }
+    s.to_owned()
+}
+
+/// `UnrecognizedModelWarningText({ text })` (:111): the last "set the
+/// window" is the link; text without it gets " Set the window" appended
+/// as the link.
+pub fn warning_line(text: &str) -> WarningLine {
+    match text.rfind(UNKNOWN_MODEL_WINDOW_LINK_TEXT) {
+        Some(at) => WarningLine {
+            text: text.to_owned(),
+            link: at..at + UNKNOWN_MODEL_WINDOW_LINK_TEXT.len(),
+        },
+        None => {
+            let at = text.len() + 1;
+            WarningLine {
+                text: format!("{text} Set the window"),
+                link: at..at + "Set the window".len(),
+            }
+        }
+    }
+}
+
+/// `modeChangeRefusedText(requested, mode)`
+/// (ModeChangeRefusedNoticePanel.tsx:29): each mode's
+/// `PERMISSION_MODE_META` label, else the mode itself.
+pub fn mode_change_refused_text(requested: Option<&Value>, mode: Option<&Value>) -> String {
+    let label = |v: Option<&Value>| {
+        let m = template(v);
+        claudius_status::modes::mode_meta(&m)
+            .map(|meta| meta.label.to_owned())
+            .unwrap_or(m)
+    };
+    format!(
+        "Couldn't switch to {}: the session refused. Still in {}.",
+        label(requested),
+        label(mode)
+    )
+}
+
+/// What `kind`'s panel shows for `notice`, or nothing (`if (!notice)
+/// return null`).
+pub fn notice_panel(kind: NoticeKind, notice: &Value) -> Option<NoticePanel> {
+    if !truthy(notice) {
+        return None;
+    }
+    let n = Some(notice);
+    let field = |k: &str| prop(n, k);
+    let is = |k: &str, v: &str| field(k).and_then(Value::as_str) == Some(v);
+    let base = |tone, icon, headline: String| NoticePanel {
+        kind,
+        tone,
+        icon,
+        headline,
+        detail: None,
+        detail_truncates: false,
+        detail_title: None,
+        dismiss_label: "Dismiss",
+        re_enable: None,
+        warning: None,
+    };
+    Some(match kind {
+        // FastModeNoticePanel.tsx:78–107.
+        NoticeKind::FastMode => {
+            let model_switch = is("kind", "model-switch");
+            let now_supported = field("nowSupported").is_some_and(truthy);
+            let positive = if model_switch {
+                now_supported
+            } else {
+                is("kind", "recovered")
+            };
+            let tone = if positive {
+                NoticeTone::Emerald
+            } else {
+                NoticeTone::Amber
+            };
+            let model = template(field("model"));
+            let (headline, detail) = if is("kind", "deprecation") {
+                (
+                    child_text(field("text")).unwrap_or_default(),
+                    OPUS48_FAST_MIGRATE_HINT.to_owned(),
+                )
+            } else if model_switch {
+                if now_supported {
+                    (
+                        format!("Fast mode is now available on {model}"),
+                        "You can turn it on for this session.".to_owned(),
+                    )
+                } else {
+                    (
+                        format!("Fast mode is no longer available on {model}"),
+                        "Running in normal mode on this model.".to_owned(),
+                    )
+                }
+            } else if is("kind", "cooldown") {
+                (
+                    "Fast mode temporarily unavailable".to_owned(),
+                    claudius_status::line::fast_mode_disabled_reason_label(
+                        field("reason").and_then(Value::as_str),
+                    )
+                    .to_owned(),
+                )
+            } else {
+                (
+                    "Fast mode reset \u{2014} back to fast".to_owned(),
+                    "Now using fast mode again.".to_owned(),
+                )
+            };
+            NoticePanel {
+                detail: Some(detail),
+                ..base(tone, IconName::Zap, headline)
+            }
+        }
+        // ModelSwitchNoticePanel.tsx:57–75.
+        NoticeKind::ModelSwitch => {
+            let target = field("attempted")
+                .and_then(Value::as_str)
+                .filter(|a| !a.is_empty())
+                .unwrap_or("default");
+            NoticePanel {
+                detail: child_text(field("error")).filter(|e| !e.is_empty()),
+                detail_truncates: true,
+                ..base(
+                    NoticeTone::Amber,
+                    IconName::Cpu,
+                    format!("Couldn't switch to {target}"),
+                )
+            }
+        }
+        // ModelChatCommandNoticePanel.tsx:63–101.
+        NoticeKind::ModelChatCommand => {
+            let model = match field("model") {
+                Some(Value::String(m)) => short_model(m),
+                other => template(other),
+            };
+            let detail = if is("reason", "auto") {
+                "\u{b7} Automatic fallback (rate limit)"
+            } else {
+                "\u{b7} Your pick becomes the default for new sessions"
+            };
+            NoticePanel {
+                detail: Some(detail.to_owned()),
+                detail_truncates: true,
+                dismiss_label: "Dismiss model switch notice",
+                warning: field("unrecognizedModelWarning")
+                    .filter(|w| truthy(w))
+                    .and_then(Value::as_str)
+                    .map(warning_line),
+                ..base(
+                    NoticeTone::Accent,
+                    IconName::Cpu,
+                    format!("Switched to {model}"),
+                )
+            }
+        }
+        // AdvisorDisabledNoticePanel.tsx:46–84.
+        NoticeKind::AdvisorDisabled => {
+            let previous = field("previousAdvisor");
+            let raw = previous.and_then(Value::as_str).unwrap_or_default();
+            let label = claudius_composer::dispatch::helpers::badge_advisor_label(raw)
+                .or_else(|| child_text(previous))
+                .unwrap_or_default();
+            NoticePanel {
+                detail: Some("Re-enable if needed.".to_owned()),
+                re_enable: Some(raw.to_owned()),
+                ..base(
+                    NoticeTone::Amber,
+                    IconName::BrainCircuit,
+                    format!("Advisor ({label}) cleared on model change"),
+                )
+            }
+        }
+        // AutoModeOffNoticePanel.tsx:43–60; `autoModeOffNoticeText`
+        // (permission-modes.ts:86).
+        NoticeKind::AutoModeOff => NoticePanel {
+            detail: Some("Switched to default permissions.".to_owned()),
+            ..base(
+                NoticeTone::Amber,
+                IconName::ShieldAlert,
+                format!(
+                    "Auto mode is off: {} doesn't support auto mode.",
+                    template(field("model"))
+                ),
+            )
+        },
+        // ModeChangeRefusedNoticePanel.tsx:50–79.
+        NoticeKind::ModeChangeRefused => {
+            let reason = child_text(field("reason")).filter(|r| !r.is_empty());
+            NoticePanel {
+                detail_title: reason.clone(),
+                detail: reason,
+                detail_truncates: true,
+                ..base(
+                    NoticeTone::Amber,
+                    IconName::ShieldAlert,
+                    mode_change_refused_text(field("requested"), field("mode")),
+                )
+            }
+        }
+    })
+}
+
+/// Where a panel's click goes with no live chat bound: `(session id,
+/// act)` (tests over the fixture).
+pub type NoticeSink = Arc<dyn Fn(&str, &NoticeAct) + Send + Sync>;
+
+/// The panels' state on the shell: the armed fades and the window width.
+#[derive(Default)]
+pub(crate) struct Notices {
+    /// Each panel's fade, with the notice it was armed for.
+    fades: Vec<(NoticeKind, Value, Task<()>)>,
+    /// The viewport's width at the last render.
+    width: Pixels,
+    sink: Option<NoticeSink>,
+}
+
+/// Before each render: the window width, and the fades of the bound
+/// session's notices. A notice gets its timer when it shows; one that
+/// changed or went loses its own (the effect's cleanup); off the chat
+/// route none runs, and a panel shown again starts anew, as a remount.
+pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    this.notices.width = window.viewport_size().width;
+    let current: Vec<(NoticeKind, Value)> = this
+        .chat_tab()
+        .and_then(|tab| {
+            read_bound(this, &tab, |s| {
+                NoticeKind::ALL
+                    .iter()
+                    .filter(|k| k.fade_ms(k.of(s)).is_some())
+                    .map(|k| (*k, k.of(s).clone()))
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    this.notices
+        .fades
+        .retain(|(k, v, _)| current.iter().any(|(ck, cv)| ck == k && cv == v));
+    for (kind, notice) in current {
+        if this.notices.fades.iter().any(|(k, _, _)| *k == kind) {
+            continue;
+        }
+        let Some(ms) = kind.fade_ms(&notice) else {
+            continue;
+        };
+        let key = notice.clone();
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(ms))
+                .await;
+            this.update(cx, |this, cx| this.fade_notice(kind, &key, cx))
+                .ok();
+        });
+        this.notices.fades.push((kind, notice, task));
+    }
+}
+
+/// The notice panels over the tab's session, in ChatSurface's order.
+pub(crate) fn notice_panels_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let panels: Vec<NoticePanel> = read_bound(this, tab, |s| {
+        NoticeKind::ALL
+            .iter()
+            .filter_map(|k| notice_panel(*k, k.of(s)))
+            .collect()
+    })
+    .unwrap_or_default();
+    if panels.is_empty() {
+        return Vec::new();
+    }
+    let c = Colors::of(this.theme);
+    let width = this.notices.width;
+    let wide = width >= px(SM_BREAKPOINT_PX);
+    let (col, _) = density::chat_column(width, ChatSize::default());
+    panels
+        .iter()
+        .map(|p| panel_el(p, wide, col, &c, cx))
+        .collect()
+}
+
+/// `c-500/{pct}`.
+fn step_alpha(name: &str, pct: f32) -> Hsla {
+    Hsla {
+        a: pct,
+        ..Colors::step(name)
+    }
+}
+
+/// One panel: `border-y {tone} px-4 py-1.5 text-xs`, its row in the chat
+/// column (`mx-auto flex max-w-[var(--chat-col)] items-center gap-2`).
+fn panel_el(
+    p: &NoticePanel,
+    wide: bool,
+    col: Pixels,
+    c: &Colors,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let (border, bg, text, icon_color) = match p.tone {
+        NoticeTone::Emerald => (
+            step_alpha("emerald-500", 0.4),
+            step_alpha("emerald-500", 0.1),
+            Colors::step("emerald-100"),
+            Colors::step("emerald-400"),
+        ),
+        NoticeTone::Amber => (
+            step_alpha("amber-500", 0.4),
+            step_alpha("amber-500", 0.1),
+            Colors::step("amber-100"),
+            Colors::step("amber-400"),
+        ),
+        NoticeTone::Accent => (
+            c.alpha(c.accent, 30.),
+            c.alpha(c.accent, 8.),
+            c.foreground,
+            c.accent,
+        ),
+    };
+    let kind = p.kind;
+    let detail_name = kind.detail_selector();
+    let detail = p.detail.clone().filter(|_| wide).map(|d| {
+        let el = div()
+            .debug_selector(move || detail_name.into())
+            .text_color(c.muted)
+            .child(d);
+        let el = if p.detail_truncates {
+            el.min_w_0().truncate()
+        } else {
+            el
+        };
+        match &p.detail_title {
+            Some(title) => el
+                .id("notice-detail")
+                .tooltip(tooltip(title.clone()))
+                .into_any_element(),
+            None => el.into_any_element(),
+        }
+    });
+    let re_enable = p.re_enable.clone().map(|model| {
+        div()
+            .id("advisor-disabled-notice-re-enable")
+            .debug_selector(|| "advisor-disabled-notice-re-enable".into())
+            .ml_auto()
+            .flex_none()
+            .rounded(px(4.))
+            .border_1()
+            .border_color(step_alpha("amber-500", 0.4))
+            .px(px(8.))
+            .py(px(2.))
+            .text_color(Colors::step("amber-200"))
+            .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
+            .cursor_pointer()
+            .child("Re-enable")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.notice_act(NoticeAct::ReEnableAdvisor(model.clone()), cx)
+            }))
+    });
+    let has_button = re_enable.is_some();
+    let dismiss_name = kind.dismiss_selector();
+    let x = div()
+        .id(dismiss_name)
+        .debug_selector(move || dismiss_name.into())
+        .when(!has_button, |d| d.ml_auto())
+        .flex_none()
+        .rounded(px(4.))
+        .p(px(2.))
+        .hover({
+            let bg = c.panel;
+            move |d| d.bg(bg)
+        })
+        .cursor_pointer()
+        .child(icon(IconName::X, 14., c.muted))
+        .on_click(cx.listener(move |this, _, _, cx| this.notice_act(NoticeAct::Dismiss(kind), cx)));
+    let warning = p.warning.clone().map(|w| {
+        let amber = Colors::step("amber-200");
+        let link = w.link.clone();
+        let underline = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                color: Some(amber),
+                wavy: false,
+            }),
+            ..Default::default()
+        };
+        div()
+            .debug_selector(|| "model-unrecognized-warning".into())
+            .w_full()
+            .max_w(col)
+            .mx_auto()
+            .mt(px(4.))
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(step_alpha("amber-500", 0.3))
+            .bg(step_alpha("amber-500", 0.1))
+            .px(px(8.))
+            .py(px(4.))
+            .text_color(amber)
+            .child(div().mt(px(1.)).flex_none().child(icon(
+                IconName::TriangleAlert,
+                14.,
+                Colors::step("amber-400"),
+            )))
+            .child(
+                div()
+                    .debug_selector(|| "model-unrecognized-warning-text".into())
+                    .min_w_0()
+                    .child(
+                        InteractiveText::new(
+                            "model-unrecognized-warning-text",
+                            StyledText::new(w.text).with_highlights([(link.clone(), underline)]),
+                        )
+                        .on_click(vec![link], |_, _, cx| {
+                            cx.open_url(UNKNOWN_MODEL_WINDOW_DOCS_URL)
+                        }),
+                    ),
+            )
+    });
+    let pane = kind.pane();
+    div()
+        .debug_selector(move || pane.into())
+        .flex_none()
+        .border_t_1()
+        .border_b_1()
+        .border_color(border)
+        .bg(bg)
+        .px(px(16.))
+        .py(px(6.))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(text)
+        .child(
+            div()
+                .w_full()
+                .max_w(col)
+                .mx_auto()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_none().child(icon(p.icon, 14., icon_color)))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(p.headline.clone()),
+                )
+                .children(detail)
+                .children(re_enable)
+                .child(x),
+        )
+        .children(warning)
+        .into_any_element()
+}
+
+impl Shell {
+    /// A notice panel's click, on the bound session: its live chat, else
+    /// the sink a test set over the fixture.
+    pub fn notice_act(&mut self, act: NoticeAct, cx: &mut Context<Self>) {
+        if let Some(chat) = self.bound_chat() {
+            chat.act(move |s, env| act.apply(s, env));
+        } else if let (Some(sink), Some(tab)) = (self.notices.sink.clone(), self.chat_tab()) {
+            sink(&tab, &act);
+        }
+        cx.notify();
+    }
+
+    /// The viewport's width at the last render (the chat column's).
+    pub(crate) fn notices_width(&self) -> Pixels {
+        self.notices.width
+    }
+
+    /// Where the panels' clicks go with no live chat bound (tests over the
+    /// fixture).
+    pub fn set_notice_sink(&mut self, sink: NoticeSink) {
+        self.notices.sink = Some(sink);
+    }
+
+    /// The panels whose fade is armed, in arming order (tests).
+    pub fn notice_fades(&self) -> Vec<NoticeKind> {
+        self.notices.fades.iter().map(|(k, _, _)| *k).collect()
+    }
+
+    /// A fade's timer fired: the panel dismisses the notice it was armed
+    /// for, if it still shows it.
+    fn fade_notice(&mut self, kind: NoticeKind, notice: &Value, cx: &mut Context<Self>) {
+        let Some(tab) = self.chat_tab() else {
+            return;
+        };
+        if read_bound(self, &tab, |s| kind.of(s) == notice).unwrap_or(false) {
+            self.notice_act(NoticeAct::Dismiss(kind), cx);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -449,6 +1185,273 @@ mod tests {
         assert_eq!(cleared_banner(Some("s1"), true), None);
         assert_eq!(cleared_banner(None, false), None);
         assert_eq!(cleared_banner(Some(""), false), None);
+    }
+
+    fn panel(kind: NoticeKind, v: Value) -> NoticePanel {
+        notice_panel(kind, &v).expect("a panel")
+    }
+
+    #[test]
+    fn no_notice_no_panel_and_no_fade() {
+        // `if (!notice) return null` / `if (!notice) return;`.
+        for k in NoticeKind::ALL {
+            for v in [Value::Null, serde_json::json!(false), serde_json::json!("")] {
+                assert_eq!(notice_panel(k, &v), None, "{k:?} {v}");
+                assert_eq!(k.fade_ms(&v), None, "{k:?} {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_panel_fades_after_its_own_delay() {
+        use serde_json::json;
+        let n = json!({"uuid": "u"});
+        assert_eq!(NoticeKind::FastMode.fade_ms(&n), Some(8_000));
+        assert_eq!(NoticeKind::ModelSwitch.fade_ms(&n), Some(8_000));
+        assert_eq!(NoticeKind::ModelChatCommand.fade_ms(&n), Some(8_000));
+        assert_eq!(NoticeKind::AdvisorDisabled.fade_ms(&n), Some(20_000));
+        assert_eq!(NoticeKind::AutoModeOff.fade_ms(&n), Some(8_000));
+        assert_eq!(NoticeKind::ModeChangeRefused.fade_ms(&n), Some(10_000));
+        // The chat-command switch with its warning stays (:57).
+        let warned = json!({"uuid": "u", "unrecognizedModelWarning": "w"});
+        assert_eq!(NoticeKind::ModelChatCommand.fade_ms(&warned), None);
+        let empty = json!({"uuid": "u", "unrecognizedModelWarning": ""});
+        assert_eq!(NoticeKind::ModelChatCommand.fade_ms(&empty), Some(8_000));
+        // Only that panel looks at the warning.
+        assert_eq!(NoticeKind::FastMode.fade_ms(&warned), Some(8_000));
+    }
+
+    #[test]
+    fn the_fast_mode_panel_by_kind() {
+        use serde_json::json;
+        // FastModeNoticePanel.tsx:78–107.
+        let p = panel(
+            NoticeKind::FastMode,
+            json!({"uuid": "u", "kind": "cooldown"}),
+        );
+        assert_eq!(p.tone, NoticeTone::Amber);
+        assert_eq!(p.icon, IconName::Zap);
+        assert_eq!(p.headline, "Fast mode temporarily unavailable");
+        assert_eq!(
+            p.detail.as_deref(),
+            Some("Fast mode is temporarily unavailable.")
+        );
+        let p = panel(
+            NoticeKind::FastMode,
+            json!({"kind": "cooldown", "reason": "disabled_by_env"}),
+        );
+        assert_eq!(
+            p.detail.as_deref(),
+            Some("Fast mode is disabled by your environment configuration.")
+        );
+        let p = panel(NoticeKind::FastMode, json!({"kind": "recovered"}));
+        assert_eq!(p.tone, NoticeTone::Emerald);
+        assert_eq!(p.headline, "Fast mode reset \u{2014} back to fast");
+        assert_eq!(p.detail.as_deref(), Some("Now using fast mode again."));
+        let p = panel(
+            NoticeKind::FastMode,
+            json!({"kind": "model-switch", "model": "claude-opus-5-5", "nowSupported": true}),
+        );
+        assert_eq!(p.tone, NoticeTone::Emerald);
+        assert_eq!(p.headline, "Fast mode is now available on claude-opus-5-5");
+        assert_eq!(
+            p.detail.as_deref(),
+            Some("You can turn it on for this session.")
+        );
+        let p = panel(
+            NoticeKind::FastMode,
+            json!({"kind": "model-switch", "model": null, "nowSupported": false}),
+        );
+        assert_eq!(p.tone, NoticeTone::Amber);
+        assert_eq!(p.headline, "Fast mode is no longer available on null");
+        assert_eq!(
+            p.detail.as_deref(),
+            Some("Running in normal mode on this model.")
+        );
+        let p = panel(
+            NoticeKind::FastMode,
+            json!({"kind": "deprecation", "text": "Deprecated fast mode for Opus 4.8"}),
+        );
+        assert_eq!(p.tone, NoticeTone::Amber);
+        assert_eq!(p.headline, "Deprecated fast mode for Opus 4.8");
+        assert_eq!(p.detail.as_deref(), Some(OPUS48_FAST_MIGRATE_HINT));
+        // An unknown kind reads as "recovered"'s words in amber.
+        let p = panel(NoticeKind::FastMode, json!({"kind": "other"}));
+        assert_eq!(p.tone, NoticeTone::Amber);
+        assert_eq!(p.headline, "Fast mode reset \u{2014} back to fast");
+        assert!(!p.detail_truncates && p.re_enable.is_none() && p.warning.is_none());
+        assert_eq!(p.dismiss_label, "Dismiss");
+    }
+
+    #[test]
+    fn the_model_switch_panel_names_the_attempt() {
+        use serde_json::json;
+        // ModelSwitchNoticePanel.tsx:57–75.
+        let p = panel(
+            NoticeKind::ModelSwitch,
+            json!({"attempted": "claude-x", "error": "rejected by the SDK"}),
+        );
+        assert_eq!(p.headline, "Couldn't switch to claude-x");
+        assert_eq!(p.detail.as_deref(), Some("rejected by the SDK"));
+        assert!(p.detail_truncates);
+        assert_eq!((p.tone, p.icon), (NoticeTone::Amber, IconName::Cpu));
+        // `attempted && attempted.length > 0`, else "default"; no error
+        // span for an empty one.
+        for a in [json!(null), json!("")] {
+            let p = panel(
+                NoticeKind::ModelSwitch,
+                json!({"attempted": a, "error": ""}),
+            );
+            assert_eq!(p.headline, "Couldn't switch to default");
+            assert_eq!(p.detail, None);
+        }
+        let p = panel(
+            NoticeKind::ModelSwitch,
+            json!({"attempted": "m", "error": 409}),
+        );
+        assert_eq!(p.detail.as_deref(), Some("409"));
+    }
+
+    #[test]
+    fn the_chat_command_panel_shortens_the_model() {
+        use serde_json::json;
+        assert_eq!(short_model("claude-opus-4-8-20260101"), "opus-4-8");
+        assert_eq!(short_model("claude-fable-5"), "fable-5");
+        assert_eq!(short_model("my-claude-x-2026010"), "my-claude-x-2026010");
+        assert_eq!(short_model("x-1234567a"), "x-1234567a");
+        // Nothing left of a bare date suffix.
+        assert_eq!(short_model("claude--20260101"), "");
+        assert_eq!(short_model("-20260101"), "");
+        let p = panel(
+            NoticeKind::ModelChatCommand,
+            json!({"model": "claude-fable-5", "reason": "chat_command"}),
+        );
+        assert_eq!(p.headline, "Switched to fable-5");
+        assert_eq!(
+            p.detail.as_deref(),
+            Some("\u{b7} Your pick becomes the default for new sessions")
+        );
+        assert_eq!(p.tone, NoticeTone::Accent);
+        assert_eq!(p.dismiss_label, "Dismiss model switch notice");
+        assert_eq!(p.warning, None);
+        let p = panel(
+            NoticeKind::ModelChatCommand,
+            json!({"model": "claude-sonnet-5", "reason": "auto"}),
+        );
+        assert_eq!(
+            p.detail.as_deref(),
+            Some("\u{b7} Automatic fallback (rate limit)")
+        );
+    }
+
+    #[test]
+    fn the_warning_links_its_last_set_the_window() {
+        // UnrecognizedModelWarningText (:111).
+        let text = "Claude Code doesn't recognize the model \"x\", so it assumes a context window of 200K tokens. Update Claudius, or set the window.";
+        let w = warning_line(text);
+        assert_eq!(w.text, text);
+        assert_eq!(&w.text[w.link.clone()], "set the window");
+        assert_eq!(&w.text[w.link.end..], ".");
+        let w = warning_line("set the window, or set the window");
+        assert_eq!(w.link, 19..33);
+        // Without the phrase: the link appended.
+        let w = warning_line("Unknown model.");
+        assert_eq!(w.text, "Unknown model. Set the window");
+        assert_eq!(&w.text[w.link], "Set the window");
+        let p = panel(
+            NoticeKind::ModelChatCommand,
+            serde_json::json!({"model": "m", "reason": "chat_command",
+                               "unrecognizedModelWarning": "Unknown model."}),
+        );
+        assert_eq!(p.warning, Some(warning_line("Unknown model.")));
+    }
+
+    #[test]
+    fn the_advisor_panel_offers_its_advisor_back() {
+        use serde_json::json;
+        // AdvisorDisabledNoticePanel.tsx:46–84.
+        let p = panel(
+            NoticeKind::AdvisorDisabled,
+            json!({"previousAdvisor": "claude-opus-4-8", "newModel": "claude-fable-5"}),
+        );
+        assert_eq!(p.headline, "Advisor (opus 4.8) cleared on model change");
+        assert_eq!(p.detail.as_deref(), Some("Re-enable if needed."));
+        assert_eq!(p.re_enable.as_deref(), Some("claude-opus-4-8"));
+        assert_eq!(
+            (p.tone, p.icon),
+            (NoticeTone::Amber, IconName::BrainCircuit)
+        );
+        // `badgeAdvisorLabel(x) ?? x`.
+        let p = panel(
+            NoticeKind::AdvisorDisabled,
+            json!({"previousAdvisor": "claude-custom-thing-20260101"}),
+        );
+        assert_eq!(p.headline, "Advisor (custom-thing) cleared on model change");
+    }
+
+    #[test]
+    fn the_mode_panels_name_the_modes() {
+        use serde_json::json;
+        // `autoModeOffNoticeText` (permission-modes.ts:86).
+        let p = panel(NoticeKind::AutoModeOff, json!({"model": "Haiku 4.5"}));
+        assert_eq!(
+            p.headline,
+            "Auto mode is off: Haiku 4.5 doesn't support auto mode."
+        );
+        assert_eq!(
+            p.detail.as_deref(),
+            Some("Switched to default permissions.")
+        );
+        assert_eq!(p.icon, IconName::ShieldAlert);
+        // `modeChangeRefusedText` (:29): labels, else the mode itself.
+        let p = panel(
+            NoticeKind::ModeChangeRefused,
+            json!({"requested": "bypassPermissions", "mode": "default", "reason": "disabled by settings"}),
+        );
+        assert_eq!(
+            p.headline,
+            "Couldn't switch to Bypass: the session refused. Still in Default."
+        );
+        assert_eq!(p.detail.as_deref(), Some("disabled by settings"));
+        assert_eq!(p.detail_title.as_deref(), Some("disabled by settings"));
+        assert!(p.detail_truncates);
+        let p = panel(
+            NoticeKind::ModeChangeRefused,
+            json!({"requested": "weird", "mode": "acceptEdits", "reason": ""}),
+        );
+        assert_eq!(
+            p.headline,
+            "Couldn't switch to weird: the session refused. Still in Accept edits."
+        );
+        assert_eq!((p.detail, p.detail_title), (None, None));
+    }
+
+    #[test]
+    fn the_acts_run_the_hook_s_actions() {
+        use serde_json::json;
+        let mut s = ChatState::new("t");
+        let mut env = claudius_client::FixedEnv::new(0.0);
+        for k in NoticeKind::ALL {
+            match k {
+                NoticeKind::FastMode => s.fast_mode_notice = json!({"uuid": "1"}),
+                NoticeKind::ModelSwitch => s.model_switch_notice = json!({"uuid": "2"}),
+                NoticeKind::ModelChatCommand => s.chat_command_model_notice = json!({"uuid": "3"}),
+                NoticeKind::AdvisorDisabled => s.advisor_disabled_notice = json!({"uuid": "4"}),
+                NoticeKind::AutoModeOff => s.auto_mode_off_notice = json!({"uuid": "5"}),
+                NoticeKind::ModeChangeRefused => {
+                    s.mode_change_refused_notice = json!({"uuid": "6"})
+                }
+            }
+        }
+        for (i, k) in NoticeKind::ALL.into_iter().enumerate() {
+            assert!(!k.of(&s).is_null());
+            assert!(NoticeAct::Dismiss(k).apply(&mut s, &mut env).is_empty());
+            assert!(k.of(&s).is_null(), "{k:?}");
+            // The others stay.
+            for later in &NoticeKind::ALL[i + 1..] {
+                assert!(!later.of(&s).is_null(), "{later:?} after {k:?}");
+            }
+        }
     }
 
     #[test]

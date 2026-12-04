@@ -317,7 +317,9 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
             .size_full()
             .children(prompts.as_ref().map(|p| p.banner.clone()))
             .children(goal_banner(this, &tab.id))
-            // SkippedSessionNotice and ClearedFromBanner (U04j, U07j).
+            // The notice panels (U04m), then SkippedSessionNotice and
+            // ClearedFromBanner (U04j, U07j).
+            .children(crate::chat_banners::notice_panels_el(this, &tab.id, cx))
             .children(crate::chat_banners::skipped_notice_el(this, &tab.id, cx))
             .children(crate::chat_banners::cleared_banner_el(this, &tab.id, cx))
             .child(
@@ -329,6 +331,8 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                     .children(transcript),
             )
             .children(prompts.as_ref().map(|p| p.inline.clone()))
+            // CapBreachBanner (U07g) over the composer.
+            .children(crate::limits::cap_banner_el(this, cx))
             .children(this.composer())
             .children(prompts.map(|p| p.overlays))
             .into_any_element();
