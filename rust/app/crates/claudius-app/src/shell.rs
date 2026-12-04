@@ -324,6 +324,12 @@ impl Shell {
         for (id, page) in store.remembered_pages() {
             state.remember_page(&id, page);
         }
+        // The user's shortcut overrides (Settings → App shortcuts), bound
+        // over the defaults `init` bound.
+        shortcuts::apply(
+            shortcuts::Overrides::parse(store.get(shortcuts::STORAGE_KEY)),
+            cx,
+        );
         let mut shell = Shell {
             state,
             data,
@@ -972,6 +978,22 @@ impl Shell {
                     this.sync_settings(cx);
                     cx.notify();
                 }
+                crate::settings::SettingsEvent::Shortcut(edit) => {
+                    // `useShortcutRegistry`'s mutations: read the stored
+                    // overrides, change them, write them back (an empty set
+                    // removes the key), and rebind the keymap live.
+                    let mut overrides =
+                        shortcuts::Overrides::parse(this.store.get(shortcuts::STORAGE_KEY));
+                    overrides.edit(*edit);
+                    match overrides.to_storage() {
+                        Some(text) => this.store.set(shortcuts::STORAGE_KEY, &text),
+                        None => this.store.remove(shortcuts::STORAGE_KEY),
+                    }
+                    shortcuts::apply(overrides, cx);
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
+                crate::settings::SettingsEvent::Navigate(url) => this.open_url(url, cx),
             },
         ));
         self.settings = Some(screen);
@@ -1027,7 +1049,9 @@ impl Shell {
             Appearance::Fixed(t) => Some(t),
             Appearance::System => None,
         };
+        let overrides = shortcuts::active(cx).clone();
         screen.update(cx, |s, cx| {
+            s.set_shortcut_overrides(overrides, cx);
             s.set_theme(theme, cx);
             s.set_current_theme(current, cx);
             s.set_show_previews(previews, cx);
@@ -1059,6 +1083,11 @@ impl Shell {
         self.git = Some(screen);
         self.sync_git(cx);
         self.sync_settings(cx);
+    }
+
+    /// The Settings page, when the shell has one.
+    pub fn settings_screen(&self) -> Option<&Entity<crate::settings::SettingsScreen>> {
+        self.settings.as_ref()
     }
 
     /// The Git page, when the shell has one.

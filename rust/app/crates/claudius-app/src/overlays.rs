@@ -82,7 +82,7 @@ impl Shell {
         let items = build_items(
             workspace_id_from_pathname(&pathname),
             SLASH_COMMANDS,
-            &crate::shortcuts::palette_rows(mac()),
+            &crate::shortcuts::palette_rows(mac(), crate::shortcuts::active(cx)),
         );
         self.remember_focus(window, cx);
         let theme = self.theme;
@@ -113,7 +113,10 @@ impl Shell {
         if self.overlay_kind() == Some(OverlayKind::Cheatsheet) {
             return self.close_overlay(window, cx);
         }
-        let model = CheatsheetModel::new(crate::shortcuts::palette_rows(mac()));
+        let model = CheatsheetModel::new(crate::shortcuts::palette_rows(
+            mac(),
+            crate::shortcuts::active(cx),
+        ));
         self.open_help_view(
             OverlayKind::Cheatsheet,
             HelpContent::Shortcuts(model),

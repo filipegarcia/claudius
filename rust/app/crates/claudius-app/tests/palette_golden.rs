@@ -4,7 +4,9 @@
 //! [`palette_rows`] against `CommandPalette`'s `items` memo. The fixture is
 //! claudius-overlays' (`rust/scripts/overlays-golden.mjs`).
 
-use claudius_app::shortcuts::{Binding, REGISTRY, format_binding, palette_rows, shortcuts};
+use claudius_app::shortcuts::{
+    Binding, Overrides, REGISTRY, format_binding, palette_rows, shortcuts,
+};
 use claudius_overlays::palette::build_items;
 use claudius_overlays::slash::SLASH_COMMANDS;
 use serde_json::Value;
@@ -58,7 +60,7 @@ fn the_registry_is_shortcut_actions() {
 #[test]
 fn format_binding_is_the_ts_on_each_default() {
     let f = fixture();
-    let rows = palette_rows(true);
+    let rows = palette_rows(true, &Overrides::default());
     for ((a, t), row) in REGISTRY.iter().zip(cases(&f, "formatBinding")).zip(&rows) {
         assert_eq!(a.id, t["id"]);
         let Some(b) = a.default else {
@@ -80,7 +82,7 @@ fn format_binding_is_the_ts_on_each_default() {
 #[test]
 fn format_code_is_the_ts_on_every_key() {
     let f = fixture();
-    let unbound = palette_rows(true)
+    let unbound = palette_rows(true, &Overrides::default())
         .into_iter()
         .find(|r| r.chord.is_none())
         .expect("window.zoom has no default");
@@ -108,7 +110,7 @@ fn palette_rows_are_the_registry_with_the_platform_s_chords() {
     let f = fixture();
     let fmt = cases(&f, "formatBinding");
     for mac in [true, false] {
-        let rows = palette_rows(mac);
+        let rows = palette_rows(mac, &Overrides::default());
         assert_eq!(rows.len(), REGISTRY.len());
         for ((row, a), t) in rows.iter().zip(&REGISTRY).zip(fmt) {
             assert_eq!(row.id, a.id);
@@ -130,7 +132,11 @@ fn the_palette_items_over_the_registry_are_the_ts() {
     for case in cases(&f, "items") {
         let ws = case["args"][0].as_str();
         let mac = case["args"][1] == "mac";
-        let items = build_items(ws, SLASH_COMMANDS, &palette_rows(mac));
+        let items = build_items(
+            ws,
+            SLASH_COMMANDS,
+            &palette_rows(mac, &Overrides::default()),
+        );
         let want = case["out"].as_array().unwrap();
         assert_eq!(items.len(), want.len(), "{ws:?}");
         for (i, w) in items.iter().zip(want) {

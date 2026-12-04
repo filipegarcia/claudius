@@ -48,14 +48,11 @@ gpui_kit::actions!(
 pub const CONTEXT: &str = "SessionsScreen";
 
 /// The screen's keys: ↑ ↓ Home End move the selection, Enter opens it (or
-/// answers a confirm), Escape dismisses, and `nav.findSession` (⌘F)
-/// focuses the search box.
+/// answers a confirm), and Escape dismisses. `nav.findSession` (⌘F by
+/// default) focuses the search box; it is a registry shortcut, so the
+/// keymap binds it in this context (`shortcuts::bind`), under the user's
+/// override.
 pub fn bind(cx: &mut App) {
-    let find = if cfg!(target_os = "macos") {
-        "cmd-f"
-    } else {
-        "ctrl-f"
-    };
     cx.bind_keys([
         KeyBinding::new("down", SelectNext, Some(CONTEXT)),
         KeyBinding::new("up", SelectPrev, Some(CONTEXT)),
@@ -63,7 +60,6 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("end", SelectLast, Some(CONTEXT)),
         KeyBinding::new("enter", OpenSelected, Some(CONTEXT)),
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
-        KeyBinding::new(find, FindSession, Some(CONTEXT)),
     ]);
 }
 

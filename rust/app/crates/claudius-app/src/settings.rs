@@ -20,6 +20,8 @@ use serde_json::Value;
 
 use crate::ui::Colors;
 
+mod shortcuts_card;
+
 /// What the page asks of the shell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SettingsEvent {
@@ -41,6 +43,10 @@ pub enum SettingsEvent {
     RateLimitPct(u8),
     /// "Chat size": the column (rem) and text (px) overrides; `None` is automatic.
     ChatSize { col: Option<f32>, text: Option<f32> },
+    /// "App shortcuts": a change to the keymap's overrides (`claudius.shortcuts.v1`).
+    Shortcut(crate::shortcuts::Edit),
+    /// A link to another page (the shortcuts card's `/keybindings`).
+    Navigate(&'static str),
 }
 
 /// The React `CHAT_SIZE_BOUNDS`.
@@ -309,6 +315,8 @@ pub struct SettingsScreen {
     import_editor: Option<Entity<TextareaState>>,
     /// The custom threshold's text must be refreshed on the next render.
     context_text_stale: bool,
+    /// "App shortcuts": the overrides shown and the press-to-record widget.
+    keymap: shortcuts_card::Recorder,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -340,6 +348,7 @@ impl SettingsScreen {
             chat_sliders: None,
             import_editor: None,
             context_text_stale: false,
+            keymap: shortcuts_card::Recorder::new(cx),
         };
         screen.reload(cx);
         screen
@@ -1210,6 +1219,7 @@ impl Render for SettingsScreen {
         page = page.child(self.chat_size_section(&c, window, cx));
         page = page.child(self.link_target_section(&c, cx));
         page = page.child(self.updater_section(&c));
+        page = page.child(self.shortcuts_section(&c, cx));
         page = page.child(self.rate_limit_section(&c, cx));
         page = page.child(self.context_section(&c, cx));
         page = page.child(self.resume_summary_section(&c, cx));

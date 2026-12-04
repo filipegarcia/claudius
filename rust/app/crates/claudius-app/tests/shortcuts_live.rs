@@ -1,0 +1,266 @@
+//! The user's shortcut overrides (U13, Settings → App shortcuts) in a
+//! headless GPUI window: `shortcuts::apply` rebinds the keymap live,
+//! keeping every other binding in its place, and the Settings card records
+//! a chord, stores it as the TS does and rebinds. macOS (the CoreText text
+//! system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::Arc;
+
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::route::{Route, WorkspacePage};
+use claudius_app::shell::{Appearance, Shell};
+use claudius_app::shortcuts::{self, Binding, Overrides, STORAGE_KEY};
+use claudius_app::store::LocalStore;
+use claudius_gpui_theme::ThemeName;
+use claudius_settings::fixture::FixtureSettingsData;
+use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui_apple::AppleTextSystem;
+
+const W1: &str = "wks_3f2a9c81d0e4";
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    cx
+}
+
+fn open(app: &mut TestAppContext, height: f32) -> (Entity<Shell>, &mut VisualTestContext) {
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        Shell::new(data, Appearance::Fixed(ThemeName::Dark), window, cx)
+    });
+    cx.simulate_resize(size(px(1440.), px(height)));
+    settle(cx);
+    (shell, cx)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+    cx.simulate_click(b.center(), Modifiers::none());
+    settle(cx);
+}
+
+fn keys(cx: &mut VisualTestContext, keystrokes: &str) {
+    cx.simulate_keystrokes(keystrokes);
+    settle(cx);
+}
+
+fn route(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Route {
+    cx.read(|cx| shell.read(cx).state().route().clone())
+}
+
+fn stored(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| shell.read(cx).store().get(STORAGE_KEY).map(str::to_owned))
+}
+
+fn recording(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<&'static str> {
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .settings_screen()
+            .and_then(|s| s.read(cx).recording_shortcut())
+    })
+}
+
+/// Every binding that isn't the app's: its action and keystrokes, in order.
+fn others(cx: &mut VisualTestContext) -> Vec<String> {
+    let ours: Vec<&str> = shortcuts::shortcuts()
+        .iter()
+        .map(|s| (s.action)().name())
+        .collect();
+    cx.update(|_, cx| {
+        cx.key_bindings()
+            .borrow()
+            .bindings()
+            .filter(|b| !ours.contains(&b.action().name()))
+            .map(|b| format!("{} {:?}", b.action().name(), b.keystrokes()))
+            .collect()
+    })
+}
+
+fn chord(cmd: bool, alt: bool, shift: bool, code: &'static str) -> Binding {
+    Binding {
+        cmd,
+        alt,
+        shift,
+        code: Some(code),
+    }
+}
+
+#[test]
+fn overrides_rebind_the_keymap_live() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app, 900.);
+    let before = others(cx);
+    keys(cx, "cmd-alt-g");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+
+    let mut o = Overrides::default();
+    o.set("nav.git", Some(chord(true, true, false, "KeyY")));
+    o.set("nav.memory", None);
+    o.set(
+        "tab.selectByNumber",
+        Some(Binding {
+            code: None,
+            ..chord(false, true, true, "KeyA")
+        }),
+    );
+    cx.update(|_, cx| shortcuts::apply(o.clone(), cx));
+    settle(cx);
+    // Every other binding is still there, in its order.
+    assert_eq!(others(cx), before);
+
+    keys(cx, "cmd-alt-c");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+    // The old chord is dead and the new one fires.
+    keys(cx, "cmd-alt-g");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+    keys(cx, "cmd-alt-y");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+    // A disabled one fires nothing; the rest keep theirs.
+    keys(cx, "cmd-alt-m");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+    keys(cx, "cmd-alt-w");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Workspace));
+    // The modifier-only selector takes the new modifiers with each digit.
+    keys(cx, "cmd-alt-c");
+    let tabs: Vec<String> = cx.read(|cx| {
+        let s = shell.read(cx).state();
+        s.strip(W1).unwrap().tabs().to_vec()
+    });
+    let active = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let s = shell.read(cx).state();
+            s.strip(W1).unwrap().active().map(str::to_owned)
+        })
+    };
+    keys(cx, "alt-shift-1");
+    assert_eq!(active(cx).as_deref(), Some(tabs[0].as_str()));
+    keys(cx, "cmd-shift-2");
+    assert_eq!(active(cx).as_deref(), Some(tabs[0].as_str()));
+    keys(cx, "alt-shift-2");
+    assert_eq!(active(cx).as_deref(), Some(tabs[1].as_str()));
+    // The overlays' keys still answer: ⌘K opens the palette, Esc closes it.
+    keys(cx, "cmd-k");
+    assert!(cx.read(|cx| shell.read(cx).command_palette().is_some()));
+    keys(cx, "escape");
+    assert!(cx.read(|cx| shell.read(cx).command_palette().is_none()));
+    // The tooltips' lookup reads what was applied.
+    let applied = cx.update(|_, cx| shortcuts::active(cx).clone());
+    assert_eq!(applied, o);
+
+    // Back to the defaults.
+    cx.update(|_, cx| shortcuts::apply(Overrides::default(), cx));
+    settle(cx);
+    assert_eq!(others(cx), before);
+    keys(cx, "cmd-alt-y");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+    keys(cx, "cmd-alt-g");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+}
+
+#[test]
+fn stored_overrides_apply_at_launch() {
+    let mut app = app();
+    let mut store = LocalStore::in_memory();
+    store.set(
+        STORAGE_KEY,
+        r#"{"nav.git":{"mod":true,"alt":true,"shift":false,"code":"KeyY"},"nav.chat":null}"#,
+    );
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        Shell::with_store(data, Appearance::Fixed(ThemeName::Dark), store, window, cx)
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    settle(cx);
+    keys(cx, "cmd-alt-g");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+    keys(cx, "cmd-alt-y");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+    keys(cx, "cmd-alt-c");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+}
+
+#[test]
+fn the_settings_card_records_stores_and_rebinds() {
+    let mut app = app();
+    // Tall enough for the whole Settings page to be on screen.
+    let (shell, cx) = open(&mut app, 9000.);
+    shell.update(cx, |s, cx| {
+        s.set_settings_data(Arc::new(FixtureSettingsData::demo()), ".".into(), cx)
+    });
+    keys(cx, "cmd-,");
+    assert_eq!(route(&shell, cx), Route::Settings);
+
+    // Pressing the action's own chord records it (the default, so nothing
+    // is stored) instead of firing it.
+    click(cx, "shortcut-record-nav.git");
+    assert_eq!(recording(&shell, cx), Some("nav.git"));
+    keys(cx, "cmd-alt-g");
+    assert_eq!(recording(&shell, cx), None);
+    assert_eq!(route(&shell, cx), Route::Settings);
+    assert_eq!(stored(&shell, cx), None);
+
+    // A bare modifier waits for the key; the chord is stored as the TS's.
+    click(cx, "shortcut-record-nav.git");
+    keys(cx, "shift");
+    assert_eq!(recording(&shell, cx), Some("nav.git"));
+    keys(cx, "cmd-alt-y");
+    assert_eq!(recording(&shell, cx), None);
+    assert_eq!(
+        stored(&shell, cx).as_deref(),
+        Some(r#"{"nav.git":{"mod":true,"alt":true,"shift":false,"code":"KeyY"}}"#)
+    );
+    assert_eq!(route(&shell, cx), Route::Settings);
+
+    // Escape cancels, storing nothing.
+    click(cx, "shortcut-record-nav.chat");
+    keys(cx, "escape");
+    assert_eq!(recording(&shell, cx), None);
+    assert_eq!(
+        stored(&shell, cx).as_deref(),
+        Some(r#"{"nav.git":{"mod":true,"alt":true,"shift":false,"code":"KeyY"}}"#)
+    );
+
+    // Disable stores `null`.
+    click(cx, "shortcut-disable-nav.chat");
+    assert_eq!(
+        stored(&shell, cx).as_deref(),
+        Some(r#"{"nav.git":{"mod":true,"alt":true,"shift":false,"code":"KeyY"},"nav.chat":null}"#)
+    );
+
+    // The new chord fires, the old and the disabled ones don't.
+    keys(cx, "cmd-alt-g");
+    assert_eq!(route(&shell, cx), Route::Settings);
+    keys(cx, "cmd-alt-c");
+    assert_eq!(route(&shell, cx), Route::Settings);
+    keys(cx, "cmd-alt-y");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+
+    // Reset all removes the key and restores the defaults.
+    keys(cx, "cmd-,");
+    click(cx, "shortcuts-reset-all");
+    assert_eq!(stored(&shell, cx), None);
+    keys(cx, "cmd-alt-g");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+}

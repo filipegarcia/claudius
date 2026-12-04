@@ -7,7 +7,9 @@ use claudius_app::nav::{
     FocusLevel, apply_nav_order, is_active, items, system_tiles, visible_items,
 };
 use claudius_app::route::{Route, WorkspacePage};
-use claudius_app::shortcuts::{Binding, binding_of, format_binding, keystrokes, shortcuts};
+use claudius_app::shortcuts::{
+    Binding, Overrides, binding_of, format_binding, keystrokes, shortcuts,
+};
 use serde_json::json;
 
 const A: &str = "wks_3f2a9c81d0e4";
@@ -46,7 +48,11 @@ fn the_rail_lists_sidenav_s_tiles_in_order() {
     for it in items() {
         let route = Route::page(A, it.page.clone());
         assert_eq!(Route::parse(&route.path()), Some(route), "{}", it.label);
-        assert!(binding_of(it.action_id).is_some(), "{}", it.action_id);
+        assert!(
+            binding_of(it.action_id, &Overrides::default()).is_some(),
+            "{}",
+            it.action_id
+        );
     }
     // The gated tiles hide until their customization is known and on.
     let shown: Vec<&str> = visible_items(None, None).iter().map(|i| i.label).collect();
@@ -240,8 +246,9 @@ fn bindings_become_gpui_keystrokes() {
 
 #[test]
 fn the_registry_defaults() {
-    let mac = |id: &str| format_binding(binding_of(id).unwrap(), true);
-    let pc = |id: &str| format_binding(binding_of(id).unwrap(), false);
+    let none = Overrides::default();
+    let mac = |id: &str| format_binding(binding_of(id, &none).unwrap(), true);
+    let pc = |id: &str| format_binding(binding_of(id, &none).unwrap(), false);
     assert_eq!(mac("tab.next"), "⌘⌥→");
     assert_eq!(pc("tab.next"), "Ctrl+Alt+Right");
     assert_eq!(mac("tab.prev"), "⌘⌥←");
@@ -262,11 +269,11 @@ fn the_registry_defaults() {
     assert_eq!(mac("history.forward"), "⌘]");
     let modifier_only = Binding {
         code: None,
-        ..binding_of("tab.selectByNumber").unwrap()
+        ..binding_of("tab.selectByNumber", &none).unwrap()
     };
     assert_eq!(format_binding(modifier_only, true), "⌘⇧1…9");
     assert_eq!(format_binding(modifier_only, false), "Ctrl+Shift+1-9");
-    assert_eq!(binding_of("nope"), None);
+    assert_eq!(binding_of("nope", &none), None);
 
     // No two shortcuts share a key.
     let mut seen = std::collections::HashSet::new();
@@ -275,8 +282,9 @@ fn the_registry_defaults() {
             assert!(seen.insert(k.clone()), "{k} is bound twice");
         }
     }
-    // 68, and the palette's ⌘K and the cheatsheet's ⌘/ (U10a).
-    assert_eq!(seen.len(), 70);
+    // 68, the palette's ⌘K and the cheatsheet's ⌘/ (U10a), and the
+    // Sessions page's ⌘F (`nav.findSession`, in its context).
+    assert_eq!(seen.len(), 71);
 }
 
 #[test]

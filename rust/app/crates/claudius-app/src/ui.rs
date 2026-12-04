@@ -94,12 +94,13 @@ fn text_px<E: Styled>(size: f32) -> impl Fn(E) -> E {
     move |d: E| d.text_size(px(size)).line_height(px(size))
 }
 
-fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+pub(crate) fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
-fn chord(id: &str) -> Option<String> {
-    shortcuts::binding_of(id).map(fmt)
+/// An action's effective chord, for a tooltip.
+fn chord(id: &str, cx: &App) -> Option<String> {
+    shortcuts::binding_of(id, shortcuts::active(cx)).map(fmt)
 }
 
 fn fmt(b: Binding) -> String {
@@ -168,14 +169,17 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         "history-back",
         IconName::ArrowLeft,
         this.state.can_go_back(),
-        format!("Back  {}", chord("history.back").unwrap_or_default()),
+        format!("Back  {}", chord("history.back", cx).unwrap_or_default()),
     )
     .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.back())));
     let forward = nav_button(
         "history-forward",
         IconName::ArrowRight,
         this.state.can_go_forward(),
-        format!("Forward  {}", chord("history.forward").unwrap_or_default()),
+        format!(
+            "Forward  {}",
+            chord("history.forward", cx).unwrap_or_default()
+        ),
     )
     .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.forward())));
     let theme_icon = match this.appearance() {
@@ -190,7 +194,7 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         format!(
             "{} (click to switch)  {}",
             this.appearance().label(),
-            chord("view.appearance").unwrap_or_default()
+            chord("view.appearance", cx).unwrap_or_default()
         ),
     )
     .on_click(cx.listener(|this, _, window, cx| {
@@ -240,7 +244,8 @@ fn workspace_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEleme
     let route_path = state.route().pathname();
     let tiles = state.workspaces().iter().enumerate().map(|(idx, w)| {
         let is_active = active.as_deref() == Some(w.id.as_str());
-        let go = shortcuts::binding_of(&format!("workspace.go{}", idx + 1)).filter(|_| idx < 9);
+        let go = shortcuts::binding_of(&format!("workspace.go{}", idx + 1), shortcuts::active(cx))
+            .filter(|_| idx < 9);
         let mut title = vec![
             format!("{}{}", w.name, if is_active { " (active)" } else { "" }),
             w.root_path.clone(),
@@ -344,8 +349,8 @@ fn workspace_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEleme
             }))
     });
     let cycle_hint = if state.workspaces().len() > 1 {
-        let prev = chord("workspace.prev").unwrap_or_default();
-        let next = chord("workspace.next").unwrap_or_default();
+        let prev = chord("workspace.prev", cx).unwrap_or_default();
+        let next = chord("workspace.next", cx).unwrap_or_default();
         Some(format!("{prev} {next}"))
     } else {
         None
@@ -488,7 +493,7 @@ fn nav_rail(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
     let items = this.state.nav_items();
     let tiles = items.into_iter().map(|it| {
         let active = nav::is_active(&it, &route);
-        let tip = match chord(it.action_id) {
+        let tip = match chord(it.action_id, cx) {
             Some(k) => format!("{}  {k}", it.label),
             None => it.label.into(),
         };
@@ -747,7 +752,7 @@ fn tab(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let shortcut = shortcut_for_tab_index(idx, len);
-    let by_number = shortcuts::binding_of("tab.selectByNumber");
+    let by_number = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx));
     let hint = match (shortcut, by_number) {
         (Some(n), Some(b)) => {
             let prefix = fmt(Binding { code: None, ..b });
@@ -945,7 +950,7 @@ fn overflow_menu(
                         .child(t.label.clone()),
                 )
                 .when_some(shortcut, |d, n| {
-                    let prefix = shortcuts::binding_of("tab.selectByNumber")
+                    let prefix = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx))
                         .map(|b| fmt(Binding { code: None, ..b }))
                         .unwrap_or_default();
                     let prefix = prefix

@@ -1,22 +1,32 @@
 //! The shell's keyboard shortcuts: the shell-level part of
-//! `lib/client/shortcuts.ts`'s registry, with its default bindings, as GPUI
-//! actions and key bindings.
+//! `lib/client/shortcuts.ts`'s registry, with its default bindings and the
+//! user's overrides, as GPUI actions and key bindings.
 //!
 //! A binding is the registry's shape (`mod` / `alt` / `shift` plus a
-//! `KeyboardEvent.code`); `mod` is ⌘ on macOS and Ctrl elsewhere. User
-//! overrides (Settings → shortcuts) are U13's; here every action has its
-//! default. The bindings fire wherever focus is in the window, as the
-//! Electron menu's do.
+//! `KeyboardEvent.code`); `mod` is ⌘ on macOS and Ctrl elsewhere. The
+//! bindings fire wherever focus is in the window, as the Electron menu's do.
 //!
 //! [`REGISTRY`] is the whole `SHORTCUT_ACTIONS` (labels, descriptions,
 //! categories, defaults), which the command palette's shortcut rows and
 //! the keyboard cheatsheet list ([`palette_rows`]); [`shortcuts`] binds the
-//! part the shell handles (U10a added `nav.commandPalette` and
+//! part the app handles (U10a added `nav.commandPalette` and
 //! `nav.cheatsheet`).
+//!
+//! The overrides (U13, Settings → App shortcuts) are [`Overrides`]: the
+//! TS `claudius.shortcuts.v1` object, kept in the app's store under the
+//! same key and in the same JSON shape. The effective binding is the
+//! override when there is one (`null` is off), else the default
+//! (`resolveBinding`), everywhere a chord is bound or shown: [`apply`]
+//! rebinds the keymap live, and [`binding_of`] / [`palette_rows`] read the
+//! overrides it applied ([`active`]).
 
+use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
-use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate};
+use gpui_kit::{Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke};
+use indexmap::IndexMap;
+use serde_json::{Map, Value, json};
 
 /// The key context of the shell's root element.
 pub const CONTEXT: &str = "ClaudiusShell";
@@ -105,7 +115,7 @@ const fn b(cmd: bool, alt: bool, shift: bool, code: &'static str) -> Binding {
     }
 }
 
-/// A registry action the shell handles.
+/// A registry action the app handles.
 pub struct Shortcut {
     /// The registry id (`"tab.next"`).
     pub id: &'static str,
@@ -113,6 +123,9 @@ pub struct Shortcut {
     pub binding: Binding,
     /// The action it dispatches.
     pub action: fn() -> Box<dyn Action>,
+    /// The key context it is bound in: the shell's root ([`CONTEXT`]), or
+    /// the page that handles it.
+    pub context: &'static str,
 }
 
 fn boxed<A: Action + Default>() -> Box<dyn Action> {
@@ -126,13 +139,15 @@ macro_rules! shortcut {
             label: $label,
             binding: $binding,
             action: boxed::<$action>,
+            context: CONTEXT,
         }
     };
 }
 
-/// The shell's shortcuts with their default bindings, in the registry's
+/// The app's shortcuts with their default bindings, in the registry's
 /// order. `tab.selectByNumber` (⌘⇧ + 1–9) is listed per digit; the browser
 /// history's ⌘[ / ⌘] and the appearance toggle are the native shell's own.
+/// `nav.findSession` is the Sessions page's, in its key context.
 pub fn shortcuts() -> Vec<Shortcut> {
     let (t, f) = (true, false);
     vec![
@@ -365,63 +380,248 @@ pub fn shortcuts() -> Vec<Shortcut> {
             b(t, f, f, "Slash"),
             ToggleCheatsheet
         ),
+        Shortcut {
+            id: "nav.findSession",
+            label: "Find session",
+            binding: b(t, f, f, "KeyF"),
+            action: boxed::<crate::sessions::view::FindSession>,
+            context: crate::sessions::view::CONTEXT,
+        },
     ]
 }
 
-/// The registry binding of an action id, for tooltips.
-pub fn binding_of(id: &str) -> Option<Binding> {
+/// The shortcuts under their effective bindings (`resolveBinding`): the
+/// override when there is one, else the default; a disabled one is left
+/// out. A modifier-only action's override keeps each digit's key and takes
+/// its modifiers.
+pub fn effective(overrides: &Overrides) -> Vec<Shortcut> {
     shortcuts()
+        .into_iter()
+        .filter_map(|mut s| {
+            s.binding = match overrides.0.get(s.id) {
+                None => s.binding,
+                Some(None) => return None,
+                Some(Some(o)) if action(s.id).is_some_and(|a| a.modifier_only) => Binding {
+                    code: s.binding.code,
+                    ..*o
+                },
+                Some(Some(o)) => *o,
+            };
+            Some(s)
+        })
+        .collect()
+}
+
+/// The effective binding of an action id, for tooltips (`tab.selectByNumber`
+/// is its digit 1's); `None` when it's off or not the app's.
+pub fn binding_of(id: &str, overrides: &Overrides) -> Option<Binding> {
+    effective(overrides)
         .into_iter()
         .find(|s| s.id == id)
         .map(|s| s.binding)
 }
 
-/// A `KeyboardEvent.code` as GPUI's key name.
-fn key_name(code: &str) -> Option<&'static str> {
-    const NAMED: [(&str, &str); 9] = [
-        ("ArrowLeft", "left"),
-        ("ArrowRight", "right"),
-        ("ArrowUp", "up"),
-        ("ArrowDown", "down"),
-        ("BracketLeft", "["),
-        ("BracketRight", "]"),
-        ("Period", "."),
-        ("Comma", ","),
-        ("Slash", "/"),
-    ];
-    const LETTERS: [&str; 26] = [
-        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
-        "s", "t", "u", "v", "w", "x", "y", "z",
-    ];
-    const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    if let Some((_, k)) = NAMED.iter().find(|(c, _)| *c == code) {
-        return Some(k);
-    }
-    if let Some(l) = code.strip_prefix("Key") {
-        return LETTERS.iter().find(|x| x.eq_ignore_ascii_case(l)).copied();
-    }
-    let d = code.strip_prefix("Digit")?;
-    DIGITS.iter().find(|x| **x == d).copied()
+/// Whether the app handles the registry action, so a new chord takes
+/// effect. The rest (the Electron menu's window and view items, Open
+/// Workspace and Quit, the sidebar toggle, the title focus) have no native
+/// handler yet.
+pub fn rebindable(id: &str) -> bool {
+    shortcuts().iter().any(|s| s.id == id)
 }
 
-/// The US-layout character a shifted key types, which macOS can report as
-/// the key (`⌘⇧]` as `⌘}`).
+/// The registry entry of an id (`SHORTCUT_BY_ID`).
+pub fn action(id: &str) -> Option<&'static RegistryAction> {
+    let all: &'static [RegistryAction] = &REGISTRY;
+    all.iter().find(|a| a.id == id)
+}
+
+/// Every `KeyboardEvent.code` the native keymap knows, with GPUI's name for
+/// the key: the letters, digits, arrows and punctuation `formatCode`
+/// prints, and the editing, navigation and function keys. These are the
+/// codes the recorder can produce and the keymap can bind; a code outside
+/// the table (only a hand-edited store has one) shows, but binds nothing.
+const KEYS: [(&str, &str); 73] = [
+    ("KeyA", "a"),
+    ("KeyB", "b"),
+    ("KeyC", "c"),
+    ("KeyD", "d"),
+    ("KeyE", "e"),
+    ("KeyF", "f"),
+    ("KeyG", "g"),
+    ("KeyH", "h"),
+    ("KeyI", "i"),
+    ("KeyJ", "j"),
+    ("KeyK", "k"),
+    ("KeyL", "l"),
+    ("KeyM", "m"),
+    ("KeyN", "n"),
+    ("KeyO", "o"),
+    ("KeyP", "p"),
+    ("KeyQ", "q"),
+    ("KeyR", "r"),
+    ("KeyS", "s"),
+    ("KeyT", "t"),
+    ("KeyU", "u"),
+    ("KeyV", "v"),
+    ("KeyW", "w"),
+    ("KeyX", "x"),
+    ("KeyY", "y"),
+    ("KeyZ", "z"),
+    ("Digit0", "0"),
+    ("Digit1", "1"),
+    ("Digit2", "2"),
+    ("Digit3", "3"),
+    ("Digit4", "4"),
+    ("Digit5", "5"),
+    ("Digit6", "6"),
+    ("Digit7", "7"),
+    ("Digit8", "8"),
+    ("Digit9", "9"),
+    ("ArrowLeft", "left"),
+    ("ArrowRight", "right"),
+    ("ArrowUp", "up"),
+    ("ArrowDown", "down"),
+    ("BracketLeft", "["),
+    ("BracketRight", "]"),
+    ("Comma", ","),
+    ("Period", "."),
+    ("Slash", "/"),
+    ("Backslash", "\\"),
+    ("Semicolon", ";"),
+    ("Quote", "'"),
+    ("Minus", "-"),
+    ("Equal", "="),
+    ("Backquote", "`"),
+    ("Space", "space"),
+    ("Enter", "enter"),
+    ("Escape", "escape"),
+    ("Tab", "tab"),
+    ("Backspace", "backspace"),
+    ("Delete", "delete"),
+    ("Home", "home"),
+    ("End", "end"),
+    ("PageUp", "pageup"),
+    ("PageDown", "pagedown"),
+    ("F1", "f1"),
+    ("F2", "f2"),
+    ("F3", "f3"),
+    ("F4", "f4"),
+    ("F5", "f5"),
+    ("F6", "f6"),
+    ("F7", "f7"),
+    ("F8", "f8"),
+    ("F9", "f9"),
+    ("F10", "f10"),
+    ("F11", "f11"),
+    ("F12", "f12"),
+];
+
+/// A `KeyboardEvent.code` as GPUI's key name.
+fn key_name(code: &str) -> Option<&'static str> {
+    KEYS.iter().find(|(c, _)| *c == code).map(|(_, k)| *k)
+}
+
+/// `code` as a `&'static str`, so a parsed [`Binding`] stays `Copy`: the
+/// table's own string for a known code. A code the table lacks (a
+/// hand-edited store) is leaked once per distinct string and reused after,
+/// so the store's text round-trips; such a binding shows but binds nothing.
+fn intern(code: &str) -> &'static str {
+    if let Some((c, _)) = KEYS.iter().find(|(c, _)| *c == code) {
+        return c;
+    }
+    static OTHERS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut others = OTHERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(c) = others.iter().find(|c| **c == code) {
+        return c;
+    }
+    let c: &'static str = Box::leak(code.into());
+    others.push(c);
+    c
+}
+
+/// The US-layout characters the shifted keys type, which macOS can report
+/// as the key (`⌘⇧]` as `⌘}`).
+const SHIFTED: [(&str, &str); 21] = [
+    ("1", "!"),
+    ("2", "@"),
+    ("3", "#"),
+    ("4", "$"),
+    ("5", "%"),
+    ("6", "^"),
+    ("7", "&"),
+    ("8", "*"),
+    ("9", "("),
+    ("0", ")"),
+    ("[", "{"),
+    ("]", "}"),
+    (",", "<"),
+    (".", ">"),
+    ("/", "?"),
+    ("\\", "|"),
+    (";", ":"),
+    ("'", "\""),
+    ("-", "_"),
+    ("=", "+"),
+    ("`", "~"),
+];
+
+/// The character a key types with Shift.
 fn shifted(key: &str) -> Option<&'static str> {
-    const PAIRS: [(&str, &str); 12] = [
-        ("1", "!"),
-        ("2", "@"),
-        ("3", "#"),
-        ("4", "$"),
-        ("5", "%"),
-        ("6", "^"),
-        ("7", "&"),
-        ("8", "*"),
-        ("9", "("),
-        ("0", ")"),
-        ("[", "{"),
-        ("]", "}"),
-    ];
-    PAIRS.iter().find(|(k, _)| *k == key).map(|(_, s)| *s)
+    SHIFTED.iter().find(|(k, _)| *k == key).map(|(_, s)| *s)
+}
+
+/// The code of a GPUI key, and whether the key implies Shift (`}` is
+/// `BracketRight` shifted, `A` is `KeyA` shifted).
+fn code_of_key(key: &str) -> Option<(&'static str, bool)> {
+    if let Some((code, _)) = KEYS.iter().find(|(_, k)| *k == key) {
+        return Some((code, false));
+    }
+    if let Some((base, _)) = SHIFTED.iter().find(|(_, s)| *s == key) {
+        return code_of_key(base).map(|(code, _)| (code, true));
+    }
+    if key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase() {
+        return code_of_key(&key.to_ascii_lowercase()).map(|(code, _)| (code, true));
+    }
+    None
+}
+
+/// What the press-to-record widget makes of a keystroke
+/// (`bindingFromEvent`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Recorded {
+    /// A bare modifier: the chord isn't done yet.
+    Modifier,
+    /// The chord, `mod` being ⌘ or Ctrl.
+    Chord(Binding),
+    /// A key the keymap has no code for (`key` as GPUI names it), with the
+    /// modifiers held (`code: None`).
+    Unknown { key: String, mods: Binding },
+}
+
+/// `bindingFromEvent` over a GPUI keystroke: `mod` is ⌘ or Ctrl, and a
+/// shifted character (`}`) is its key with Shift (`⇧]`).
+pub fn record(keystroke: &Keystroke) -> Recorded {
+    if keystroke.is_modifier_key() {
+        return Recorded::Modifier;
+    }
+    let m = keystroke.modifiers;
+    let mods = Binding {
+        cmd: m.platform || m.control,
+        alt: m.alt,
+        shift: m.shift,
+        code: None,
+    };
+    match code_of_key(&keystroke.key) {
+        Some((code, implied_shift)) => Recorded::Chord(Binding {
+            shift: mods.shift || implied_shift,
+            code: Some(code),
+            ..mods
+        }),
+        None => Recorded::Unknown {
+            key: keystroke.key.clone(),
+            mods,
+        },
+    }
 }
 
 /// The GPUI keystrokes a binding matches: `cmd-alt-right`, and for a
@@ -457,22 +657,94 @@ pub fn keystrokes(binding: Binding, mac: bool) -> Vec<String> {
     out
 }
 
-/// Binds every shortcut in the shell's key context.
-pub fn bind(cx: &mut App) {
+/// The GPUI key bindings of the effective shortcuts, each in its context.
+fn key_bindings(overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
     let mac = cfg!(target_os = "macos");
-    let context = Rc::new(
-        KeyBindingContextPredicate::parse(CONTEXT).expect("the shell's context is a predicate"),
-    );
+    let mut contexts: Vec<(&str, Rc<KeyBindingContextPredicate>)> = Vec::new();
     let mut bindings = Vec::new();
-    for s in shortcuts() {
+    for s in effective(overrides) {
+        let context = match contexts.iter().find(|(c, _)| *c == s.context) {
+            Some((_, p)) => p.clone(),
+            None => {
+                let p = Rc::new(
+                    KeyBindingContextPredicate::parse(s.context).expect("a context is a predicate"),
+                );
+                contexts.push((s.context, p.clone()));
+                p
+            }
+        };
         for keys in keystrokes(s.binding, mac) {
-            let binding =
+            // Every key in `KEYS` parses (a test checks), so this keeps all.
+            if let Ok(binding) =
                 KeyBinding::load(&keys, (s.action)(), Some(context.clone()), false, None, cx)
-                    .unwrap_or_else(|e| panic!("{keys} is a keystroke: {e}"));
-            bindings.push(binding);
+            {
+                bindings.push(binding);
+            }
         }
     }
-    cx.bind_keys(bindings);
+    bindings
+}
+
+/// The overrides the keymap was last built from, and where in the keymap
+/// the app's block of bindings sits (how many bindings precede it).
+struct ActiveKeymap {
+    overrides: Overrides,
+    anchor: usize,
+}
+
+impl Global for ActiveKeymap {}
+
+/// Binds every shortcut under its default. Call once, at startup, after
+/// gpui-component's bindings; [`apply`] swaps in the user's overrides.
+pub fn bind(cx: &mut App) {
+    let anchor = cx.key_bindings().borrow().bindings().len();
+    let overrides = Overrides::default();
+    cx.bind_keys(key_bindings(&overrides, cx));
+    cx.set_global(ActiveKeymap { overrides, anchor });
+}
+
+/// Rebinds the keymap under `overrides`, live: the old chords stop firing
+/// and the new ones start. A no-op when they are the ones applied.
+///
+/// GPUI has no per-binding removal. Its two other routes don't fit:
+/// `clear_key_bindings` and running every binder again would re-run
+/// gpui-component's `init` (globals, themes, its observers), and layering
+/// `NoAction` / `Unbind` bindings over the defaults only ever grows the
+/// keymap, needing another layer to restore a chord. So this takes the
+/// keymap's bindings (a `KeyBinding` clones), drops the app's own (by their
+/// action names), and binds the rest again with the new block where the
+/// old one sat: the precedence among equal-depth bindings is their order,
+/// so every other binding (gpui-component's inputs, the pages' and the
+/// overlays' keys) keeps its place. Clearing and binding bump the keymap's
+/// version and refresh the windows.
+pub fn apply(overrides: Overrides, cx: &mut App) {
+    let keymap = cx.key_bindings();
+    let anchor = match cx.try_global::<ActiveKeymap>() {
+        Some(active) if active.overrides == overrides => return,
+        Some(active) => active.anchor,
+        None => keymap.borrow().bindings().len(),
+    };
+    let ours: HashSet<&'static str> = shortcuts().iter().map(|s| (s.action)().name()).collect();
+    let mut kept: Vec<KeyBinding> = keymap
+        .borrow()
+        .bindings()
+        .filter(|b| !ours.contains(b.action().name()))
+        .cloned()
+        .collect();
+    let anchor = anchor.min(kept.len());
+    let after = kept.split_off(anchor);
+    kept.extend(key_bindings(&overrides, cx));
+    kept.extend(after);
+    cx.clear_key_bindings();
+    cx.bind_keys(kept);
+    cx.set_global(ActiveKeymap { overrides, anchor });
+}
+
+/// The overrides the keymap is under (none before [`bind`]).
+pub fn active(cx: &App) -> &Overrides {
+    static NONE: LazyLock<Overrides> = LazyLock::new(Overrides::default);
+    cx.try_global::<ActiveKeymap>()
+        .map_or(&*NONE, |k| &k.overrides)
 }
 
 /// `formatBinding`: `⌘⌥→` on macOS, `Ctrl+Alt+Right` elsewhere; a
@@ -1180,9 +1452,10 @@ pub const REGISTRY: [RegistryAction; 61] = [
 ];
 
 /// The registry as the command palette's shortcut rows and the cheatsheet
-/// list it: each action's chord is `formatBinding(default)` for the
-/// platform (`mac`), `None` without a default.
-pub fn palette_rows(mac: bool) -> Vec<claudius_overlays::ShortcutRow> {
+/// list it: each action's chord is `formatBinding` of its effective binding
+/// for the platform (`mac`), `None` when it has none. (The TS palette
+/// prints the default; here the chord is the one that fires.)
+pub fn palette_rows(mac: bool, overrides: &Overrides) -> Vec<claudius_overlays::ShortcutRow> {
     REGISTRY
         .iter()
         .map(|a| claudius_overlays::ShortcutRow {
@@ -1190,7 +1463,494 @@ pub fn palette_rows(mac: bool) -> Vec<claudius_overlays::ShortcutRow> {
             label: a.label.into(),
             description: a.description.map(Into::into),
             category: a.category.id().into(),
-            chord: a.default.map(|b| format_binding(b, mac)),
+            chord: overrides.resolve(a.id).map(|b| format_binding(b, mac)),
         })
         .collect()
+}
+
+/// The `localStorage` key the overrides live under (`STORAGE_KEY`).
+pub const STORAGE_KEY: &str = "claudius.shortcuts.v1";
+
+/// The user's overrides (`Overrides`): an action id to its binding, `None`
+/// for "disabled". In insertion order, as `JSON.stringify` writes the TS
+/// object.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Overrides(IndexMap<String, Option<Binding>>);
+
+/// A change the Settings card asks for (`useShortcutRegistry`'s mutations).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    /// `setBinding(id, binding)`; `None` disables it.
+    Set(&'static str, Option<Binding>),
+    /// `resetOne(id)`.
+    Reset(&'static str),
+    /// `resetAll()`.
+    ResetAll,
+}
+
+/// JavaScript's `Boolean(v)` on a JSON value (`undefined` is `None`).
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(_) | Value::Object(_)) => true,
+    }
+}
+
+impl Overrides {
+    /// `readOverrides()` over the stored text. Lenient as the TS: absent,
+    /// empty, not JSON or not an object is no overrides; per entry, `null`
+    /// is disabled, an object is a binding (`mod` / `alt` / `shift` as
+    /// `Boolean(…)`, `code` when a string), and anything else is dropped.
+    /// An array is an object to `typeof`, so its entries are its indices
+    /// (and an array value is a binding with nothing set).
+    pub fn parse(raw: Option<&str>) -> Overrides {
+        let Some(raw) = raw.filter(|r| !r.is_empty()) else {
+            return Overrides::default();
+        };
+        let entries: Vec<(String, Value)> = match serde_json::from_str::<Value>(raw) {
+            Ok(Value::Object(m)) => m.into_iter().collect(),
+            Ok(Value::Array(items)) => items
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v))
+                .collect(),
+            _ => return Overrides::default(),
+        };
+        let mut out = IndexMap::new();
+        for (id, v) in entries {
+            match v {
+                Value::Null => {
+                    out.insert(id, None);
+                }
+                Value::Object(b) => {
+                    let binding = Binding {
+                        cmd: truthy(b.get("mod")),
+                        alt: truthy(b.get("alt")),
+                        shift: truthy(b.get("shift")),
+                        code: b.get("code").and_then(Value::as_str).map(intern),
+                    };
+                    out.insert(id, Some(binding));
+                }
+                Value::Array(_) => {
+                    let none = Binding {
+                        cmd: false,
+                        alt: false,
+                        shift: false,
+                        code: None,
+                    };
+                    out.insert(id, Some(none));
+                }
+                _ => {}
+            }
+        }
+        Overrides(out)
+    }
+
+    /// What `writeOverrides` stores: the JSON (`{ mod, alt, shift, code }`
+    /// per binding, `null` when disabled), or `None` when there are no
+    /// overrides (the key is removed).
+    pub fn to_storage(&self) -> Option<String> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let map: Map<String, Value> = self
+            .0
+            .iter()
+            .map(|(id, b)| {
+                let v = b.map_or(
+                    Value::Null,
+                    |b| json!({ "mod": b.cmd, "alt": b.alt, "shift": b.shift, "code": b.code }),
+                );
+                (id.clone(), v)
+            })
+            .collect();
+        Some(Value::Object(map).to_string())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `id in overrides`: the Settings card's "customised".
+    pub fn is_custom(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
+
+    /// `resolveBinding(id, overrides)`: the override when there is one
+    /// (`None` when disabled), else the registry's default.
+    pub fn resolve(&self, id: &str) -> Option<Binding> {
+        match self.0.get(id) {
+            Some(b) => *b,
+            None => action(id).and_then(|a| a.default),
+        }
+    }
+
+    /// `setBinding`: a binding equal to the default drops the override.
+    pub fn set(&mut self, id: &str, binding: Option<Binding>) {
+        if binding == action(id).and_then(|a| a.default) {
+            self.0.shift_remove(id);
+        } else {
+            self.0.insert(id.to_owned(), binding);
+        }
+    }
+
+    /// `resetOne`.
+    pub fn reset(&mut self, id: &str) {
+        self.0.shift_remove(id);
+    }
+
+    /// `resetAll`.
+    pub fn reset_all(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn edit(&mut self, edit: Edit) {
+        match edit {
+            Edit::Set(id, binding) => self.set(id, binding),
+            Edit::Reset(id) => self.reset(id),
+            Edit::ResetAll => self.reset_all(),
+        }
+    }
+
+    /// The `collisions` memo: each [`canonical_key`] two or more registry
+    /// actions resolve to, with their ids in registry order.
+    pub fn collisions(&self) -> Vec<(String, Vec<&'static str>)> {
+        let mut by_key: IndexMap<String, Vec<&'static str>> = IndexMap::new();
+        for a in &REGISTRY {
+            if let Some(b) = self.resolve(a.id) {
+                by_key.entry(canonical_key(b)).or_default().push(a.id);
+            }
+        }
+        by_key
+            .into_iter()
+            .filter(|(_, ids)| ids.len() > 1)
+            .collect()
+    }
+
+    /// The other actions resolving to `id`'s key (a row's "Collides with").
+    pub fn collides_with(&self, id: &str) -> Vec<&'static str> {
+        let Some(key) = self.resolve(id).map(canonical_key) else {
+            return Vec::new();
+        };
+        self.collisions()
+            .into_iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, ids)| ids.into_iter().filter(|other| *other != id).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// `canonicalKey`: `mod+alt+shift+CODE`, the collision map's key.
+pub fn canonical_key(b: Binding) -> String {
+    let mut parts = Vec::new();
+    if b.cmd {
+        parts.push("mod");
+    }
+    if b.alt {
+        parts.push("alt");
+    }
+    if b.shift {
+        parts.push("shift");
+    }
+    parts.push(b.code.unwrap_or("(modifier-only)"));
+    parts.join("+")
+}
+
+/// Whether the keymap can bind `binding` for the action: a key it has a
+/// code for, or a modifier-only action's modifiers. (A hand-edited store
+/// can hold a code outside [`KEYS`], or no code on a keyed action.)
+pub fn bindable(id: &str, binding: Binding) -> bool {
+    match binding.code {
+        Some(code) => key_name(code).is_some(),
+        None => action(id).is_some_and(|a| a.modifier_only),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn mods(cmd: bool, alt: bool, shift: bool) -> Binding {
+        Binding {
+            cmd,
+            alt,
+            shift,
+            code: None,
+        }
+    }
+
+    fn parsed(raw: &str) -> Overrides {
+        Overrides::parse(Some(raw))
+    }
+
+    fn keystroke(source: &str) -> Keystroke {
+        Keystroke::parse(Box::leak(source.to_owned().into_boxed_str())).expect(source)
+    }
+
+    #[test]
+    fn parse_is_read_overrides() {
+        // Absent, empty, not JSON, or not an object: no overrides.
+        for raw in [
+            None,
+            Some(""),
+            Some("{"),
+            Some("null"),
+            Some("7"),
+            Some("\"x\""),
+        ] {
+            assert!(Overrides::parse(raw).is_empty(), "{raw:?}");
+        }
+        let o = parsed(
+            r#"{"nav.git":{"mod":true,"alt":true,"shift":false,"code":"KeyY"},
+                "nav.chat":null,
+                "tab.next":{"mod":1,"alt":"","shift":[],"code":7},
+                "tab.prev":[1],
+                "nav.files":true,
+                "nav.memory":"⌘M",
+                "nav.cost":0}"#,
+        );
+        assert_eq!(o.resolve("nav.git"), Some(b(true, true, false, "KeyY")));
+        // `null` is disabled.
+        assert!(o.is_custom("nav.chat"));
+        assert_eq!(o.resolve("nav.chat"), None);
+        // `Boolean(…)` on each flag; a code that isn't a string is none.
+        assert_eq!(o.resolve("tab.next"), Some(mods(true, false, true)));
+        // An array value is an object to `typeof`: a binding with nothing.
+        assert_eq!(o.resolve("tab.prev"), Some(mods(false, false, false)));
+        // Any other value is dropped, and the default shows.
+        for id in ["nav.files", "nav.memory", "nav.cost"] {
+            assert!(!o.is_custom(id), "{id}");
+            assert_eq!(o.resolve(id), action(id).unwrap().default, "{id}");
+        }
+        // A top-level array's entries are its indices.
+        let o = parsed("[null]");
+        assert!(o.is_custom("0"));
+    }
+
+    #[test]
+    fn storage_is_the_ts_json() {
+        let ts = r#"{"tab.next":{"mod":true,"alt":false,"shift":true,"code":"KeyN"},"nav.chat":null,"tab.selectByNumber":{"mod":true,"alt":true,"shift":false,"code":null}}"#;
+        assert_eq!(parsed(ts).to_storage().as_deref(), Some(ts));
+        let mut o = Overrides::default();
+        assert_eq!(o.to_storage(), None);
+        o.set("nav.git", Some(b(true, true, false, "KeyY")));
+        o.set("nav.chat", None);
+        assert_eq!(
+            o.to_storage().as_deref(),
+            Some(
+                r#"{"nav.git":{"mod":true,"alt":true,"shift":false,"code":"KeyY"},"nav.chat":null}"#
+            )
+        );
+        // A code the keymap doesn't know round-trips (and binds nothing).
+        let odd = r#"{"nav.git":{"mod":true,"alt":false,"shift":false,"code":"F13"}}"#;
+        let o = parsed(odd);
+        assert_eq!(o.to_storage().as_deref(), Some(odd));
+        let f13 = o.resolve("nav.git").unwrap();
+        assert!(!bindable("nav.git", f13));
+        assert!(keystrokes(f13, true).is_empty());
+        assert!(std::ptr::eq(
+            f13.code.unwrap(),
+            parsed(odd).resolve("nav.git").unwrap().code.unwrap()
+        ));
+    }
+
+    #[test]
+    fn set_reset_and_reset_all_are_the_registry_s() {
+        let mut o = Overrides::default();
+        o.set("nav.git", Some(b(true, true, false, "KeyY")));
+        o.set("nav.chat", None);
+        o.set("tab.next", Some(b(true, false, false, "KeyJ")));
+        // Setting the default drops the override.
+        o.set("nav.git", Some(b(true, true, false, "KeyG")));
+        assert!(!o.is_custom("nav.git"));
+        // Disabling an action without a default is its default.
+        o.set("window.zoom", None);
+        assert!(!o.is_custom("window.zoom"));
+        // Changing an override keeps its place.
+        o.set("nav.chat", Some(b(true, true, false, "KeyU")));
+        assert_eq!(
+            o.0.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["nav.chat", "tab.next"]
+        );
+        o.edit(Edit::Reset("nav.chat"));
+        assert_eq!(o.resolve("nav.chat"), Some(b(true, true, false, "KeyC")));
+        o.edit(Edit::Reset("nope"));
+        o.edit(Edit::Set("nav.git", None));
+        assert_eq!(o.resolve("nav.git"), None);
+        o.edit(Edit::ResetAll);
+        assert!(o.is_empty());
+        assert_eq!(o.resolve("nope"), None);
+    }
+
+    #[test]
+    fn the_effective_bindings_take_the_overrides() {
+        let none = Overrides::default();
+        let all = effective(&none);
+        assert_eq!(all.len(), shortcuts().len());
+        let mut o = Overrides::default();
+        o.set("nav.git", Some(b(true, true, false, "KeyY")));
+        o.set("nav.chat", None);
+        o.set("tab.selectByNumber", Some(mods(false, true, true)));
+        o.0.insert("history.back".into(), Some(b(true, false, false, "KeyY")));
+        let bound = effective(&o);
+        assert_eq!(bound.len(), all.len() - 1, "nav.chat is off");
+        assert!(bound.iter().all(|s| s.id != "nav.chat"));
+        assert_eq!(
+            binding_of("nav.git", &o),
+            Some(b(true, true, false, "KeyY"))
+        );
+        assert_eq!(binding_of("nav.chat", &o), None);
+        // The native shell's own take overrides too.
+        assert_eq!(
+            binding_of("history.back", &o),
+            Some(b(true, false, false, "KeyY"))
+        );
+        // A modifier-only action keeps each digit and takes the modifiers.
+        let digits: Vec<Binding> = bound
+            .iter()
+            .filter(|s| s.id == "tab.selectByNumber")
+            .map(|s| s.binding)
+            .collect();
+        assert_eq!(digits.len(), 9);
+        for (i, d) in digits.iter().enumerate() {
+            let code = format!("Digit{}", i + 1);
+            assert_eq!(*d, b(false, true, true, intern(&code)));
+        }
+        // The palette and the cheatsheet show the effective chord.
+        let rows = palette_rows(true, &o);
+        let chord = |id: &str| {
+            rows.iter()
+                .find(|r| r.id == id)
+                .and_then(|r| r.chord.clone())
+        };
+        assert_eq!(chord("nav.git").as_deref(), Some("⌘⌥Y"));
+        assert_eq!(chord("nav.chat"), None);
+        assert_eq!(chord("tab.selectByNumber").as_deref(), Some("⌥⇧1…9"));
+        assert_eq!(chord("nav.files").as_deref(), Some("⌘⌥F"));
+    }
+
+    #[test]
+    fn collisions_are_the_registry_s() {
+        let none = Overrides::default();
+        // The TS defaults already share two keys.
+        assert_eq!(
+            none.collisions(),
+            [
+                (
+                    "mod+alt+KeyI".to_owned(),
+                    vec!["nav.assets", "view.toggleDevTools"]
+                ),
+                (
+                    "mod+KeyF".to_owned(),
+                    vec!["nav.findSession", "window.toggleFullscreen"]
+                ),
+            ]
+        );
+        let mut o = Overrides::default();
+        o.set("nav.git", Some(b(true, true, false, "KeyC")));
+        o.set("view.toggleDevTools", None);
+        assert_eq!(o.collides_with("nav.git"), ["nav.chat"]);
+        assert_eq!(o.collides_with("nav.chat"), ["nav.git"]);
+        assert!(o.collides_with("nav.assets").is_empty());
+        assert!(o.collides_with("view.toggleDevTools").is_empty());
+        assert_eq!(o.collisions().len(), 2);
+        assert_eq!(
+            canonical_key(mods(true, false, true)),
+            "mod+shift+(modifier-only)"
+        );
+    }
+
+    #[test]
+    fn overrides_become_keystrokes() {
+        assert_eq!(
+            keystrokes(b(true, false, true, "Slash"), true),
+            ["cmd-shift-/", "cmd-?"]
+        );
+        assert_eq!(keystrokes(b(false, true, false, "Minus"), true), ["alt--"]);
+        assert_eq!(
+            keystrokes(b(true, false, true, "Minus"), false),
+            ["ctrl-shift--", "ctrl-_"]
+        );
+        assert_eq!(keystrokes(b(true, false, false, "F5"), true), ["cmd-f5"]);
+        assert_eq!(
+            keystrokes(b(false, false, false, "PageDown"), true),
+            ["pagedown"]
+        );
+        // Every key the keymap knows, with each modifier set, parses.
+        for (code, _) in KEYS {
+            for (cmd, alt, shift) in [
+                (false, false, false),
+                (true, false, false),
+                (true, true, true),
+                (false, false, true),
+            ] {
+                for mac in [true, false] {
+                    let ks = keystrokes(b(cmd, alt, shift, code), mac);
+                    assert!(!ks.is_empty(), "{code}");
+                    for k in ks {
+                        keystroke(&k);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn record_is_binding_from_event() {
+        let chord = |s: &str| record(&keystroke(s));
+        assert_eq!(
+            chord("cmd-alt-y"),
+            Recorded::Chord(b(true, true, false, "KeyY"))
+        );
+        // `mod` is ⌘ or Ctrl.
+        assert_eq!(
+            chord("ctrl-k"),
+            Recorded::Chord(b(true, false, false, "KeyK"))
+        );
+        // A shifted character is its key with Shift.
+        for s in ["cmd-shift-]", "cmd-}"] {
+            assert_eq!(
+                chord(s),
+                Recorded::Chord(b(true, false, true, "BracketRight")),
+                "{s}"
+            );
+        }
+        assert_eq!(
+            chord("alt-?"),
+            Recorded::Chord(b(false, true, true, "Slash"))
+        );
+        assert_eq!(
+            chord("cmd-A"),
+            Recorded::Chord(b(true, false, true, "KeyA"))
+        );
+        assert_eq!(chord("f5"), Recorded::Chord(b(false, false, false, "F5")));
+        // A bare modifier isn't a chord yet.
+        for s in ["shift", "cmd", "alt", "ctrl"] {
+            assert_eq!(chord(s), Recorded::Modifier, "{s}");
+        }
+        // A key without a code is reported with what was held.
+        assert_eq!(
+            chord("cmd-f13"),
+            Recorded::Unknown {
+                key: "f13".into(),
+                mods: mods(true, false, false)
+            }
+        );
+        // Every chord the keymap binds records back as itself.
+        for (code, _) in KEYS {
+            for (cmd, alt, shift) in [
+                (true, false, false),
+                (true, true, true),
+                (false, true, true),
+            ] {
+                let binding = b(cmd, alt, shift, code);
+                for k in keystrokes(binding, true) {
+                    assert_eq!(record(&keystroke(&k)), Recorded::Chord(binding), "{k}");
+                }
+            }
+        }
+    }
 }
