@@ -53,6 +53,11 @@ const eslintConfig = defineConfig([
     "ds-bundle/**",
     ".ds-sync/**",
     ".design-sync/.cache/**",
+    // Cargo build output and the Rust port's scratch clones (gitignored,
+    // already excluded in tsconfig.json). `rust/target/par/**` holds whole
+    // repo copies and stray scratch scripts.
+    "rust/target/**",
+    "rust/app/target/**",
   ]),
   // The React 19 / React Compiler rule set fires on patterns this codebase
   // hasn't been migrated for (see `user_lint_policy.md` memory). Demote to
