@@ -100,12 +100,13 @@ import {
   type TaskResourceLink,
   type TaskSnapshotEntry,
 } from "@/lib/shared/events";
-import { hookAsk, safetyAskReason } from "@/lib/shared/hook-ask";
+import { hookAsk, safetyAskReason, stripAnsi, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
 import { resolveManagedRulesOnly } from "@/lib/server/managed-permission-policy";
 import { interpretFeedbackResponse } from "@/lib/shared/feedback-refusal";
 import { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } from "@/lib/shared/rename-warning";
 import { hasLiveBackgroundAgent } from "./background-agent-keepalive";
 import { bypassDangerousRmDenial } from "@/lib/shared/dangerous-rm-deny";
+import { hostDecided } from "@/lib/shared/host-permission-decision";
 import { getSessionUsage, saveSessionUsage } from "./session-usage-db";
 import { lastRecordedCostState, type SdkCumulativeUsage } from "./sdk-cost-state";
 import { estimateSessionUsageFromTranscripts } from "./cost-aggregate";
@@ -178,6 +179,7 @@ import {
 } from "./settings";
 import { readLimits, type Limits } from "./limits-store";
 import { checkToolBudget, resolveCap, toolBudgetKindFor } from "@/lib/shared/tool-budget";
+import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { hasUltrathinkKeyword, resolveUltrathinkDisabled } from "@/lib/shared/ultrathink-keyword";
 import { permissionModeRecord } from "@/lib/shared/permission-mode-record";
 import {
@@ -3557,7 +3559,7 @@ export class Session {
                   )
                 ) {
                   const wt = worktreeRootFromPath(target);
-                  if (wt) this.broadcastCwd(wt);
+                  if (wt) this.broadcastCwd(wt, "worktree");
                 }
                 // Mid-turn reminder drain (parity features 29, 35, 40). Any
                 // queueMidTurnReminder() since the previous tool call gets
@@ -3631,9 +3633,10 @@ export class Session {
           {
             hooks: [
               async (input) => {
-                const cwd = (input as CwdChangedHookInput).new_cwd;
+                const hook = input as CwdChangedHookInput;
+                const cwd = hook.new_cwd;
                 if (typeof cwd === "string" && cwd.length > 0) {
-                  this.broadcastCwd(cwd);
+                  this.broadcastCwd(cwd, hook.agent_id ? "subagent" : "cd");
                 }
                 return { continue: true };
               },
@@ -3955,7 +3958,7 @@ export class Session {
       // (and confuse the user with a tool they never installed). Resolve
       // straight to allow with the input untouched.
       if (toolName.startsWith("mcp__claudius_goal__")) {
-        resolve({ behavior: "allow", updatedInput: input as Record<string, unknown> });
+        resolve(hostDecided({ behavior: "allow", updatedInput: input as Record<string, unknown> }));
         return;
       }
 
@@ -3977,7 +3980,7 @@ export class Session {
             : resolveCap(this.toolBudgetLimits.maxSubagents, process.env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION);
         const decision = checkToolBudget(budgetKind, cap, this.toolBudgetUsed[budgetKind]);
         if (!decision.allowed) {
-          resolve({ behavior: "deny", message: decision.message });
+          resolve(hostDecided({ behavior: "deny", message: decision.message }));
           return;
         }
         this.toolBudgetUsed[budgetKind] += 1;
@@ -4001,7 +4004,7 @@ export class Session {
         matchedAskRule: ctx.matchedAskRule,
       });
       if (rmDenial) {
-        resolve({ behavior: "deny", message: rmDenial });
+        resolve(hostDecided({ behavior: "deny", message: rmDenial }));
         return;
       }
 
@@ -4122,6 +4125,13 @@ export class Session {
         ),
         // CC 2.1.329 — "… not showing why a safety check asks".
         safetyReason: safetyAskReason(
+          ctx.decisionReason,
+          (ctx as { decisionReasonType?: unknown }).decisionReasonType,
+        ),
+        // CC 2.1.336 — "warn before a worktree removal discards work".
+        worktreeRemoval: worktreeRemovalAsk(
+          toolName,
+          input,
           ctx.decisionReason,
           (ctx as { decisionReasonType?: unknown }).decisionReasonType,
         ),
@@ -4947,8 +4957,10 @@ export class Session {
 
     return {
       uuid,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      // Same text as the chat echo and the model's copy (CC 2.1.337): the
+      // code block's Run button shows this response inline.
+      stdout: stripAnsi(result.stdout),
+      stderr: stripAnsi(result.stderr),
       exitCode: result.exitCode,
       truncated: result.truncated,
       timedOut: result.timedOut,
@@ -8336,7 +8348,7 @@ export class Session {
     // has since returned to the root, `lastCwdBroadcast` equals the root and
     // the client's `worktreeBadge` renders nothing.
     if (this.lastCwdBroadcast) {
-      fn({ type: "cwd_changed", cwd: this.lastCwdBroadcast });
+      fn({ type: "cwd_changed", cwd: this.lastCwdBroadcast, source: "resync" });
     }
     // Re-emit the current goal state for the same tail-truncation reason as
     // `mode_changed`/`cwd_changed` above: the `goal_changed` event broadcast
@@ -8972,10 +8984,13 @@ export class Session {
    * paints the "worktree" badge whenever this differs from the session root
    * and self-clears when it returns to the root.
    */
-  private broadcastCwd(cwd: string): void {
-    if (!cwd || cwd === this.lastCwdBroadcast) return;
+  private broadcastCwd(cwd: string, source: "cd" | "subagent" | "worktree"): void {
+    // A real `cd` always goes out, even when the edit heuristic already
+    // reported the same folder: the client places file-link bases from `cd`
+    // events only (CC 2.1.337), so swallowing it would lose that move.
+    if (!cwd || (cwd === this.lastCwdBroadcast && source !== "cd")) return;
     this.lastCwdBroadcast = cwd;
-    this.broadcast({ type: "cwd_changed", cwd });
+    this.broadcast({ type: "cwd_changed", cwd, source });
   }
 
   private broadcast(event: ServerEvent): void {
@@ -9526,15 +9541,18 @@ export class Session {
             : null;
         if (target) {
           const wt = worktreeRootFromPath(target);
-          if (wt) this.broadcastCwd(wt);
+          if (wt) this.broadcastCwd(wt, "worktree");
         }
         continue;
       }
 
       // TodoWrite — full snapshot replacement (legacy; kept for backward compat).
       if (block.name === "TodoWrite") {
-        const raw = (block.input as { todos?: unknown } | null)?.todos;
-        if (Array.isArray(raw)) {
+        const rawTodos = (block.input as { todos?: unknown } | null)?.todos;
+        if (Array.isArray(rawTodos)) {
+          // CC 2.1.336 — drop non-object items (`todos: [null, …]`) so a
+          // malformed write can't crash `start()` on the next resume.
+          const raw = objectTodoItems(rawTodos);
           if (at >= this.latestTodosSnapshotAt) {
             this.latestTodosSnapshot = raw;
             this.latestTodosSnapshotAt = at;
@@ -9544,8 +9562,8 @@ export class Session {
             // implicitly deleted by the model and survive as overrides
             // harmlessly (the snapshot doesn't contain them, so the
             // override is moot until the model re-emits the same id).
-            for (const entry of raw as Array<Record<string, unknown>>) {
-              const id = typeof entry?.id === "string" ? entry.id : null;
+            for (const entry of raw) {
+              const id = typeof entry.id === "string" ? entry.id : null;
               if (id) this.clearManualTodoOverrideFor(id);
             }
           }

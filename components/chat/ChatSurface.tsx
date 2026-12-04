@@ -56,6 +56,7 @@ import { SkillsOverlay } from "@/components/overlays/SkillsOverlay";
 import { CostOverlay } from "@/components/overlays/CostOverlay";
 import { DiffOverlay } from "@/components/overlays/DiffOverlay";
 import { diffRefreshToken } from "@/lib/shared/diff-overlay";
+import { waitingPromptAnnouncement } from "@/lib/shared/waiting-prompt-announcement";
 import { MobileQrOverlay } from "@/components/overlays/MobileQrOverlay";
 import { forkConfirmation, type ForkWorktreeInfo } from "@/lib/shared/fork-worktree";
 import { forkFailedMessage } from "@/lib/shared/forkable-uuid";
@@ -139,7 +140,7 @@ import { ResumeFromSummaryPanel } from "@/components/chat/ResumeFromSummaryPanel
 import { useResumeFromSummaryEnabled } from "@/lib/client/useResumeFromSummary";
 import { lastActivityAt, staleResumeOffer } from "@/lib/shared/resume-from-summary";
 import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
-import { findSlashCommand, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
+import { findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
 import { renameToastText } from "@/lib/shared/rename-warning";
 import { messageSubagentDraft } from "@/lib/client/open-task";
 
@@ -2355,11 +2356,16 @@ export default function ChatSurface({
   const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const announce = useCallback((message: string) => {
     if (announceTimer.current) clearTimeout(announceTimer.current);
-    setLiveAnnouncement("");
+    // Clear on a timer, not synchronously: `announce` also runs from effects
+    // (CC 2.1.337 waiting-prompt announcement), where a sync setState would
+    // cascade a render.
     announceTimer.current = setTimeout(() => {
-      setLiveAnnouncement(message);
-      announceTimer.current = setTimeout(() => setLiveAnnouncement(""), 5000);
-    }, 100);
+      setLiveAnnouncement("");
+      announceTimer.current = setTimeout(() => {
+        setLiveAnnouncement(message);
+        announceTimer.current = setTimeout(() => setLiveAnnouncement(""), 5000);
+      }, 100);
+    }, 0);
   }, []);
   useEffect(
     () => () => {
@@ -2367,6 +2373,53 @@ export default function ChatSurface({
     },
     [],
   );
+
+  // CC 2.1.337 parity — "[VSCode] Fixed screen readers missing a waiting
+  // prompt when you return to its session". The prompt cards don't take
+  // focus (a stray Enter must not answer them), so say which prompt this
+  // session is waiting on: when you switch (back) to it, when you come back
+  // to the browser tab or window, and when one arrives. Each prompt is read
+  // once per visit.
+  const waiting = waitingPromptAnnouncement({
+    permission: session.pendingPermission,
+    ask: session.pendingAsk,
+    elicitation: session.pendingElicitation,
+    plan: session.pendingPlan,
+  });
+  const waitingKey = waiting?.key ?? null;
+  const waitingMessage = waiting?.message ?? null;
+  const announcedWaitingRef = useRef<{ sessionId: string | null; key: string | null }>({
+    sessionId: null,
+    key: null,
+  });
+  useEffect(() => {
+    const sid = session.sessionId ?? null;
+    if (announcedWaitingRef.current.sessionId !== sid) {
+      announcedWaitingRef.current = { sessionId: sid, key: null };
+    }
+    if (!waitingKey || !waitingMessage || announcedWaitingRef.current.key === waitingKey) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    announcedWaitingRef.current = { sessionId: sid, key: waitingKey };
+    announce(waitingMessage);
+  }, [session.sessionId, waitingKey, waitingMessage, announce]);
+  // Coming back to the browser tab/window re-reads the waiting prompt: one
+  // that arrived while the tab was hidden went into a live region nobody was
+  // reading (and the effect above skips announcing while hidden).
+  const currentWaitingRef = useRef<{ key: string | null; message: string | null }>({ key: null, message: null });
+  useEffect(() => {
+    currentWaitingRef.current = { key: waitingKey, message: waitingMessage };
+  }, [waitingKey, waitingMessage]);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const { key, message } = currentWaitingRef.current;
+      if (!key || !message) return;
+      announcedWaitingRef.current = { ...announcedWaitingRef.current, key };
+      announce(message);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [announce]);
 
   const handleSend = useCallback(
     (
@@ -2487,7 +2540,10 @@ export default function ChatSurface({
         //  2. It's a typo or a command that doesn't exist anywhere — silently
         //     sending `/lkjasdf` to the model is the wrong default (it
         //     confuses the model AND eats the user's input). Toast and stop.
-        if (session.slashCommands.includes(head)) {
+        //  3. CC 2.1.336 — an MCP prompt (`/mcp__srv__prompt`) whose server is
+        //     still connecting isn't in that list yet. Forward it anyway: the
+        //     engine waits for the server, or reports an unknown prompt inline.
+        if (session.slashCommands.includes(head) || isMcpPromptHead(head)) {
           return delivered(session.send(text, undefined, { asSlashCommand: true, reportsFailureInline: true }));
         }
         showToast(`Unknown command: /${head} — type / to see what's available`);
@@ -3420,6 +3476,7 @@ export default function ChatSurface({
           )}
           <MessageList
             messages={session.messages}
+            cwdMarkers={session.cwdMarkers}
             systemEntries={session.systemEntries}
             pending={session.pending}
             onRewind={onRewind}

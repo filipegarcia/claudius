@@ -40,6 +40,7 @@ describe("STARTUP_FAILURE_REASON_LABELS", () => {
     "resume_target_not_found",
     "consumer_terms_review_in_terminal",
     "consumer_terms_accept_on_web",
+    "org_signin_ended",
   ];
 
   test("covers every reason value the SDK documents", () => {

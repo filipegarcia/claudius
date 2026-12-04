@@ -80,12 +80,43 @@ export function normalizeLocalPath(raw: string): string {
   return p;
 }
 
+const DRIVE_HEAD_RE = /^[A-Za-z]:$/;
+
+/**
+ * Join a relative path onto an absolute base and fold `.`/`..` segments,
+ * posix-style (a drive base like `C:/repo` keeps its `C:` head). Null when
+ * `..` would climb above the filesystem root.
+ */
+function joinAbsolute(base: string, rel: string): string | null {
+  const absolute = base.startsWith("/");
+  const out: string[] = [];
+  for (const seg of `${base}/${rel}`.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      // Never pop a drive head (`C:`).
+      if (out.length === 0 || (out.length === 1 && !absolute && DRIVE_HEAD_RE.test(out[0]))) return null;
+      out.pop();
+      continue;
+    }
+    out.push(seg);
+  }
+  return absolute ? `/${out.join("/")}` : out.join("/");
+}
+
+
 /**
  * Resolve `raw` to a workspace-root-relative path (forward-slash), or null
  * when it isn't a file inside the workspace. `cwd` is the workspace root
  * (absolute path).
+ *
+ * CC 2.1.337 parity — "Fixed clicking a file path in a reply showing 'File
+ * could not be read' after Claude had changed folder". `baseDir` is Claude's
+ * current folder (`session.agentCwd`). When it differs from the root, a
+ * relative `raw` is resolved against it first (so `index.ts` after a
+ * `cd packages/web` opens `packages/web/index.ts`, and `../shared/x.ts` works),
+ * then kept only if it still lands inside the workspace.
  */
-export function toWorkspaceRelative(raw: string, cwd: string): string | null {
+export function toWorkspaceRelative(raw: string, cwd: string, baseDir?: string | null): string | null {
   if (!raw || typeof raw !== "string") return null;
   let p = normalizeLocalPath(raw);
   if (!p) return null;
@@ -106,6 +137,13 @@ export function toWorkspaceRelative(raw: string, cwd: string): string | null {
     p = p.slice(root.length + 1);
   } else {
     p = p.replace(/^\.\/+/, ""); // drop a leading ./
+    const base = baseDir ? stripTrailingSlash(normalizeLocalPath(baseDir)) : "";
+    const isAbsBase = base.startsWith("/") || DRIVE_PATH_RE.test(base);
+    const sameAsRoot = DRIVE_PATH_RE.test(base) ? base.toLowerCase() === root.toLowerCase() : base === root;
+    if (root && base && isAbsBase && !sameAsRoot) {
+      const abs = joinAbsolute(base, p);
+      return abs === null ? null : toWorkspaceRelative(abs, cwd);
+    }
   }
   p = stripTrailingSlash(p);
   if (!p || p.startsWith("/")) return null;
@@ -218,14 +256,18 @@ export function linkHrefWorkspacePath(href: string, cwd: string): string | null 
  * `{ path: "src/a.ts", line: 42 }`; a `#L…` fragment is the only fragment
  * accepted (`README#install` stays null).
  */
-export function linkHrefWorkspaceTarget(href: string, cwd: string): PathWithLine | null {
+export function linkHrefWorkspaceTarget(
+  href: string,
+  cwd: string,
+  baseDir?: string | null,
+): PathWithLine | null {
   const raw = href.trim();
   if (!raw || raw.startsWith("#") || raw.startsWith("//")) return null;
   const { path: stripped, ...loc } = parseLineSuffix(raw);
   const withLine = (path: string | null): PathWithLine | null => (path === null ? null : { path, ...loc });
   // Drive letters (`C:\…`, `C:%5C…`) and `file://` before the scheme check —
   // `C:` reads as a scheme. normalizeLocalPath decodes them itself.
-  if (isLocalFileRef(stripped)) return withLine(toWorkspaceRelative(stripped, cwd));
+  if (isLocalFileRef(stripped)) return withLine(toWorkspaceRelative(stripped, cwd, baseDir));
   if (ANY_SCHEME_RE.test(stripped) || /[?#]/.test(stripped)) return null;
   let decoded: string;
   try {
@@ -234,7 +276,7 @@ export function linkHrefWorkspaceTarget(href: string, cwd: string): PathWithLine
     return null; // malformed escape
   }
   if (/[\u0000-\u001f\u007f]/.test(decoded) || decoded.includes("\\")) return null;
-  return withLine(toWorkspaceRelative(decoded, cwd));
+  return withLine(toWorkspaceRelative(decoded, cwd, baseDir));
 }
 
 /**

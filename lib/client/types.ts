@@ -19,7 +19,9 @@ import type {
   TokenExpiringNudgeEvent,
 } from "@/lib/shared/events";
 import type { Tip } from "@/lib/shared/tips";
+import type { SearchFound } from "@/lib/shared/search-found";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
+import type { CwdMarker } from "@/lib/client/link-cwd";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 
 /**
@@ -60,6 +62,8 @@ export type DisplayBlock =
         rejected?: boolean;
         /** CC 2.1.332 — WebFetch's HTTP status (see `lib/shared/web-fetch-outcome.ts`). */
         fetchStatus?: { code: number; codeText: string };
+        /** CC 2.1.336 — Grep/Glob's found files and counts (see `lib/shared/search-found.ts`). */
+        found?: SearchFound;
       };
       /**
        * Client-stamped wall-clock start (epoch ms), set the first time this
@@ -372,6 +376,12 @@ export type SystemEntry = {
    * transcript-mode-only and never create an entry.
    */
   infoLevel?: "notice" | "suggestion" | "warning";
+  /**
+   * CC 2.1.336 — this `info` line reports a failed compaction ("Could not
+   * compact · try /compact"). Cleared when a later compaction succeeds, so a
+   * failure the engine recovered from on its next try doesn't linger.
+   */
+  compactFailure?: boolean;
   /**
    * CC 2.1.284 — only for `kind === "model_refusal"` (SDK
    * `model_refusal_fallback` / `model_refusal_no_fallback`): the uuid of the
@@ -1026,6 +1036,13 @@ export type ChatState = {
    * again (badge self-clears) when the agent returns to the root.
    */
   agentCwd: string | null;
+  /**
+   * CC 2.1.337 — Claude's own folder moves (`cwd_changed`, `source: "cd"`),
+   * each anchored on the latest top-level message when it happened. The chat
+   * resolves a reply's relative file links against the folder in effect for
+   * it (`lib/client/link-cwd.ts`).
+   */
+  cwdMarkers: CwdMarker[];
   usage: SessionUsage | null;
   /**
    * Plan-level rate-limit utilization from

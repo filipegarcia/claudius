@@ -170,9 +170,21 @@ export function supportsHighlightApi(): boolean {
  * the native find bar, so stepping through nearby matches doesn't jitter.
  */
 export function scrollRangeIntoView(root: HTMLElement, range: Range): void {
+  const first = range.getBoundingClientRect();
+  if (first.width === 0 && first.height === 0) return;
+  // CC 2.1.337 parity — "Fixed transcript search … sometimes reporting a
+  // match without scrolling to it". A match inside a nested scroller (the
+  // pinned latest prompt, capped at 20vh; a tall plan or report preview) was
+  // counted "N of M" but only the transcript root scrolled, so it stayed
+  // clipped. Bring it into each inner scroller first, innermost out
+  // (instantly, so the measurements below are current).
+  const inSticky = revealInNestedScrollers(root, range);
   const rect = range.getBoundingClientRect();
   const rr = root.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return;
+  // A sticky ancestor (the pinned prompt) stays put while the root scrolls;
+  // once it's on screen, scrolling the root would only shift the rest of the
+  // transcript under it.
+  if (inSticky && rect.top >= rr.top && rect.bottom <= rr.bottom) return;
   // The chronologically-latest user message is `position: sticky` at the top
   // (capped at 20vh), so the top band is wider than the bottom one.
   const topBand = rr.top + rr.height * 0.25;
@@ -180,4 +192,47 @@ export function scrollRangeIntoView(root: HTMLElement, range: Range): void {
   if (rect.top >= topBand && rect.bottom <= bottomBand) return;
   const delta = rect.top - rr.top - rr.height / 2 + rect.height / 2;
   root.scrollTo({ top: root.scrollTop + delta, behavior: "smooth" });
+}
+
+const SCROLLS = /(auto|scroll|overlay)/;
+
+/**
+ * Scroll every scroller between `range` and `root` (exclusive) so the range
+ * is inside its visible client area, centring it on each axis where it
+ * isn't — vertical (the pinned prompt, tall previews) and horizontal (a long
+ * line in a code block, table or tool result). Returns whether any ancestor
+ * below `root` is `position: sticky`.
+ */
+function revealInNestedScrollers(root: HTMLElement, range: Range): boolean {
+  const start = range.startContainer;
+  let el: HTMLElement | null =
+    start.nodeType === Node.ELEMENT_NODE ? (start as HTMLElement) : start.parentElement;
+  let sticky = false;
+  while (el && el !== root && root.contains(el)) {
+    const tallScroll = el.scrollHeight > el.clientHeight;
+    const wideScroll = el.scrollWidth > el.clientWidth;
+    const needsStyle = tallScroll || wideScroll;
+    const style = needsStyle || !sticky ? getComputedStyle(el) : null;
+    if (style?.position === "sticky") sticky = true;
+    if (style && needsStyle) {
+      const box = el.getBoundingClientRect();
+      // The client area: inside the borders, without the scrollbars.
+      const top = box.top + el.clientTop;
+      const left = box.left + el.clientLeft;
+      if (tallScroll && SCROLLS.test(style.overflowY)) {
+        const r = range.getBoundingClientRect();
+        if (r.top < top || r.bottom > top + el.clientHeight) {
+          el.scrollTop += r.top - top - (el.clientHeight - r.height) / 2;
+        }
+      }
+      if (wideScroll && SCROLLS.test(style.overflowX)) {
+        const r = range.getBoundingClientRect();
+        if (r.left < left || r.right > left + el.clientWidth) {
+          el.scrollLeft += r.left - left - (el.clientWidth - r.width) / 2;
+        }
+      }
+    }
+    el = el.parentElement;
+  }
+  return sticky;
 }

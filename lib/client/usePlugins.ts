@@ -31,6 +31,8 @@ export type InstalledPlugin = {
   displayName?: string;
   /** CC 2.1.285 (G3) — the plugin's `userConfig` option schema, when declared. */
   userConfig?: PluginConfigOption[];
+  /** CC 2.1.336 — the plugin ships a command hook (see `isOfferableOption`). */
+  hasCommandHooks?: boolean;
 };
 
 export function usePlugins(cwd: string | null, sessionId: string | null) {

@@ -7,6 +7,7 @@ import {
   descriptionWordPrefixScore,
   fuzzySlashMatchIndices,
   isConfidentSlashMatch,
+  isMcpPromptHead,
   mergeSuggestions,
   type SdkSlashCommandInfo,
   type SlashSuggestion,
@@ -212,7 +213,10 @@ export function SlashCommandPicker({
         // 2.1.217 parity).
         e.stopPropagation();
         onSelect(visible[hi].name);
-      } else if (captureEnter && e.key === "Enter" && filter !== "") {
+      } else if (captureEnter && e.key === "Enter" && filter !== "" && !isMcpPromptHead(filter)) {
+        // (CC 2.1.336 — an `mcp__server__prompt` head with no confident row
+        // is left to the composer, which sends it: its server may still be
+        // connecting, so its prompt isn't listed yet.)
         // Enter with the picker open but no confident match. Without this
         // branch, the keydown falls through unhandled: PromptInput's own
         // Enter-submit is gated on `!pickerOpen` (still true here) so it

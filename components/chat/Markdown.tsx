@@ -43,7 +43,7 @@ function InlineCode({ children, rest }: { children?: ReactNode; rest: Record<str
   // CC 2.1.335 parity — keep the line a `src/a.ts:42` / `src/a.ts#L42` span
   // names, so the Files view opens scrolled to it with the line highlighted.
   const target = fileLink && looksLikeFilePath(text) ? parseLineSuffix(text) : null;
-  const rel = target && fileLink ? toWorkspaceRelative(target.path, fileLink.cwd) : null;
+  const rel = target && fileLink ? toWorkspaceRelative(target.path, fileLink.cwd, fileLink.agentCwd) : null;
   if (rel && fileLink) {
     return (
       <Link
@@ -106,7 +106,7 @@ function MarkdownLink({
   // CC 2.1.335 parity — the line a `:42` / `#L42` suffix names rides along as
   // `&line=42`; `[x](src/a.ts#L42)` used to fall through to the external
   // `<a target="_blank">` branch below (a broken new window).
-  const target = fileLink && raw ? linkHrefWorkspaceTarget(raw, fileLink.cwd) : null;
+  const target = fileLink && raw ? linkHrefWorkspaceTarget(raw, fileLink.cwd, fileLink.agentCwd) : null;
   if (target && fileLink) {
     return (
       <Link href={filesHref(fileLink.workspaceId, target.path, target.line)} className={LINK_CLASS}>
@@ -171,7 +171,7 @@ function MarkdownFilePreview({ src, alt }: { src?: string; alt?: string }) {
   // Resolve workspace-relative paths.
   const rel =
     fileLink && stripped && looksLikeFilePath(stripped)
-      ? toWorkspaceRelative(stripped, fileLink.cwd)
+      ? toWorkspaceRelative(stripped, fileLink.cwd, fileLink.agentCwd)
       : null;
   const isLocal = !!(rel && fileLink && (isImage || isHtml));
 

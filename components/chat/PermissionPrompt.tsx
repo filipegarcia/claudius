@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Lightbulb, Link2, Shield, ShieldAlert, Webhook } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, Lightbulb, Link2, Shield, ShieldAlert, Webhook } from "lucide-react";
 import type { PermissionDecision, PermissionRequestEvent } from "@/lib/shared/events";
 import { visualizeHiddenNameUnicode, visualizeInvisibleUnicode } from "@/lib/shared/invisible-unicode";
 import { cn } from "@/lib/utils/cn";
@@ -71,6 +71,17 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
       ? request.safetyReason
       : undefined;
   const safetyReasonVis = safetyReason ? visualizeInvisibleUnicode(safetyReason) : null;
+  // CC 2.1.336 — "warn before a worktree removal discards work". An
+  // ExitWorktree removal always says that work may be lost; the engine's own
+  // reason (uncommitted files, commits not on the base branch) is quoted when
+  // it gave one. It names branches and counts, so it gets the same
+  // invisible-character treatment; skipped when it only repeats the subtitle.
+  const worktreeRemoval = request.worktreeRemoval;
+  const worktreeReason =
+    worktreeRemoval?.reason && worktreeRemoval.reason.trim() !== request.description?.trim()
+      ? worktreeRemoval.reason
+      : undefined;
+  const worktreeReasonVis = worktreeReason ? visualizeInvisibleUnicode(worktreeReason) : null;
   // CC 2.1.310 — the file this ask is about is a symlink; say where it leads
   // (resolved server-side, see `resolvePermissionSymlink`). The target is a
   // filesystem name the model chose, so it gets the invisible-character
@@ -115,7 +126,8 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
   // title, the description, the tool input, or a hook's reason (CC 2.1.301).
   const hiddenCharCount =
     summaryVis.count + (descriptionVis?.count ?? 0) + inputHiddenCount + (hookReasonVis?.count ?? 0) +
-    (safetyReasonVis?.count ?? 0) + (symlinkTargetVis?.count ?? 0) + (mcpNameVis?.count ?? 0);
+    (safetyReasonVis?.count ?? 0) + (symlinkTargetVis?.count ?? 0) + (mcpNameVis?.count ?? 0) +
+    (worktreeReasonVis?.count ?? 0);
   const hideAutoModeTip = hideAlwaysButtons || !!request.defaultToNo;
   const denyButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -256,6 +268,28 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
                   <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
                   <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
                     <span className="font-medium">Why Claude Code is asking:</span> {safetyReasonVis.visualized}
+                  </span>
+                </div>
+              )}
+              {worktreeRemoval && (
+                <div
+                  data-testid="permission-worktree-removal"
+                  title="Removing a worktree deletes its folder and branch checkout; uncommitted files and unmerged commits in it can be lost"
+                  className="mt-1.5 flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200"
+                >
+                  <GitBranch className="mt-0.5 h-3 w-3 shrink-0" />
+                  {/* The engine's reason already says what will be lost (and
+                      that it's permanent); the generic line stands in when
+                      it gave none. */}
+                  <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {worktreeReasonVis ? (
+                      <>
+                        <span className="font-medium">Remove this worktree?</span>{" "}
+                        <span data-testid="permission-worktree-removal-reason">{worktreeReasonVis.visualized}</span>
+                      </>
+                    ) : (
+                      <span className="font-medium">Removing this worktree may discard any work in it.</span>
+                    )}
                   </span>
                 </div>
               )}

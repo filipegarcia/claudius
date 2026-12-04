@@ -84,6 +84,7 @@ import { parseWorkflowMeta } from "@/lib/shared/workflow-meta";
 import { dropPrompt, enqueuePrompt, mergeServerPrompts } from "./prompt-queue";
 import { parseTaskListResult } from "@/lib/shared/parse-tasklist-result";
 import { newTabId } from "@/lib/client/tab-id";
+import { addCwdMarker, type CwdMarker } from "@/lib/client/link-cwd";
 import {
   dropProvisionalForToolUse,
   findToolUseBlock,
@@ -120,6 +121,9 @@ import type {
   ToolProgressInfo,
 } from "./types";
 import { appendCoalescedSystemEntry } from "./system-entries";
+import { describeAutoCompactFailure, isAutoCompactFailure } from "@/lib/shared/compaction-stall";
+import { readSearchFound, type SearchFound } from "@/lib/shared/search-found";
+import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { trailingBubbleUuid } from "@/lib/shared/forkable-uuid";
 import {
   NO_EFFORT_WAIT,
@@ -361,6 +365,9 @@ export const STARTUP_FAILURE_REASON_LABELS: Record<string, string> = {
     "the updated Consumer Terms need to be accepted on the web — accept them at claude.ai, then restart the session",
   // SDK 0.3.334 — `--resume` found no conversation to load.
   resume_target_not_found: "the conversation to resume could not be found — it may have been deleted or belong to another project",
+  // SDK 0.3.336 — the organization sign-in ended and Claude Code removed it; this start must load that organization's managed settings.
+  org_signin_ended:
+    "your organization sign-in has ended — sign in again, then restart the session",
   // `satisfies` makes a reason the SDK adds (or renames) a type error here, so an
   // SDK bump can't leave the banner showing a raw reason code.
 } satisfies Record<SDKStartupFailureReason, string>;
@@ -522,8 +529,10 @@ export function rateLimitHitFromBlocks(
  * we want to keep the row instead of dropping it.
  */
 function coerceTodos(raw: unknown[]): AgentTodo[] {
-  return raw.map((t, i) => {
-    const o = (t as Record<string, unknown>) ?? {};
+  // CC 2.1.336 — non-object items (`todos: [null, …]`) are dropped, as the
+  // server's snapshot drops them, so the live list and a reload agree on the
+  // rows and their index-based ids.
+  return objectTodoItems(raw).map((o, i) => {
     const content =
       typeof o.content === "string"
         ? o.content
@@ -894,6 +903,7 @@ export function extractToolResult(
   notRun?: boolean;
   rejected?: boolean;
   fetchStatus?: WebFetchStatus;
+  found?: SearchFound;
 } | null {
   if (!Array.isArray(content)) return null;
   for (const raw of content as SDKContentBlock[]) {
@@ -913,6 +923,9 @@ export function extractToolResult(
         typeof tur?.code === "number" && typeof tur.codeText === "string"
           ? { code: tur.code, codeText: tur.codeText }
           : undefined;
+      // CC 2.1.336 — Grep/Glob's found files and counts (`GlobOutput` /
+      // `GrepOutput`), for the links and count on their row.
+      const found = tr.is_error === true ? undefined : readSearchFound(tur);
       const kind = tr.is_error === true ? notRunKind(toolResultMeta, tr.tool_use_id) : null;
       return {
         tool_use_id: tr.tool_use_id,
@@ -921,6 +934,7 @@ export function extractToolResult(
         ...(staged ? { staged } : {}),
         ...(detached ? { detached } : {}),
         ...(fetchStatus ? { fetchStatus } : {}),
+        ...(found ? { found } : {}),
         ...(kind ? { notRun: true } : {}),
         ...(kind === USER_REJECTED_KIND ? { rejected: true } : {}),
       };
@@ -1266,6 +1280,9 @@ export function useSession(opts?: {
   // the agent moves back to the root this becomes === cwd and the badge
   // self-clears (so there's no separate "exit" reset to forget).
   const [agentCwd, setAgentCwd] = useState<string | null>(null);
+  // CC 2.1.337 — where in the transcript Claude changed folder, so each reply's
+  // relative file links resolve against the folder it was written in.
+  const [cwdMarkers, setCwdMarkers] = useState<CwdMarker[]>([]);
   const [usage, setUsage] = useState<SessionUsage | null>(null);
   const [planUsage, setPlanUsage] = useState<PlanRateLimits | null>(null);
   // CC 2.1.284 — last-known subscription tier, mirrored in a ref so the
@@ -2002,6 +2019,7 @@ export function useSession(opts?: {
     setSkills([]);
     setCwd(null);
     setAgentCwd(null);
+    setCwdMarkers([]);
     setUsage(null);
     setPlanUsage(null);
     countedUsageRef.current = new Set();
@@ -2960,6 +2978,12 @@ export function useSession(opts?: {
         // this event fires with `cwd === root`, the stored value equals the
         // root, and the badge self-clears.
         setAgentCwd(ev.cwd);
+        // CC 2.1.337 — only Claude's own `cd`, in transcript order, moves the
+        // base for file links in the replies that follow it.
+        if (ev.source === "cd") {
+          const marker = { afterUuid: lastAssistantUuidRef.current || null, cwd: ev.cwd };
+          setCwdMarkers((prev) => addCwdMarker(prev, marker));
+        }
         return;
       }
       if (ev.type === "replay_done") {
@@ -3780,6 +3804,7 @@ export function useSession(opts?: {
             notRun: result.notRun,
             rejected: result.rejected,
             fetchStatus: result.fetchStatus,
+            found: result.found,
           };
           setMessages((prev) =>
             prev.map((m) => ({
@@ -4631,12 +4656,37 @@ export function useSession(opts?: {
           return;
         }
         if (sysAny.subtype === "status") {
-          const s = sysAny as { status?: string };
+          const s = sysAny as { status?: string; compact_result?: unknown; compact_error?: unknown };
+          // CC 2.1.336 — an automatic compaction that failed gets its own
+          // warning line (the CLI's "Could not compact · try /compact" is
+          // terminal-only). `info` rather than `status`, so compact verbosity
+          // keeps it; repeats fold onto one ×N pill.
+          if (isAutoCompactFailure(s, pendingCompactRef.current)) {
+            setSystemEntries((prev) =>
+              appendCoalescedSystemEntry(prev, {
+                ...baseEntry,
+                kind: "info",
+                infoLevel: "warning",
+                compactFailure: true,
+                label: describeAutoCompactFailure(s.compact_error),
+              }),
+            );
+            return;
+          }
+          // A compaction that then succeeds clears the earlier failure line:
+          // the engine retries, and only a failure it didn't recover from
+          // should stay in the chat.
+          if (s.compact_result === "success") {
+            setSystemEntries((prev) => (prev.some((e) => e.compactFailure) ? prev.filter((e) => !e.compactFailure) : prev));
+          }
+          // A cleared status (`status: null`, e.g. the end of a compaction)
+          // has nothing to say; it used to leave an empty "Status:" pill.
+          if (!s.status) return;
           setSystemEntries((prev) =>
             appendCoalescedSystemEntry(prev, {
               ...baseEntry,
               kind: "status",
-              label: `Status: ${s.status ?? ""}`,
+              label: `Status: ${s.status}`,
             }),
           );
           return;
@@ -4654,7 +4704,8 @@ export function useSession(opts?: {
           pendingCompactRef.current = false;
           setSystemEntries((prev) =>
             mergeCompactBoundary(
-              prev,
+              // CC 2.1.336 — a compaction landed: drop any earlier failure line.
+              prev.some((e) => e.compactFailure) ? prev.filter((e) => !e.compactFailure) : prev,
               baseEntry.uuid,
               baseEntry.afterMessageUuid,
               stats ? { compactStats: stats } : {},
@@ -7223,6 +7274,7 @@ export function useSession(opts?: {
     skills,
     cwd,
     agentCwd,
+    cwdMarkers,
     usage,
     planUsage,
     tasks,
@@ -7674,6 +7726,7 @@ export function synthesizeOlder(raw: Array<Record<string, unknown>>): {
             notRun: tr.notRun,
             rejected: tr.rejected,
             fetchStatus: tr.fetchStatus,
+            found: tr.found,
           },
         };
         const blocks = m.blocks.slice();

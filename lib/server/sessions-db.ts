@@ -48,7 +48,17 @@ const EMPTY_GOAL: SessionGoal = {
   achievedAt: null,
 };
 
-/** Write-or-update — call from Session.start() so every active session is indexed. */
+/**
+ * Write-or-update — call from Session.start() so every active session is indexed.
+ *
+ * CC 2.1.337 parity ("Fixed sessions jumping to the top of the session list
+ * when you click them"): an existing row keeps its `last_seen_at`. That column
+ * is the recency the history list sorts a not-yet-written session by
+ * (`app/api/sessions/all`), and opening a session (resume → `start()`) or
+ * switching its model is not activity. A finished turn still bumps it via
+ * `touchSession`, the same moment the engine's JSONL mtime moves for sessions
+ * that have one.
+ */
 export async function upsertSession(opts: {
   id: string;
   cwd: string;
@@ -62,8 +72,7 @@ export async function upsertSession(opts: {
      VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        cwd          = excluded.cwd,
-       model        = COALESCE(excluded.model, sessions.model),
-       last_seen_at = excluded.last_seen_at`,
+       model        = COALESCE(excluded.model, sessions.model)`,
   ).run(
     opts.id,
     opts.cwd,

@@ -5,7 +5,7 @@
 import type { SDKMessage, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { Tip } from "./tips";
 import type { SpinnerVerbs } from "./spinner-verbs";
-import type { HookAsk } from "./hook-ask";
+import type { HookAsk, WorktreeRemoval } from "./hook-ask";
 
 export type PermissionRequestEvent = {
   type: "permission_request";
@@ -71,6 +71,14 @@ export type PermissionRequestEvent = {
    * kind of ask.
    */
   safetyReason?: string;
+  /**
+   * CC 2.1.336 — this ask is `ExitWorktree` removing a worktree. The card warns
+   * that removing it may discard work; `reason` is the engine's own warning
+   * (`decisionReason` when `decisionReasonType` is `"other"`, e.g. uncommitted
+   * files or commits not on the base branch), cleaned by `worktreeRemovalAsk`.
+   * Display only. Absent for every other ask.
+   */
+  worktreeRemoval?: WorktreeRemoval;
   /**
    * CC 2.1.331 — managed settings set `allowManagedPermissionRulesOnly`, so
    * the engine ignores any allow rule an "Always" button would write (see
@@ -507,6 +515,20 @@ export type CwdChangedEvent = {
   type: "cwd_changed";
   /** Absolute new working directory (SDK `new_cwd`). */
   cwd: string;
+  /**
+   * What produced this event. Only `"cd"` — the main thread's own
+   * `CwdChanged` hook, in transcript order — tells the client which folder
+   * Claude's *later* replies are relative to (CC 2.1.337, file links). The
+   * worktree badge reads every source.
+   *   - `"cd"`: main-thread `CwdChanged` hook.
+   *   - `"subagent"`: a subagent's `CwdChanged` (its own folder, not Claude's).
+   *   - `"worktree"`: the edit-path heuristic (a write under
+   *     `.claude/worktrees/<name>/`), live or rebuilt on disk replay.
+   *   - `"resync"`: the current value re-sent to a new subscriber; says
+   *     nothing about where in the transcript the move happened.
+   * Absent on events from older servers — treat as not `"cd"`.
+   */
+  source?: "cd" | "subagent" | "worktree" | "resync";
 };
 
 /**
