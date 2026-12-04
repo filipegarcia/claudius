@@ -32,11 +32,13 @@ use claudius_client::sdk_filters::is_real_user_display_message;
 use claudius_client::state::ChatState;
 use claudius_client::task_status::TaskInfo;
 use claudius_client::{
-    DisplayBlock, DisplayMessage, Role, SubagentRetry, SystemEntry, SystemEntryKind,
+    DisplayBlock, DisplayMessage, RateLimitInfo, Role, SubagentRetry, SystemEntry, SystemEntryKind,
 };
 use serde_json::Value;
 
 use crate::cards::{self, Card, CardKind, FileLink};
+use crate::prepass;
+use crate::rate_limit::Levers;
 use crate::text::{self, Segment, truthy};
 use crate::verbose::{self, Verbose};
 
@@ -76,6 +78,14 @@ pub struct ViewOptions {
     /// key): they stay open once it lands, as React's mount-time
     /// `useState(!result)` does ([`crate::cards::WorkflowCard::live_default`]).
     pub opened_live: HashSet<String>,
+    /// `showMessageTimestamps` (CC 2.1.290, default on): the bubbles' times
+    /// always show; off, they show while the row is hovered
+    /// (`UserMessage.tsx:92`, `AssistantMessage.tsx:85`). Ultra-verbose
+    /// always shows them.
+    pub show_timestamps: bool,
+    /// `SystemPillLevers`: the rate-limit pill's burn-down chips and plan
+    /// tier ([`crate::rate_limit::details`]).
+    pub levers: Levers,
 }
 
 impl Default for ViewOptions {
@@ -91,6 +101,8 @@ impl Default for ViewOptions {
             editor: "vscode".into(),
             workflow_size: "medium".into(),
             opened_live: HashSet::new(),
+            show_timestamps: true,
+            levers: Levers::default(),
         }
     }
 }
@@ -252,7 +264,11 @@ pub enum Pill {
         label: String,
         stats: Option<String>,
         detail: Option<String>,
+        /// The summary without its `<tools-used-before-summary>` tag line
+        /// (`splitCompactSummaryTools`).
         summary: Option<Arc<str>>,
+        /// The tag's tool names: "Tools called before this summary:".
+        tools: Vec<String>,
         expanded: bool,
         /// "Earlier messages aren't loaded…": the resumed transcript's path.
         earlier_saved_in: Option<String>,
@@ -263,12 +279,16 @@ pub enum Pill {
         detail: Option<String>,
         at_ms: Option<f64>,
     },
-    /// `RateLimitPill` (headline and reset; the countdown and links are
-    /// U06's panel work).
+    /// `RateLimitPill`: the headline, `· resets <clock>`, and the lines
+    /// under it ([`crate::rate_limit::details`], which reads the clock, so
+    /// the view asks as it draws). The countdown line is U06e's.
     RateLimit {
         headline: String,
         tone: RateTone,
+        /// `liveReset`: epoch seconds; the later window when both the plan
+        /// and the overage bucket are out.
         resets_at: Option<f64>,
+        info: Box<RateLimitInfo>,
     },
     /// `SystemReminderPill`.
     Reminder {
@@ -335,12 +355,21 @@ pub struct UserRow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UserSegment {
-    /// `InlineUserText` through `<Markdown breaks>` (already prepared as
-    /// [`text::user_markdown`]).
-    Markdown { text: Arc<str>, fold: Fold },
-    /// `InlineUserText`'s plain branch: the text has `[Image #N]` tokens
-    /// for attached images (thumbnails are U12's), or is empty.
+    /// `InlineUserText` through `<Markdown breaks literalAsterisks>`
+    /// (already prepared: [`prepass::keep_literal_asterisks`],
+    /// [`prepass::preserve_lone_backslashes`], [`text::user_markdown`]).
+    /// `too_deep`: `isMarkdownTooDeep`, so `text` is the raw text, shown
+    /// plain with `Markdown`'s note (`PlainMarkdownFallback`).
+    Markdown {
+        text: Arc<str>,
+        fold: Fold,
+        too_deep: bool,
+    },
+    /// `InlineUserText`'s empty text.
     Plain { text: Arc<str> },
+    /// `InlineUserText`'s image branch: the text with a thumbnail at each
+    /// `[Image #N]` token whose ordinal is an attached image.
+    Images { parts: Vec<InlinePart> },
     /// `BashIOBlock`.
     Bash {
         command: String,
@@ -348,6 +377,25 @@ pub enum UserSegment {
         stderr: String,
         open: bool,
     },
+}
+
+/// A piece of [`UserSegment::Images`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum InlinePart {
+    /// `whitespace-pre-wrap` text.
+    Text(Arc<str>),
+    /// A 48 px thumbnail and its `#N` caption.
+    Image(Thumb),
+}
+
+/// An attached image's thumbnail (`AttachedImage`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thumb {
+    /// The token's number (`Number(m[1])`).
+    pub ordinal: f64,
+    pub media_type: String,
+    /// Base64, as the message holds it.
+    pub data: Arc<str>,
 }
 
 /// `AssistantMessage`.
@@ -369,11 +417,14 @@ pub struct AssistantRow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AssistantBlock {
-    /// `<Markdown math>`; math is raw TeX until U05b.
+    /// `<Markdown math>`, after [`prepass::preserve_lone_backslashes`];
+    /// math is raw TeX until U05b. `too_deep`: `isMarkdownTooDeep`, so
+    /// `text` is the raw text, shown plain with the note.
     Text {
         index: usize,
         text: Arc<str>,
         fold: Fold,
+        too_deep: bool,
     },
     /// `ThinkingBlock`.
     Thinking {
@@ -862,12 +913,14 @@ fn toggled(opts: &ViewOptions, t: Toggle) -> bool {
     opts.toggled.contains(&t.key())
 }
 
+/// The fold of `text`; a `plain` one (shown as text, not markdown) keeps
+/// its cut as is, with no code fence to close.
 fn fold(
     opts: &ViewOptions,
     uuid: &str,
     index: usize,
     text: &str,
-    streaming: bool,
+    (streaming, plain): (bool, bool),
     b: &mut RowBuilder,
 ) -> Fold {
     if streaming {
@@ -879,7 +932,11 @@ fn fold(
     if toggled(opts, Toggle::Fold(uuid.to_owned(), index)) {
         return Fold::Expanded;
     }
-    let shown = text::folded_markdown(text, cut);
+    let shown = if plain {
+        text[..cut].to_owned()
+    } else {
+        text::folded_markdown(text, cut)
+    };
     Fold::Folded {
         shown: b.text(format!("fold:{uuid}:{index}"), &shown),
         hidden_bytes: text.len() - cut,
@@ -907,21 +964,35 @@ fn user_row(
         (text::peer_preview(&label, &text), open)
     });
     let show_body = peer.as_ref().is_none_or(|(_, open)| *open);
-    let ordinals: Vec<f64> = m.images.iter().flatten().map(|i| i.ordinal).collect();
+    let images: &[claudius_client::AttachedImage] = m.images.as_deref().unwrap_or_default();
     let inline = |seg: &str, b: &mut RowBuilder, n: usize| -> UserSegment {
-        let has_image = text::image_tokens(seg)
-            .into_iter()
-            .any(|ord| ordinals.contains(&(ord as f64)));
-        if has_image || seg.is_empty() {
+        // `InlineUserText` (`UserMessage.tsx:240-334`): a token naming an
+        // attached image makes the thumbnail branch.
+        if let Some(parts) = image_parts(seg, images, &m.uuid, n, b) {
+            return UserSegment::Images { parts };
+        }
+        if seg.is_empty() {
             return UserSegment::Plain {
                 text: b.text(format!("u:{}:{n}", m.uuid), seg),
             };
         }
-        let md = text::user_markdown(seg);
-        let fold = fold(opts, &m.uuid, n, &md, false, b);
+        // `Markdown.tsx:512-523`: the depth check reads the raw text; the
+        // pre-passes run before remark (here, before `user_markdown`).
+        if prepass::is_markdown_too_deep(seg) {
+            let fold = fold(opts, &m.uuid, n, seg, (false, true), b);
+            return UserSegment::Markdown {
+                text: b.text(format!("u:{}:{n}", m.uuid), seg),
+                fold,
+                too_deep: true,
+            };
+        }
+        let kept = prepass::preserve_lone_backslashes(&prepass::keep_literal_asterisks(seg));
+        let md = text::user_markdown(&kept);
+        let fold = fold(opts, &m.uuid, n, &md, (false, false), b);
         UserSegment::Markdown {
             text: b.text(format!("u:{}:{n}", m.uuid), &md),
             fold,
+            too_deep: false,
         }
     };
     let mut body = Vec::new();
@@ -964,6 +1035,49 @@ fn user_row(
     }
 }
 
+/// `InlineUserText`'s split of `seg` around its `[Image #N]` tokens
+/// (`TOKEN_RE`): `None` when no token names an attached image (the
+/// markdown branch); a token whose ordinal isn't attached stays text.
+fn image_parts(
+    seg: &str,
+    images: &[claudius_client::AttachedImage],
+    uuid: &str,
+    n: usize,
+    b: &mut RowBuilder,
+) -> Option<Vec<InlinePart>> {
+    let mut parts = Vec::new();
+    let mut cursor = 0;
+    for (start, end, ord) in text::image_token_spans(seg) {
+        // `byOrdinal`: a later image with the same ordinal wins.
+        let Some(img) = images.iter().rev().find(|i| i.ordinal == ord) else {
+            continue;
+        };
+        if start > cursor {
+            let k = parts.len();
+            parts.push(InlinePart::Text(
+                b.text(format!("ut:{uuid}:{n}:{k}"), &seg[cursor..start]),
+            ));
+        }
+        let k = parts.len();
+        parts.push(InlinePart::Image(Thumb {
+            ordinal: ord,
+            media_type: img.media_type.clone(),
+            data: b.text(format!("ui:{uuid}:{n}:{k}"), &img.data),
+        }));
+        cursor = end;
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    if cursor < seg.len() {
+        let k = parts.len();
+        parts.push(InlinePart::Text(
+            b.text(format!("ut:{uuid}:{n}:{k}"), &seg[cursor..]),
+        ));
+    }
+    Some(parts)
+}
+
 fn assistant_row(
     m: &DisplayMessage,
     kept: &[usize],
@@ -976,11 +1090,22 @@ fn assistant_row(
     for &index in kept {
         let block = &m.blocks[index];
         match block {
-            DisplayBlock::Text { text } => blocks.push(AssistantBlock::Text {
-                index,
-                fold: fold(opts, &m.uuid, index, text, streaming, b),
-                text: b.text(format!("t:{}:{index}", m.uuid), text),
-            }),
+            DisplayBlock::Text { text } => {
+                // `Markdown.tsx:512-523`: past the depth cap the raw text
+                // shows plain; else the lone-backslash pass runs first.
+                let too_deep = prepass::is_markdown_too_deep(text);
+                let shown = if too_deep {
+                    text.clone()
+                } else {
+                    prepass::preserve_lone_backslashes(text)
+                };
+                blocks.push(AssistantBlock::Text {
+                    index,
+                    fold: fold(opts, &m.uuid, index, &shown, (streaming, too_deep), b),
+                    text: b.text(format!("t:{}:{index}", m.uuid), &shown),
+                    too_deep,
+                })
+            }
             DisplayBlock::Thinking { text, redacted } => {
                 let (label, body) =
                     cards::thinking_parts(text, *redacted == Some(true), streaming, || {
@@ -1062,16 +1187,22 @@ fn system_row(
     let (icon, base_tone) = kind_meta(e.kind);
     let expanded = toggled(opts, Toggle::Pill(e.uuid.clone()));
     let detail = e.detail.clone().filter(|d| !d.is_empty());
+    // `CompactBoundaryDivider` (`SystemPill.tsx:381-385`): a non-empty
+    // summary, its tools tag split out.
+    let summary = (e.kind == K::CompactBoundary)
+        .then_some(e.compact_summary.as_deref())
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .map(prepass::split_compact_summary_tools);
     let pill = match e.kind {
         K::CompactBoundary => Pill::Compaction {
             label: e.label.clone(),
             stats: e.compact_stats.as_ref().and_then(text::compact_stats),
             detail,
-            summary: e
-                .compact_summary
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .map(|s| b.text(format!("cs:{}", e.uuid), s)),
+            summary: summary
+                .as_ref()
+                .map(|s| b.text(format!("cs:{}", e.uuid), &s.body)),
+            tools: summary.map(|s| s.tools).unwrap_or_default(),
             expanded,
             earlier_saved_in: state
                 .transcript_path
@@ -1130,6 +1261,7 @@ fn system_row(
                     _ => RateTone::Plain,
                 },
                 resets_at,
+                info: Box::new(info.clone()),
             }
         }
         K::SystemReminder if e.reminder_body.as_deref().is_some_and(|s| !s.is_empty()) => {
@@ -1157,7 +1289,13 @@ fn system_row(
         _ => {
             // A notification is toned by its priority, an info line by its
             // level; a warning-level info line tints the whole row.
+            // CC 2.1.316: an engine `color` wins over the priority
+            // (`SystemPill.tsx:143-150`).
+            let color = (e.kind == K::Notification)
+                .then(|| notification_color(e))
+                .flatten();
             let icon_tone = match (e.kind, e.priority.as_deref(), e.info_level.as_deref()) {
+                _ if color.is_some() => notification_color_tone(color),
                 (K::Notification, Some("high"), _) => Tone::Amber,
                 (K::Notification, Some("immediate"), _) => Tone::Red,
                 (K::Notification, Some("low" | "medium"), _) => Tone::Muted,
@@ -1186,6 +1324,24 @@ fn system_row(
         kind: e.kind,
         pill,
     })
+}
+
+/// The entry's `notificationColor` (`warning` / `error`, written by
+/// `claudius_client::shared::notification_color`). **Seam:** the client's
+/// `SystemEntry` has no such field yet (U01q adds `notification_color`);
+/// once it does this reads `e.notification_color.as_deref()`.
+fn notification_color(_e: &SystemEntry) -> Option<&str> {
+    None
+}
+
+/// `NOTIFICATION_COLOR_TONE[color]` (`SystemPill.tsx:119-122`); a color
+/// the map lacks has no class, so the pill keeps its text color (muted).
+pub fn notification_color_tone(color: Option<&str>) -> Tone {
+    match color {
+        Some("warning") => Tone::Amber,
+        Some("error") => Tone::Red,
+        _ => Tone::Muted,
+    }
 }
 
 /// `RATE_LIMIT_TYPE_LABEL[type] ?? "limit"`.

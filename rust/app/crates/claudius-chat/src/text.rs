@@ -252,7 +252,10 @@ pub fn user_markdown(text: &str) -> String {
             let next_is_prose = lines
                 .get(i + 1)
                 .is_some_and(|n| !js_trim(n).is_empty() && fence_marker(n).is_none());
-            if !last && !js_trim(line).is_empty() && next_is_prose && !line.ends_with('\\') {
+            // A line ending in an odd run of backslashes already ends in a
+            // hard break; an even run is escaped backslashes (`\\`).
+            let trailing = line.bytes().rev().take_while(|b| *b == b'\\').count();
+            if !last && !js_trim(line).is_empty() && next_is_prose && trailing % 2 == 0 {
                 out.push('\\');
             }
         }
@@ -407,6 +410,31 @@ pub fn image_tokens(text: &str) -> Vec<u64> {
     out
 }
 
+/// `text.matchAll(/\[Image #(\d+)\]/g)` (`UserMessage.tsx:221`): each
+/// token's byte range and `Number(m[1])`.
+pub fn image_token_spans(text: &str) -> Vec<(usize, usize, f64)> {
+    const OPEN: &str = "[Image #";
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(rel) = text[from..].find(OPEN) {
+        let start = from + rel;
+        let digits_at = start + OPEN.len();
+        let digits = text[digits_at..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let close = digits_at + digits;
+        if digits > 0 && text[close..].starts_with(']') {
+            let n = text[digits_at..close].parse().unwrap_or(f64::INFINITY);
+            out.push((start, close + 1, n));
+            from = close + 1;
+        } else {
+            from = start + 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,6 +541,11 @@ mod tests {
             "run\n```sh\necho $A\nls\n```\ndone"
         );
         assert_eq!(user_markdown("ends with \\\nnext"), "ends with \\\nnext");
+        // An escaped backslash at the end still gets its hard break.
+        assert_eq!(
+            user_markdown("ends with \\\\\nnext"),
+            "ends with \\\\\\\nnext"
+        );
     }
 
     #[test]
@@ -539,6 +572,22 @@ mod tests {
             image_tokens("see [Image #1] and [Image #12] not [Image #x]"),
             [1, 12]
         );
+    }
+
+    #[test]
+    fn image_token_spans_are_the_regex_matches() {
+        let t = "a [Image #1] [Image #007][Image #x] [Image #[Image #2]]";
+        let spans = image_token_spans(t);
+        let got: Vec<(&str, f64)> = spans.iter().map(|&(s, e, n)| (&t[s..e], n)).collect();
+        assert_eq!(
+            got,
+            [
+                ("[Image #1]", 1.0),
+                ("[Image #007]", 7.0),
+                ("[Image #2]", 2.0)
+            ]
+        );
+        assert!(image_token_spans("[Image #]").is_empty());
     }
 
     #[test]

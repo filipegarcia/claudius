@@ -1,8 +1,9 @@
 //! Screenshots of the transcript, light and dark, drawn offscreen by gpui's
 //! headless Metal renderer (no window on screen, no Screen Recording grant).
 //!
-//! `cargo run -p claudius-chat --example transcript_shots -- <out-dir>` (from rust/app)
-//! writes `<theme>-<scene>.png` at 2x. macOS only.
+//! `cargo run -p claudius-chat --example transcript_shots -- <out-dir> [prefix]`
+//! (from rust/app) writes `<theme>-<scene>.png` at 2x, only the scenes whose
+//! name starts with `prefix` when one is given. macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -24,13 +25,14 @@ mod shots {
     use claudius_chat::fixture::{
         CARDS_ROOT, DEMO_START_MS, FixtureTranscripts, golden, parse_log,
     };
+    use claudius_chat::rate_limit::Levers;
     use claudius_chat::rows::{AssistantBlock, Pill, Row};
     use claudius_chat::script;
     use claudius_chat::verbose::Verbose;
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FollowMode, HeadlessAppContext,
+        ListOffset, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -52,6 +54,7 @@ mod shots {
         src.insert("folded", &script::long_turn("folded", t, 12));
         src.insert("pills", &parse_log(golden::PILLS));
         src.insert("cards", &script::tool_cards("cards", t, CARDS_ROOT, false));
+        src.insert("parity", &script::parity_turns("parity", t));
         src.insert(
             "cards-running",
             &script::tool_cards("cards-running", t, CARDS_ROOT, true),
@@ -114,6 +117,60 @@ mod shots {
                 view.toggle(format!("{k}/{p}"), cx);
             }
         }
+    }
+
+    /// Puts row `ix` at the top (and stops following the tail).
+    fn scroll_to(view: &TranscriptView, ix: usize) {
+        view.list_state().set_follow_mode(FollowMode::Normal);
+        view.list_state().scroll_to(ListOffset {
+            item_ix: ix,
+            offset_in_item: px(0.),
+        });
+    }
+
+    /// The pinned prompt's row at the top.
+    fn show_pinned(view: &mut TranscriptView, _: &mut Context<TranscriptView>) {
+        if let Some((g, _)) = view.pinned() {
+            scroll_to(view, g.row);
+        }
+    }
+
+    /// Timestamps off and the first prompt hovered: its time shows.
+    fn hover_first_prompt(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        view.set_show_timestamps(false, cx);
+        let key = view.transcript().rows.iter().find_map(|r| match r {
+            Row::User(_) => Some(r.key()),
+            _ => None,
+        });
+        if let Some(key) = key {
+            view.set_hovered(&key, true, cx);
+        }
+    }
+
+    /// The compaction's summary open, from the top.
+    fn open_compaction(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        let key = view.transcript().rows.iter().find_map(|r| match r {
+            Row::System(s) if matches!(s.pill, Pill::Compaction { .. }) => {
+                Some(format!("pill:{}", s.uuid))
+            }
+            _ => None,
+        });
+        if let Some(key) = key {
+            view.toggle(key, cx);
+        }
+        scroll_to(view, 0);
+    }
+
+    /// An Opus session on high effort with a Max plan: every chip shows.
+    fn rate_limit_levers(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        view.set_levers(
+            Levers {
+                model: Some("claude-opus-4-5".into()),
+                effort: Some("high".into()),
+                subscription_type: Some("max".into()),
+            },
+            cx,
+        );
     }
 
     /// The running call's clock at 1m 23s.
@@ -212,6 +269,42 @@ mod shots {
                 setup: running_at_83s,
             },
             Scene {
+                name: "parity-sticky-prompt",
+                session: "parity",
+                height: 600.,
+                setup: |_, _| {},
+            },
+            Scene {
+                name: "parity-hover-stamp",
+                session: "code",
+                height: 700.,
+                setup: hover_first_prompt,
+            },
+            Scene {
+                name: "parity-thumbnail",
+                session: "parity",
+                height: 600.,
+                setup: show_pinned,
+            },
+            Scene {
+                name: "parity-peer-row",
+                session: "parity",
+                height: 700.,
+                setup: |v, _| scroll_to(v, 0),
+            },
+            Scene {
+                name: "parity-compaction-tools",
+                session: "parity",
+                height: 900.,
+                setup: open_compaction,
+            },
+            Scene {
+                name: "parity-rate-limit",
+                session: "parity",
+                height: 800.,
+                setup: rate_limit_levers,
+            },
+            Scene {
                 name: "cards-failed",
                 session: "cards",
                 height: 900.,
@@ -285,10 +378,11 @@ mod shots {
             .nth(1)
             .map(PathBuf::from)
             .ok_or_else(|| anyhow::anyhow!("usage: shots <out-dir>"))?;
+        let only = std::env::args().nth(2).unwrap_or_default();
         std::fs::create_dir_all(&out)?;
         let src = source();
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            for scene in scenes() {
+            for scene in scenes().into_iter().filter(|s| s.name.starts_with(&only)) {
                 let path = shoot(theme, &scene, &src, &out)?;
                 println!("{}", path.display());
             }

@@ -8,10 +8,14 @@
 //! - [`source`]: [`source::TranscriptSource`], where the states come from;
 //!   [`fixture`] replays recorded logs, [`script`] writes them as code.
 //! - [`view`]: [`view::TranscriptView`], the virtualized list on screen;
-//!   [`markdown`] keeps the parsed markdown near the viewport.
+//!   [`markdown`] keeps the parsed markdown near the viewport, after
+//!   `Markdown.tsx`'s pre-passes in [`prepass`]; [`rate_limit`] is the
+//!   rate-limit pill's lines.
 pub mod cards;
 pub mod fixture;
 pub mod markdown;
+pub mod prepass;
+pub mod rate_limit;
 pub mod rows;
 pub mod script;
 pub mod source;

@@ -369,32 +369,149 @@ fn a_prompt_renders_as_markdown_with_its_line_breaks_and_dollars_kept() {
         u.body,
         [UserSegment::Markdown {
             text: Arc::from("line one\\\nline two costs \\$5"),
-            fold: Fold::Whole
+            fold: Fold::Whole,
+            too_deep: false,
+        }]
+    );
+}
+
+fn image(ordinal: f64, data: &str) -> AttachedImage {
+    AttachedImage {
+        id: format!("i{ordinal}"),
+        ordinal,
+        data: data.into(),
+        media_type: "image/png".into(),
+    }
+}
+
+#[test]
+fn a_prompt_with_an_attached_image_token_splits_around_its_thumbnails() {
+    let mut s = state();
+    let mut m = user("u", "look [Image #1] and [Image #9] [Image #02]", 1.0);
+    // `byOrdinal`: the later image with an ordinal wins.
+    m.images = Some(vec![
+        image(1.0, "old"),
+        image(2.0, "two"),
+        image(1.0, "one"),
+    ]);
+    s.messages.push(m);
+    s.messages.push(user("typed", "literal [Image #9]", 2.0));
+    let t = rows(&s, &opts());
+    let thumb = |ordinal: f64, data: &str| {
+        InlinePart::Image(Thumb {
+            ordinal,
+            media_type: "image/png".into(),
+            data: Arc::from(data),
+        })
+    };
+    assert_eq!(
+        the_user(&t, "u").body,
+        [UserSegment::Images {
+            parts: vec![
+                InlinePart::Text(Arc::from("look ")),
+                thumb(1.0, "one"),
+                // An ordinal that isn't attached stays text.
+                InlinePart::Text(Arc::from(" and [Image #9] ")),
+                thumb(2.0, "two"),
+            ]
+        }]
+    );
+    assert!(matches!(
+        the_user(&t, "typed").body[0],
+        UserSegment::Markdown { .. }
+    ));
+    // Text after the last token closes the line.
+    let mut s = state();
+    let mut m = user("u", "[Image #1] tail", 1.0);
+    m.images = Some(vec![image(1.0, "x")]);
+    s.messages.push(m);
+    assert_eq!(
+        the_user(&rows(&s, &opts()), "u").body,
+        [UserSegment::Images {
+            parts: vec![thumb(1.0, "x"), InlinePart::Text(Arc::from(" tail"))]
         }]
     );
 }
 
 #[test]
-fn a_prompt_with_an_attached_image_token_renders_as_plain_text() {
+fn a_prompt_keeps_its_literal_asterisks_and_lone_backslashes() {
     let mut s = state();
-    let mut m = user("u", "look [Image #1] here", 1.0);
-    m.images = Some(vec![AttachedImage {
-        id: "i".into(),
-        ordinal: 1.0,
-        data: String::new(),
-        media_type: "image/png".into(),
-    }]);
-    s.messages.push(m);
-    s.messages.push(user("typed", "literal [Image #9]", 2.0));
+    s.messages
+        .push(user("u", "glob src/**/*.ts and 2*3*4 in \"\\\"", 1.0));
+    let UserSegment::Markdown { text, too_deep, .. } = &the_user(&rows(&s, &opts()), "u").body[0]
+    else {
+        panic!("markdown")
+    };
+    assert!(!too_deep);
+    assert_eq!(&**text, "glob src/\\*\\*/\\*.ts and 2\\*3\\*4 in \"\\\\\"");
+}
+
+#[test]
+fn a_reply_keeps_a_lone_backslash_but_its_emphasis_stays() {
+    let mut s = state();
+    s.messages.push(user("u", "q", 1.0));
+    s.messages.push(assistant(
+        "a",
+        vec![B::text("a quote \"\\\" and 2*3*4")],
+        2.0,
+    ));
+    let a = the_assistant(&rows(&s, &opts()), "a");
+    let AssistantBlock::Text { text, too_deep, .. } = &a.blocks[0] else {
+        panic!("text")
+    };
+    assert!(!too_deep);
+    // `<Markdown math>` without `literalAsterisks`: only the backslash.
+    assert_eq!(&**text, "a quote \"\\\\\" and 2*3*4");
+}
+
+#[test]
+fn text_nested_past_the_cap_is_shown_raw_and_plain() {
+    let deep = format!("{}x", "> ".repeat(65));
+    let ok = format!("{}x", "> ".repeat(64));
+    let mut s = state();
+    s.messages.push(user("u", &deep, 1.0));
+    s.messages.push(user("v", &ok, 2.0));
+    s.messages.push(assistant("a", vec![B::text(&deep)], 3.0));
     let t = rows(&s, &opts());
+    let seg = |uuid: &str| the_user(&t, uuid).body[0].clone();
+    assert_eq!(
+        seg("u"),
+        UserSegment::Markdown {
+            text: Arc::from(deep.as_str()),
+            fold: Fold::Whole,
+            too_deep: true
+        }
+    );
     assert!(matches!(
-        the_user(&t, "u").body[0],
-        UserSegment::Plain { .. }
+        seg("v"),
+        UserSegment::Markdown {
+            too_deep: false,
+            ..
+        }
     ));
+    let a = the_assistant(&t, "a");
     assert!(matches!(
-        the_user(&t, "typed").body[0],
-        UserSegment::Markdown { .. }
+        &a.blocks[0],
+        AssistantBlock::Text { too_deep: true, text, .. } if **text == *deep
     ));
+}
+
+#[test]
+fn a_long_too_deep_text_folds_as_plain_text_without_closing_a_fence() {
+    // Deep markers, then a fence the fold cuts open.
+    let deep = format!("{}x\n```\n{}", "- ".repeat(70), "y\n".repeat(3000));
+    let mut s = state();
+    s.messages.push(user("u", "q", 1.0));
+    s.messages.push(assistant("a", vec![B::text(&deep)], 2.0));
+    let a = the_assistant(&rows(&s, &opts()), "a");
+    let AssistantBlock::Text { fold, too_deep, .. } = &a.blocks[0] else {
+        panic!()
+    };
+    assert!(*too_deep);
+    let Fold::Folded { shown, .. } = fold else {
+        panic!("folds: {fold:?}")
+    };
+    assert!(deep.starts_with(&**shown), "the raw prefix, no fence added");
 }
 
 #[test]
@@ -891,6 +1008,12 @@ fn notifications_take_their_priority_tone_and_info_lines_their_level() {
     assert_eq!(tone(K::Notification, Some("immediate"), None).0, Tone::Red);
     assert_eq!(tone(K::Notification, Some("high"), None).0, Tone::Amber);
     assert_eq!(tone(K::Notification, None, None).0, Tone::Muted);
+    // CC 2.1.316: an engine color wins over the priority (the client's
+    // `notificationColor`, read through the U01q seam).
+    assert_eq!(notification_color_tone(Some("warning")), Tone::Amber);
+    assert_eq!(notification_color_tone(Some("error")), Tone::Red);
+    assert_eq!(notification_color_tone(Some("blue")), Tone::Muted);
+    assert_eq!(notification_color_tone(None), Tone::Muted);
     assert_eq!(tone(K::Info, None, Some("suggestion")).0, Tone::Sky);
     assert_eq!(
         tone(K::Info, None, Some("warning")),
@@ -911,11 +1034,24 @@ fn a_compaction_is_a_divider_with_its_stats_summary_and_where_earlier_turns_are(
         trigger: None,
     });
     top.compact_summary = Some("the summary".into());
+    let mut tagged = entry("c2", "", K::CompactBoundary, "Conversation compacted");
+    tagged.compact_summary = Some(
+        "<tools-used-before-summary>Bash, Edit, Bash</tools-used-before-summary>\nSummary: x"
+            .into(),
+    );
     let mut later = entry("c1", "u", K::CompactBoundary, "Conversation compacted");
     later.compact_summary = Some(String::new());
     s.system_entries.push(top);
     s.system_entries.push(later);
+    s.system_entries.push(tagged);
     let got = pills(&rows(&s, &toggled(&[Toggle::Pill("c0".into())])));
+    // `splitCompactSummaryTools`: the tag's names, the body without it.
+    let Pill::Compaction { summary, tools, .. } = &got[1] else {
+        panic!()
+    };
+    assert_eq!(summary.as_deref(), Some("Summary: x"));
+    assert_eq!(tools, &["Bash", "Edit"]);
+    let got = [got[0].clone(), got[2].clone()];
     assert_eq!(
         got[0],
         Pill::Compaction {
@@ -923,6 +1059,7 @@ fn a_compaction_is_a_divider_with_its_stats_summary_and_where_earlier_turns_are(
             stats: Some("150,000→9,000 tokens · 4s".into()),
             detail: None,
             summary: Some(Arc::from("the summary")),
+            tools: Vec::new(),
             expanded: true,
             earlier_saved_in: Some("/t/old.jsonl".into()),
         }
@@ -954,15 +1091,16 @@ fn a_conversation_reset_is_a_divider_with_its_time() {
 
 #[test]
 fn a_rate_limit_pill_shows_from_the_threshold_with_its_headline() {
+    let info = |status: &str, utilization: Option<f64>| RateLimitInfo {
+        status: Some(status.into()),
+        rate_limit_type: Some("five_hour".into()),
+        utilization,
+        resets_at: Some(5.0),
+        ..Default::default()
+    };
     let pill = |status: &str, utilization: Option<f64>| {
         let mut e = entry("r", "u", K::RateLimit, "Rate limit");
-        e.rate_limit = Some(RateLimitInfo {
-            status: Some(status.into()),
-            rate_limit_type: Some("five_hour".into()),
-            utilization,
-            resets_at: Some(5.0),
-            ..Default::default()
-        });
+        e.rate_limit = Some(info(status, utilization));
         one_pill(e)
     };
     assert_eq!(pill("allowed_warning", Some(0.49)), None);
@@ -973,6 +1111,7 @@ fn a_rate_limit_pill_shows_from_the_threshold_with_its_headline() {
             headline: "You've used 50% of your 5-hour limit".into(),
             tone: RateTone::Warning,
             resets_at: Some(5.0),
+            info: Box::new(info("allowed_warning", Some(0.5))),
         })
     );
     assert_eq!(
@@ -981,6 +1120,7 @@ fn a_rate_limit_pill_shows_from_the_threshold_with_its_headline() {
             headline: "You've used 87% of your 5-hour limit".into(),
             tone: RateTone::Warning,
             resets_at: Some(5.0),
+            info: Box::new(info("allowed_warning", Some(0.874))),
         })
     );
     assert_eq!(
@@ -989,6 +1129,7 @@ fn a_rate_limit_pill_shows_from_the_threshold_with_its_headline() {
             headline: "You've hit your 5-hour limit".into(),
             tone: RateTone::Rejected,
             resets_at: Some(5.0),
+            info: Box::new(info("rejected", None)),
         })
     );
     assert_eq!(pill("allowed", None), None);

@@ -20,6 +20,8 @@ gpui-kit.workspace = true
 # The client's `goal_uuids` / `suggested_uuids` sets.
 indexmap = "2"
 serde_json.workspace = true
+# `/[\p{L}\p{N}]/u` in the asterisk pre-pass (already in the lock via rustybuzz).
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 
 [dev-dependencies]
 anyhow = "1"

@@ -20,9 +20,12 @@
 //! shows one.
 
 mod card_view;
+mod pill_view;
 
 pub use card_view::CardAction;
+pub use pill_view::PillAction;
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,19 +36,22 @@ use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewStyle};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, FollowMode, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement as _, IntoElement, ListAlignment, ListState, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div, list, px,
-    relative,
+    AnyElement, AnyView, App, BoxShadow, Context, Div, FollowMode, FontWeight, HighlightStyle,
+    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset,
+    ListState, ObjectFit, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, img, list,
+    point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
 use crate::markdown::{MarkdownCache, MarkdownStats};
+use crate::rate_limit::Levers;
 use crate::rows::{
-    AssistantBlock, AssistantRow, Fold, Pill, Placeholder, RateTone, Row, RowBuilder, SystemRow,
-    ThinkingBody, Toggle, Tone, Transcript, UserRow, UserSegment, ViewOptions,
+    AssistantBlock, AssistantRow, Fold, InlinePart, Pill, Placeholder, Row, RowBuilder, SystemRow,
+    ThinkingBody, Thumb, Toggle, Tone, Transcript, UserRow, UserSegment, ViewOptions,
 };
 use crate::source::TranscriptSource;
 use crate::verbose::{self, Verbose};
@@ -132,8 +138,81 @@ pub fn message_stamp(at_ms: f64, now_ms: f64, seconds: bool) -> Option<String> {
     Some(at.format(&fmt).to_string())
 }
 
+/// `formatMessageTime`'s `full` in en-US (the stamp's tooltip): the date,
+/// the year and the time with seconds.
+pub fn message_full_stamp(at_ms: f64) -> Option<String> {
+    use chrono::{Local, TimeZone as _};
+    if !at_ms.is_finite() {
+        return None;
+    }
+    let at = Local.timestamp_millis_opt(at_ms as i64).single()?;
+    Some(at.format("%b %-d, %Y, %I:%M:%S %p").to_string())
+}
+
+/// A bubble's time: the text, its tooltip, and whether it always shows
+/// (else only while its row is hovered: `opacity-0 group-hover:opacity-100`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stamp {
+    pub text: String,
+    pub full: String,
+    pub always: bool,
+}
+
+/// The rows `MessageList` keeps in the pinned prompt's `position: sticky`
+/// wrapper (`MessageList.tsx:653-690`): the latest real prompt's row, then
+/// the pills anchored to it. `end` is where its turn (`<section>`) ends:
+/// the next user row, or the end of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PinnedGroup {
+    pub row: usize,
+    pub pills_end: usize,
+    pub turn_end: usize,
+}
+
+impl PinnedGroup {
+    /// The pinned prompt in `rows`, if one shows.
+    pub fn of(rows: &[Row]) -> Option<PinnedGroup> {
+        let row = rows
+            .iter()
+            .position(|r| matches!(r, Row::User(u) if u.pinned))?;
+        let pills = rows[row + 1..]
+            .iter()
+            .take_while(|r| matches!(r, Row::System(_)))
+            .count();
+        let turn_end = rows[row + 1..]
+            .iter()
+            .position(|r| matches!(r, Row::User(_)))
+            .map_or(rows.len(), |n| row + 1 + n);
+        Some(PinnedGroup {
+            row,
+            pills_end: row + 1 + pills,
+            turn_end,
+        })
+    }
+
+    /// Whether the wrapper sticks to the top with the list's first visible
+    /// item at `top`: its own top has scrolled past the viewport's while
+    /// its turn still shows.
+    pub fn stuck(&self, top: ListOffset) -> bool {
+        (top.item_ix == self.row && top.offset_in_item > px(0.))
+            || (top.item_ix > self.row && top.item_ix < self.turn_end)
+    }
+}
+
+/// The base64 thumbnails decoded so far (most recent last).
+const THUMB_CACHE: usize = 64;
+
+/// A tooltip with `text`.
+fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
 /// What the host does with a card's link ([`TranscriptView::set_on_action`]).
 pub type ActionHandler = Box<dyn Fn(&CardAction, &mut Window, &mut App)>;
+
+/// What the host does with a pill's link or chip
+/// ([`TranscriptView::set_on_pill_action`]).
+pub type PillActionHandler = Box<dyn Fn(&PillAction, &mut Window, &mut App)>;
 
 /// The transcript of one session.
 pub struct TranscriptView {
@@ -155,6 +234,18 @@ pub struct TranscriptView {
     on_action: Option<ActionHandler>,
     /// Every card action so far (the tests read them).
     actions: Vec<CardAction>,
+    on_pill_action: Option<PillActionHandler>,
+    /// Every pill action so far (the tests read them).
+    pill_actions: Vec<PillAction>,
+    /// The row under the pointer (its [`Row::key`]): the hover-only stamps.
+    hovered: Option<String>,
+    /// Decoded thumbnails by their base64 text (kept alive here, so the
+    /// pointer compare is sound).
+    thumbs: VecDeque<(Arc<str>, Arc<Image>)>,
+    /// The pinned prompt's rows in [`Self::transcript`] (set with it).
+    pin: Option<PinnedGroup>,
+    /// Whether the pinned prompt is stuck, as of this frame's render.
+    pin_stuck: bool,
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
@@ -211,6 +302,12 @@ impl TranscriptView {
             rebuilds: 0,
             on_action: None,
             actions: Vec::new(),
+            on_pill_action: None,
+            pill_actions: Vec::new(),
+            hovered: None,
+            thumbs: VecDeque::new(),
+            pin: None,
+            pin_stuck: false,
             ticker: None,
             ticks: 0,
             _listen: listen,
@@ -310,6 +407,73 @@ impl TranscriptView {
     /// Where the cards' links go (else they are only recorded).
     pub fn set_on_action(&mut self, f: ActionHandler) {
         self.on_action = Some(f);
+    }
+
+    /// Where the pills' links and chips go (else they are only recorded).
+    pub fn set_on_pill_action(&mut self, f: PillActionHandler) {
+        self.on_pill_action = Some(f);
+    }
+
+    /// The pill actions so far, oldest first.
+    pub fn pill_actions(&self) -> &[PillAction] {
+        &self.pill_actions
+    }
+
+    /// `showMessageTimestamps` (Settings; default on): off, a bubble's time
+    /// shows only while its row is hovered.
+    pub fn set_show_timestamps(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.opts.show_timestamps != on {
+            self.opts.show_timestamps = on;
+            self.refresh(cx);
+        }
+    }
+
+    /// `SystemPillLevers`: the session's model and effort (the rate-limit
+    /// pill's burn-down chips) and plan tier ("Get more usage").
+    pub fn set_levers(&mut self, levers: Levers, cx: &mut Context<Self>) {
+        if self.opts.levers != levers {
+            self.opts.levers = levers;
+            self.refresh(cx);
+        }
+    }
+
+    /// The row under the pointer ([`Row::key`]).
+    pub fn hovered(&self) -> Option<&str> {
+        self.hovered.as_deref()
+    }
+
+    /// The pinned prompt's rows, and whether they stick to the top now.
+    pub fn pinned(&self) -> Option<(PinnedGroup, bool)> {
+        let g = self.pin?;
+        Some((g, g.stuck(self.list.logical_scroll_top())))
+    }
+
+    /// Marks row `key` hovered or not (the rows' `on_hover`; the screenshots).
+    pub fn set_hovered(&mut self, key: &str, on: bool, cx: &mut Context<Self>) {
+        let was = self.hovered.clone();
+        if on {
+            self.hovered = Some(key.to_owned());
+        } else if self.hovered.as_deref() == Some(key) {
+            self.hovered = None;
+        }
+        if was != self.hovered {
+            cx.notify();
+        }
+    }
+
+    /// The decoded image for a thumbnail (`None`: a type GPUI can't show).
+    fn thumb_image(&mut self, t: &Thumb) -> Option<Arc<Image>> {
+        let format = ImageFormat::from_mime_type(&t.media_type)?;
+        if let Some((_, i)) = self.thumbs.iter().find(|(d, _)| Arc::ptr_eq(d, &t.data)) {
+            return Some(i.clone());
+        }
+        let bytes = claudius_core::asset_ingest::buffer_from_base64(&t.data);
+        let image = Arc::new(Image::from_bytes(format, bytes));
+        if self.thumbs.len() == THUMB_CACHE {
+            self.thumbs.pop_front();
+        }
+        self.thumbs.push_back((t.data.clone(), image.clone()));
+        Some(image)
     }
 
     /// The card actions so far, oldest first.
@@ -473,6 +637,7 @@ impl TranscriptView {
         };
         self.rebuilds += 1;
         let old = std::mem::replace(&mut self.transcript, next);
+        self.pin = PinnedGroup::of(&self.transcript.rows);
         self.splice(&old.rows);
         let t = &self.transcript;
         if !t.replaying && Some(&t.last_user_uuid) != self.anchored_user.as_ref() {
@@ -566,6 +731,14 @@ impl TranscriptView {
         let c = Colors::of(self.theme);
         let (col, text) = density::chat_column(window.viewport_size().width, ChatSize::default());
         let text = f32::from(text);
+        let key = row.key();
+        let pinned = self.pin.filter(|g| (g.row..g.pills_end).contains(&ix));
+        // Stuck, the copy over the list stands in for it (CSS moves the one
+        // element), so the row keeps its place but doesn't show through.
+        // (`render` reads the scroll top: the list is borrowed here.)
+        let covered = pinned.is_some() && self.pin_stuck;
+        let max_pin = window.viewport_size().height * 0.2;
+        let hoverable = matches!(row, Row::User(_) | Row::Assistant(_));
         let body = match row {
             Row::Older { loading } => centered_note(
                 &c,
@@ -578,29 +751,161 @@ impl TranscriptView {
             ),
             Row::Beginning => centered_note(&c, "Beginning of conversation", 0.6),
             Row::System(s) => self.system(&s, &c, cx).py(px(4.)),
-            Row::User(u) => self.user(&u, &c, text, cx).py(px(8.)),
+            Row::User(u) if pinned.is_some() => div().child(
+                div()
+                    .id(SharedString::from(format!("pinned-flow-{}", u.uuid)))
+                    .max_h(max_pin)
+                    .overflow_y_scroll()
+                    .child(self.user(&u, &c, text, "u", cx).py(px(8.))),
+            ),
+            Row::User(u) => self.user(&u, &c, text, "u", cx).py(px(8.)),
             Row::Assistant(m) => self.assistant(&m, &c, text, cx).py(px(8.)),
             Row::Working { disconnected } => working(&c, disconnected).py(px(8.)),
         };
+        // The pinned prompt's wrapper keeps its look in the flow too
+        // (`bg-background/90 border-b`, 16 px out to the list's edges).
+        let body = match pinned {
+            Some(g) => div()
+                .debug_selector(|| "pinned-flow".into())
+                .when(covered, |d| d.opacity(0.))
+                .bg(a(c.background, 90.))
+                .mx(px(-16.))
+                .px(px(16.))
+                .when(ix == g.pills_end - 1, |d| {
+                    d.border_b_1().border_color(h(c.border)).mb(px(8.))
+                })
+                .child(body),
+            None => body,
+        };
+        let column = div().mx_auto().w_full().max_w(col);
+        let id = SharedString::from(format!("row-{key}"));
         div()
+            .id(id)
             .w_full()
             .px(px(16.))
-            .child(div().mx_auto().w_full().max_w(col).child(body))
+            .when(hoverable, |d| {
+                d.on_hover(
+                    cx.listener(move |this, on: &bool, _, cx| this.set_hovered(&key, *on, cx)),
+                )
+            })
+            .child(column.child(body))
             .into_any_element()
     }
 
-    fn stamp(&self, at: Option<f64>) -> Option<String> {
-        // `alwaysShowStamp` (the hover reveal is U07's): ultra-verbose.
-        if self.opts.verbose != Verbose::UltraVerbose {
+    /// The pinned prompt stuck to the top of the list (`sticky top-0 z-10
+    /// max-h-[20vh] overflow-y-auto border-b bg-background/90 shadow`), with
+    /// its pills, while its turn shows below.
+    fn sticky_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (g, stuck) = self.pinned()?;
+        self.pin_stuck = stuck;
+        if !stuck {
             return None;
         }
-        let now = self
-            .now_ms
-            .unwrap_or_else(|| claudius_core::now_ms() as f64);
-        message_stamp(at?, now, true)
+        let c = Colors::of(self.theme);
+        let (col, text) = density::chat_column(window.viewport_size().width, ChatSize::default());
+        let text = f32::from(text);
+        let rows: Vec<Row> = self.transcript.rows[g.row..g.pills_end].to_vec();
+        let mut inner = div().flex().flex_col().py(px(8.));
+        let mut key = String::new();
+        for r in &rows {
+            match r {
+                Row::User(u) => {
+                    key = r.key();
+                    inner = inner.child(self.user(u, &c, text, "pin", cx));
+                }
+                Row::System(s) => inner = inner.child(self.system(s, &c, cx).py(px(4.))),
+                _ => {}
+            }
+        }
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .px(px(16.))
+                .child(
+                    div()
+                        .id("sticky-prompt")
+                        .debug_selector(|| "sticky-prompt".into())
+                        .mx_auto()
+                        .w_full()
+                        .max_w(col + px(32.))
+                        .max_h(window.viewport_size().height * 0.2)
+                        .overflow_y_scroll()
+                        .px(px(16.))
+                        .border_b_1()
+                        .border_color(h(c.border))
+                        .bg(a(c.background, 90.))
+                        .shadow(vec![BoxShadow {
+                            color: Hsla {
+                                a: 0.04,
+                                ..gpui_kit::black()
+                            },
+                            offset: point(px(0.), px(2.)),
+                            blur_radius: px(4.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }])
+                        .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                            this.set_hovered(&key, *on, cx)
+                        }))
+                        .child(inner),
+                )
+                .into_any_element(),
+        )
     }
 
-    fn user(&mut self, u: &UserRow, c: &Colors, text: f32, cx: &mut Context<Self>) -> Div {
+    /// `formatMessageTime(createdAt)`: `shortWithSeconds` at ultra-verbose,
+    /// else `short`; it always shows with `showMessageTimestamps` or at
+    /// ultra-verbose (`UserMessage.tsx:90-92`, `AssistantMessage.tsx:83-85`).
+    pub fn stamp(&self, at: Option<f64>) -> Option<Stamp> {
+        let ultra = self.opts.verbose == Verbose::UltraVerbose;
+        let at = at?;
+        Some(Stamp {
+            text: message_stamp(at, self.clock_ms(), ultra)?,
+            full: message_full_stamp(at)?,
+            always: self.opts.show_timestamps || ultra,
+        })
+    }
+
+    /// A stamp's element: 60% when it always shows, else hidden (keeping
+    /// its place) until its row is hovered. The selector says which
+    /// (`{selector}` or `{selector}-hidden`).
+    fn stamp_el(&self, row_key: &str, s: Stamp, selector: &'static str) -> Stateful<Div> {
+        let shown = s.always || self.hovered.as_deref() == Some(row_key);
+        let opacity = match (s.always, shown) {
+            (true, _) => 0.6,
+            (false, true) => 1.0,
+            (false, false) => 0.0,
+        };
+        div()
+            .id(SharedString::from(format!("{selector}-{row_key}")))
+            .debug_selector(move || {
+                if shown {
+                    selector.to_owned()
+                } else {
+                    format!("{selector}-hidden")
+                }
+            })
+            .font_family(fonts::MONO)
+            .text_size(px(10.))
+            .line_height(px(14.))
+            .opacity(opacity)
+            .tooltip(tip(s.full))
+            .child(s.text)
+    }
+
+    /// `UserMessage`; `kind` keys its markdown states ("u", or "pin" for
+    /// the sticky copy, which parses its own).
+    fn user(
+        &mut self,
+        u: &UserRow,
+        c: &Colors,
+        text: f32,
+        kind: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut bubble = div()
             .debug_selector(|| "user-bubble".into())
             .max_w(relative(0.8))
@@ -655,13 +960,16 @@ impl TranscriptView {
         }
         for (n, seg) in u.body.iter().enumerate() {
             let el = match seg {
-                UserSegment::Markdown { text: t, fold } => {
-                    self.folded_text(&u.uuid, n, "u", t, fold, text, c, cx)
-                }
+                UserSegment::Markdown {
+                    text: t,
+                    fold,
+                    too_deep,
+                } => self.folded_text(&u.uuid, n, kind, t, fold, *too_deep, text, c, cx),
                 UserSegment::Plain { text: t } => div()
                     .whitespace_normal()
                     .child(t.to_string())
                     .into_any_element(),
+                UserSegment::Images { parts } => self.images(&u.uuid, n, parts, c),
                 UserSegment::Bash {
                     command,
                     stdout,
@@ -674,14 +982,14 @@ impl TranscriptView {
         if u.footer
             && let Some(stamp) = self.stamp(u.created_at)
         {
+            let row_key = format!("m:{}", u.uuid);
             bubble = bubble.child(
-                text_px(div(), 10., 14.)
+                div()
                     .mt(px(4.))
                     .flex()
                     .justify_end()
-                    .font_family(fonts::MONO)
-                    .text_color(a(c.muted, 60.))
-                    .child(stamp),
+                    .text_color(h(c.muted))
+                    .child(self.stamp_el(&row_key, stamp, "user-stamp")),
             );
         }
         div()
@@ -769,6 +1077,60 @@ impl TranscriptView {
             .into_any_element()
     }
 
+    /// `InlineUserText`'s image branch (`UserMessage.tsx:255-305`): text runs
+    /// and 48 px thumbnails with their `#N` caption, in a wrapping line.
+    /// The click-to-zoom lightbox is U12's (the tooltip says which image).
+    fn images(&mut self, uuid: &str, n: usize, parts: &[InlinePart], c: &Colors) -> AnyElement {
+        let mut line = div()
+            .debug_selector(|| "user-images".into())
+            .flex()
+            .flex_wrap()
+            .items_center();
+        for (k, part) in parts.iter().enumerate() {
+            line = line.child(match part {
+                InlinePart::Text(t) => div().whitespace_normal().child(t.to_string()),
+                InlinePart::Image(thumb) => {
+                    let image = self.thumb_image(thumb);
+                    let ord = claudius_core::js_num(thumb.ordinal).to_string();
+                    div()
+                        .debug_selector(|| "user-thumb".into())
+                        .mx(px(4.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("thumb-{uuid}-{n}-{k}")))
+                                .size(px(48.))
+                                .overflow_hidden()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(h(c.border))
+                                .tooltip(tip(format!("Image #{ord}")))
+                                .when_some(image, |d, image| {
+                                    d.child(
+                                        img(image)
+                                            .debug_selector(|| "user-thumb-image".into())
+                                            .size_full()
+                                            .object_fit(ObjectFit::Cover),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .mt(px(2.))
+                                .font_family(fonts::MONO)
+                                .text_size(px(9.))
+                                .line_height(px(12.))
+                                .text_color(h(c.muted))
+                                .child(format!("#{ord}")),
+                        )
+                }
+            });
+        }
+        line.into_any_element()
+    }
+
     /// A markdown block, folded behind "Show more" past the fold size.
     #[allow(clippy::too_many_arguments)]
     fn folded_text(
@@ -778,6 +1140,7 @@ impl TranscriptView {
         kind: &str,
         full: &Arc<str>,
         fold: &Fold,
+        too_deep: bool,
         text: f32,
         c: &Colors,
         cx: &mut Context<Self>,
@@ -798,7 +1161,11 @@ impl TranscriptView {
                 Some(format!("Show more ({})", kb(*hidden_bytes))),
             ),
         };
-        let md = self.markdown(key, &shown, text, cx);
+        let md = if too_deep {
+            plain_fallback(&shown, text, c)
+        } else {
+            self.markdown(key, &shown, text, cx)
+        };
         let Some(label) = button else {
             return md;
         };
@@ -892,13 +1259,12 @@ impl TranscriptView {
                 d.child(badge(label, a(red, 40.), a(red, 10.), h(step("red-300"))))
             })
             .when_some(self.stamp(m.created_at), |d, stamp| {
+                let row_key = format!("m:{}", m.uuid);
                 d.child(
                     div()
                         .ml_auto()
-                        .font_family(fonts::MONO)
-                        .text_size(px(10.))
-                        .opacity(0.6)
-                        .child(stamp),
+                        .font_weight(FontWeight::NORMAL)
+                        .child(self.stamp_el(&row_key, stamp, "assistant-stamp")),
                 )
             });
         let mut body = div()
@@ -921,7 +1287,8 @@ impl TranscriptView {
                     index,
                     text: t,
                     fold,
-                } => self.folded_text(&m.uuid, *index, "t", t, fold, text, c, cx),
+                    too_deep,
+                } => self.folded_text(&m.uuid, *index, "t", t, fold, *too_deep, text, c, cx),
                 AssistantBlock::Thinking {
                     index,
                     label,
@@ -999,6 +1366,7 @@ impl TranscriptView {
                 stats,
                 detail,
                 summary,
+                tools,
                 expanded,
                 earlier_saved_in,
             } => {
@@ -1042,9 +1410,9 @@ impl TranscriptView {
                                                 .py(px(2.))
                                                 .cursor_pointer()
                                                 .child(if open {
-                                                    "Hide summary"
+                                                    "▾ hide summary"
                                                 } else {
-                                                    "Show summary"
+                                                    "▸ show summary"
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.toggle(key.clone(), cx)
@@ -1067,6 +1435,7 @@ impl TranscriptView {
                     .when(open, |d| {
                         d.child(
                             text_px(div(), 11., 20.)
+                                .debug_selector(|| "compact-summary-body".into())
                                 .mt(px(8.))
                                 .p(px(12.))
                                 .rounded(px(6.))
@@ -1075,6 +1444,9 @@ impl TranscriptView {
                                 .bg(a(c.panel, 40.))
                                 .text_color(a(c.foreground, 80.))
                                 .whitespace_normal()
+                                .when(!tools.is_empty(), |d| {
+                                    d.child(Self::compact_tools(tools, c))
+                                })
                                 .child(summary.as_deref().unwrap_or_default().to_owned()),
                         )
                     })
@@ -1103,21 +1475,9 @@ impl TranscriptView {
             Pill::RateLimit {
                 headline,
                 tone: t,
-                resets_at: _,
-            } => {
-                let (fg, ic) = match t {
-                    RateTone::Rejected => (h(step("red-300")), h(step("red-400"))),
-                    RateTone::Warning => (h(step("amber-300")), h(step("amber-400"))),
-                    RateTone::Plain => (h(c.muted), h(c.muted)),
-                };
-                base.debug_selector(|| "rate-limit-pill".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_color(fg)
-                    .children(icon("AlertTriangle", 12., ic))
-                    .child(headline.clone())
-            }
+                resets_at,
+                info,
+            } => self.rate_limit_pill(&s.uuid, headline, *t, *resets_at, info, c, cx),
             Pill::Reminder {
                 title,
                 body,
@@ -1318,6 +1678,29 @@ pub fn kb(bytes: usize) -> String {
     }
 }
 
+/// `PlainMarkdownFallback` (`Markdown.tsx:389-398`) with the depth note
+/// (`:514-519`): the raw text, `whitespace-pre-wrap`, and an italic note.
+fn plain_fallback(text: &str, text_px: f32, c: &Colors) -> AnyElement {
+    div()
+        .debug_selector(|| "markdown-plain-fallback".into())
+        .flex()
+        .flex_col()
+        .child(div().whitespace_normal().child(text.to_owned()))
+        .child(
+            div()
+                .mt(px(4.))
+                .text_size(px(text_px * 0.79))
+                .italic()
+                .text_color(h(c.muted))
+                .child(TOO_DEEP_NOTE),
+        )
+        .into_any_element()
+}
+
+/// The note under a message that nests too deeply to format.
+pub const TOO_DEEP_NOTE: &str =
+    "Shown as plain text: this message nests lists or quotes too deeply to format.";
+
 fn centered_note(c: &Colors, text: &'static str, opacity: f32) -> Div {
     text_px(div(), 10., 14.)
         .debug_selector(move || {
@@ -1422,7 +1805,7 @@ fn thinking(
 }
 
 impl Render for TranscriptView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = Colors::of(self.theme);
         let root = div()
             .debug_selector(|| "transcript".into())
@@ -1445,8 +1828,11 @@ impl Render for TranscriptView {
             .min_h_0()
             .w_full()
             .py(px(24.));
+        self.pin_stuck = false;
+        let sticky = self.sticky_prompt(window, cx);
         self.md.evict();
         root.child(list_el)
+            .children(sticky)
             .child(
                 div()
                     .absolute()
@@ -1511,5 +1897,83 @@ mod tests {
         let secs = message_stamp(at, at, true).unwrap();
         assert_eq!(secs.matches(':').count(), 2, "{secs}");
         assert_eq!(message_stamp(f64::NAN, at, false), None);
+        let full = message_full_stamp(at).unwrap();
+        assert_eq!(full.matches(':').count(), 2, "{full}");
+        assert_eq!(full.matches(", ").count(), 2, "{full}");
+    }
+
+    fn user(uuid: &str, pinned: bool) -> Row {
+        Row::User(Arc::new(UserRow {
+            uuid: uuid.into(),
+            pending: false,
+            created_at: None,
+            pinned,
+            peer: None,
+            goal_badge: false,
+            suggested_badge: false,
+            body: Vec::new(),
+            footer: false,
+            pure_bash: false,
+        }))
+    }
+
+    fn pill(uuid: &str) -> Row {
+        Row::System(SystemRow {
+            uuid: uuid.into(),
+            kind: claudius_client::SystemEntryKind::Info,
+            pill: Pill::Plain {
+                icon: "Info",
+                icon_tone: Tone::Muted,
+                row_tone: Tone::Muted,
+                label: "x".into(),
+                count: None,
+                detail: None,
+            },
+        })
+    }
+
+    fn top(item_ix: usize, offset: f32) -> ListOffset {
+        ListOffset {
+            item_ix,
+            offset_in_item: px(offset),
+        }
+    }
+
+    #[test]
+    fn the_pinned_group_is_the_prompt_its_pills_and_its_turn() {
+        let working = Row::Working {
+            disconnected: false,
+        };
+        let rows = vec![
+            user("a", false),
+            working.clone(),
+            user("b", true),
+            pill("p1"),
+            pill("p2"),
+            working.clone(),
+            pill("p3"),
+            user("c", false),
+            working,
+        ];
+        let g = PinnedGroup::of(&rows).expect("pinned");
+        assert_eq!(
+            g,
+            PinnedGroup {
+                row: 2,
+                pills_end: 5,
+                turn_end: 7
+            }
+        );
+        assert_eq!(PinnedGroup::of(&rows[..2]), None);
+        // The last turn runs to the end of the list.
+        assert_eq!(PinnedGroup::of(&rows[..7]).map(|g| g.turn_end), Some(7));
+        // Stuck from a pixel past its top until its turn has scrolled away.
+        assert!(!g.stuck(top(1, 40.)));
+        assert!(!g.stuck(top(2, 0.)));
+        assert!(g.stuck(top(2, 1.)));
+        assert!(g.stuck(top(3, 0.)));
+        assert!(g.stuck(top(6, 99.)));
+        assert!(!g.stuck(top(7, 0.)));
+        assert!(!g.stuck(top(8, 0.)));
     }
 }

@@ -88,6 +88,39 @@ impl Script {
         )
     }
 
+    /// A prompt with one attached base64 image between `before` and
+    /// `after` (the client puts its `[Image #1]` token there).
+    pub fn user_with_image(&mut self, before: &str, png_b64: &str, after: &str) -> &mut Self {
+        let uuid = self.uuid("u");
+        self.sdk(
+            json!({"type": "user", "message": {"role": "user", "content": [
+                       {"type": "text", "text": before},
+                       {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": png_b64}},
+                       {"type": "text", "text": after}]},
+                   "parent_tool_use_id": null, "uuid": uuid}),
+            true,
+        )
+    }
+
+    /// The SDK's post-compaction summary record (`isCompactSummary`).
+    pub fn compact_summary(&mut self, text: &str) -> &mut Self {
+        let uuid = self.uuid("cs");
+        self.sdk(
+            json!({"type": "user", "message": {"role": "user", "content": text}, "isCompactSummary": true,
+                   "parent_tool_use_id": null, "uuid": uuid}),
+            true,
+        )
+    }
+
+    /// A `rate_limit_event` with `info` (`SDKRateLimitInfo`, camelCase).
+    pub fn rate_limit(&mut self, info: Value) -> &mut Self {
+        let uuid = self.uuid("rl");
+        self.sdk(
+            json!({"type": "rate_limit_event", "rate_limit_info": info, "uuid": uuid}),
+            false,
+        )
+    }
+
     /// A peer session's message (`origin.kind: "peer"`).
     pub fn peer(&mut self, name: &str, text: &str) -> &mut Self {
         let uuid = self.uuid("p");
@@ -887,6 +920,63 @@ pub fn code_turn(session: &str, start_ms: f64) -> Vec<EventLine> {
         "Show me `fold_cut` and the pin gate.",
         CODE,
     )
+}
+
+/// A 24 px PNG (a gradient checker) for the thumbnails.
+pub const THUMB_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAEdUlEQVR42g3Roc52YAAG4P9wvqiqoqqZTXmKQDK7lacIJLMpBMEUsykEwRSzuQPFpqqqQ/jfE7jK9e/PpGJSNamZ1E0aJi0TwoRrIjAhTcQmMpOlydpkZ3I0OZvcTJwmbhOPidfEZ+Lfn03FpmpTs6nbNGxaNoQN10ZgQ9qIbWQ2S5u1zc7maHO2udk4bdw2Hhuvjc/+QYKKoCqoCeqChqAlIARcgUBACsQCmWApWAt2gqPgLLgJnAK3wCPwCnziBzlUHKoONYe6Q8Oh5UA4cB0EDqSD2EHmsHRYO+wcjg5nh5uD08Ht4HHwOvicH+RR8ah61DzqHg2PlgfhwfUQeJAeYg+Zx9Jj7bHzOHqcPW4eTg+3h8fD6+HzfpBPxafqU/Op+zR8Wj6ED9dH4EP6iH1kPkuftc/O5+hz9rn5OH3cPh4fr4/P/0EhlBBqCC2EHsIIYYUUId2QQUgZMg6ZhShD1CG6EGOIOcQW8gx5h3xCviG/kP/+JBQJVUKT0CUMCUtSSLqSgaSUjCUziVKilugkRolZYpM8JW/JR/KV/OQPiqBEUCNoEfQIRgQroojoRgwiyohxxCxCGaGO0EUYI8wRtohnxDviE/GN+EU/KIGSQE2gJdATGAmshCKhmzBIKBPGCbMEZYI6QZdgTDAn2BKeCe+ET8I34Zf8oBRKCjWFlkJPYaSwUoqUbsogpUwZp8xSlCnqFF2KMcWcYkt5prxTPinflF/6g3IoOdQcWg49h5HDyilyujmDnDJnnDPLUeaoc3Q5xhxzji3nmfPO+eR8c375DyqoFFQLagX1gkZBq4Ao4BYICsgCcYGsYFmwLtgVHAvOBbcCZ4G7wFPgLfAVv/6KSkW1olZRr2hUtCqICm6FoIKsEFfIKpYV64pdxbHiXHGrcFa4KzwV3gpf9YMaKg3VhlpDvaHR0GogGrgNggayQdwga1g2rBt2DceGc8OtwdngbvA0eBt8zQ9qqbRUW2ot9ZZGS6uFaOG2CFrIFnGLrGXZsm7ZtRxbzi23FmeLu8XT4m3xtT+op9JT7an11HsaPa0eoofbI+ghe8Q9sp5lz7pn13PsOffcepw97h5Pj7fH1/+ggcpAdaA2UB9oDLQGiAHugGCAHBAPyAaWA+uB3cBx4DxwG3AOuAc8A94B3/CDJigT1AnaBH2CMcGaKCa6E4OJcmI8MZtQTqgndBPGCfOEbeI58Z74THwnftOvf4GyQF2gLdAXGAushWKhuzBYKBfGC7MF5YJ6QbdgXDAv2BaeC++Fz8J34bf8oBXKCnWFtkJfYaywVoqV7spgpVwZr8xWlCvqFd2KccW8Ylt5rrxXPivfld/6g3YoO9Qd2g59h7HD2il2ujuDnXJnvDPbUe6od3Q7xh3zjm3nufPe+ex8d377DzqgHFAPaAf0A8YB66A46B4MDsqD8cHsQHmgPtAdGA/MB7aD58H74HPwPfgdP+iCckG9oF3QLxgXrIvionsxuCgvxhezC+WF+kJ3YbwwX9gunhfvi8/F9+J38T/lsvKeb4PjPgAAAABJRU5ErkJggg==";
+
+/// U05c's parity turns: a prompt with literal asterisks, a peer message,
+/// a compaction whose summary lists the tools used before it, the latest
+/// prompt with an attached image (pinned at the top of its turn) and a
+/// long reply under it with lone backslashes, then a soft rate-limit
+/// warning (extra usage on) and a hard stop that needs credits. Rate-limit
+/// resets are relative to `start_ms` (seconds): the warning's in two hours,
+/// the rejection's in six days.
+pub fn parity_turns(session: &str, start_ms: f64) -> Vec<EventLine> {
+    let mut s = Script::new(session, start_ms);
+    s.ready().replay_done();
+    s.user("Does `cargo test` cover src/**/*.rs? And is 2*3*4 still 24?");
+    s.text(
+        "msg_P1",
+        "Yes: the workspace glob covers every `src/**/*.rs`, and 2*3*4 is still **24**.",
+    );
+    s.result();
+    s.peer(
+        "@ana",
+        "Can you look at the parity branch?\nThe sticky prompt landed there.",
+    );
+    s.compact_summary(
+        "This session is being continued from a previous conversation that ran out of context.\n\
+         <tools-used-before-summary>Bash, Edit, Read, Bash</tools-used-before-summary>\n\
+         Summary:\n1. Ported the markdown pre-passes.\n2. Pinned the latest prompt.",
+    );
+    s.user_with_image(
+        "Here is the screenshot ",
+        THUMB_PNG_B64,
+        " - why is the pill cut off at the bottom?",
+    );
+    let mut reply = String::from(
+        "The pill's box is clipped by its row. A few notes first: a lone backslash \
+         stays visible in \"\\\" and (\\), and `C:\\Users\\me\\.claude` keeps its separators \
+         as C:\\Users\\me\\.claude.\n\n",
+    );
+    for i in 1..=24 {
+        reply.push_str(&format!(
+            "{i}. Row {i} measures its height before paint, so the list can place the next one.\n"
+        ));
+    }
+    s.text("msg_P2", &reply);
+    let at = start_ms / 1000.0;
+    s.rate_limit(
+        json!({"status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.82,
+                        "resetsAt": at + 7200.0, "overageStatus": "allowed"}),
+    );
+    s.rate_limit(
+        json!({"status": "rejected", "rateLimitType": "seven_day", "resetsAt": at + 6.0 * 86400.0,
+                        "errorCode": "credits_required", "hasChargeableSavedPaymentMethod": true}),
+    );
+    s.result();
+    s.lines()
 }
 
 /// A reply of about `kb` KB of markdown (it folds).
