@@ -134,7 +134,8 @@ pub struct Backend {
 
 enum Kind {
     InProcess(Arc<Engine>),
-    Remote(String),
+    /// The server's origin, and its access token (token mode, U02e).
+    Remote(String, Option<String>),
 }
 
 impl Backend {
@@ -148,13 +149,17 @@ impl Backend {
         })
     }
 
-    /// A server at `origin` (`http://host:port`), on a new runtime.
+    /// A server at `origin` (`http://host:port`), on a new runtime. A server
+    /// in token mode needs `CLAUDIUS_ACCESS_TOKEN` set to its token.
     pub fn remote(origin: &str) -> anyhow::Result<Backend> {
-        // Checked now, so a bad origin fails at start, not at each request.
-        RemoteTransport::new(origin).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let token = std::env::var("CLAUDIUS_ACCESS_TOKEN").ok();
+        // Checked now, so a bad origin / token fails at start, not at each request.
+        RemoteTransport::new(origin)
+            .and_then(|t| t.with_access_token(token.as_deref()))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         Ok(Backend {
             rt: Arc::new(runtime()?),
-            kind: Kind::Remote(origin.to_owned()),
+            kind: Kind::Remote(origin.to_owned(), token),
         })
     }
 
@@ -167,7 +172,7 @@ impl Backend {
     pub fn engine(&self) -> Option<&Arc<Engine>> {
         match &self.kind {
             Kind::InProcess(e) => Some(e),
-            Kind::Remote(_) => None,
+            Kind::Remote(..) => None,
         }
     }
 
@@ -178,8 +183,9 @@ impl Backend {
             Kind::InProcess(e) => {
                 Arc::new(InProcessTransport::new(e.state().clone()).with_cookie_jar(jar))
             }
-            Kind::Remote(origin) => Arc::new(
+            Kind::Remote(origin, token) => Arc::new(
                 RemoteTransport::new(origin)
+                    .and_then(|t| t.with_access_token(token.as_deref()))
                     .expect("checked in Backend::remote")
                     .with_cookie_jar(jar),
             ),
