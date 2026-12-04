@@ -7,11 +7,11 @@
   "description": "Claude Code in the browser, now on your desktop",
   "main": "dist-electron/main.js",
   "scripts": {
-    "dev": "node scripts/native-abi.mjs ensure node && next dev",
+    "dev": "node scripts/native-abi.mjs ensure node && next dev --hostname 127.0.0.1",
     "prebuild": "node scripts/patch-next-generate-build-id.mjs",
     "build": "cross-env NODE_ENV=production next build",
     "build:app": "node scripts/build-app-local.mjs",
-    "start": "next start",
+    "start": "next start --hostname 127.0.0.1",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "lint": "eslint",
     "security": "node scripts/codeql-local.mjs",

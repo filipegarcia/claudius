@@ -13,7 +13,10 @@
 #
 # Defaults to binding 127.0.0.1:3000 so the agent (which has filesystem +
 # tool access) isn't reachable from your LAN. Override with PORT/HOST env
-# vars: `HOST=0.0.0.0 PORT=8080 make up`.
+# vars: `HOST=0.0.0.0 PORT=8080 make up`. A non-loopback HOST turns on token
+# mode: every request must carry CLAUDIUS_ACCESS_TOKEN (generated into
+# ./.claudius/access-token when you don't set one), and the login link is
+# printed on start. See lib/server/request-guard.ts.
 
 set -euo pipefail
 
@@ -92,6 +95,44 @@ port_owner() {
   fi
 }
 
+# True when HOST can only be reached from this machine.
+is_loopback_host() {
+  case "$1" in
+    127.*|localhost|*.localhost|::1|"[::1]") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# LAN mode needs an access token (the server refuses non-loopback requests
+# without one). Use CLAUDIUS_ACCESS_TOKEN when set, else a token persisted in
+# the state dir (0600), generated on first use. Exports it for `next start`.
+ensure_access_token() {
+  is_loopback_host "$HOST" && return 0
+  if [ -z "${CLAUDIUS_ACCESS_TOKEN:-}" ]; then
+    local token_file="$STATE_DIR/access-token"
+    if [ ! -s "$token_file" ]; then
+      mkdir -p "$STATE_DIR"
+      ( umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$token_file" ) \
+        || fail "couldn't write $token_file"
+    fi
+    CLAUDIUS_ACCESS_TOKEN="$(cat "$token_file")"
+  fi
+  [ "${#CLAUDIUS_ACCESS_TOKEN}" -ge 16 ] || fail "CLAUDIUS_ACCESS_TOKEN must be at least 16 characters"
+  export CLAUDIUS_ACCESS_TOKEN
+}
+
+# Where to point a browser on another device, plus the one-time login link.
+print_lan_login() {
+  is_loopback_host "$HOST" && return 0
+  local shown="$HOST"
+  case "$HOST" in 0.0.0.0|::|"[::]")
+    shown="$( (ipconfig getifaddr en0 || hostname -I 2>/dev/null | awk '{print $1}') 2>/dev/null || true)"
+    [ -n "$shown" ] || shown="<this-computer>"
+  ;; esac
+  warn "LAN mode: requests need the access token. Open once on each device:"
+  printf '    http://%s:%s/?token=%s\n' "$shown" "$PORT" "$CLAUDIUS_ACCESS_TOKEN"
+}
+
 # ── Subcommands ───────────────────────────────────────────────────────────
 
 cmd_run() {
@@ -100,9 +141,14 @@ cmd_run() {
   if read_pid; then
     fail "claudius already running in the background (pid $PID) — \`make down\` first"
   fi
-  printf '%s𐌂 claudius%s — foreground on http://%s:%s  (Ctrl-C to stop)\n\n' \
+  ensure_access_token
+  printf '%s𐌂 claudius%s — foreground on http://%s:%s  (Ctrl-C to stop)\n' \
     "$C_ACC" "$C_RST" "$HOST" "$PORT"
-  exec env -C "$ROOT" PORT="$PORT" HOSTNAME="$HOST" bun start
+  print_lan_login
+  printf '\n'
+  # `next start` ignores the HOSTNAME env var and defaults to every interface,
+  # so the bind address has to go on the command line.
+  exec env -C "$ROOT" PORT="$PORT" bun start --hostname "$HOST"
 }
 
 cmd_up() {
@@ -120,14 +166,15 @@ cmd_up() {
   if [ -n "$owner" ]; then
     fail "$HOST:$PORT is already in use by $owner — stop it or pick a different PORT"
   fi
+  ensure_access_token
   # Detached spawn. setsid (Linux) or just nohup (macOS) lets the child
   # outlive this shell. Append to the log so prior runs aren't clobbered.
   (
     cd "$ROOT"
     if command -v setsid >/dev/null 2>&1; then
-      setsid env PORT="$PORT" HOSTNAME="$HOST" bun start >>"$LOG_FILE" 2>&1 < /dev/null &
+      setsid env PORT="$PORT" bun start --hostname "$HOST" >>"$LOG_FILE" 2>&1 < /dev/null &
     else
-      nohup env PORT="$PORT" HOSTNAME="$HOST" bun start >>"$LOG_FILE" 2>&1 < /dev/null &
+      nohup env PORT="$PORT" bun start --hostname "$HOST" >>"$LOG_FILE" 2>&1 < /dev/null &
     fi
     echo "$!" > "$PID_FILE"
     disown || true
@@ -136,6 +183,7 @@ cmd_up() {
   sleep 1
   if read_pid; then
     ok "claudius started (pid $PID) — http://$HOST:$PORT"
+    print_lan_login
     printf '  logs: %s\n  tail: make logs\n  stop: make down\n' "$LOG_FILE"
   else
     fail "claudius failed to start — check $LOG_FILE"

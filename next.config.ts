@@ -89,7 +89,10 @@ const nextConfig: NextConfig = {
   // drives the Activity rail and chat stream never makes it through, so
   // the UI hangs on "Starting…". The patterns below cover the RFC1918
   // private ranges (the only addresses a LAN device would ever have here),
-  // so `bun run dev` is reachable from any device on the same Wi-Fi.
+  // so a LAN dev server is reachable from any device on the same Wi-Fi.
+  // `bun run dev` binds 127.0.0.1 by default; LAN dev is
+  // `CLAUDIUS_ACCESS_TOKEN=… bun run dev --hostname 0.0.0.0` (the request
+  // guard in proxy.ts requires the token for anything off-machine).
   // Production builds are unaffected — `allowedDevOrigins` is dev-only.
   allowedDevOrigins: [
     "10.*.*.*",
