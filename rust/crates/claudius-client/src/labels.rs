@@ -31,12 +31,61 @@ pub const USAGE_LIMIT_ERROR_PREFIXES: &[&str] = &[
 ];
 
 /// `matchesUsageLimitPrefix`: trimmed, curly apostrophes straightened,
-/// lowercased, then a prefix match.
+/// lowercased, then a prefix match; or the engine's "<Model> requires usage
+/// credits." on the trimmed, straightened (not lowercased) text (CC
+/// 2.1.321, `MODEL_REQUIRES_CREDITS_RE`, rate-limit-prefixes.ts:64).
 pub fn matches_usage_limit_prefix(text: &str) -> bool {
-    let normalized = js_string::to_lower(&js::trim(text).replace(['\u{2018}', '\u{2019}'], "'"));
+    let trimmed = js::trim(text).replace(['\u{2018}', '\u{2019}'], "'");
+    let normalized = js_string::to_lower(&trimmed);
     USAGE_LIMIT_ERROR_PREFIXES
         .iter()
         .any(|p| normalized.starts_with(&js_string::to_lower(p)))
+        || model_requires_credits(&trimmed).is_some()
+}
+
+/// The families `MODEL_REQUIRES_CREDITS_RE` opens with, in its order.
+const CREDITS_FAMILIES: [&str; 5] = ["Fable", "Haiku", "Mythos", "Opus", "Sonnet"];
+
+/// The sentence `MODEL_REQUIRES_CREDITS_RE` ends with.
+const CREDITS_TAIL: &str = " requires usage credits.";
+
+/// `MODEL_REQUIRES_CREDITS_RE.exec(text)?.[1]`, by hand:
+/// `/^((?:Fable|Haiku|Mythos|Opus|Sonnet)(?: [^·\n]{1,40})?) requires usage credits\./`,
+/// case-sensitive. The greedy `{1,40}` (UTF-16 units) takes the longest
+/// version the sentence follows; without one, the bare family.
+fn model_requires_credits(text: &str) -> Option<&str> {
+    let family = CREDITS_FAMILIES.iter().find(|f| text.starts_with(**f))?;
+    let rest = &text[family.len()..];
+    if let Some(version) = rest.strip_prefix(' ') {
+        // The ends of the runs of up to 40 units free of `·` / `\n`.
+        // Ending inside a surrogate pair would leave its low half before
+        // the sentence's space, so whole characters cover every match.
+        let mut ends = Vec::new();
+        let mut units = 0;
+        for (i, c) in version.char_indices() {
+            units += c.len_utf16();
+            if c == '\u{b7}' || c == '\n' || units > 40 {
+                break;
+            }
+            ends.push(i + c.len_utf8());
+        }
+        if let Some(end) = ends
+            .iter()
+            .rev()
+            .find(|&&end| version[end..].starts_with(CREDITS_TAIL))
+        {
+            return Some(&text[..family.len() + 1 + end]);
+        }
+    }
+    rest.starts_with(CREDITS_TAIL)
+        .then_some(&text[..family.len()])
+}
+
+/// `modelRequiringCreditsFromText(text)` (CC 2.1.323,
+/// rate-limit-prefixes.ts:94): the model the engine's "<Model> requires
+/// usage credits." names, or none when the trimmed text isn't that limit.
+pub fn model_requiring_credits_from_text(text: &str) -> Option<String> {
+    model_requires_credits(js::trim(text)).map(str::to_owned)
 }
 
 /// The first `text` block's text, if every block is text and there is one.
@@ -94,11 +143,21 @@ pub fn rate_limit_hit_from_blocks(
     subscription_type: Option<&str>,
 ) -> RateLimitHit {
     let text = blocks.iter().find_map(DisplayBlock::as_text).unwrap_or("");
+    let nonempty = |s: Option<&str>| s.filter(|s| !s.is_empty()).map(str::to_owned);
+    // CC 2.1.323: "<Model> requires usage credits." is no plan window, so
+    // only the purchase / plan signals (use-session.ts:429).
+    if let Some(model) = model_requiring_credits_from_text(text) {
+        return RateLimitHit {
+            model_needs_credits: Some(model),
+            can_user_purchase_credits: last.and_then(|l| l.can_user_purchase_credits),
+            subscription_type: nonempty(subscription_type),
+            ..RateLimitHit::default()
+        };
+    }
     let rate_limit_type = match last.and_then(|l| l.rate_limit_type.as_deref()) {
         Some(t) => Some(t.to_owned()),
         None => rate_limit_type_from_text(text).map(str::to_owned),
     };
-    let nonempty = |s: Option<&str>| s.filter(|s| !s.is_empty()).map(str::to_owned);
     let per_model = matches!(
         rate_limit_type.as_deref(),
         Some("seven_day_opus" | "seven_day_sonnet")
@@ -113,6 +172,7 @@ pub fn rate_limit_hit_from_blocks(
             .and_then(|l| l.has_chargeable_saved_payment_method),
         limit_scope: nonempty(last.and_then(|l| l.limit_scope.as_deref())),
         subscription_type: nonempty(subscription_type),
+        model_needs_credits: None,
     }
 }
 
@@ -207,6 +267,27 @@ pub const STARTUP_FAILURE_REASON_LABELS: &[(&str, &str)] = &[
         "org_config_refused",
         "your organization requires its policy limits and managed settings, and Anthropic refused them for this sign-in \u{2014} sign in again",
     ),
+    // SDK 0.3.314 / .317 / .318 / .323 / .327 (use-session.ts:309-323).
+    (
+        "sandbox_required_unavailable",
+        "a sandbox is required for this session but cannot run on this machine \u{2014} install or enable the sandbox, or ask your administrator",
+    ),
+    (
+        "initialize_not_first",
+        "the session process was launched in await-initialize mode but its first input was not the initialize request \u{2014} restart the session",
+    ),
+    (
+        "config_file_invalid",
+        "a configuration file read at startup is not valid JSON \u{2014} fix or remove the file and restart the session",
+    ),
+    (
+        "managed_settings_not_delivered",
+        "your organization's managed settings could not be delivered to the session process \u{2014} restart the session",
+    ),
+    (
+        "initialize_fields_not_delivered",
+        "the settings or disallowed-tools fields the session process was told to read from its initialize request could not be delivered \u{2014} restart the session",
+    ),
 ];
 
 /// `CONVERSATION_RESET_TRIGGER_LABEL` (SDK 0.3.281): the
@@ -253,8 +334,36 @@ pub fn is_opus_high_demand_text(blocks: &[DisplayBlock]) -> bool {
 }
 
 /// `MODEL_UNAVAILABLE_MESSAGE`: shown in place of the SDK's
-/// `model_not_found` prose for the Fable model.
-pub const MODEL_UNAVAILABLE_MESSAGE: &str = "Claude Fable 5.1 is currently unavailable. Please use Opus 5.5 or another available model. Learn more: https://www.anthropic.com/news/fable-mythos-access";
+/// `model_not_found` prose for the Fable model; it names the default Fable,
+/// Fable 5.2 since CC 2.1.321 (use-session.ts:351).
+pub const MODEL_UNAVAILABLE_MESSAGE: &str = "Claude Fable 5.2 is currently unavailable. Please use Opus 5.5 or another available model. Learn more: https://www.anthropic.com/news/fable-mythos-access";
+
+/// `/claude-fable-\d+/i`, the head of `modelUnavailableMessage`'s
+/// `/claude-fable-\d+(?:-\d)?(?!\d)/i`; the tail is applied by hand.
+static FABLE_ID: LazyLock<AsciiCi> = LazyLock::new(|| AsciiCi::new(r"claude-fable-[0-9]+"));
+
+/// `modelUnavailableMessage(prose)` (CC 2.1.321, use-session.ts:360): the
+/// notice names the Fable the prose names (`claude-fable-5-1` is "Claude
+/// Fable 5.1"); with no Fable id, [`MODEL_UNAVAILABLE_MESSAGE`].
+pub fn model_unavailable_message(prose: &str) -> String {
+    let Some(caps) = FABLE_ID.captures(prose) else {
+        return MODEL_UNAVAILABLE_MESSAGE.to_owned();
+    };
+    let Some((start, mut end)) = caps[0] else {
+        return MODEL_UNAVAILABLE_MESSAGE.to_owned();
+    };
+    // The greedy `\d+` takes every digit, so `(?!\d)` holds after it, and
+    // `(?:-\d)` joins only when no digit follows it.
+    if let [b'-', d, tail @ ..] = &prose.as_bytes()[end..]
+        && d.is_ascii_digit()
+        && !tail.first().is_some_and(u8::is_ascii_digit)
+    {
+        end += 2;
+    }
+    let id = prose[start..end].to_ascii_lowercase();
+    let name = crate::shared::pretty_model_name(Some(&id));
+    MODEL_UNAVAILABLE_MESSAGE.replacen("Claude Fable 5.2", &format!("Claude {name}"), 1)
+}
 
 static MODEL_NOT_FOUND: LazyLock<AsciiCi> = LazyLock::new(|| {
     AsciiCi::new(&js_pattern(
@@ -283,5 +392,5 @@ pub fn rewrite_model_unavailable_blocks(
     let first = blocks.iter().find_map(DisplayBlock::as_text)?;
     FABLE
         .is_match(first)
-        .then(|| vec![DisplayBlock::text(MODEL_UNAVAILABLE_MESSAGE)])
+        .then(|| vec![DisplayBlock::text(model_unavailable_message(first))])
 }

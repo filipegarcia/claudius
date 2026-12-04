@@ -24,10 +24,9 @@
 //! and U01k's `location.assign`), the console output, the streams opened
 //! and closed, and `sessionStorage`.
 //!
-//! The fixture is recorded from the TS in the tree, which main's
-//! 2026-11-23 merge changed after the slices before U01k were ported:
-//! [`DRIFT`] lists the snapshot keys of the steps that still show it (to
-//! port: U01q). Each listed key must differ, and nothing else in its step.
+//! The fixture is recorded from the TS in the tree. [`DRIFT`] lists the
+//! snapshot keys of steps that show a TS change not ported yet (empty since
+//! U01q). Each listed key must differ, and nothing else in its step.
 //!
 //! U01d's scenarios (after U01c's 27) feed `sdk` messages in the SDK's
 //! shapes: unstreamed and streamed turns, stream edge cases, interleaved
@@ -244,36 +243,12 @@ impl<'f> Harness<'f> {
     }
 }
 
-/// The steps whose snapshot still shows main's 2026-11-23 changes to
-/// `use-session.ts`, which the slices before U01k haven't followed yet
-/// (U01q): `(scenario, step, key)`. Each key must differ from the
-/// recording, and nothing else in the step.
-const DRIFT: &[(&str, usize, &str)] = &[
-    // `MODEL_UNAVAILABLE_MESSAGE` names Fable 5.2, and
-    // `modelUnavailableMessage` names the Fable the prose names.
-    (
-        "rate-limit, high-demand and model-unavailable texts",
-        8,
-        "messages",
-    ),
-    (
-        "rate-limit, high-demand and model-unavailable texts",
-        9,
-        "messages",
-    ),
-    // A `model_changed` from another source to another model drops the
-    // "Switched to X" notice.
-    (
-        "status-model_changed and the advisor",
-        6,
-        "chatCommandModelNotice",
-    ),
-    (
-        "status-model_changed and the advisor",
-        9,
-        "chatCommandModelNotice",
-    ),
-];
+/// The steps whose snapshot shows a change to `use-session.ts` the port
+/// hasn't followed yet: `(scenario, step, key)`. Each key must differ from
+/// the recording, and nothing else in the step. Empty since U01q followed
+/// main's 2026-11-23 changes; a later re-record that finds drift lists it
+/// here until it is ported.
+const DRIFT: &[(&str, usize, &str)] = &[];
 
 /// The recorder's page URL when a scenario names none, and its
 /// `performance.timeOrigin` (`NOW - 5000`).
@@ -646,7 +621,7 @@ fn status_action(h: &mut Harness<'_>, action: &str, args: &[Value]) -> Vec<Effec
                 .set_effort(s(0).unwrap(), only.unwrap_or(false), &mut h.env)
         }
         "setUltracode" => h.state.set_ultracode(b(0), &mut h.env),
-        "setFast" => h.state.set_fast(b(0), &mut h.env),
+        "setFast" => h.state.set_fast_with_model(b(0), s(1), &mut h.env),
         "setAdvisorModel" => h.state.set_advisor_model(s(0), &mut h.env),
         "reEnableAdvisor" => h.state.re_enable_advisor(s(0).unwrap(), &mut h.env),
         "setAgent" => h.state.set_agent(s(0), &mut h.env),
@@ -667,6 +642,7 @@ fn dismiss(state: &mut ChatState, action: &str) {
         "dismissModelSwitchNotice" => state.dismiss_model_switch_notice(),
         "dismissAdvisorDisabledNotice" => state.dismiss_advisor_disabled_notice(),
         "dismissAutoModeOffNotice" => state.dismiss_auto_mode_off_notice(),
+        "dismissModeChangeRefusedNotice" => state.dismiss_mode_change_refused_notice(),
         "dismissTodosAutoCleared" => state.dismiss_todos_auto_cleared(),
         "dismissSkippedBootSession" => state.dismiss_skipped_boot_session(),
         other => panic!("no port of the action {other}"),

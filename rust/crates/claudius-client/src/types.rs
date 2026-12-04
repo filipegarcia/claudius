@@ -104,6 +104,10 @@ pub struct ToolResult {
     pub detached: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_run: Option<bool>,
+    /// CC 2.1.323: not run because the user rejected it ("Not run ·
+    /// rejected").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<bool>,
 }
 
 /// `DisplayMessage`.
@@ -179,6 +183,10 @@ pub struct RateLimitHit {
     pub limit_scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscription_type: Option<String>,
+    /// CC 2.1.323: the model whose "<Model> requires usage credits." this
+    /// hit is (no tier, reset or fallback then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_needs_credits: Option<String>,
 }
 
 /// `DisplayMessage["peer"]`.
@@ -320,6 +328,10 @@ pub struct SystemEntry {
     pub hook_stderr: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_trigger: Option<String>,
+    /// CC 2.1.316: a `system/notification`'s tone over its priority
+    /// (`warning` / `error`, [`crate::shared::notification_color`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification_color: Option<String>,
 }
 
 impl SystemEntry {
@@ -348,6 +360,7 @@ impl SystemEntry {
             hook_failed: None,
             hook_stderr: None,
             reset_trigger: None,
+            notification_color: None,
         }
     }
 }

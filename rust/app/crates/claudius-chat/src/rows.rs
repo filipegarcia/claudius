@@ -1327,11 +1327,9 @@ fn system_row(
 }
 
 /// The entry's `notificationColor` (`warning` / `error`, written by
-/// `claudius_client::shared::notification_color`). **Seam:** the client's
-/// `SystemEntry` has no such field yet (U01q adds `notification_color`);
-/// once it does this reads `e.notification_color.as_deref()`.
-fn notification_color(_e: &SystemEntry) -> Option<&str> {
-    None
+/// `claudius_client::shared::notification_color`, U01q).
+fn notification_color(e: &SystemEntry) -> Option<&str> {
+    e.notification_color.as_deref()
 }
 
 /// `NOTIFICATION_COLOR_TONE[color]` (`SystemPill.tsx:119-122`); a color

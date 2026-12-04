@@ -16,7 +16,7 @@
 
 use claudius_client::blocks::{
     apply_bash_auto_background, blocks_from_sdk_content, coerce_todos, extract_peer_origin,
-    extract_tool_result, extract_user_content, pick_primary_arg,
+    extract_tool_result, extract_user_content, is_hook_heartbeat_tool_progress, pick_primary_arg,
     tool_progress_info_from_sdk_message,
 };
 use claudius_client::compact::{
@@ -26,7 +26,8 @@ use claudius_client::compact::{
 use claudius_client::labels::{
     MODEL_UNAVAILABLE_MESSAGE, RESUME_REASON_LABELS, STARTUP_FAILURE_REASON_LABELS,
     is_model_not_found_text, is_opus_high_demand_text, is_rate_limit_hit_text,
-    rate_limit_hit_from_blocks, rate_limit_type_from_text, rewrite_model_unavailable_blocks,
+    model_requiring_credits_from_text, model_unavailable_message, rate_limit_hit_from_blocks,
+    rate_limit_type_from_text, rewrite_model_unavailable_blocks,
 };
 use claudius_client::messages::{
     AssistantSplit, apply_tool_result_to_list, apply_tool_result_to_trails,
@@ -72,6 +73,14 @@ const WIRE_TYPE_DIFFS: &[(&str, &[Patch])] = &[
     ("extractToolResult/is_error null", &[("/out/isError", None)]),
     (
         "extractToolResult/no tool_use_id",
+        &[("/out/tool_use_id", Some(r#""""#))],
+    ),
+    (
+        "extractToolResult/no id, kind rejected",
+        &[("/out/tool_use_id", Some(r#""""#))],
+    ),
+    (
+        "extractToolResult/numeric id",
         &[("/out/tool_use_id", Some(r#""""#))],
     ),
     (
@@ -267,6 +276,11 @@ fn replay(section: &str, args: &[Value], now: f64) -> Value {
                 None => out_same(to_v(&b), true),
             }
         }
+        "modelRequiringCreditsFromText" => {
+            out(model_requiring_credits_from_text(s(0).unwrap()).map_or(Value::Null, |m| json!(m)))
+        }
+        "modelUnavailableMessage" => out(json!(model_unavailable_message(s(0).unwrap()))),
+        "isHookHeartbeatToolProgress" => out(json!(is_hook_heartbeat_tool_progress(&args[0]))),
         "rateLimitHitFromBlocks" => {
             let last: Option<RateLimitInfo> = a(1).filter(|v| !v.is_null()).map(from_v);
             out(to_v(&rate_limit_hit_from_blocks(
@@ -319,6 +333,7 @@ fn replay(section: &str, args: &[Value], now: f64) -> Value {
                     ("staged", r.staged),
                     ("detached", r.detached),
                     ("notRun", r.not_run),
+                    ("rejected", r.rejected),
                 ] {
                     if on {
                         m.insert(k.into(), json!(true));

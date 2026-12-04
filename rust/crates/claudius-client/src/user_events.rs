@@ -87,6 +87,9 @@ pub struct RecentEdit {
     pub is_error: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_run: Option<bool>,
+    /// CC 2.1.323: not run because the user rejected it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<bool>,
 }
 
 /// `/bash[_-]?(?:id)?[: ]+([\w-]+)/i`: the SDK-side shell id in a
@@ -331,6 +334,7 @@ impl ChatState {
             staged: r.staged.then_some(true),
             detached: r.detached.then_some(true),
             not_run: r.not_run.then_some(true),
+            rejected: r.rejected.then_some(true),
         };
         // `findToolUseBlock(id, messagesRef.current)`: the main transcript
         // as last rendered (sorted), before this result lands on it.
@@ -345,12 +349,18 @@ impl ChatState {
             if r.not_run {
                 row.not_run = Some(true);
             }
+            if r.rejected {
+                row.rejected = Some(true);
+            }
         }
         if let Some(edit) = self.recent_edits.iter_mut().find(|e| e.tool_use_id == id) {
             edit.done = Some(true);
             edit.is_error = r.is_error;
             if r.not_run {
                 edit.not_run = Some(true);
+            }
+            if r.rejected {
+                edit.rejected = Some(true);
             }
         }
         // The result is the "subagent returned" signal; a backgrounded
@@ -378,6 +388,17 @@ impl ChatState {
             task.started_at = Some(now);
             upsert_provisional_task(&mut self.tasks, id, task);
         }
+        // SDK 0.3.321: a CronDelete that ended the self-paced loop's
+        // wake-up cancels the wake-ups armed up to then, once per tool_use
+        // id (use-session.ts:3801).
+        if name == "CronDelete"
+            && r.is_error != Some(true)
+            && crate::loops::read_ended_loop_wakeup(prop(Some(msg), "tool_use_result"))
+            && !self.applied_wakeup_stops.contains(id)
+        {
+            self.applied_wakeup_stops.insert(id.to_owned());
+            crate::loops::mark_wakeups_stopped(&mut self.scheduled_loops, Some(at.unwrap_or(now)));
+        }
         // A background shell's launch ack names its SDK-side id.
         if let Some(shell) = self.background_bashes.get_mut(id)
             && shell.bash_id.as_deref().is_none_or(str::is_empty)
@@ -404,6 +425,11 @@ impl ChatState {
 
     /// `if (msg.type === "tool_progress") { ... }`.
     pub(crate) fn on_tool_progress(&mut self, msg: &Value) -> Result<(), JsThrow> {
+        // SDK 0.3.323: a hook-wait heartbeat names no tool call
+        // (use-session.ts:4364).
+        if crate::blocks::is_hook_heartbeat_tool_progress(msg) {
+            return Ok(());
+        }
         let info = tool_progress_info_from_sdk_message(msg)?;
         let key = info.tool_use_id.clone();
         record_set(&mut self.tool_progress, &key, info);
@@ -448,6 +474,7 @@ impl ChatState {
                     done: None,
                     is_error: None,
                     not_run: None,
+                    rejected: None,
                 };
                 self.recent_edits.insert(0, edit);
                 self.recent_edits.truncate(RECENT_EDITS_CAP);
@@ -613,6 +640,7 @@ mod tests {
             done: None,
             is_error: None,
             not_run: None,
+            rejected: None,
             parent_tool_use_id: None,
             kind: Some(crate::idle_reconcile::ToolHistoryKind::Thinking),
             estimated_thinking_tokens: None,

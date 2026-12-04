@@ -23,7 +23,7 @@
 //!
 //! [`prompt_queue`]: crate::prompt_queue
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::ClientEnv;
 use crate::apply::Cx;
@@ -31,7 +31,7 @@ use crate::effect::{Effect, FetchOutcome};
 use crate::event::{Field, JsObject, PlanApprovalRequestEvent, PromptSettledEvent};
 use crate::prompt_queue::{Keyed, drop_prompt, enqueue_prompt};
 use crate::state::{ChatState, Prompt, Then};
-use crate::text::truthy;
+use crate::text::{prop, truthy};
 
 /// Which FIFO a prompt lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,18 +228,72 @@ impl ChatState {
         cx.out
     }
 
-    /// `setPermissionMode(mode)`: show the mode now and POST `/mode`. A
-    /// failed POST keeps it; the server's `mode_changed` is what corrects it.
+    /// `setPermissionMode(mode)`: show the mode now, drop a refusal notice
+    /// and POST `/mode`. A failed POST keeps it; the server's
+    /// `mode_changed` is what corrects it. A refused switch (409, CC
+    /// 2.1.314) shows the mode the session stayed in, with a notice.
     pub fn set_permission_mode(&mut self, mode: &str, env: &mut dyn ClientEnv) -> Vec<Effect> {
         let mut cx = Cx::new(env);
         let Some(id) = self.bound_session() else {
             return cx.out;
         };
-        let mode = Value::String(mode.to_owned());
-        self.permission_mode = Some(mode.clone());
-        let body = body(None, "mode", &mode);
-        self.post_answer(&mut cx, format!("/api/sessions/{id}/mode"), body, false);
+        self.permission_mode_req += 1;
+        let req = self.permission_mode_req;
+        let mode_v = Value::String(mode.to_owned());
+        self.permission_mode = Some(mode_v.clone());
+        self.mode_change_refused_notice = Value::Null;
+        let body = body(None, "mode", &mode_v);
+        self.fetch(
+            &mut cx,
+            "POST",
+            format!("/api/sessions/{id}/mode"),
+            vec![("Content-Type", "application/json")],
+            Some(body),
+            Then::Mode {
+                req,
+                id: id.clone(),
+                mode: mode.to_owned(),
+            },
+        );
         cx.out
+    }
+
+    /// `setPermissionMode`'s POST settled (use-session.ts:6372): a 409
+    /// whose body names the mode in use reverts the pill and raises the
+    /// notice, unless a newer pick superseded this one or the tab moved
+    /// to another session.
+    pub(crate) fn mode_settled(
+        &mut self,
+        (req, id, mode): (u64, String, String),
+        outcome: &FetchOutcome,
+        cx: &mut Cx<'_>,
+    ) {
+        let FetchOutcome::Response { status: 409, .. } = outcome else {
+            return;
+        };
+        // `await res.json().catch(() => null)`, then `body?.mode`.
+        let body = outcome.json();
+        let body = body.as_ref();
+        let current = prop(body, "mode");
+        if !truthy(current)
+            || req != self.permission_mode_req
+            || self.session_id.as_deref() != Some(id.as_str())
+        {
+            return;
+        }
+        let current = current.cloned().unwrap_or(Value::Null);
+        self.permission_mode = Some(current.clone());
+        let refused = prop(body, "refused");
+        let or = |v: Option<&Value>, d: Value| match v {
+            None | Some(Value::Null) => d,
+            Some(v) => v.clone(),
+        };
+        self.mode_change_refused_notice = json!({
+            "uuid": cx.env.random_uuid(),
+            "requested": or(prop(refused, "requested"), json!(mode)),
+            "mode": current,
+            "reason": or(prop(refused, "reason"), json!("")),
+        });
     }
 
     fn post_answer(&mut self, cx: &mut Cx<'_>, url: String, body: String, uncaught: bool) {
@@ -315,6 +369,42 @@ mod tests {
             assert_eq!(s.pending_plan, json!({ "requestId": "p" }));
             assert_eq!(s.permission_mode, Some(json!("default")));
         }
+    }
+
+    #[test]
+    fn only_the_newest_mode_pick_on_the_same_session_shows_a_refusal() {
+        let mut env = FixedEnv::new(1.0);
+        let refused = || FetchOutcome::Response {
+            status: 409,
+            body: r#"{"mode":"default","refused":{"reason":"no"}}"#.into(),
+        };
+        // A newer pick superseded the first one before its 409 came back.
+        let mut s = bound();
+        let first = only_fetch(&s.set_permission_mode("plan", &mut env)).id;
+        let second = only_fetch(&s.set_permission_mode("auto", &mut env)).id;
+        assert!(s.fetch_settled(first, refused(), &mut env).is_empty());
+        assert_eq!(s.permission_mode, Some(json!("auto")));
+        assert_eq!(s.mode_change_refused_notice, Value::Null);
+        s.fetch_settled(second, refused(), &mut env);
+        assert_eq!(s.permission_mode, Some(json!("default")));
+        assert_eq!(
+            s.mode_change_refused_notice["requested"],
+            json!("auto"),
+            "the pick that was refused"
+        );
+        assert_eq!(s.mode_change_refused_notice["reason"], json!("no"));
+        // The tab moved to another session meanwhile.
+        let mut s = bound();
+        let id = only_fetch(&s.set_permission_mode("plan", &mut env)).id;
+        s.session_id = Some("s2".into());
+        s.fetch_settled(id, refused(), &mut env);
+        assert_eq!(s.permission_mode, Some(json!("plan")));
+        assert_eq!(s.mode_change_refused_notice, Value::Null);
+        // A failed POST is caught: no unhandled rejection.
+        let mut s = bound();
+        let id = only_fetch(&s.set_permission_mode("plan", &mut env)).id;
+        let fx = s.fetch_settled(id, FetchOutcome::Failed("TypeError: x".into()), &mut env);
+        assert!(fx.is_empty());
     }
 
     #[test]

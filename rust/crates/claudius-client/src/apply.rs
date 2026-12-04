@@ -112,6 +112,9 @@ impl ChatState {
                 }
                 Then::Sessions { op, disk } => self.refresh_half(op, disk, outcome, &mut cx),
                 Then::Answer { uncaught } => self.answer_settled(uncaught, &outcome, &mut cx),
+                Then::Mode { req, id, mode } => {
+                    self.mode_settled((req, id, mode), &outcome, &mut cx);
+                }
                 Then::Status(then) => self.status_settled(then, &outcome, &mut cx),
                 Then::Older(jump) => self.older_settled(jump, &outcome, &mut cx),
                 Then::Account => self.account_settled(&outcome, &mut cx),
@@ -533,6 +536,7 @@ mod tests {
             done,
             is_error: None,
             not_run: None,
+            rejected: None,
             parent_tool_use_id: Some(None),
             kind: None,
             estimated_thinking_tokens: None,
@@ -638,6 +642,7 @@ mod tests {
             done: None,
             is_error: None,
             not_run: None,
+            rejected: None,
             parent_tool_use_id: Some(None),
             kind: None,
             estimated_thinking_tokens: None,

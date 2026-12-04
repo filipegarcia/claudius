@@ -137,6 +137,12 @@ const HOOK_IMPORTS = {
   "@/lib/shared/advisor": ["ADVISOR_ACTIVE_SENTINEL", "prettyModelName"],
   "@/lib/shared/cost-pricing": ["costFromTokens"],
   "@/lib/shared/session-loops": ["readCronNextFireAt", "readEndedLoopWakeup"],
+  // Main's 2026-11-23 additions (U01q).
+  "@/lib/shared/user-rejected-stamp": ["USER_REJECTED_KIND", "nonExecutionKindOf"],
+  "@/lib/client/evict-superseded": ["evictSupersededFromRecord", "evictSupersededMessages", "supersededUuidsOf"],
+  "@/lib/shared/invalid-config-file": ["describeInvalidConfigFile"],
+  "@/lib/shared/session-writes-lost": ["describeSessionWritesLost"],
+  "@/lib/shared/subagent-handback": ["stripSubagentHandBackFrame"],
 };
 {
   const imports = new Map();
@@ -221,6 +227,11 @@ const fm = await lib("lib/shared/fast-mode.ts");
 const adv = await lib("lib/shared/advisor.ts");
 const cp = await lib("lib/shared/cost-pricing.ts");
 const sl = await lib("lib/shared/session-loops.ts");
+const urs = await lib("lib/shared/user-rejected-stamp.ts");
+const evs = await lib("lib/client/evict-superseded.ts");
+const icf = await lib("lib/shared/invalid-config-file.ts");
+const swl = await lib("lib/shared/session-writes-lost.ts");
+const shb = await lib("lib/shared/subagent-handback.ts");
 
 // ------------------------------- encoding --------------------------------
 
@@ -864,6 +875,27 @@ section("parseInitSystemMessage", pi.parseInitSystemMessage, [
       },
     ],
   ],
+  // SDK 0.3.325: `managed_lock` (U01q).
+  [
+    "plugin errors managed lock",
+    [
+      {
+        plugin_errors: [
+          { plugin: "a@m", type: "managed-lock", message: "m", managed_lock: { plugin_enabled: true, name: "a", marketplace: "m" } },
+          { plugin: "b", type: "t", message: "m", path: "/p", managed_lock: { plugin_enabled: false, name: "b" } },
+          { plugin: "c", type: "t", message: "m", managed_lock: { plugin_enabled: "true", name: "c" } },
+          { plugin: "d", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: "" } },
+          { plugin: "e", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: 5 } },
+          { plugin: "f", type: "t", message: "m", managed_lock: { plugin_enabled: false, name: "f", marketplace: "" } },
+          { plugin: "g", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: "g", marketplace: 7 } },
+          { plugin: "h", type: "t", message: "m", managed_lock: null },
+          { plugin: "i", type: "t", message: "m", managed_lock: [true, "i"] },
+          { plugin: "j", type: "t", message: "m", managed_lock: "lock" },
+          { plugin: "k", type: "t", message: "m", managed_lock: { name: `${EMOJI}\u0001`, plugin_enabled: true, extra: 1 } },
+        ],
+      },
+    ],
+  ],
   ["plugin errors not array", [{ plugin_errors: { plugin: "a", type: "t", message: "m" } }]],
   ["plugin errors null", [{ plugin_errors: null }]],
   ["unicode", [{ cwd: `/w/${EMOJI}${LONE_HI}`, tools: [`${E_ACUTE}`, "advisor "], model: `${NBSP}` }]],
@@ -1073,10 +1105,146 @@ section("parseWorkflowMeta", wm.parseWorkflowMeta, [
   ["huge", [{ $repeat: ["export const meta = { name: 'n', phases: [{ title: 't' }] };\n", 300] }]],
 ]);
 
+// ---- main's 2026-11-23 additions (U01q)
+
+section("USER_REJECTED_KIND", () => urs.USER_REJECTED_KIND, [["value", []]]);
+section("nonExecutionKindOf", urs.nonExecutionKindOf, [
+  ["undefined", [undefined, "t"]],
+  ["not array", [{ id: "t", non_execution_kind: "user-rejected" }, "t"]],
+  ["empty", [[], "t"]],
+  ["hit", [[{ id: "t", non_execution_kind: "user-rejected" }], "t"]],
+  ["other id", [[{ id: "u", non_execution_kind: "user-rejected" }], "t"]],
+  ["first string kind", [[{ id: "t", non_execution_kind: 5 }, { id: "t", non_execution_kind: "" }, { id: "t", non_execution_kind: "x" }], "t"]],
+  ["junk entries", [[null, 0, "t", [], { id: "t" }, { id: "t", non_execution_kind: "automode-unavailable" }], "t"]],
+  ["unicode", [[{ id: `${EMOJI}`, non_execution_kind: `${LONE_HI}` }], `${EMOJI}`]],
+]);
+
+const evMsg = (uuid, extra = {}) => ({ uuid, role: "assistant", blocks: [{ kind: "text", text: uuid }], ...extra });
+section("supersededUuidsOf", evs.supersededUuidsOf, [
+  ["undefined", []],
+  ["null", [null]],
+  ["no field", [{}]],
+  ["not array", [{ supersedes: "u1" }]],
+  ["empty", [{ supersedes: [] }]],
+  ["only junk", [{ supersedes: ["", 5, null, ["u"]] }]],
+  ["mixed", [{ supersedes: ["u1", "", "u2", 7, "u1"] }]],
+]);
+section(
+  "evictSupersededMessages",
+  evs.evictSupersededMessages,
+  [
+    ["no hit", [[evMsg("a"), evMsg("b")], ["x"]]],
+    ["by uuid", [[evMsg("a"), evMsg("b"), evMsg("c")], ["b"]]],
+    ["by folded uuid", [[evMsg("a", { foldedSdkUuids: ["s1", "s2"] }), evMsg("b")], ["s2"]]],
+    ["several", [[evMsg("a"), evMsg("b", { foldedSdkUuids: ["s"] }), evMsg("c")], ["a", "s", "zz"]]],
+    ["empty list", [[], ["a"]]],
+    ["empty folded", [[evMsg("a", { foldedSdkUuids: [] })], ["b"]]],
+  ],
+  { prep: ([l, set]) => [l, new Set(set)], same: true },
+);
+section(
+  "evictSupersededFromRecord",
+  evs.evictSupersededFromRecord,
+  [
+    ["no hit", [{ t1: [evMsg("a")], t2: [] }, ["x"]]],
+    ["one trail", [{ t1: [evMsg("a"), evMsg("b")], t2: [evMsg("c")] }, ["b"]]],
+    ["empties a trail", [{ t1: [evMsg("a")], 5: [evMsg("c")], t2: [evMsg("d")] }, ["a", "c"]]],
+    ["empty record", [{}, ["a"]]],
+  ],
+  { prep: ([r, set]) => [r, new Set(set)], same: true, show: (r) => pairs(r) },
+);
+
+section("describeInvalidConfigFile", icf.describeInvalidConfigFile, [
+  ["undefined", []],
+  ["null", [null]],
+  ["string", ["/x"]],
+  ["array", [["/x"]]],
+  ["no path", [{ is_global: true }]],
+  ["empty path", [{ path: "" }]],
+  ["path number", [{ path: 5 }]],
+  ["path", [{ path: "/home/u/.claude.json" }]],
+  ["backup", [{ path: "/a.json", backup_path: "/a.json.bak", is_global: true, backup_searched: true }]],
+  ["global, searched", [{ path: "/a.json", is_global: true, backup_searched: true }]],
+  ["global, not searched", [{ path: "/a.json", is_global: true, backup_searched: false }]],
+  ["not global, searched", [{ path: "/a.json", backup_searched: true }]],
+  ["global truthy", [{ path: "/a.json", is_global: 1, backup_searched: "yes" }]],
+  ["empty backup", [{ path: "/a.json", backup_path: "", is_global: true, backup_searched: true }]],
+  ["backup number", [{ path: "/a.json", backup_path: 5 }]],
+  ["controls and bidi", [{ path: "/a\u0000b\u001fc\u007fd\u009fe\u200ef\u200fg\u202ah\u202ei\u2066j\u2069k\u2028l.json" }]],
+  ["long", [{ path: `/${"x".repeat(299)}`, backup_path: `/${"y".repeat(300)}` }]],
+  ["long emoji split", [{ path: `/${"x".repeat(298)}${EMOJI}tail` }]],
+  ["long after cleaning", [{ path: `/${"x".repeat(299)}${"\u0001".repeat(9)}` }]],
+  ["two-byte characters under the cap", [{ path: `/${U(0xe9).repeat(200)}` }]],
+  ["two-byte characters over the cap", [{ path: `/${U(0xe9).repeat(300)}` }]],
+  ["unicode", [{ path: `/${EMOJI}${LONE_HI}${NBSP}` }]],
+]);
+
+section("describeSessionWritesLost", swl.describeSessionWritesLost, [
+  ["empty", [{}]],
+  ["transcript", [{ error_code: "ENOSPC", lost: ["transcript"] }]],
+  ["global config", [{ error_code: "EDQUOT", lost: ["global_config"] }]],
+  ["both", [{ error_code: "ENOSPC", lost: ["transcript", "global_config"] }]],
+  ["unknown lost", [{ lost: ["cache", 5, null, "global_config"] }]],
+  ["lost not array", [{ lost: "transcript" }]],
+  ["unknown code", [{ error_code: "EIO", lost: ["global_config"] }]],
+  ["code number", [{ error_code: 28, lost: [] }]],
+  ["code empty", [{ error_code: "" }]],
+  ["ids only", [{ transcript_session_ids: ["s1"] }]],
+  ["ids junk", [{ transcript_session_ids: [5, null], lost: ["global_config"] }]],
+  ["ids not array", [{ transcript_session_ids: "s1" }]],
+  ["unicode", [{ lost: [`${EMOJI}`, LONE_HI] }]],
+]);
+
+// The hand-back frames the engine wraps a subagent's report in.
+const FRAME = "[Subagent hand-back] The text below is the final report of a subagent this session delegated to. The report follows:";
+const TRAILER = "agentId: a1 (use SendMessage with to: 'a1' to continue this agent)\n<usage>subagent_tokens: 5\ntool_uses: 1\nduration_ms: 9</usage>";
+const [PROV_A, PROV_R] = shb.HANDBACK_PROVENANCE_NOTES.map((n) => [n.marker, n.text]);
+section("parseSubagentHandBack", shb.parseSubagentHandBack, [
+  ["empty", [""]],
+  ["no frame", ["just a report\n  indented"]],
+  ["plain", [`${FRAME}\n  line one\n    indented\n  line two`]],
+  ["unindented line", [`${FRAME}\n  a\nb\n   c`]],
+  ["trailer", [`${FRAME}\n  the report\n${TRAILER}`]],
+  ["trailer glued", [`${FRAME}\n  the report${TRAILER}`]],
+  ["trailer, ws after", [`${FRAME}\n  the report\n${TRAILER} \n\t`]],
+  ["trailer without usage block", [`${FRAME}\n  the report\nagentId: a1 </usage>`]],
+  ["trailer usage before agentId", [`${FRAME}\n  r\n<usage>x</usage>\nagentId: a </usage>`]],
+  ["two agentIds", [`${FRAME}\n  r agentId: z\n${TRAILER}`]],
+  ["trailer usage on its line", [`${FRAME}\n  r\nagentId: a <usage>x</usage>`]],
+  ["leading blank note lines", [`\n  \n  note\n${FRAME}\n  r`]],
+  ["report only trailer", [`${FRAME}\n${TRAILER}`]],
+  ["provenance A", [`  ${PROV_A[0]}\n  ${PROV_A[1]}\n${FRAME}\n  report`]],
+  ["provenance R without sentence", [`  ${PROV_R[0]}\n  other\n${FRAME}\n  report`]],
+  ["both provenance", [`${PROV_A[0]}\n${PROV_A[1]}\n${PROV_R[0]}\n${PROV_R[1]}\n${FRAME}\n  report`]],
+  ["note kept", [`  SECURITY WARNING: careful\n\n  ${PROV_A[0]}\n  ${PROV_A[1]}\n\n${FRAME}\n  report`]],
+  ["note glued", [`  note${FRAME}\n  report`]],
+  ["blank glued", [`   ${FRAME}\n  report`]],
+  ["crlf", [`${FRAME}\r\n  report\r\n  more`]],
+  ["frame only", [FRAME]],
+  ["frame, blank", [`${FRAME}\n  \n`]],
+  ["old wording", ["[Subagent hand-back] Report. The report follows:\n  r"]],
+  ["marker not at end", [`${FRAME} x\n  r`]],
+  ["two frames", [`${FRAME}\n  a\n${FRAME}\n  b`]],
+  ["frame ws end", [`${FRAME}${FEFF}${NBSP}\n  r`]],
+  ["unicode", [`${FRAME}\n  ${EMOJI}${LONE_HI}\n${NBSP}x${LS}`]],
+]);
+section("stripSubagentHandBackFrame", shb.stripSubagentHandBackFrame, [
+  ["no frame", ["text"]],
+  ["frame", [`${FRAME}\n  r`]],
+  ["empty report", [FRAME]],
+]);
+
 // ---- system-informational.ts / hook-events.ts / fast-mode.ts / advisor.ts
 
 section("classifyInformationalLevel", si.classifyInformationalLevel, [
   ["undefined", []],
+  // CC 2.1.326: a hook that stopped Claude always shows, amber (U01q).
+  ["info, stops", ["info", true]],
+  ["none, stops", [null, true]],
+  ["notice, stops", ["notice", true]],
+  ["info, stops false", ["info", false]],
+  ["info, stops 1", ["info", 1]],
+  ["info, stops string", ["info", "true"]],
   ...["info", "notice", "suggestion", "warning", "INFO", "Notice", "", "error", " info"].map((l) => [l, [l]]),
   ["number", [5]],
   ["null", [null]],

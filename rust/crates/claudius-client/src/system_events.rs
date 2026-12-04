@@ -68,8 +68,9 @@ use crate::messages::{first_chronological, synthesize_older};
 use crate::parse_init::parse_init_system_message;
 use crate::sdk_filters::is_suppressed_system_event;
 use crate::shared::{
-    ADVISOR_ACTIVE_SENTINEL, classify_informational_level, hook_event_gets_durable_pill,
-    is_fast_mode_credits_rejected_notice,
+    ADVISOR_ACTIVE_SENTINEL, OPUS48_FAST_DEPRECATION_KEY, classify_informational_level,
+    describe_session_writes_lost, hook_event_gets_durable_pill,
+    is_fast_mode_credits_rejected_notice, notification_color,
 };
 use crate::state::{ChatState, Then};
 use crate::system_entries::append_coalesced_system_entry;
@@ -329,8 +330,11 @@ impl ChatState {
             }
             Some("informational") => {
                 let level = prop(m, "level");
-                // `classifyInformationalLevel(level)`: only `"info"` hides.
-                let (hidden, info_level) = classify_informational_level(as_str(level));
+                // `classifyInformationalLevel(level, prevent_continuation)`:
+                // only `"info"` hides, and a hook that stopped Claude always
+                // shows, amber (CC 2.1.326, use-session.ts:4905).
+                let stops = prop(m, "prevent_continuation") == Some(&Value::Bool(true));
+                let (hidden, info_level) = classify_informational_level(as_str(level), stops);
                 if hidden {
                     return Ok(());
                 }
@@ -340,6 +344,15 @@ impl ChatState {
                     e.info_level = info_level.map(str::to_owned);
                     self.push_entry(e);
                 }
+            }
+            Some("session_writes_lost") => {
+                // SDK 0.3.317: part of the transcript or ~/.claude.json
+                // couldn't be saved (use-session.ts:4924).
+                let (label, detail) = describe_session_writes_lost(msg);
+                let mut e = entry(SystemEntryKind::Info, label);
+                e.detail = Some(detail);
+                e.info_level = Some("warning".into());
+                self.push_entry(e);
             }
             Some("worker_shutting_down") => {
                 let reason = tpl(prop(m, "reason"), "worker shutting down")?;
@@ -388,11 +401,20 @@ impl ChatState {
                         self.fast_mode = false;
                     }
                 }
-                if let Some(text) = trimmed(prop(m, "text")) {
+                // CC 2.1.316: while the client's own Opus 4.8 deprecation
+                // notice shows, the engine's copy is dropped; a `color`
+                // tones the pill (use-session.ts:5050).
+                let dup_of_local_deprecation = as_str(prop(m, "key"))
+                    == Some(OPUS48_FAST_DEPRECATION_KEY)
+                    && self.fast_deprecation_shown();
+                if let Some(text) = trimmed(prop(m, "text"))
+                    && !dup_of_local_deprecation
+                {
                     let mut e = entry(SystemEntryKind::Notification, text);
                     e.priority = as_str(prop(m, "priority"))
                         .filter(|p| !p.is_empty())
                         .map(str::to_owned);
+                    e.notification_color = notification_color(msg).map(str::to_owned);
                     self.push_entry(e);
                 }
             }

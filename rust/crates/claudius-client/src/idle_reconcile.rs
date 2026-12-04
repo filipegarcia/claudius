@@ -36,6 +36,9 @@ pub struct ToolHistoryEntry {
     pub is_error: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_run: Option<bool>,
+    /// CC 2.1.323: not run because the user rejected it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<bool>,
     /// Absent on a thinking row, `null` (`Some(None)`) on a main-thread
     /// tool, else the parent Task's tool_use id: the hook writes the tool
     /// row's `parent_tool_use_id ?? null` as is.

@@ -1014,6 +1014,26 @@ fn notifications_take_their_priority_tone_and_info_lines_their_level() {
     assert_eq!(notification_color_tone(Some("error")), Tone::Red);
     assert_eq!(notification_color_tone(Some("blue")), Tone::Muted);
     assert_eq!(notification_color_tone(None), Tone::Muted);
+    // The entry's own field (U05g): the color wins over the priority on a
+    // notification, an unknown color keeps the text color, and an info
+    // line ignores it (`SystemPill.tsx:143-150` reads it for
+    // notifications only).
+    let colored = |kind, priority: Option<&str>, color: &str| {
+        let mut e = entry("p", "u", kind, "x");
+        e.priority = priority.map(str::to_owned);
+        e.notification_color = Some(color.to_owned());
+        match one_pill(e) {
+            Some(Pill::Plain { icon_tone, .. }) => icon_tone,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(colored(K::Notification, Some("high"), "error"), Tone::Red);
+    assert_eq!(
+        colored(K::Notification, Some("immediate"), "warning"),
+        Tone::Amber
+    );
+    assert_eq!(colored(K::Notification, Some("high"), "blue"), Tone::Muted);
+    assert_eq!(colored(K::Info, None, "error"), tone(K::Info, None, None).0);
     assert_eq!(tone(K::Info, None, Some("suggestion")).0, Tone::Sky);
     assert_eq!(
         tone(K::Info, None, Some("warning")),

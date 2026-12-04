@@ -202,6 +202,7 @@ fn thinking_row(id: String, redacted: bool, now: f64, done: bool) -> ToolHistory
         done: done.then_some(true),
         is_error: None,
         not_run: None,
+        rejected: None,
         parent_tool_use_id: None,
         kind: Some(ToolHistoryKind::Thinking),
         estimated_thinking_tokens: None,
@@ -287,6 +288,12 @@ impl ChatState {
             }
             .map(str::to_owned);
             self.add_usage_estimate(model.as_deref(), u);
+        }
+        // SDK 0.3.323: the earlier messages this one replaces go
+        // (use-session.ts:3006).
+        if let Some(superseded) = crate::messages::superseded_uuids_of(msg) {
+            crate::messages::evict_superseded_messages(&mut self.messages, &superseded);
+            crate::messages::evict_superseded_from_record(&mut self.subagent_messages, &superseded);
         }
         let parent = as_str(prop(Some(msg), "parent_tool_use_id")).map(str::to_owned);
         let aborted = prop(Some(msg), "aborted") == Some(&Value::Bool(true));
@@ -377,6 +384,7 @@ impl ChatState {
                     done: None,
                     is_error: None,
                     not_run: None,
+                    rejected: None,
                     parent_tool_use_id: Some(parent.clone()),
                     kind: None,
                     estimated_thinking_tokens: None,
@@ -704,6 +712,14 @@ impl ChatState {
         if let Some(reason) = as_str(prop(r, "startup_failure_reason")).filter(|s| !s.is_empty()) {
             let detail = label(STARTUP_FAILURE_REASON_LABELS, reason).unwrap_or(reason);
             let mut text = format!("Session failed to start: {detail}.");
+            // SDK 0.3.325: the broken config file and its backup
+            // (use-session.ts:4307).
+            if reason == "config_file_invalid" {
+                text.push_str(&crate::shared::describe_invalid_config_file(prop(
+                    r,
+                    "invalid_config_file",
+                )));
+            }
             if let Some(first) = errors.first() {
                 text.push_str(" (");
                 push_js(&mut text, &to_js_string(first)?);

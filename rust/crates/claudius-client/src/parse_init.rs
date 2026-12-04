@@ -3,8 +3,9 @@
 //! permission mode, the advisor, fast mode, the applied effort and the
 //! plugin load errors), tolerant of anything malformed.
 //!
-//! `plugin_errors` goes through the server's port of the same reader
-//! (`claudius_core::plugins::plugin_error_array`).
+//! `plugin_errors` is read here, not through the server's port
+//! (`claudius_core::plugins::plugin_error_array`), which doesn't read SDK
+//! 0.3.325's `managed_lock` yet (U01q).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,6 +21,60 @@ pub struct PluginLoadError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// SDK 0.3.325: a managed-settings `enabledPlugins` entry dropped this
+    /// directory copy (parse-init.ts:176).
+    #[serde(
+        default,
+        rename = "managedLock",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub managed_lock: Option<PluginManagedLock>,
+}
+
+/// `PluginManagedLock` (SDK 0.3.325): `name` / `marketplace` are the
+/// author's text as sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginManagedLock {
+    pub plugin_enabled: bool,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marketplace: Option<String>,
+}
+
+/// `parseManagedLock(v)`: an object with a boolean `plugin_enabled` and a
+/// non-empty string `name` (anything else has neither).
+fn parse_managed_lock(l: Option<&Value>) -> Option<PluginManagedLock> {
+    let name = optional_string(prop(l, "name"))?;
+    let Some(Value::Bool(plugin_enabled)) = prop(l, "plugin_enabled") else {
+        return None;
+    };
+    Some(PluginManagedLock {
+        plugin_enabled: *plugin_enabled,
+        name,
+        marketplace: optional_string(prop(l, "marketplace")),
+    })
+}
+
+/// `pluginErrorArray(v)`: the rows with non-empty string `plugin`, `type`
+/// and `message`; the rest are skipped.
+fn plugin_error_array(v: Option<&Value>) -> Vec<PluginLoadError> {
+    let Some(Value::Array(rows)) = v else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter(|e| e.is_object())
+        .filter_map(|e| {
+            let e = Some(e);
+            Some(PluginLoadError {
+                plugin: optional_string(prop(e, "plugin"))?,
+                kind: optional_string(prop(e, "type"))?,
+                message: optional_string(prop(e, "message"))?,
+                path: optional_string(prop(e, "path")),
+                managed_lock: parse_managed_lock(prop(e, "managed_lock")),
+            })
+        })
+        .collect()
 }
 
 /// `InitInfo`.
@@ -95,10 +150,7 @@ pub fn parse_init_system_message(msg: Option<&Value>) -> InitInfo {
         Some(Value::String(s)) if EFFORT_LEVELS.contains(&s.as_str()) => Some(Some(s.clone())),
         _ => None,
     };
-    let plugin_errors = claudius_core::plugins::plugin_error_array(get("plugin_errors"))
-        .into_iter()
-        .map(|row| serde_json::from_value(row).expect("plugin_error_array rows are well-formed"))
-        .collect();
+    let plugin_errors = plugin_error_array(get("plugin_errors"));
     InitInfo {
         tools,
         slash_commands: string_array(get("slash_commands")),

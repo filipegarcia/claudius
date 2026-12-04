@@ -33,14 +33,19 @@ use claudius_client::loops::{
     ScheduledLoop, is_schedule_wakeup_stop, mark_wakeups_stopped, read_cron_next_fire_at,
     read_ended_loop_wakeup,
 };
+use claudius_client::messages::{
+    evict_superseded_from_record, evict_superseded_messages, superseded_uuids_of,
+};
 use claudius_client::parse_init::parse_init_system_message;
 use claudius_client::prompt_queue::{Keyed, drop_prompt, enqueue_prompt, merge_server_prompts};
 use claudius_client::sdk_filters::{is_real_user_display_message, is_suppressed_system_event};
 use claudius_client::shared::{
-    ADVISOR_ACTIVE_SENTINEL, OPUS48_FAST_DEPRECATION_KEY, TokenBreakdown, canonical_model_id,
-    classify_informational_level, cost_from_tokens, hook_event_gets_durable_pill,
-    is_fast_mode_credits_rejected_notice, notification_color, opus48_fast_deprecation_text,
-    parse_task_list_result, pretty_model_name,
+    ADVISOR_ACTIVE_SENTINEL, OPUS48_FAST_DEPRECATION_KEY, TokenBreakdown, USER_REJECTED_KIND,
+    canonical_model_id, classify_informational_level, cost_from_tokens,
+    describe_invalid_config_file, describe_session_writes_lost, hook_event_gets_durable_pill,
+    is_fast_mode_credits_rejected_notice, non_execution_kind_of, notification_color,
+    opus48_fast_deprecation_text, parse_subagent_hand_back, parse_task_list_result,
+    pretty_model_name, strip_subagent_hand_back_frame,
 };
 use claudius_client::stream_recovery::{
     STREAM_BADGE_AFTER_MS, STREAM_REBUILD_AFTER_MS, STREAM_RECOVERY_MAX_DELAY_MS,
@@ -379,8 +384,39 @@ fn replay(section: &str, args: &[Value]) -> Value {
         }
         "readEndedLoopWakeup" => out(json!(read_ended_loop_wakeup(a(0)))),
         "parseWorkflowMeta" => out(to_v(&parse_workflow_meta(a(0)))),
+        "USER_REJECTED_KIND" => out(json!(USER_REJECTED_KIND)),
+        "nonExecutionKindOf" => {
+            out(non_execution_kind_of(a(0), a(1)).map_or_else(undefined, |k| json!(k)))
+        }
+        "supersededUuidsOf" => out(superseded_uuids_of(a(0).unwrap_or(&Value::Null))
+            .map_or(Value::Null, |set| {
+                json!(set.into_iter().collect::<Vec<_>>())
+            })),
+        "evictSupersededMessages" => {
+            let mut list: Vec<DisplayMessage> = from_v(&args[0]);
+            let set: IndexSet<String> = from_v::<Vec<String>>(&args[1]).into_iter().collect();
+            let changed = evict_superseded_messages(&mut list, &set);
+            out_same(to_v(&list), !changed)
+        }
+        "evictSupersededFromRecord" => {
+            let mut rec: JsRecord<Vec<DisplayMessage>> = record(&args[0]);
+            let set: IndexSet<String> = from_v::<Vec<String>>(&args[1]).into_iter().collect();
+            let changed = evict_superseded_from_record(&mut rec, &set);
+            out_same(pairs(&rec), !changed)
+        }
+        "describeInvalidConfigFile" => out(json!(describe_invalid_config_file(a(0)))),
+        "describeSessionWritesLost" => {
+            let (label, detail) = describe_session_writes_lost(&args[0]);
+            out(json!({ "label": label, "detail": detail }))
+        }
+        "parseSubagentHandBack" => {
+            let (text, provenance) = parse_subagent_hand_back(s(0).unwrap());
+            out(json!({ "text": text, "provenance": provenance }))
+        }
+        "stripSubagentHandBackFrame" => out(json!(strip_subagent_hand_back_frame(s(0).unwrap()))),
         "classifyInformationalLevel" => {
-            let (hidden, level) = classify_informational_level(s(0));
+            let (hidden, level) =
+                classify_informational_level(s(0), a(1) == Some(&Value::Bool(true)));
             let mut o = Map::new();
             o.insert("hidden".into(), json!(hidden));
             if let Some(l) = level {

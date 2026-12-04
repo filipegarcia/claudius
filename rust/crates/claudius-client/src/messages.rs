@@ -415,6 +415,7 @@ pub fn synthesize_older(
                 staged: tr.staged.then_some(true),
                 detached: tr.detached.then_some(true),
                 not_run: tr.not_run.then_some(true),
+                rejected: tr.rejected.then_some(true),
             };
             for m in out.iter_mut().rev() {
                 if m.role != Role::Assistant {
@@ -488,3 +489,51 @@ pub fn trailing_bubble_uuid(uuid: &str) -> String {
 
 /// `TRAILING_BUBBLE_SUFFIX`.
 pub const TRAILING_BUBBLE_SUFFIX: &str = ":trailing";
+
+// ------------------------------------------- lib/client/evict-superseded.ts
+
+/// `supersededUuidsOf(msg)` (SDK 0.3.323): the non-empty string uuids in
+/// an assistant message's `supersedes`, or none when there are none.
+pub fn superseded_uuids_of(msg: &Value) -> Option<IndexSet<String>> {
+    let Some(Value::Array(raw)) = msg.get("supersedes") else {
+        return None;
+    };
+    let out: IndexSet<String> = raw
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|u| !u.is_empty())
+        .map(str::to_owned)
+        .collect();
+    (!out.is_empty()).then_some(out)
+}
+
+/// `evictSupersededMessages(messages, superseded)`: drop every bubble whose
+/// uuid, or one of its folded SDK uuids, was superseded. `true` when one
+/// went (the TS hands back the same list otherwise).
+pub fn evict_superseded_messages(
+    messages: &mut Vec<DisplayMessage>,
+    superseded: &IndexSet<String>,
+) -> bool {
+    let hit = |m: &DisplayMessage| {
+        superseded.contains(&m.uuid)
+            || m.folded_sdk_uuids
+                .as_ref()
+                .is_some_and(|f| f.iter().any(|u| superseded.contains(u)))
+    };
+    let before = messages.len();
+    messages.retain(|m| !hit(m));
+    messages.len() != before
+}
+
+/// `evictSupersededFromRecord(record, superseded)`: the same for every
+/// subagent trail (keys and their order stay, an emptied trail too).
+pub fn evict_superseded_from_record(
+    record: &mut crate::JsRecord<Vec<DisplayMessage>>,
+    superseded: &IndexSet<String>,
+) -> bool {
+    let mut changed = false;
+    for list in record.values_mut() {
+        changed |= evict_superseded_messages(list, superseded);
+    }
+    changed
+}

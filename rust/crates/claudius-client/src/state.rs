@@ -169,9 +169,12 @@ pub(crate) enum Then {
     PendingPrompts { session_id: String },
     /// `requestRecap`'s POST.
     Recap,
-    /// A prompt answer's or mode pick's POST (U01f, `prompts.rs`);
-    /// `uncaught`: the hook has no `.catch` on it.
+    /// A prompt answer's POST (U01f, `prompts.rs`); `uncaught`: the hook
+    /// has no `.catch` on it.
     Answer { uncaught: bool },
+    /// `setPermissionMode`'s POST (U01q, `prompts.rs`): the pick's number,
+    /// the session it went to and the mode asked for.
+    Mode { req: u64, id: String, mode: String },
     /// One half of a `refreshSessions` (`disk` is `/api/sessions/all`).
     Sessions { op: u64, disk: bool },
     /// A status action's POST (U01i, `status.rs`).
@@ -378,6 +381,13 @@ pub struct ChatState {
     pub fallback_model: Value,
     pub seen_result_uuids: IndexSet<String>,
     pub handled_fast_credits_notice_uuids: IndexSet<String>,
+    /// `handledUnknownModelWarningIdsRef` (CC 2.1.316): the server-minted
+    /// unknown-model warning ids already shown, as [`crate::status::warning_key`]
+    /// keys. Never cleared.
+    pub handled_unknown_model_warning_ids: IndexSet<String>,
+    /// `permissionModeReqRef` (CC 2.1.314): counts `setPermissionMode`
+    /// calls, so only the newest one's 409 shows. Never reset.
+    pub permission_mode_req: u64,
     pub pending_compact: bool,
     pub seen_compact_slash_uuids: IndexSet<String>,
     pub applied_wakeup_stops: IndexSet<String>,
@@ -508,6 +518,8 @@ impl ChatState {
             fallback_model: Value::Null,
             seen_result_uuids: IndexSet::new(),
             handled_fast_credits_notice_uuids: IndexSet::new(),
+            handled_unknown_model_warning_ids: IndexSet::new(),
+            permission_mode_req: 0,
             pending_compact: false,
             seen_compact_slash_uuids: IndexSet::new(),
             applied_wakeup_stops: IndexSet::new(),

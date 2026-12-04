@@ -525,9 +525,31 @@ impl ChatState {
             }
             QueueThen::Interrupt => self.interrupt_settled(outcome, cx),
             QueueThen::Rename { prev } => {
-                let value = self.revert_on_failure(outcome, |s| s.session_title = prev);
+                let revert = prev.clone();
+                let mut value = self.revert_on_failure(outcome, |s| s.session_title = revert);
                 if value["ok"] == json!(true) {
                     self.refresh_sessions(crate::state::AfterRefresh::Nothing, cx);
+                    // CC 2.1.319 (use-session.ts:6902): the rename took, but
+                    // the transcript couldn't be updated. A `null` body
+                    // throws on the read, which the `catch` turns into a
+                    // revert and an error.
+                    match outcome.json() {
+                        Some(Value::Null) => {
+                            self.session_title = prev;
+                            value = json!({
+                                "ok": false,
+                                "error": "Cannot read properties of null (reading 'warning')",
+                            });
+                        }
+                        Some(body) => {
+                            if let Some(w) =
+                                as_str(prop(Some(&body), "warning")).filter(|w| !w.is_empty())
+                            {
+                                value["warning"] = json!(w);
+                            }
+                        }
+                        None => {}
+                    }
                 }
                 cx.out.push(resolved(Action::RenameTitle, value));
             }

@@ -20,13 +20,19 @@ use crate::effort_wait::{EffortPick, EffortWaitState, effort_applied, effort_pic
 use crate::env::ClientEnv;
 use crate::event::JsObject;
 use crate::state::{ChatState, Then};
-use crate::text::{as_str, prop, truthy, wire_str};
+use crate::text::{as_str, prop, strict_eq, truthy, wire_str};
 
 /// What a status action's fetch continues with.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum StatusThen {
-    /// `setModel`'s POST: a rejected switch reverts and raises the notice.
-    Model { attempted: Option<String> },
+    /// `setModel`'s POST: a rejected switch reverts and raises the notice;
+    /// a `/model` command's accepted one may carry the unknown-model
+    /// warning (CC 2.1.316). `id`: the session asked.
+    Model {
+        attempted: Option<String>,
+        chat_command: bool,
+        id: String,
+    },
     /// `.catch(() => {})` with the response unused.
     Ignore,
 }
@@ -129,12 +135,54 @@ impl ChatState {
             Some("auto") if has_model => Some("auto"),
             _ => None,
         };
-        if let Some(reason) = reason {
-            self.chat_command_model_notice = json!({
-                "uuid": cx.env.random_uuid(),
-                "model": model,
-                "reason": reason,
-            });
+        match reason {
+            Some("chat_command") => {
+                // CC 2.1.316 (use-session.ts:2602): each server-minted
+                // warning id shows at most once, and a replayed switch
+                // never brings the warning back. An id already handled
+                // leaves the notice as it is.
+                let warning_id = ev.get("unrecognizedModelWarningId");
+                let handled = truthy(warning_id)
+                    && warning_key(warning_id)
+                        .is_some_and(|k| self.handled_unknown_model_warning_ids.contains(&k));
+                if !handled {
+                    if truthy(warning_id)
+                        && let Some(k) = warning_key(warning_id)
+                    {
+                        self.handled_unknown_model_warning_ids.insert(k);
+                    }
+                    let warning = ev
+                        .get("unrecognizedModelWarning")
+                        .filter(|w| !self.replaying && truthy(Some(w)));
+                    let mut notice = json!({
+                        "uuid": cx.env.random_uuid(),
+                        "model": model,
+                        "reason": "chat_command",
+                    });
+                    if let Some(w) = warning {
+                        notice["unrecognizedModelWarning"] = w.clone();
+                    }
+                    self.chat_command_model_notice = notice;
+                }
+            }
+            Some(reason) => {
+                self.chat_command_model_notice = json!({
+                    "uuid": cx.env.random_uuid(),
+                    "model": model,
+                    "reason": reason,
+                });
+            }
+            None => {
+                // CC 2.1.316 (use-session.ts:2611): a switch from anywhere
+                // else to another model makes the notice (and its warning)
+                // stale; the same model leaves it up.
+                let next = model.unwrap_or(&Value::Null);
+                if truthy(Some(&self.chat_command_model_notice))
+                    && !strict_eq(self.chat_command_model_notice.get("model"), Some(next))
+                {
+                    self.chat_command_model_notice = Value::Null;
+                }
+            }
         }
         if let Some(now_supported) = ev.get("fastModeNowSupported")
             && has_model
@@ -176,7 +224,12 @@ impl ChatState {
         outcome: &FetchOutcome,
         cx: &mut Cx<'_>,
     ) {
-        let StatusThen::Model { attempted } = then else {
+        let StatusThen::Model {
+            attempted,
+            chat_command,
+            id,
+        } = then
+        else {
             return;
         };
         let FetchOutcome::Response { status, .. } = outcome else {
@@ -184,6 +237,9 @@ impl ChatState {
             return;
         };
         if outcome.ok() {
+            if chat_command && let Some(m) = attempted.filter(|m| !m.is_empty()) {
+                self.chat_command_warning(&m, &id, outcome, cx);
+            }
             return;
         }
         // `await r.json().catch(() => ({}))`; a `null` body throws on
@@ -205,6 +261,59 @@ impl ChatState {
         });
     }
 
+    /// The accepted `/model` switch's unknown-model warning (CC 2.1.316,
+    /// use-session.ts:6664): merged into the switch notice the broadcast
+    /// raised, or raised here, unless the tab moved on or the broadcast
+    /// handled the warning id.
+    fn chat_command_warning(&mut self, m: &str, id: &str, outcome: &FetchOutcome, cx: &mut Cx<'_>) {
+        // `await r.json().catch(() => ({}))`; a `null` body throws on the
+        // read, which the `try` swallows.
+        let body = outcome.json().unwrap_or_else(|| json!({}));
+        if body.is_null() || self.session_id.as_deref() != Some(id) {
+            return;
+        }
+        let Some(warning) = as_str(prop(Some(&body), "unrecognizedModelWarning"))
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let warning_id = prop(Some(&body), "unrecognizedModelWarningId");
+        let key = truthy(warning_id)
+            .then(|| warning_key(warning_id))
+            .flatten();
+        if truthy(warning_id)
+            && key
+                .as_ref()
+                .is_some_and(|k| self.handled_unknown_model_warning_ids.contains(k))
+        {
+            return;
+        }
+        if let Some(k) = key {
+            self.handled_unknown_model_warning_ids.insert(k);
+        }
+        let prev = &self.chat_command_model_notice;
+        if truthy(Some(prev))
+            && prev.get("reason") == Some(&json!("chat_command"))
+            && prev.get("model") == Some(&json!(m))
+        {
+            self.chat_command_model_notice["unrecognizedModelWarning"] = json!(warning);
+        } else {
+            self.chat_command_model_notice = json!({
+                "uuid": cx.env.random_uuid(),
+                "model": m,
+                "reason": "chat_command",
+                "unrecognizedModelWarning": warning,
+            });
+        }
+    }
+
+    /// `fastDeprecationShownRef.current`: the fast-mode panel shows the
+    /// client's own Opus 4.8 deprecation notice (CC 2.1.316).
+    pub(crate) fn fast_deprecation_shown(&self) -> bool {
+        self.fast_mode_notice.get("kind") == Some(&json!("deprecation"))
+    }
+
     // ----------------------------------------------------------- actions
 
     /// `setModel(m, source = "picker")`: mirror the pick, then ask the
@@ -220,15 +329,14 @@ impl ChatState {
             return cx.out;
         };
         self.model = m.map_or(Value::Null, |m| json!(m));
-        let body = json!({ "model": m, "source": source.unwrap_or("picker") });
-        let attempted = m.map(str::to_owned);
-        self.post_status(
-            &mut cx,
-            &id,
-            "model",
-            &body,
-            StatusThen::Model { attempted },
-        );
+        let source = source.unwrap_or("picker");
+        let body = json!({ "model": m, "source": source });
+        let then = StatusThen::Model {
+            attempted: m.map(str::to_owned),
+            chat_command: source == "chat_command",
+            id: id.clone(),
+        };
+        self.post_status(&mut cx, &id, "model", &body, then);
         cx.out
     }
 
@@ -290,13 +398,38 @@ impl ChatState {
         cx.out
     }
 
-    /// `setFast(enabled)`.
+    /// `setFast(enabled)`: [`ChatState::set_fast_with_model`] with the live
+    /// model.
     pub fn set_fast(&mut self, enabled: bool, env: &mut dyn ClientEnv) -> Vec<Effect> {
+        self.set_fast_with_model(enabled, None, env)
+    }
+
+    /// `setFast(enabled, model?)`. Turning fast mode on with Opus 4.8
+    /// (`model`, the picker's resolved id, else the live model) raises the
+    /// engine's deprecation notice in the fast-mode panel (CC 2.1.316,
+    /// use-session.ts:6797).
+    pub fn set_fast_with_model(
+        &mut self,
+        enabled: bool,
+        model: Option<&str>,
+        env: &mut dyn ClientEnv,
+    ) -> Vec<Effect> {
         let mut cx = Cx::new(env);
         let Some(id) = self.bound_id() else {
             return cx.out;
         };
         self.fast_mode = enabled;
+        if enabled {
+            let model = model.or_else(|| self.model.as_str());
+            let now = cx.env.now_ms();
+            if let Some(text) = crate::shared::opus48_fast_deprecation_text(model, now) {
+                self.fast_mode_notice = json!({
+                    "uuid": cx.env.random_uuid(),
+                    "kind": "deprecation",
+                    "text": text,
+                });
+            }
+        }
         let body = json!({ "enabled": enabled });
         self.post_status(&mut cx, &id, "fast", &body, StatusThen::Ignore);
         cx.out
@@ -396,6 +529,21 @@ impl ChatState {
     pub fn dismiss_auto_mode_off_notice(&mut self) {
         self.auto_mode_off_notice = Value::Null;
     }
+
+    /// `dismissModeChangeRefusedNotice()` (CC 2.1.314).
+    pub fn dismiss_mode_change_refused_notice(&mut self) {
+        self.mode_change_refused_notice = Value::Null;
+    }
+}
+
+/// A server-minted warning id as a `Set` key: a primitive by its JSON text
+/// (so `5` and `"5"` stay apart); an object or array is a fresh reference
+/// that no `has` ever finds, so none.
+pub(crate) fn warning_key(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::Object(_) | Value::Array(_) => None,
+        v => Some(claudius_core::js_string::stringify(v)),
+    }
 }
 
 #[cfg(test)]
@@ -421,6 +569,10 @@ mod tests {
             assert!(s.set_effort("low", true, &mut env).is_empty());
             assert!(s.set_ultracode(true, &mut env).is_empty());
             assert!(s.set_fast(true, &mut env).is_empty());
+            assert!(
+                s.set_fast_with_model(true, Some("claude-opus-4-8"), &mut env)
+                    .is_empty()
+            );
             assert!(s.set_advisor_model(Some("m"), &mut env).is_empty());
             assert!(s.re_enable_advisor("m", &mut env).is_empty());
             assert_eq!(s, before);
@@ -455,6 +607,48 @@ mod tests {
         assert_eq!(s.effort_wait.in_force.as_deref(), Some("high"));
         assert!(s.effort_change_waits);
         assert_eq!(s.effort, json!("low"));
+    }
+
+    #[test]
+    fn a_chat_command_warning_needs_the_same_session_and_a_new_id() {
+        let mut env = FixedEnv::new(1.0);
+        let ok = |body: &str| FetchOutcome::Response {
+            status: 200,
+            body: body.into(),
+        };
+        let fetch_id = |fx: &[Effect]| match fx {
+            [Effect::Fetch(r)] => r.id,
+            other => panic!("{other:?}"),
+        };
+        let warned = r#"{"unrecognizedModelWarning":"w","unrecognizedModelWarningId":"i"}"#;
+        // The tab moved to another session before the reply.
+        let mut s = bound();
+        let id = fetch_id(&s.set_model(Some("m"), Some("chat_command"), &mut env));
+        s.session_id = Some("sess-2".into());
+        s.fetch_settled(id, ok(warned), &mut env);
+        assert_eq!(s.chat_command_model_notice, Value::Null);
+        assert!(s.handled_unknown_model_warning_ids.is_empty());
+        // The same session: raised once, then the id is handled.
+        let mut s = bound();
+        let id = fetch_id(&s.set_model(Some("m"), Some("chat_command"), &mut env));
+        s.fetch_settled(id, ok(warned), &mut env);
+        assert_eq!(
+            s.chat_command_model_notice["unrecognizedModelWarning"],
+            json!("w")
+        );
+        s.dismiss_chat_command_model_notice();
+        let id = fetch_id(&s.set_model(Some("m"), Some("chat_command"), &mut env));
+        s.fetch_settled(id, ok(warned), &mut env);
+        assert_eq!(s.chat_command_model_notice, Value::Null);
+    }
+
+    #[test]
+    fn warning_ids_key_primitives_apart_and_never_objects() {
+        assert_eq!(warning_key(Some(&json!(5))), Some("5".into()));
+        assert_eq!(warning_key(Some(&json!("5"))), Some("\"5\"".into()));
+        assert_eq!(warning_key(Some(&json!({ "id": 1 }))), None);
+        assert_eq!(warning_key(Some(&json!([1]))), None);
+        assert_eq!(warning_key(None), None);
     }
 
     #[test]

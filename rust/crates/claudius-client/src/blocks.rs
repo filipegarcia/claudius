@@ -6,7 +6,7 @@
 use claudius_core::user_prompt::{split_leading_system_reminders, strip_goal_reminder};
 use serde_json::Value;
 
-use crate::text::{as_num, as_str, prop, push_js, strict_eq, to_js_string, truthy, wire_str};
+use crate::text::{as_num, as_str, prop, push_js, to_js_string, truthy, wire_str};
 use crate::{
     AgentTodo, AttachedImage, BackgroundBash, ClientEnv, DisplayBlock, JsRecord, JsThrow,
     SubagentRetry, ToolProgressInfo, record_set,
@@ -196,10 +196,19 @@ pub fn extract_peer_origin(msg: Option<&Value>) -> Option<PeerOrigin> {
     const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
     let pid = as_num(prop(origin, "verifiedPeerPid"))
         .filter(|p| p.fract() == 0.0 && p.abs() <= MAX_SAFE && *p > 0.0);
+    // CC 2.1.319: a background agent's hand-back shows its report, the
+    // frame and provenance notes stripped (use-session.ts:702).
+    let body = nonempty("body").map(|raw| {
+        if prop(origin, "handback") != Some(&Value::Bool(true)) {
+            return raw;
+        }
+        let report = crate::shared::strip_subagent_hand_back_frame(&raw);
+        if report.is_empty() { raw } else { report }
+    });
     Some(PeerOrigin {
         from,
         name: nonempty("name"),
-        body: nonempty("body"),
+        body,
         pid,
         msg_id: nonempty("msg_id"),
     })
@@ -215,20 +224,19 @@ pub struct ToolResultInfo {
     pub staged: bool,
     /// `tool_use_result.detachedToolCall === true`.
     pub detached: bool,
-    /// An error result `tool_result_meta` tags `automode-unavailable`.
+    /// An error result `tool_result_meta` tags `automode-unavailable` or
+    /// `user-rejected` (`notRunKind`).
     pub not_run: bool,
+    /// An error result tagged `user-rejected` (CC 2.1.323, "Not run ·
+    /// rejected").
+    pub rejected: bool,
 }
 
-/// `isAutoModeUnavailable`.
-fn is_auto_mode_unavailable(meta: Option<&Value>, tool_use_id: Option<&Value>) -> bool {
-    let Some(Value::Array(items)) = meta else {
-        return false;
-    };
-    items.iter().any(|m| {
-        m.is_object()
-            && strict_eq(prop(Some(m), "id"), tool_use_id)
-            && as_str(prop(Some(m), "non_execution_kind")) == Some("automode-unavailable")
-    })
+/// `notRunKind(toolResultMeta, toolUseId)` (use-session.ts:801): the
+/// not-run kinds the transcript dims, from `nonExecutionKindOf`.
+fn not_run_kind<'a>(meta: Option<&'a Value>, tool_use_id: Option<&Value>) -> Option<&'a str> {
+    crate::shared::non_execution_kind_of(meta, tool_use_id)
+        .filter(|k| *k == "automode-unavailable" || *k == crate::shared::USER_REJECTED_KIND)
 }
 
 /// `extractToolResult`: the first `tool_result` block of a user message,
@@ -266,14 +274,17 @@ pub fn extract_tool_result(
         let tur = tool_use_result.filter(|v| v.is_object() || v.is_array());
         let tool_use_id = prop(r, "tool_use_id");
         let is_error = prop(r, "is_error");
+        let kind = (is_error == Some(&Value::Bool(true)))
+            .then(|| not_run_kind(tool_result_meta, tool_use_id))
+            .flatten();
         return Ok(Some(ToolResultInfo {
             tool_use_id: wire_str(tool_use_id),
             text,
             is_error: is_error.and_then(Value::as_bool),
             staged: prop(tur, "staged") == Some(&Value::Bool(true)),
             detached: prop(tur, "detachedToolCall") == Some(&Value::Bool(true)),
-            not_run: is_error == Some(&Value::Bool(true))
-                && is_auto_mode_unavailable(tool_result_meta, tool_use_id),
+            not_run: kind.is_some(),
+            rejected: kind == Some(crate::shared::USER_REJECTED_KIND),
         }));
     }
     Ok(None)
@@ -406,6 +417,15 @@ pub fn pick_primary_arg(name: &str, input: Option<&Value>) -> Result<Option<Stri
         .iter()
         .find_map(|k| as_str(prop(input, k)).filter(|v| !v.is_empty()))
         .map(str::to_owned))
+}
+
+/// `isHookHeartbeatToolProgress(tp)` (SDK 0.3.323): the heartbeat
+/// `tool_progress` a turn sends while it waits on long-running hooks (a
+/// string `tool_use_id` starting `hook-`).
+pub fn is_hook_heartbeat_tool_progress(tp: &Value) -> bool {
+    tp.get("tool_use_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| id.starts_with("hook-"))
 }
 
 /// `toolProgressInfoFromSdkMessage`: a `tool_progress` message as the

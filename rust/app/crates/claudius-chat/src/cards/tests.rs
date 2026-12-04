@@ -122,9 +122,7 @@ fn result(content: &str, is_error: bool) -> ToolResult {
     ToolResult {
         content: content.into(),
         is_error: Some(is_error),
-        staged: None,
-        detached: None,
-        not_run: None,
+        ..ToolResult::default()
     }
 }
 
