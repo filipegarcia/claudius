@@ -39,6 +39,12 @@ import { CLAUDIUS_VERSION } from "@/lib/shared/version";
  * window mid-download ("View progress") shows the steps.
  */
 
+function formatBytes(n: number): string {
+  return n >= 1024 * 1024 * 1024
+    ? `${(n / 1024 ** 3).toFixed(1)} GB`
+    : `${Math.round(n / 1024 ** 2)} MB`;
+}
+
 type StepState = "pending" | "active" | "done";
 
 function stepStates(kind: ClaudiusUpdaterStatus["kind"]): [StepState, StepState, StepState] {
@@ -208,6 +214,7 @@ export function UpdateModal({
   const [dl, inst, ready] = stepStates(status.kind);
   const changelog = useReleaseChangelog(version);
   const isError = status.kind === "error" || status.kind === "blocked-app-management";
+  const size = status.kind === "available" ? status.size : undefined;
   const percent = status.kind === "downloading" ? status.percent : null;
   const busy = status.kind === "downloading" || status.kind === "installing";
 
@@ -249,7 +256,7 @@ export function UpdateModal({
                 ? `${percent}%`
                 : dl === "done"
                   ? "Complete"
-                  : "Fetch the new version from GitHub Releases"
+                  : `Fetch the new version from GitHub Releases${size ? ` (${formatBytes(size)})` : ""}`
             }
           />
           {percent !== null && (

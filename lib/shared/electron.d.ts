@@ -52,7 +52,7 @@ export type ClaudiusUpdaterStatus =
    * Added in bridgeVersion 10.
    */
   | { kind: "offline"; message: string }
-  | { kind: "available"; version: string }
+  | { kind: "available"; version: string; size?: number }
   | { kind: "downloading"; percent: number }
   /**
    * The zip is on disk and we are unpacking + staging the new `.app`
