@@ -79,6 +79,11 @@ pub fn world_with(claude_bin: PathBuf, names: &[&str], config_in_home: bool) -> 
         "FAKE_CLAUDE_CONTROL_LOG".to_owned(),
         root.path().join("control-log.jsonl").display().to_string(),
     );
+    // And every stdin line (the user messages as the CLI gets them).
+    env.insert(
+        "FAKE_CLAUDE_LOG".to_owned(),
+        root.path().join("stdin-log.jsonl").display().to_string(),
+    );
     let backend = Arc::new(
         Backend::in_process(EngineOptions {
             claude_bin: Some(claude_bin),
@@ -118,6 +123,11 @@ impl World {
     /// The control requests the CLIs got so far, one JSON line each.
     pub fn control_log(&self) -> String {
         std::fs::read_to_string(self.root.path().join("control-log.jsonl")).unwrap_or_default()
+    }
+
+    /// Every line the CLIs read on stdin so far (U07c).
+    pub fn stdin_log(&self) -> String {
+        std::fs::read_to_string(self.root.path().join("stdin-log.jsonl")).unwrap_or_default()
     }
 
     /// Ends every session (their CLIs exit).

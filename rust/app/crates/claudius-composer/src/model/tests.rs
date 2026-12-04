@@ -925,3 +925,378 @@ fn plan_with_text_sends_it_without_the_delivered_promise() {
     }));
     assert_eq!(c.value(), "");
 }
+
+// ------------------------------------------------------------ U07c
+
+fn send_call(outs: &[Out]) -> (String, Vec<AttachedImage>, claudius_client::queue::SendOpts) {
+    calls(outs)
+        .into_iter()
+        .find_map(|c| match c {
+            SessionCall::Send { text, images, opts } => {
+                Some((text.clone(), images.clone(), opts.clone()))
+            }
+            _ => None,
+        })
+        .expect("a send")
+}
+
+/// Pastes `text` at the end of the box as the editor does when the model
+/// leaves the paste to it (or inserts what the model hands back).
+fn paste(c: &mut Composer, text: &str) -> PasteOutcome {
+    let n = c.value().len();
+    let o = c.paste_text(text, Selection { start: n, end: n });
+    let landed = o.insert.clone().unwrap_or_else(|| text.to_owned());
+    let next = format!("{}{landed}", c.value());
+    let at = next.len();
+    c.edited(&next, at, false);
+    o
+}
+
+fn big_paste() -> String {
+    "line one\nline two\nline three\nline four".to_owned()
+}
+
+fn image(data: &str) -> Incoming {
+    Incoming::Image {
+        name: "shot.png".into(),
+        media_type: "image/png".into(),
+        size: data.len() as u64,
+        data: Some(data.into()),
+    }
+}
+
+fn env() -> claudius_client::env::FixedEnv {
+    claudius_client::env::FixedEnv::new(0.0)
+}
+
+#[test]
+fn a_large_paste_goes_out_as_an_inline_paste() {
+    let mut c = seeded();
+    typed(&mut c, "see: ");
+    let o = paste(&mut c, &big_paste());
+    assert_eq!(o.insert, None, "a clean paste is the editor's");
+    assert_eq!(
+        c.paste_ranges(),
+        &[PasteRange {
+            start: 5,
+            end: 5 + big_paste().len()
+        }]
+    );
+    let o = press(&mut c, enter(), &view(false));
+    let (text, _, opts) = send_call(&o.out);
+    assert_eq!(text, format!("see: {}", big_paste()));
+    assert_eq!(opts.inline_pastes, vec![big_paste()]);
+    assert!(c.paste_ranges().is_empty(), "the send resets the ranges");
+}
+
+#[test]
+fn a_small_paste_is_typed_text() {
+    let mut c = seeded();
+    paste(&mut c, "two\nlines");
+    assert!(c.paste_ranges().is_empty());
+    let o = press(&mut c, enter(), &view(false));
+    assert!(send_call(&o.out).2.inline_pastes.is_empty());
+}
+
+#[test]
+fn an_edit_inside_a_paste_cuts_it_in_two() {
+    let mut c = seeded();
+    paste(&mut c, &big_paste());
+    // Type `X` after "line one".
+    let v = c.value().to_owned();
+    let next = format!("{}X{}", &v[..8], &v[8..]);
+    c.edited(&next, 9, false);
+    assert_eq!(
+        c.paste_ranges(),
+        &[
+            PasteRange { start: 0, end: 8 },
+            PasteRange {
+                start: 9,
+                end: big_paste().len() + 1
+            }
+        ]
+    );
+    let o = press(&mut c, enter(), &view(false));
+    // Two pieces, not touching: each goes, trimmed.
+    assert_eq!(
+        send_call(&o.out).2.inline_pastes,
+        vec![
+            "line one".to_owned(),
+            "\nline two\nline three\nline four".trim().to_owned()
+        ]
+    );
+}
+
+#[test]
+fn a_paste_with_hidden_characters_is_taken_over_cleaned() {
+    let mut c = seeded();
+    let o = paste(&mut c, "a\u{200b}b");
+    assert_eq!(o.insert.as_deref(), Some("ab"));
+    assert_eq!(c.value(), "ab");
+    assert_eq!(c.invisible_notice(), Some("Removed 1 hidden character"));
+    assert!(o.out.iter().any(|o| matches!(o, Out::SetTimer { .. })));
+}
+
+#[test]
+fn a_crlf_paste_lands_with_lf_line_breaks_and_is_marked() {
+    let mut c = seeded();
+    let o = paste(&mut c, "a\r\nb\r\nc\r\nd");
+    assert_eq!(o.insert.as_deref(), Some("a\nb\nc\nd"));
+    assert_eq!(c.paste_ranges(), &[PasteRange { start: 0, end: 7 }]);
+    assert_eq!(c.invisible_notice(), None);
+}
+
+#[test]
+fn a_cleared_paste_comes_back_marked_with_up() {
+    let mut c = seeded();
+    paste(&mut c, &big_paste());
+    let k = with("c", |k| k.ctrl = true);
+    press(&mut c, k, &view(false));
+    assert_eq!(c.value(), "");
+    assert!(c.paste_ranges().is_empty());
+    press(&mut c, Key::named("ArrowUp"), &view(false));
+    assert_eq!(c.value(), big_paste());
+    let o = press(&mut c, enter(), &view(false));
+    assert_eq!(send_call(&o.out).2.inline_pastes, vec![big_paste()]);
+}
+
+#[test]
+fn an_undelivered_send_comes_back_with_its_paste_ranges() {
+    let mut c = seeded();
+    paste(&mut c, &big_paste());
+    let o = press(&mut c, enter(), &view(false));
+    let t = token(&o.out);
+    c.call_resolved(t, Some(json!({"ok": false, "error": "network"})), 0.0);
+    assert_eq!(c.value(), big_paste());
+    assert_eq!(
+        c.paste_ranges(),
+        &[PasteRange {
+            start: 0,
+            end: big_paste().len()
+        }]
+    );
+}
+
+#[test]
+fn a_slash_command_carries_no_inline_pastes() {
+    let mut c = seeded();
+    typed(&mut c, "/compact ");
+    paste(&mut c, &big_paste());
+    let o = press(&mut c, enter(), &view(false));
+    let (text, _, opts) = send_call(&o.out);
+    assert!(text.starts_with("/compact"));
+    assert!(opts.as_slash_command);
+    assert!(opts.inline_pastes.is_empty());
+}
+
+#[test]
+fn attached_images_get_tokens_at_the_caret_in_order() {
+    let mut c = seeded();
+    typed(&mut c, "hello world");
+    let o = c.ingest(vec![image("AAAA"), image("BBBB")], 5, &mut env());
+    assert_eq!(c.value(), "hello[Image #1] [Image #2]  world");
+    assert_eq!(c.caret(), 5 + "[Image #1] [Image #2] ".len());
+    let ords: Vec<f64> = c.images().iter().map(|i| i.ordinal).collect();
+    assert_eq!(ords, vec![1.0, 2.0]);
+    assert_eq!(c.images()[0].data, "AAAA");
+    assert_eq!(c.images()[1].media_type, "image/png");
+    assert_ne!(c.images()[0].id, c.images()[1].id);
+    // The draft save sees it.
+    assert!(o.iter().any(|o| matches!(o, Out::SetTimer { .. })));
+}
+
+#[test]
+fn an_oversized_image_is_named_and_not_attached() {
+    let mut c = seeded();
+    let big = Incoming::Image {
+        name: "huge.png".into(),
+        media_type: "image/png".into(),
+        size: intake::MAX_IMAGE_BYTES + 1,
+        data: None,
+    };
+    let o = c.ingest(vec![big, image("AAAA")], 0, &mut env());
+    assert_eq!(
+        o.first(),
+        Some(&Out::Notice(
+            "\u{201c}huge.png\u{201d} is too large to attach (max 20 MB).".into()
+        ))
+    );
+    assert_eq!(c.images().len(), 1);
+    assert_eq!(c.value(), "[Image #1] ");
+}
+
+#[test]
+fn an_unreadable_image_is_skipped_quietly() {
+    let mut c = seeded();
+    let empty = Incoming::Image {
+        name: "empty.png".into(),
+        media_type: "image/png".into(),
+        size: 0,
+        data: None,
+    };
+    let o = c.ingest(vec![empty], 0, &mut env());
+    assert!(!o.iter().any(|o| matches!(o, Out::Notice(_))));
+    assert!(c.images().is_empty());
+    assert_eq!(c.value(), "");
+}
+
+#[test]
+fn other_files_become_mentions_relative_to_the_workspace() {
+    let mut c = seeded();
+    let mut v = view(false);
+    v.cwd = Some("/w/proj/".into());
+    c.observe(&v);
+    typed(&mut c, "look at");
+    let files = vec![
+        Incoming::File {
+            path: Some("/w/proj/src/a.rs".into()),
+            name: "a.rs".into(),
+        },
+        Incoming::File {
+            path: Some("/tmp/x.txt".into()),
+            name: "x.txt".into(),
+        },
+        Incoming::File {
+            path: None,
+            name: "y.md".into(),
+        },
+    ];
+    c.ingest(files, 0, &mut env());
+    assert_eq!(c.value(), "look at @src/a.rs @/tmp/x.txt @y.md ");
+    assert!(c.images().is_empty());
+}
+
+#[test]
+fn images_and_files_together_tokens_then_mentions() {
+    let mut c = seeded();
+    let files = vec![
+        Incoming::File {
+            path: Some("/tmp/x.txt".into()),
+            name: "x.txt".into(),
+        },
+        image("AAAA"),
+    ];
+    c.ingest(files, 0, &mut env());
+    assert_eq!(c.value(), "[Image #1] @/tmp/x.txt ");
+    assert_eq!(c.caret(), "[Image #1] ".len());
+}
+
+#[test]
+fn removing_a_chip_drops_the_image_and_its_token() {
+    let mut c = seeded();
+    typed(&mut c, "a  b");
+    c.ingest(vec![image("AAAA"), image("BBBB")], 2, &mut env());
+    assert_eq!(c.value(), "a [Image #1] [Image #2]  b");
+    let id = c.images()[0].id.clone();
+    let o = c.remove_image(&id);
+    assert_eq!(c.value(), "a [Image #2]  b");
+    assert_eq!(c.images().len(), 1);
+    assert_eq!(c.images()[0].ordinal, 2.0);
+    assert!(o.iter().any(|o| matches!(o, Out::SetTimer { .. })));
+    // An unknown id does nothing.
+    assert!(c.remove_image("nope").is_empty());
+    assert_eq!(c.value(), "a [Image #2]  b");
+}
+
+#[test]
+fn images_go_out_with_the_send_and_the_next_prompt_numbers_from_one() {
+    let mut c = seeded();
+    typed(&mut c, "what is this");
+    c.ingest(vec![image("AAAA")], 0, &mut env());
+    let o = press(&mut c, enter(), &view(false));
+    let (text, images, _) = send_call(&o.out);
+    assert_eq!(text, "[Image #1] what is this");
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].data, "AAAA");
+    assert!(c.images().is_empty());
+    c.ingest(vec![image("CCCC")], 0, &mut env());
+    assert_eq!(c.images()[0].ordinal, 1.0);
+}
+
+#[test]
+fn an_image_only_send_goes_out_and_skips_slash_routing() {
+    let mut c = seeded();
+    c.ingest(vec![image("AAAA")], 0, &mut env());
+    typed(&mut c, "/compact");
+    // The edit dropped the token, so the image went with it.
+    assert!(c.images().is_empty());
+    let mut c = seeded();
+    typed(&mut c, "/compact ");
+    c.ingest(vec![image("AAAA")], 9, &mut env());
+    let o = press(&mut c, enter(), &view(false));
+    let (text, images, opts) = send_call(&o.out);
+    assert_eq!(text, "/compact [Image #1]");
+    assert_eq!(images.len(), 1);
+    assert!(!opts.as_slash_command, "images skip the slash routing");
+}
+
+#[test]
+fn voice_is_not_supported_yet() {
+    assert!(!Composer::new().voice_supported());
+}
+
+#[test]
+fn an_image_at_exactly_the_limit_is_attached() {
+    let mut c = seeded();
+    let at_limit = Incoming::Image {
+        name: "edge.png".into(),
+        media_type: "image/png".into(),
+        size: intake::MAX_IMAGE_BYTES,
+        data: Some("AAAA".into()),
+    };
+    let o = c.ingest(vec![at_limit], 0, &mut env());
+    assert!(!o.iter().any(|o| matches!(o, Out::Notice(_))));
+    assert_eq!(c.images().len(), 1);
+}
+
+#[test]
+fn an_attach_counts_as_typing_so_a_late_seed_keeps_it() {
+    let mut c = Composer::new();
+    let outs = c.bind(Some("s1"));
+    let seed_id = reqs(&outs)
+        .iter()
+        .find(|r| r.url.ends_with("/prompt-draft") && r.method == "GET")
+        .map(|r| r.id)
+        .unwrap();
+    c.ingest(vec![image("AAAA")], 0, &mut env());
+    c.fetch_settled(seed_id, &ok(r#"{"text":"old draft","images":[]}"#));
+    assert_eq!(c.value(), "[Image #1] ");
+    assert_eq!(c.images().len(), 1);
+}
+
+#[test]
+fn a_typed_repeat_lands_where_the_caret_says() {
+    // `a` + a pasted `a\n\n\n`, then an `a` typed at the very start: the
+    // caret puts the edit before the paste, which shifts whole.
+    let mut c = seeded();
+    typed(&mut c, "a");
+    paste(&mut c, "a\n\n\n");
+    assert_eq!(c.paste_ranges(), &[PasteRange { start: 1, end: 5 }]);
+    c.edited("aaa\n\n\n", 1, false);
+    assert_eq!(c.paste_ranges(), &[PasteRange { start: 2, end: 6 }]);
+}
+
+#[test]
+fn a_model_write_diffs_with_the_caret_at_the_end() {
+    // A paste ending in `@x `, then a dropped `x` appended: the browser put
+    // the caret at the end setting the value, so the insertion lands after
+    // the paste rather than inside it.
+    let mut c = seeded();
+    let mut v = view(false);
+    v.cwd = Some("/w".into());
+    c.observe(&v);
+    let p = "one\ntwo\nthree\nsee @x ";
+    paste(&mut c, p);
+    let n = p.len();
+    assert_eq!(c.paste_ranges(), &[PasteRange { start: 0, end: n }]);
+    c.ingest(
+        vec![Incoming::File {
+            path: Some("/w/x".into()),
+            name: "x".into(),
+        }],
+        n,
+        &mut env(),
+    );
+    assert_eq!(c.value(), format!("{p}@x "));
+    assert_eq!(c.paste_ranges(), &[PasteRange { start: 0, end: n }]);
+}

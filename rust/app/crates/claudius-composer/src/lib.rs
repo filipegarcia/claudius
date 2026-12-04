@@ -23,12 +23,16 @@
 //!   the TS performs (a native command, a slash send, a toast, the help
 //!   overlay, the pending ask's decline, "Message queued.").
 //!
-//! Seams left for the next slices: images, inline pastes and voice
-//! (U07c) attach through the editor's paste hook ([`view::ComposerView`]'s
-//! `on_paste`) into the composer's `images`.
+//! - [`intake`] (U07c): the attachments' pure rules (the image tokens and
+//!   checks, a dropped file's `@path`, the large pastes' ranges and the
+//!   send's `inline_pastes`), replayed against the TS. A clipboard image or
+//!   file paste, a file drop and the paperclip's open dialog attach through
+//!   [`model::Composer::ingest`]; voice dictation is a seam (no mic button,
+//!   as the TS without `getUserMedia`).
 pub mod dispatch;
 pub mod emoji;
 pub mod fixture;
+pub mod intake;
 pub mod mention;
 pub mod model;
 pub mod rules;

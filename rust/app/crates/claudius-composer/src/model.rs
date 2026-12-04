@@ -33,9 +33,16 @@
 //! command list (`useSdkCommands`) loads on [`Composer::bind`], the cwd and
 //! the emoji setting arrive through [`Composer::observe`].
 //!
-//! **Seams.** Images, inline pastes and voice (U07c) ride the `images`
-//! field and the paste ranges' absence: an image restored with a draft or
-//! a lifted queued message is kept and sent, but nothing attaches one yet.
+//! **Attachments (U07c).** [`Composer::ingest`] is `ingestFiles`: an image
+//! (a clipboard image, a dropped or picked file) gets the next ordinal and
+//! its `[Image #N] ` token at the caret, an oversized one the toast, any
+//! other file an `@path` mention; [`Composer::remove_image`] is a chip's X.
+//! [`Composer::paste_text`] is `onPaste`'s text half: the invisible strip,
+//! and a large paste's range, which the layout effect
+//! ([`Composer::commit`]'s first step) keeps current through every edit
+//! and a send turns into `inline_pastes`. The paste ranges ride the
+//! cleared-draft and failed-send stashes as the TS's do (the server draft
+//! keeps text and images only). Voice dictation is a seam (U07c3).
 //! A picked slash command is inserted as the TS inserts it.
 //!
 //! **Dispatch (U07d).** A send goes through ChatSurface's `handleSend`
@@ -56,6 +63,7 @@ use claudius_theme::prompt::{PromptColor, PromptColorState};
 use serde_json::{Value, json};
 
 use crate::dispatch::{self, Action, SendFacts, Settled, Then};
+use crate::intake::{self, PasteRange, PendingPaste};
 use crate::rules::{
     self, FailedSendPlacement, LiftedPrompt, NoticePlacement, PendingDraft, encode_uri_component,
 };
@@ -236,6 +244,34 @@ pub struct Selection {
 struct Stash {
     text: String,
     images: Vec<AttachedImage>,
+    /// CC 2.1.326: the paste ranges ride along.
+    paste_ranges: Vec<PasteRange>,
+}
+
+/// A file `ingestFiles` takes (a clipboard item, a drop, the paperclip's
+/// pick), as the host read it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Incoming {
+    /// A file whose `type` is `image/*`: its name, size and base64 payload
+    /// (`None` when the read failed or gave nothing, as `readAsDataURL`'s
+    /// `^data:([^;]+);base64,(.+)$` match fails for an empty file).
+    Image {
+        name: String,
+        media_type: String,
+        size: u64,
+        data: Option<String>,
+    },
+    /// Any other file: its OS path when the host knows it, and its name.
+    File { path: Option<String>, name: String },
+}
+
+/// What a plain-text paste asks of the editor.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PasteOutcome {
+    /// `preventDefault()` and insert this over the selection instead (the
+    /// cleaned text, LF line breaks).
+    pub insert: Option<String>,
+    pub out: Vec<Out>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -294,6 +330,15 @@ pub struct Composer {
     images: Vec<AttachedImage>,
     session_id: Option<String>,
     picker: PickerState,
+    // ---- inline pastes (PromptInput.tsx:390, UTF-16 offsets) ----
+    paste_ranges: Vec<PasteRange>,
+    pending_paste: Option<PendingPaste>,
+    /// `prevValueRef`: the value the layout effect last saw.
+    prev_value: String,
+    /// The caret the layout effect reads (UTF-16): the editor's after a
+    /// typed edit; `None` (the end) after a model write, where the browser
+    /// moved it to the end setting the value.
+    effect_caret: Option<usize>,
     // ---- history (PromptInput.tsx:383) ----
     hist_idx: Option<usize>,
     stashed_draft: String,
@@ -481,6 +526,10 @@ impl Composer {
             images: Vec::new(),
             session_id: None,
             picker: PickerState::default(),
+            paste_ranges: Vec::new(),
+            pending_paste: None,
+            prev_value: String::new(),
+            effect_caret: None,
             hist_idx: None,
             stashed_draft: String::new(),
             cleared_draft: None,
@@ -544,6 +593,17 @@ impl Composer {
 
     pub fn images(&self) -> &[AttachedImage] {
         &self.images
+    }
+
+    /// Where the large pastes sit (UTF-16), as of the last commit.
+    pub fn paste_ranges(&self) -> &[PasteRange] {
+        &self.paste_ranges
+    }
+
+    /// Voice dictation (`useVoice`'s `supported`): off until U07c3, so
+    /// there is no mic button, as in a browser without `getUserMedia`.
+    pub fn voice_supported(&self) -> bool {
+        false
     }
 
     pub fn session_id(&self) -> Option<&str> {
@@ -716,6 +776,27 @@ impl Composer {
         self.value = next;
         self.caret = caret.min(self.value.len());
         self.text_rev += 1;
+        self.effect_caret = None;
+    }
+
+    /// The paste ranges' layout effect (PromptInput.tsx:400): runs when the
+    /// value changed since it last ran.
+    fn sync_paste_ranges(&mut self) {
+        if self.prev_value == self.value {
+            return;
+        }
+        let prev = std::mem::replace(&mut self.prev_value, self.value.clone());
+        let pending = self.pending_paste.take();
+        let caret = self
+            .effect_caret
+            .unwrap_or_else(|| rules::utf16_len(&self.value));
+        self.paste_ranges = intake::track_paste(
+            &prev,
+            &self.value,
+            pending.as_ref(),
+            Some(caret),
+            &self.paste_ranges,
+        );
     }
 
     /// `setImages(next)`: a new array, so the save effect's deps change.
@@ -766,6 +847,8 @@ impl Composer {
     }
 
     fn commit_into(&mut self, out: &mut Vec<Out>) {
+        // The layout effects run before the passive ones.
+        self.sync_paste_ranges();
         // The pickers' effects (children's effects run before the parent's).
         out.append(&mut self.menu_out);
         // The render-time guard (:687): an injection before the first seed
@@ -943,6 +1026,7 @@ impl Composer {
         }
         self.value = next.to_owned();
         self.caret = caret.min(self.value.len());
+        self.effect_caret = Some(intake::utf16_offset(next, caret));
         self.refresh_picker_state(next, caret);
         self.commit_into(&mut out);
         out
@@ -959,15 +1043,19 @@ impl Composer {
 
     /// `clearInput` (PromptInput.tsx:991): Ctrl+C when idle, double Esc.
     fn clear_input(&mut self, out: &mut Vec<Out>) {
+        self.sync_paste_ranges();
         if rules::should_stash_cleared_draft(&self.value, self.images.len()) {
             self.cleared_draft = Some(Stash {
                 text: self.value.clone(),
                 images: self.images.clone(),
+                paste_ranges: self.paste_ranges.clone(),
             });
             self.pending_draft = None;
             self.delete_draft(out);
             self.user_typed = true;
         }
+        self.paste_ranges.clear();
+        self.pending_paste = None;
         self.set_value(String::new(), 0);
         self.set_images(Vec::new());
         self.close_pickers();
@@ -1117,6 +1205,11 @@ impl Composer {
             } else {
                 self.cleared_draft.take().expect("has_stash")
             };
+            // The paste ranges come back too; syncing the effect's previous
+            // value makes it see no edit and keep them.
+            self.pending_paste = None;
+            self.paste_ranges = d.paste_ranges;
+            self.prev_value = d.text.clone();
             self.ordinal_counter =
                 rules::ordinal_floor_after_restore(self.ordinal_counter, &d.images);
             let len = d.text.len();
@@ -1251,14 +1344,34 @@ impl Composer {
             return out;
         }
         let wire = rules::bullets_to_markdown(&text);
+        // CC 2.1.280 / 2.1.292 / 2.1.316: the large pastes still in the
+        // outgoing text, as merged spans over the cleaned text.
+        self.sync_paste_ranges();
+        let (sent_ranges, inline_pastes) = intake::send_inline_pastes(
+            &self.paste_ranges,
+            &self.value,
+            &strip.cleaned,
+            strip.removed_count,
+            &wire,
+        );
         let sent = Stash {
             text: strip.cleaned.clone(),
             images: self.images.clone(),
+            paste_ranges: sent_ranges,
         };
+        self.paste_ranges.clear();
+        self.pending_paste = None;
         self.send_failed = None;
-        // `onSend(wire, images)`: ChatSurface's `handleSend` (U07d).
+        // `onSend(wire, images, inlinePastes)`: ChatSurface's `handleSend`
+        // (U07d).
         let facts = self.send_facts(Some(view));
-        let actions = dispatch::handle_send(&wire, !self.images.is_empty(), false, &facts);
+        let actions = dispatch::handle_send_with_pastes(
+            &wire,
+            !self.images.is_empty(),
+            false,
+            inline_pastes,
+            &facts,
+        );
         let then = CallThen::Send {
             session_id: self.session_id.clone(),
             sent,
@@ -1395,6 +1508,11 @@ impl Composer {
             }
             FailedSendPlacement::Restore => {
                 self.user_typed = true;
+                // The paste ranges come back with the text (the effect's
+                // previous value synced first, so it sees no edit).
+                self.pending_paste = None;
+                self.paste_ranges = sent.paste_ranges;
+                self.prev_value = sent.text.clone();
                 let len = sent.text.len();
                 self.set_value(sent.text, len);
                 self.close_pickers();
@@ -1582,10 +1700,12 @@ impl Composer {
     pub fn inject(&mut self, text: &str, images: Vec<AttachedImage>, recalled: bool) -> Vec<Out> {
         let mut out = Vec::new();
         self.injection_applied = true;
+        self.sync_paste_ranges();
         if rules::should_stash_cleared_draft(&self.value, self.images.len()) && self.value != text {
             self.cleared_draft = Some(Stash {
                 text: self.value.clone(),
                 images: self.images.clone(),
+                paste_ranges: self.paste_ranges.clone(),
             });
         }
         self.set_value(text.to_owned(), text.len());
@@ -1600,6 +1720,141 @@ impl Composer {
         } else {
             self.set_images(Vec::new());
         }
+        self.commit_into(&mut out);
+        out
+    }
+
+    // ----------------------------------------------------- attachments
+
+    /// `onPaste`'s text half (PromptInput.tsx:1850), before the editor
+    /// inserts `pasted` over `sel`: a large paste is recorded (placed by the
+    /// next commit's layout effect), and a paste holding invisible
+    /// characters is taken over: the cleaned text goes in instead, and the
+    /// notice shows. A paste with `\r` is taken over too, its line breaks
+    /// as a textarea stores them (LF), which the editor doesn't do itself.
+    pub fn paste_text(&mut self, pasted: &str, sel: Selection) -> PasteOutcome {
+        let mut o = PasteOutcome::default();
+        if pasted.is_empty() {
+            return o;
+        }
+        let plan = intake::paste_plan(pasted);
+        if let Some(text) = plan.pending {
+            let start = intake::utf16_offset(&self.value, sel.start);
+            self.pending_paste = Some(PendingPaste {
+                text,
+                start,
+                end: intake::utf16_offset(&self.value, sel.end.max(sel.start)),
+            });
+        }
+        if plan.removed > 0 || plan.cleaned.contains('\r') {
+            o.insert = Some(intake::normalize_newlines(&plan.cleaned));
+        }
+        if plan.removed > 0 {
+            self.note_invisible(&mut o.out, plan.removed, false);
+        }
+        o
+    }
+
+    /// `ingestFiles(files)` (PromptInput.tsx:1671): drag-drop, a paste and
+    /// the paperclip all come here. Images over the limit are named in a
+    /// toast; the rest get the next ordinals (ids from `env`) and their
+    /// `[Image #N] ` tokens at `caret` (the editor's, UTF-8); other files
+    /// are appended as `@path` mentions (relative inside the workspace).
+    pub fn ingest(
+        &mut self,
+        files: Vec<Incoming>,
+        caret: usize,
+        env: &mut dyn claudius_client::ClientEnv,
+    ) -> Vec<Out> {
+        let mut out = Vec::new();
+        self.user_typed = true;
+        let mut dropped: Vec<String> = Vec::new();
+        let mut blobs: Vec<(String, String)> = Vec::new();
+        let mut oversized: Vec<String> = Vec::new();
+        for f in files {
+            match f {
+                Incoming::Image {
+                    name,
+                    media_type,
+                    size,
+                    data,
+                } => {
+                    if size > intake::MAX_IMAGE_BYTES {
+                        oversized.push(name);
+                        continue;
+                    }
+                    if let Some(d) = data.filter(|d| !d.is_empty()) {
+                        blobs.push((d, media_type));
+                    }
+                }
+                Incoming::File { path, name } => dropped.push(intake::resolve_dropped_path(
+                    path.as_deref(),
+                    &name,
+                    self.cwd.as_deref(),
+                )),
+            }
+        }
+        if let Some(notice) = intake::describe_oversized_images(&oversized, intake::MAX_IMAGE_BYTES)
+        {
+            out.push(Out::Notice(notice));
+        }
+        let mut next = self.value.clone();
+        let mut at = None;
+        if !blobs.is_empty() {
+            let created: Vec<AttachedImage> = blobs
+                .into_iter()
+                .map(|(data, media_type)| {
+                    self.ordinal_counter += 1.0;
+                    AttachedImage {
+                        id: env.random_uuid(),
+                        ordinal: self.ordinal_counter,
+                        data,
+                        media_type,
+                    }
+                })
+                .collect();
+            let ordinals: Vec<f64> = created.iter().map(|im| im.ordinal).collect();
+            let mut images = self.images.clone();
+            images.extend(created);
+            self.set_images(images);
+            let caret = slash::floor_boundary(&self.value, caret.min(self.value.len()));
+            let tokens = intake::image_tokens(&ordinals);
+            next = format!("{}{tokens}{}", &self.value[..caret], &self.value[caret..]);
+            at = Some(caret + tokens.len());
+        }
+        if !dropped.is_empty() {
+            next = intake::path_mentions(&next, &dropped);
+        }
+        if next != self.value || at.is_some() {
+            let len = next.len();
+            self.set_value(next, at.unwrap_or(len));
+        }
+        self.commit_into(&mut out);
+        out
+    }
+
+    /// A chip's X (`removeImageById`, PromptInput.tsx:1889): the image goes,
+    /// and its `[Image #N]` tokens with it.
+    pub fn remove_image(&mut self, id: &str) -> Vec<Out> {
+        let mut out = Vec::new();
+        let Some(ordinal) = self
+            .images
+            .iter()
+            .find(|im| im.id == id)
+            .map(|im| im.ordinal)
+        else {
+            return out;
+        };
+        let next = intake::strip_image_token(&self.value, ordinal);
+        let len = next.len();
+        self.set_value(next, len);
+        let kept = self
+            .images
+            .iter()
+            .filter(|im| im.id != id)
+            .cloned()
+            .collect();
+        self.set_images(kept);
         self.commit_into(&mut out);
         out
     }

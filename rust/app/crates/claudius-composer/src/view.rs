@@ -31,10 +31,19 @@
 //! [`Composer::announcement`]: GPUI has no accessibility tree yet, so the
 //! polite live region is state only (nothing is drawn, as `sr-only`).
 //!
-//! Seams: the paste hook (`Textarea::on_paste`) and the paperclip are
-//! where U07c's attachments come in.
+//! Attachments (U07c) come in through the editor's paste hook
+//! (`Textarea::on_paste`: a clipboard image or copied files, else the text
+//! half, [`Composer::paste_text`]), a file dropped anywhere on the composer
+//! (GPUI's `ExternalPaths` drop) and the paperclip (the platform's open
+//! dialog, `prompt_for_paths`). The files are read off the UI thread and go
+//! to [`Composer::ingest`]; the attached images show as chips over the box
+//! (a thumbnail, `#N`, and an X that removes it and its tokens); a click
+//! on one opens it over the window (`ImageLightbox`: Escape, the X or a
+//! click outside it closes it). Voice dictation is a seam: no mic button
+//! until U07c3.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -46,17 +55,23 @@ use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, EntityInputHandler as _, FocusHandle,
-    Focusable as _, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
-    Keystroke, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, StyledText, Subscription, Task, Window, deferred, div, px,
+    AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, ClipboardEntry, ClipboardItem,
+    Context, Div, Entity, EntityInputHandler as _, ExternalPaths, FocusHandle, Focusable as _,
+    FontWeight, HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    Keystroke, ObjectFit, ParentElement as _, PathPromptOptions, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription, Task,
+    Window, anchored, deferred, div, img, point, px,
 };
 use serde_json::json;
 
 use crate::dispatch::{Host, PickerClaim, SendFacts};
-use crate::model::{AtMenuView, Composer, EmojiMenu, Key, Menu, Out, SessionView, SlashMenu};
+use crate::intake;
+use crate::model::{
+    AtMenuView, Composer, EmojiMenu, Incoming, Key, Menu, Out, SessionView, SlashMenu,
+};
 use crate::rules::{self, HintState};
 use crate::target::{ComposerTarget, SessionCall};
 
@@ -88,6 +103,66 @@ fn step(name: &str) -> Rgba {
 
 fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
+}
+
+/// A hover tooltip: the TS's `title=`.
+fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A file to attach, before it is read: a clipboard image, or a path (a
+/// drop, the paperclip's pick, copied files).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Attach {
+    Clipboard(Image),
+    Path(PathBuf),
+}
+
+/// Reads `a` as `ingestFiles` sees it: an image's type from its name (as
+/// the browser's `File.type`), its size, and its base64 when it is within
+/// the limit (an oversized one isn't read).
+pub fn read_attach(a: Attach) -> Incoming {
+    match a {
+        Attach::Clipboard(image) => {
+            let size = image.bytes.len() as u64;
+            Incoming::Image {
+                // A pasted image is the browser's `image.png` (`.jpg`, ...).
+                name: format!("image.{}", image.format.extension()),
+                media_type: image.format.mime_type().to_owned(),
+                size,
+                data: (size <= intake::MAX_IMAGE_BYTES)
+                    .then(|| intake::base64_encode(&image.bytes)),
+            }
+        }
+        Attach::Path(path) => {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let is_file = std::fs::metadata(&path).map(|m| (m.is_file(), m.len()));
+            match (intake::image_media_type(&name), is_file) {
+                (Some(media_type), Ok((true, size))) => Incoming::Image {
+                    name,
+                    media_type: media_type.to_owned(),
+                    size,
+                    data: (size <= intake::MAX_IMAGE_BYTES)
+                        .then(|| std::fs::read(&path).ok())
+                        .flatten()
+                        .map(|b| intake::base64_encode(&b)),
+                },
+                (Some(media_type), Err(_)) => Incoming::Image {
+                    name,
+                    media_type: media_type.to_owned(),
+                    size: 0,
+                    data: None,
+                },
+                _ => Incoming::File {
+                    path: Some(path.to_string_lossy().into_owned()),
+                    name,
+                },
+            }
+        }
+    }
 }
 
 /// What the composer tells its host.
@@ -127,6 +202,11 @@ pub struct ComposerView {
     menu_scroll: ScrollHandle,
     scrolled_to: Option<(&'static str, usize)>,
     host: HostFacts,
+    /// The chips' thumbnails, decoded once per image id (`None`: the
+    /// payload doesn't decode, a placeholder shows).
+    thumbs: HashMap<String, Option<Arc<Image>>>,
+    /// The chip open in the lightbox (its image id).
+    lightbox: Option<String>,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
 }
@@ -165,10 +245,16 @@ impl ComposerView {
         let focus = editor.read(cx).focus_handle(cx);
         let weak = cx.entity().downgrade();
         let intercept = cx.intercept_keystrokes(move |ev, window, cx| {
+            let Some(view) = weak.upgrade() else { return };
+            // The lightbox's window `keydown` listener: Escape closes it.
+            if ev.keystroke.key == "escape" && view.read(cx).lightbox.is_some() {
+                view.update(cx, |v, cx| v.close_lightbox(cx));
+                cx.stop_propagation();
+                return;
+            }
             if !focus.is_focused(window) {
                 return;
             }
-            let Some(view) = weak.upgrade() else { return };
             let handled = view.update(cx, |v, cx| v.on_keystroke(&ev.keystroke, window, cx));
             if handled {
                 cx.stop_propagation();
@@ -219,6 +305,8 @@ impl ComposerView {
             menu_scroll: ScrollHandle::new(),
             scrolled_to: None,
             host: HostFacts::default(),
+            thumbs: HashMap::new(),
+            lightbox: None,
             _subs: vec![on_edit, on_sudo, intercept, on_release, on_quit],
             _listen: listen,
         }
@@ -339,6 +427,151 @@ impl ComposerView {
     pub fn interrupt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let outs = self.model.interrupt();
         self.run(outs, window, cx);
+    }
+
+    // ----------------------------------------------------- attachments
+
+    /// The editor's paste hook (`onPaste`): files (a clipboard image, copied
+    /// files) are attached and the paste is taken; text goes through
+    /// [`Composer::paste_text`], which may take it over with the cleaned
+    /// text. `true`: the editor must not insert the clipboard's text.
+    pub fn paste(
+        &mut self,
+        item: &ClipboardItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // A disabled textarea gets no paste event (the editor's own paste
+        // checks too).
+        if self.disabled {
+            return false;
+        }
+        let mut files = Vec::new();
+        for e in item.entries() {
+            match e {
+                ClipboardEntry::Image(image) => files.push(Attach::Clipboard(image.clone())),
+                ClipboardEntry::ExternalPaths(p) => {
+                    files.extend(p.paths().iter().cloned().map(Attach::Path));
+                }
+                ClipboardEntry::String(_) => {}
+            }
+        }
+        if !files.is_empty() {
+            self.attach(files, window, cx);
+            return true;
+        }
+        let text: String = item
+            .entries()
+            .iter()
+            .filter_map(|e| match e {
+                ClipboardEntry::String(s) => Some(s.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if text.is_empty() {
+            return false;
+        }
+        let r = self.editor.read(cx).selected_range();
+        let sel = crate::model::Selection {
+            start: r.start,
+            end: r.end,
+        };
+        let o = self.model.paste_text(&text, sel);
+        self.run(o.out, window, cx);
+        match o.insert {
+            Some(t) => {
+                self.editor.update(cx, |s, cx| s.replace(t, window, cx));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Reads `files` off the UI thread, then attaches them at the caret
+    /// (`ingestFiles`).
+    pub fn attach(&mut self, files: Vec<Attach>, window: &mut Window, cx: &mut Context<Self>) {
+        if files.is_empty() {
+            return;
+        }
+        let read =
+            cx.background_spawn(
+                async move { files.into_iter().map(read_attach).collect::<Vec<_>>() },
+            );
+        cx.spawn_in(window, async move |this, cx| {
+            let incoming = read.await;
+            this.update_in(cx, |this, window, cx| this.ingest(incoming, window, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Attaches files already read (a host that read them itself).
+    pub fn ingest(&mut self, incoming: Vec<Incoming>, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.model.images().len();
+        let caret = self.editor.read(cx).cursor();
+        let outs = self
+            .model
+            .ingest(incoming, caret, &mut claudius_client::env::SystemEnv);
+        self.run(outs, window, cx);
+        // The image branch's `el.focus()`.
+        if self.model.images().len() > before {
+            let focus = self.focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+    }
+
+    /// Files dropped on the composer.
+    pub fn drop_paths(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let files = paths.paths().iter().cloned().map(Attach::Path).collect();
+        self.attach(files, window, cx);
+    }
+
+    /// The paperclip: the platform's open dialog (files, several), then
+    /// [`Self::attach`]. Cancelling attaches nothing.
+    pub fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await {
+                this.update_in(cx, |this, window, cx| {
+                    this.attach(paths.into_iter().map(Attach::Path).collect(), window, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// A chip's click: the image over the window.
+    pub fn open_lightbox(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.lightbox = Some(id.to_owned());
+        cx.notify();
+    }
+
+    pub fn close_lightbox(&mut self, cx: &mut Context<Self>) {
+        if self.lightbox.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The image id the lightbox shows.
+    pub fn lightbox(&self) -> Option<&str> {
+        self.lightbox.as_deref()
+    }
+
+    /// A chip's X.
+    pub fn remove_image(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let id = id.to_owned();
+        self.act(window, cx, |m| m.remove_image(&id));
     }
 
     fn act(
@@ -1045,10 +1278,14 @@ impl ComposerView {
                 })
                 .child("BASH")
         });
+        let weak = cx.entity().downgrade();
         let editor = Textarea::new(&self.editor)
             .appearance(false)
             .disabled(self.disabled)
-            .on_paste(|_, _, _| false);
+            .on_paste(move |item, window, cx| {
+                weak.update(cx, |v, cx| v.paste(item, window, cx))
+                    .unwrap_or(false)
+            });
         let editor = if bash {
             editor.font_family(fonts::MONO).text_size(px(text * 0.93))
         } else {
@@ -1128,14 +1365,23 @@ impl ComposerView {
             .child(
                 div()
                     .id("composer-attach")
+                    .debug_selector(|| "composer-attach".into())
                     .size(px(28.))
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(6.))
+                    .cursor_pointer()
                     .hover(|d| d.bg(h(c.panel)))
-                    .children(icon("Paperclip", 16., h(c.muted))),
+                    .children(icon("Paperclip", 16., h(c.muted)))
+                    // PromptInput.tsx:2097.
+                    .tooltip(tip(
+                        "Attach file \u{2014} images embed inline, other files are \
+                                  inserted as @path mentions"
+                            .into(),
+                    ))
+                    .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx))),
             )
             .child(
                 div()
@@ -1475,12 +1721,22 @@ impl Render for ComposerView {
         }
         let frame = self.frame(&c, text, window, cx);
         let footer = self.footer(&c, text, cx);
+        let chips = self.chips(&c, cx);
+        let lightbox = self.lightbox_view(window, cx);
+        let drop_tint = a(c.accent, 8.);
         div()
+            .id("composer")
             .debug_selector(|| "composer".into())
             .flex_none()
             .w_full()
             .flex()
             .flex_col()
+            // The drop zone (ChatSurface's `wideDropTarget`, over the
+            // composer): a file drag tints it, a drop attaches.
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_tint))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.drop_paths(paths, window, cx);
+            }))
             .children(suggestions.map(|s| column(div().px(px(16.))).child(s)))
             .children(queue.map(|q| column(div().px(px(16.))).child(q)))
             .child(
@@ -1495,11 +1751,232 @@ impl Render for ComposerView {
                         column(div().relative())
                             .children(toast)
                             .children(sudo)
+                            .children(chips)
+                            .children(lightbox)
                             .child(frame)
                             .children(menu)
                             .child(footer),
                     ),
             )
+    }
+}
+
+impl ComposerView {
+    /// The attached images over the box (PromptInput.tsx:1972): a 56 px
+    /// thumbnail each with its X and `#N`, then "N image(s) attached".
+    fn chips(&mut self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let images = self.model.images().to_vec();
+        self.thumbs
+            .retain(|id, _| images.iter().any(|im| im.id == *id));
+        if images.is_empty() {
+            return None;
+        }
+        let n = images.len();
+        let red400 = h(step("red-400"));
+        let chips = images.into_iter().enumerate().map(|(i, im)| {
+            let thumb = self
+                .thumbs
+                .entry(im.id.clone())
+                .or_insert_with(|| {
+                    let format = ImageFormat::from_mime_type(&im.media_type)?;
+                    let bytes = intake::base64_decode(&im.data)?;
+                    Some(Arc::new(Image::from_bytes(format, bytes)))
+                })
+                .clone();
+            let ordinal = rules::num_text(im.ordinal);
+            let id = im.id.clone();
+            let zoom = im.id.clone();
+            let picture = match thumb {
+                Some(t) => img(t)
+                    .size(px(56.))
+                    .object_fit(ObjectFit::Cover)
+                    .into_any_element(),
+                None => div()
+                    .size(px(56.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .children(icon("ImageIcon", 20., h(c.muted)))
+                    .into_any_element(),
+            };
+            div()
+                .debug_selector(move || format!("composer-image-{i}"))
+                .relative()
+                .child(
+                    div()
+                        .id(("composer-image-zoom", i))
+                        .debug_selector(move || format!("composer-image-zoom-{i}"))
+                        .overflow_hidden()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .cursor_pointer()
+                        .hover(|d| d.opacity(0.9))
+                        // PromptInput.tsx:1979.
+                        .tooltip(tip(format!("Click to zoom \u{b7} [Image #{ordinal}]")))
+                        .child(picture)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_lightbox(&zoom, cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .id(("composer-image-remove", i))
+                        .debug_selector(move || format!("composer-image-remove-{i}"))
+                        .absolute()
+                        .top(px(-6.))
+                        .right(px(-6.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel))
+                        .p(px(2.))
+                        .cursor_pointer()
+                        .children(icon("X", 12., h(c.muted)))
+                        .hover(move |d| d.text_color(red400))
+                        // PromptInput.tsx:1992.
+                        .tooltip(tip(format!("Remove [Image #{ordinal}]")))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.remove_image(&id, window, cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .bottom(px(-4.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .rounded(px(4.))
+                                .bg(h(c.panel))
+                                .px(px(4.))
+                                .font_family(fonts::MONO)
+                                .text_size(px(9.))
+                                .text_color(h(c.muted))
+                                .child(format!("#{ordinal}")),
+                        ),
+                )
+        });
+        Some(
+            div()
+                .debug_selector(|| "composer-images".into())
+                .mb(px(8.))
+                .flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(a(c.panel_2, 40.))
+                .p(px(8.))
+                .children(chips)
+                .child(
+                    div()
+                        .debug_selector(|| "composer-images-count".into())
+                        .self_center()
+                        .text_size(px(10.))
+                        .text_color(h(c.muted))
+                        .child(format!(
+                            "{n} image{} attached",
+                            if n == 1 { "" } else { "s" }
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+impl ComposerView {
+    /// `ImageLightbox` (ImageLightbox.tsx:33) over the window: the image
+    /// at up to 92% x 86% of it, its `Image #N` label top left, the X top
+    /// right; a click outside the image closes it.
+    fn lightbox_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let id = self.lightbox.clone()?;
+        let Some(im) = self.model.images().iter().find(|im| im.id == id).cloned() else {
+            // The image went (removed, sent): nothing to show.
+            self.lightbox = None;
+            return None;
+        };
+        let thumb = self.thumbs.get(&id).cloned().flatten();
+        let vp = window.viewport_size();
+        let label = format!("Image #{}", rules::num_text(im.ordinal));
+        let white80 = gpui_kit::white().opacity(0.8);
+        let black = |pct: f32| gpui_kit::black().opacity(pct / 100.);
+        let close = cx.listener(|this, _, _, cx| this.close_lightbox(cx));
+        let close_x = cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.close_lightbox(cx);
+        });
+        Some(
+            deferred(
+                anchored()
+                    .position_mode(AnchoredPositionMode::Window)
+                    .position(point(px(0.), px(0.)))
+                    .child(
+                        div()
+                            .id("composer-lightbox")
+                            .debug_selector(|| "composer-lightbox".into())
+                            .occlude()
+                            .w(vp.width)
+                            .h(vp.height)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(black(85.))
+                            .p(px(16.))
+                            .on_click(close)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(16.))
+                                    .top(px(16.))
+                                    .rounded(px(6.))
+                                    .bg(black(60.))
+                                    .px(px(8.))
+                                    .py(px(4.))
+                                    .font_family(fonts::MONO)
+                                    .text_size(px(12.))
+                                    .text_color(white80)
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .id("composer-lightbox-close")
+                                    .debug_selector(|| "composer-lightbox-close".into())
+                                    .absolute()
+                                    .right(px(16.))
+                                    .top(px(16.))
+                                    .rounded_full()
+                                    .bg(black(60.))
+                                    .p(px(6.))
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(black(80.)))
+                                    .children(icon("X", 20., white80))
+                                    .on_click(close_x),
+                            )
+                            .child(
+                                div()
+                                    .id("composer-lightbox-image")
+                                    .debug_selector(|| "composer-lightbox-image".into())
+                                    .rounded(px(8.))
+                                    .overflow_hidden()
+                                    .shadow_2xl()
+                                    .on_click(|_, _, cx| cx.stop_propagation())
+                                    .children(thumb.map(|t| {
+                                        img(t)
+                                            .max_w(vp.width * 0.92)
+                                            .max_h(vp.height * 0.86)
+                                            .object_fit(ObjectFit::Contain)
+                                    })),
+                            ),
+                    ),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
     }
 }
 

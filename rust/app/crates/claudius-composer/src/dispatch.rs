@@ -326,6 +326,18 @@ pub fn handle_send(
     from_suggestion: bool,
     f: &SendFacts,
 ) -> Vec<Action> {
+    handle_send_with_pastes(text, has_images, from_suggestion, Vec::new(), f)
+}
+
+/// [`handle_send`] with the composer's `opts.inlinePastes` (U07c): only a
+/// plain send passes them on (ChatSurface.tsx:2076), when there are any.
+pub fn handle_send_with_pastes(
+    text: &str,
+    has_images: bool,
+    from_suggestion: bool,
+    inline_pastes: Vec<String>,
+    f: &SendFacts,
+) -> Vec<Action> {
     let mut out = Vec::new();
     // ChatSurface.tsx:1961: a live ask is declined by a new message.
     if let Some(id) = &f.pending_ask {
@@ -403,6 +415,7 @@ pub fn handle_send(
         opts: Some(SendOpts {
             reports_failure_inline: true,
             from_suggestion,
+            inline_pastes,
             ..SendOpts::default()
         }),
         delivered: true,
