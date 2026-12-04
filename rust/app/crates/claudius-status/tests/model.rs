@@ -606,6 +606,7 @@ fn disable_auto_mode_disables_auto_and_max_effort_caps() {
         StatusSettings {
             auto_mode_disabled: true,
             max_effort_level: Some("high".into()),
+            clock: Default::default(),
         }
     );
     assert_eq!(s.disabled_modes(), strings(&["auto"]));

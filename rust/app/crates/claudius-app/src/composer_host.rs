@@ -19,7 +19,6 @@
 use claudius_composer::dispatch::{Host, PickerClaim};
 use claudius_composer::{ComposerEvent, HostFacts};
 use claudius_gpui_theme::ThemeName;
-use claudius_status::picker::{self, ModelList};
 use claudius_status::view::Popup;
 use gpui_kit::{ClipboardItem, Context, Subscription, Window};
 
@@ -160,18 +159,12 @@ fn leaves_for_the_root(url: &str) -> bool {
     url.split(['?', '#']).next() == Some("/")
 }
 
-/// SessionCard's claim of a bare `/fast` (SessionCard.tsx:216): before
-/// the picker has loaded a list, support is unknown and the card claims
-/// it; after, only when the session's model (`findModelEntry`) supports
-/// fast mode. `onChangeFast` is always wired (`session.setFast`).
+/// SessionCard's claim of a bare `/fast` (SessionCard.tsx:216): the
+/// status line remembers the last model list that loaded and its session
+/// (`fastModelsRef`, U09g). `onChangeFast` is always wired
+/// (`session.setFast`).
 fn claims_fast(v: &claudius_status::StatusLineView) -> bool {
-    match v.models() {
-        ModelList::Loaded(models) => {
-            picker::find_model_entry(models, v.picker_inputs().current_model.as_deref())
-                .is_some_and(|m| m.supports_fast_mode)
-        }
-        ModelList::Loading | ModelList::Failed(_) => true,
-    }
+    v.claims_fast()
 }
 
 #[cfg(test)]

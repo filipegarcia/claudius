@@ -20,6 +20,8 @@
 //! transport, or over the fixture claudius-files' bundled demo tree. The
 //! Git page (U12a) reads the engine's git routes, or over the fixture
 //! claudius-git's demo repository.
+//! Over the fixture the status line reads the shown tab's fixture row
+//! (`status::FixtureShellStatus`, U09e).
 //! `CLAUDIUS_APP_PROMPTS` puts sample prompt cards on the fixture's demo
 //! session (comma-separated: `permission`, `permission-queue`, `plan`,
 //! `plan-mode`, `elicitation`, `elicitation-url`, `ask`).
@@ -38,6 +40,7 @@ use claudius_app::sessions::data::SessionsData;
 use claudius_app::sessions::fixture::FixtureSessionsData;
 use claudius_app::sessions::live::TransportSessionsData;
 use claudius_app::shell::{Appearance, open_main_window};
+use claudius_app::status::FixtureShellStatus;
 use claudius_app::store::{self, LocalStore};
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::{FixtureTranscripts, ids};
@@ -59,12 +62,16 @@ fn main() -> anyhow::Result<()> {
     // The Files page's data: the fixture's demo tree, or the engine's
     // routes through each workspace's page transport.
     let mut files: Arc<dyn FilesData> = Arc::new(FixtureFilesData::builtin());
+    // Over the fixture, the status line's target (U09e).
+    let mut status: Option<Arc<dyn claudius_status::StatusTarget>> = None;
     let data: Arc<dyn ShellData> = if let Some(path) = std::env::var_os("CLAUDIUS_APP_FIXTURE") {
-        if path == "builtin" {
-            Arc::new(FixtureShellData::builtin())
+        let fixture = if path == "builtin" {
+            FixtureShellData::builtin()
         } else {
-            Arc::new(FixtureShellData::from_path(path.as_ref())?)
-        }
+            FixtureShellData::from_path(path.as_ref())?
+        };
+        status = Some(FixtureShellStatus::new(fixture.snapshot()));
+        Arc::new(fixture)
     } else {
         let b = match std::env::var("CLAUDIUS_APP_REMOTE") {
             Ok(origin) if !origin.is_empty() => {
@@ -193,6 +200,9 @@ fn main() -> anyhow::Result<()> {
                     }
                     if let Some(prompts) = prompts {
                         s.set_prompt_source(prompts, cx);
+                    }
+                    if let Some(status) = status {
+                        s.set_status_target(status, cx);
                     }
                     s.set_files_data(files, cx);
                     s.set_git_data(git, cx);

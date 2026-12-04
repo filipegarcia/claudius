@@ -23,6 +23,7 @@ use claudius_core::image_size::js_round;
 use serde_json::Value;
 
 use crate::modes::{self, ModeMeta};
+use crate::seams::ClockOptions;
 use crate::tone::{Chip, Tone};
 
 /// `DEEP_IN_THOUGHT_THRESHOLD_SEC` (turn-status-label.ts:23).
@@ -163,18 +164,13 @@ pub fn worktree_badge_label(agent_cwd: &str, session_root: &str) -> String {
 
 /// `formatClockTime(at, {})` (format-message-time.ts:145) in en-US:
 /// `Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" })`, the
-/// hour unpadded and a space before AM / PM (node@22's ICU). The
-/// clock settings (`timeFormat` / `timeZone`) aren't read yet: the
-/// locale's default, in `tz`.
+/// hour unpadded and a space before AM / PM (node@22's ICU), in `tz`. The
+/// clock settings' form is [`crate::seams::format_clock_time`].
 pub fn format_clock_time<Tz: chrono::TimeZone>(at_ms: f64, tz: &Tz) -> Option<String>
 where
     Tz::Offset: std::fmt::Display,
 {
-    if !at_ms.is_finite() {
-        return None;
-    }
-    let at = tz.timestamp_millis_opt(at_ms as i64).single()?;
-    Some(at.format("%-I:%M %p").to_string())
+    crate::seams::format_clock_time(at_ms, &ClockOptions::default(), tz)
 }
 
 /// `Number.prototype.toFixed(digits)`: the exact value rounded to
@@ -366,6 +362,9 @@ pub struct StatusProps {
     pub disabled_modes: Vec<String>,
     /// `focusLevel === "zen"`: everything but the focus toggle hides.
     pub zen: bool,
+    /// The resolved `timeFormat` / `timeZone` settings (`useClockOptions`,
+    /// U09c): the done time's clock.
+    pub clock: ClockOptions,
 }
 
 fn str_of(v: Option<&Value>) -> Option<String> {
@@ -427,6 +426,7 @@ impl StatusProps {
             output_tokens: js::prop(usage, "outputTokens").and_then(Value::as_f64),
             disabled_modes: Vec::new(),
             zen: false,
+            clock: ClockOptions::default(),
         }
     }
 }
@@ -618,7 +618,7 @@ where
     };
     let done_at = if !working {
         p.last_turn_completed_at
-            .and_then(|at| format_clock_time(at, tz))
+            .and_then(|at| crate::seams::format_clock_time(at, &p.clock, tz))
     } else {
         None
     };

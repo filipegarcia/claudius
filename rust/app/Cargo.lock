@@ -1370,6 +1370,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "image",
+ "jiff",
  "serde_json",
 ]
 

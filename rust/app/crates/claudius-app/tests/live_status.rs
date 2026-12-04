@@ -3,7 +3,10 @@
 //! top of the live chat, picking a permission mode from its menu reaches
 //! the server, the server's own `mode_changed` (another tab's change)
 //! comes back to the trigger, a turn runs the working label, and the model
-//! picker lists the session's models over the chat's transport.
+//! picker lists the session's models over the chat's transport. The seams
+//! (U09c): copy session ID, blocking the session's notifications, saving
+//! the verbosity, the agent list, and (U09g) a new session from the session
+//! picker leaves the old session's model list out of a bare `/fast`'s claim.
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -185,6 +188,77 @@ fn the_status_line_runs_over_the_in_process_engine() {
         }
     });
     assert!(cx.debug_bounds("model-picker-option-fake-model").is_some());
+    let status = cx.read(|cx| shell.read(cx).status_view().unwrap());
+    status.update(cx, |v, cx| v.close(cx));
+    settle(cx);
+
+    // ── U09c: copy session ID writes the (test platform's) clipboard
+    click(cx, "status-line-copy");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some(sid.clone())
+    );
+
+    // ── the notification menu: blocking the session reaches the server
+    click(cx, "session-notify-trigger");
+    wait(cx, &shell, "the prefs read", |s, cx| {
+        let v = s.status_view()?;
+        (!v.read(cx).notify_model().snooze_disabled).then_some(())
+    });
+    click(cx, "session-notify-block");
+    let prefs_url = format!("/api/sessions/{sid}/notification-prefs");
+    world::wait_for("the session blocked on the server", LIMIT, || {
+        let v = fetch(&w, &ws, Request::get(prefs_url.clone()));
+        (v["blocked"] == true).then_some(())
+    });
+    status.update(cx, |v, cx| v.close(cx));
+    settle(cx);
+
+    // ── the verbosity: saved to the workspace's defaults and cached
+    click(cx, "verbose-selector");
+    click(cx, "verbose-option-compact");
+    let ws_url = format!("/api/workspaces/{ws}");
+    world::wait_for("verbose in the workspace defaults", LIMIT, || {
+        let v = fetch(&w, &ws, Request::get(ws_url.clone()));
+        (v["defaults"]["verbose"] == "compact").then_some(())
+    });
+    let cached = cx.read(|cx| {
+        shell
+            .read(cx)
+            .store()
+            .get(&format!("claudius.verbose.{ws}"))
+            .map(str::to_owned)
+    });
+    assert_eq!(cached.as_deref(), Some("compact"));
+
+    // ── the agent picker lists the session's agents over the transport
+    click(cx, "status-line-agent");
+    wait(cx, &shell, "the agent list", |s, cx| {
+        s.status_view()?.read(cx).agents().map(|_| ())
+    });
+    assert!(cx.debug_bounds("agent-picker-default").is_some());
+    status.update(cx, |v, cx| v.close(cx));
+    settle(cx);
+
+    // ── U09g: a new session from the session picker; the list loaded for
+    // the old one doesn't count for it, so a bare `/fast` is claimed.
+    click(cx, "session-picker-button");
+    click(cx, "session-picker-new");
+    let fresh = wait(cx, &shell, "the new session", |s, _| {
+        let st = s.live_chat()?.state();
+        let id = st.session_id.clone()?;
+        (st.ready && id != sid).then_some(id)
+    });
+    wait(cx, &shell, "the line on the new session", |s, cx| {
+        let v = s.status_view()?;
+        (v.read(cx).props()?.session_id.as_deref() == Some(fresh.as_str())).then_some(())
+    });
+    let (claims, loaded_for) = cx.read(|cx| {
+        let v = status.read(cx);
+        (v.claims_fast(), v.fast_models().and_then(|f| f.0.clone()))
+    });
+    assert_eq!(loaded_for.as_deref(), Some(sid.as_str()));
+    assert!(claims, "unknown for the new session: claimed");
 
     w.shutdown();
 }

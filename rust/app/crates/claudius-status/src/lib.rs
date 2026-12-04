@@ -14,13 +14,22 @@
 //!   context reads the status line makes.
 //! - [`target`]: [`target::StatusTarget`], what it reads and calls;
 //!   [`target::FixtureStatus`] for the tests and the screenshots.
-//! - [`view`]: [`view::StatusLineView`], on screen.
+//! - [`seams`] (U09c): the done time's clock settings, the workspace chip,
+//!   the session picker, the agent picker's menu, the focus toggle and
+//!   copy session ID; [`notify`] the notification menu; [`verbose`] the
+//!   verbosity selector.
+//! - [`view`]: [`view::StatusLineView`], on screen, and [`seams_view`] the
+//!   seams' triggers and menus.
 pub mod line;
 pub mod modes;
+pub mod notify;
 pub mod picker;
+pub mod seams;
+pub mod seams_view;
 pub mod target;
 pub mod tone;
+pub mod verbose;
 pub mod view;
 
 pub use target::{Act, FixtureStatus, StatusTarget};
-pub use view::StatusLineView;
+pub use view::{StatusEvent, StatusHost, StatusLineView};

@@ -13,13 +13,17 @@
 //! elapsed timers). The row's width is measured each frame for the
 //! `@3xl/statusline` labels (768 px and up).
 //!
+//! The seams (U09c: the workspace chip, the session picker, the agent
+//! picker's menu, the notification menu, copy session ID, the focus toggle
+//! and the verbosity selector) draw from [`crate::seams_view`], over the
+//! page's [`StatusHost`]; what only the page does goes out as a
+//! [`StatusEvent`].
+//!
 //! The Clear button (U07j) draws once the host hands it the page's
 //! handler ([`StatusLineView::set_on_clear`], `onClear`).
 //!
-//! Not drawn yet (named seams): the workspace chip, the session picker,
-//! the agent picker's menu (the pill shows), the Compact button,
-//! the notification menu, the verbosity selector, the focus toggle and
-//! the model picker's advisor and "More models" sections.
+//! Not drawn yet (named seams): the Compact button (U09h) and the model
+//! picker's advisor and "More models" sections (U09d).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,6 +47,9 @@ use crate::modes;
 use crate::picker::{
     self, ModelList, Pick, PickerInputs, StatusSettings, context_from, models_from, settings_from,
 };
+use crate::seams::Focus;
+use crate::seams_view::{self as sv, Seams};
+pub use crate::seams_view::{StatusEvent, StatusHost};
 use crate::target::{StatusTarget, get};
 use crate::tone::{Chip, Tone};
 
@@ -54,15 +61,25 @@ pub const WIDE_PX: f32 = 768.;
 pub enum Popup {
     Mode,
     Model,
+    /// The workspace chip's switcher (U09c).
+    Workspace,
+    /// The session picker.
+    Session,
+    /// The agent picker's menu.
+    Agent,
+    /// The notification menu.
+    Notify,
+    /// The verbosity selector's menu.
+    Verbose,
 }
 
-struct Colors {
-    foreground: Rgba,
-    panel: Rgba,
-    panel_2: Rgba,
-    border: Rgba,
-    muted: Rgba,
-    accent: Rgba,
+pub(crate) struct Colors {
+    pub(crate) foreground: Rgba,
+    pub(crate) panel: Rgba,
+    pub(crate) panel_2: Rgba,
+    pub(crate) border: Rgba,
+    pub(crate) muted: Rgba,
+    pub(crate) accent: Rgba,
 }
 
 impl Colors {
@@ -88,12 +105,12 @@ impl Colors {
     }
 }
 
-fn step(name: &str) -> Hsla {
+pub(crate) fn step(name: &str) -> Hsla {
     hsla(tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step")))
 }
 
 /// Tailwind's `/N` on a color.
-fn a(c: Rgba, pct: f64) -> Hsla {
+pub(crate) fn a(c: Rgba, pct: f64) -> Hsla {
     hsla(color::with_opacity(c, pct))
 }
 
@@ -104,20 +121,20 @@ fn step_a(name: &str, pct: f64) -> Hsla {
     )
 }
 
-fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+pub(crate) fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
-fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
+pub(crate) fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
 }
 
-fn sel(name: impl Into<String>) -> impl Fn() -> String + 'static {
+pub(crate) fn sel(name: impl Into<String>) -> impl Fn() -> String + 'static {
     let name = name.into();
     move || name.clone()
 }
 
-fn id(name: impl Into<String>) -> ElementId {
+pub(crate) fn id(name: impl Into<String>) -> ElementId {
     ElementId::Name(SharedString::from(name.into()))
 }
 
@@ -162,15 +179,20 @@ fn sep() -> Div {
 
 /// The status line of one chat.
 pub struct StatusLineView {
-    target: Arc<dyn StatusTarget>,
+    pub(crate) target: Arc<dyn StatusTarget>,
     theme: ThemeName,
     now_ms: Option<f64>,
-    utc: bool,
-    props: Option<StatusProps>,
+    pub(crate) utc: bool,
+    pub(crate) props: Option<StatusProps>,
     width: f32,
-    open: Option<Popup>,
+    pub(crate) open: Option<Popup>,
+    /// The seams' state and the page's parts (U09c).
+    pub(crate) seams: Seams,
     models: ModelList,
     models_task: Option<Task<()>>,
+    /// The last list that loaded and the session it was for
+    /// (SessionCard's `fastModelsRef`, U09g).
+    fast_models: Option<(Option<String>, Vec<picker::ModelInfo>)>,
     /// The settings and the cwd they were read for.
     settings: (Option<String>, StatusSettings),
     settings_task: Option<Task<()>>,
@@ -208,6 +230,7 @@ impl StatusLineView {
             open: None,
             models: ModelList::Loading,
             models_task: None,
+            fast_models: None,
             settings: (None, StatusSettings::default()),
             settings_task: None,
             context: None,
@@ -215,6 +238,7 @@ impl StatusLineView {
             ticker: None,
             ticks: 0,
             on_clear: None,
+            seams: Seams::default(),
             _listen: listen,
         };
         view.refresh(cx);
@@ -300,17 +324,23 @@ impl StatusLineView {
     pub fn toggle(&mut self, popup: Popup, cx: &mut Context<Self>) {
         if self.open == Some(popup) {
             self.open = None;
+            self.closed(popup);
         } else {
+            if let Some(was) = self.open.take() {
+                self.closed(was);
+            }
             self.open = Some(popup);
             if popup == Popup::Model {
                 self.load_models(cx);
             }
+            self.opened(popup, cx);
         }
         cx.notify();
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        if self.open.take().is_some() {
+        if let Some(was) = self.open.take() {
+            self.closed(was);
             cx.notify();
         }
     }
@@ -356,6 +386,28 @@ impl StatusLineView {
         cx.notify();
     }
 
+    /// The list SessionCard remembers for a bare `/fast` (its
+    /// `fastModelsRef`): the last one that loaded, and its session.
+    pub fn fast_models(&self) -> Option<&(Option<String>, Vec<picker::ModelInfo>)> {
+        self.fast_models.as_ref()
+    }
+
+    /// SessionCard's claim of a bare `/fast` (SessionCard.tsx:216; the
+    /// toggle is always wired): declined only when a list loaded for this
+    /// session and the session's model (`findModelEntry`) has no fast
+    /// mode. Before a list loaded for this session, support is unknown
+    /// and the card claims it.
+    pub fn claims_fast(&self) -> bool {
+        let session = self.props.as_ref().and_then(|p| p.session_id.clone());
+        match &self.fast_models {
+            Some((sid, models)) if *sid == session => {
+                picker::find_model_entry(models, self.picker_inputs().current_model.as_deref())
+                    .is_some_and(|m| m.supports_fast_mode)
+            }
+            _ => true,
+        }
+    }
+
     /// The picker's inputs from the props (SessionCard.tsx:308).
     pub fn picker_inputs(&self) -> PickerInputs {
         let mut i = PickerInputs {
@@ -374,6 +426,7 @@ impl StatusLineView {
 
     fn load_models(&mut self, cx: &mut Context<Self>) {
         let sid = self.props.as_ref().and_then(|p| p.session_id.clone());
+        let for_session = sid.clone();
         let Some(url) = picker::models_url(sid.as_deref()) else {
             self.models = picker::no_session();
             self.models_task = None;
@@ -387,24 +440,36 @@ impl StatusLineView {
             });
             let _ = this.update(cx, |this, cx| {
                 this.models = models_from(&outcome);
+                // `onModelsLoaded(list)` (SessionCard.tsx:335): a list that
+                // loaded is remembered with the session it's for.
+                // A switch while it loaded aborted the TS's fetch.
+                let current = this.props.as_ref().and_then(|p| p.session_id.clone());
+                if let ModelList::Loaded(list) = &this.models
+                    && current == for_session
+                {
+                    this.fast_models = Some((for_session, list.clone()));
+                }
                 cx.notify();
             });
         }));
     }
 
     /// Re-reads the chat, then syncs the polls and the tick to it.
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let mut next = None;
         self.target
             .read(&mut |s: &ChatState| next = Some(StatusProps::of(s)));
         if let Some(p) = next.as_mut() {
             p.disabled_modes = self.settings.1.disabled_modes();
+            p.clock = self.settings.1.clock.clone();
+            p.zen = self.seams.host.focus == Focus::Zen;
             p.context_percent = match (&self.context, &p.session_id) {
                 (Some((sid, pct)), Some(cur)) if sid == cur => *pct,
                 _ => None,
             };
         }
         self.props = next;
+        self.sync_notify(cx);
         self.sync_settings(cx);
         self.sync_context(cx);
         self.sync_ticker(cx);
@@ -510,6 +575,8 @@ impl StatusLineView {
 
 impl Render for StatusLineView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A press's click-outside and its trigger have both run by now.
+        self.seams.downed_out = None;
         let c = Colors::of(self.theme);
         let Some(m) = self.model() else {
             return div().into_any_element();
@@ -557,6 +624,11 @@ fn left_cluster(
     cx: &mut Context<StatusLineView>,
 ) -> Vec<AnyElement> {
     let mut out: Vec<AnyElement> = Vec::new();
+    // The workspace breadcrumb and switcher (StatusLine.tsx:302).
+    if let Some(w) = &this.seams.host.workspace {
+        out.push(sv::workspace_chip(this, w, c, cx));
+        out.push(sep().into_any_element());
+    }
     let tone = c.tone(m.status.tone());
     let status = m.status.as_str();
     // The dot (`status-line-dot`); busy, the ping's halo around it.
@@ -587,6 +659,7 @@ fn left_cluster(
             )
             .into_any_element(),
     );
+    out.push(sv::session_picker(this, c, cx));
     if let Some(w) = &m.worktree {
         out.push(
             chip(c, Chip::Amber, "status-line-worktree")
@@ -652,15 +725,13 @@ fn left_cluster(
     }
     out.push(sep().into_any_element());
     let agent = &m.agent;
-    out.push(
-        chip(c, Chip::Panel, "status-line-agent")
-            .px(px(4.))
-            .opacity(if agent.named { 0.8 } else { 0.5 })
-            .children(icon("Bot", 12., hsla(c.muted)))
-            .child(div().max_w(px(128.)).truncate().child(agent.text.clone()))
-            .tooltip(tip(agent.title.clone()))
-            .into_any_element(),
-    );
+    let pill = chip(c, Chip::Panel, "status-line-agent")
+        .px(px(4.))
+        .opacity(if agent.named { 0.8 } else { 0.5 })
+        .children(icon("Bot", 12., hsla(c.muted)))
+        .child(div().max_w(px(128.)).truncate().child(agent.text.clone()))
+        .tooltip(tip(agent.title.clone()));
+    out.push(sv::agent_picker(this, pill, c, cx));
     if let Some(acct) = &m.account {
         out.push(sep().into_any_element());
         let name = if acct.drift {
@@ -708,6 +779,10 @@ fn right_cluster(
         .items_center()
         .gap(px(8.));
     if m.zen {
+        // Zen: only the focus toggle (StatusLine.tsx:533).
+        if this.seams.host.cycle_focus {
+            row = row.child(sv::focus_toggle(this, wide, c, cx));
+        }
         return row.into_any_element();
     }
     if let Some(cost) = &m.cost {
@@ -750,6 +825,7 @@ fn right_cluster(
                 .tooltip(tip(ctx.level.title().into())),
         );
     }
+    // Compact (StatusLine.tsx:602) is U09h's.
     // `{onClear && <button …>}` (StatusLine.tsx:620): after Compact (not
     // drawn yet), the label only on a wide row.
     if let Some(on_clear) = this.on_clear.clone() {
@@ -782,6 +858,14 @@ fn right_cluster(
                 .on_click(move |_, window, cx| on_clear(window, cx)),
         );
     }
+    if this.seams.host.notifications.is_some() {
+        row = row.child(sv::notify_menu(this, c, cx));
+    }
+    row = row.children(sv::copy_button(this, wide, c, cx));
+    if this.seams.host.cycle_focus {
+        row = row.child(sv::focus_toggle(this, wide, c, cx));
+    }
+    row = row.child(sv::verbose_selector(this, wide, c, cx));
     row = row.child(mode_selector(this, m, c, wide, cx));
     if let Some(e) = m.elapsed.as_ref().filter(|_| wide) {
         row = row.child(

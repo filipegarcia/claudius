@@ -8,19 +8,35 @@
 //! own requests (the model list, the settings, the context poll) go over
 //! the chat's transport. With no chat mounted it reads nothing and its
 //! actions and requests go nowhere.
+//!
+//! The seams (U09c): [`host`] is what the page around `StatusLine` holds
+//! (the workspaces, focus, the notification permission, the cached
+//! verbosity, the shown tab), set on the view each render;
+//! [`Shell::on_status_event`] runs what the status line asks of the page.
+//! Over the fixture (U09e) the status line reads a [`FixtureShellStatus`]:
+//! the shown tab's session from the fixture's rows, its requests answered
+//! with demo replies.
 
 use std::sync::{Arc, Mutex};
 
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
+use claudius_status::notify::Permission;
+use claudius_status::seams::{Focus, Mark, WorkspaceEntry};
 use claudius_status::target::closed;
-use claudius_status::{Act, StatusTarget};
+use claudius_status::{Act, FixtureStatus, StatusEvent, StatusHost, StatusTarget};
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
+use gpui_kit::Context;
+use serde_json::{Value, json};
 
 use crate::chat::LiveChat;
+use crate::data::{Workspace, WorkspaceIcon};
+use crate::fixture::Fixture;
+use crate::nav::FocusLevel;
+use crate::shell::Shell;
 
 #[derive(Default)]
 struct Inner {
@@ -97,5 +113,225 @@ impl StatusTarget for LiveStatus {
             Some(chat) => chat.fetch(req),
             None => closed(),
         }
+    }
+}
+
+// ------------------------------------------------------------ the seams
+
+/// A workspace as the status line's chip reads it (`WorkspaceIcon`).
+pub fn workspace_entry(w: &Workspace) -> WorkspaceEntry {
+    let mark = match w.icon() {
+        _ if w.is_customization() => Mark::Wand {
+            color: match w.icon() {
+                WorkspaceIcon::Letter { color, .. } => Some(color),
+                WorkspaceIcon::Image { .. } => None,
+            },
+        },
+        WorkspaceIcon::Letter { color, .. } => Mark::Letter {
+            letter: w.letter(),
+            color,
+        },
+        WorkspaceIcon::Image { .. } => Mark::Image { letter: w.letter() },
+    };
+    WorkspaceEntry {
+        id: w.id.clone(),
+        name: w.name.clone(),
+        root_path: w.root_path.clone(),
+        mark,
+        defaults: w.extra.get("defaults").cloned().unwrap_or(Value::Null),
+    }
+}
+
+/// What ChatSurface passes the status line from the page: the route's
+/// workspace (`activeWorkspace`), every workspace and the selected one
+/// (`useWorkspaces`), their read icons, focus (`useFocusMode`, its toggle
+/// wired), the notification permission (the desktop's: granted), the
+/// cached verbosity and the shown tab.
+pub fn host(shell: &Shell) -> StatusHost {
+    let state = shell.state();
+    let ws = state
+        .route()
+        .workspace()
+        .and_then(|id| state.workspaces().iter().find(|w| w.id == id));
+    let icons = state
+        .workspaces()
+        .iter()
+        .filter_map(|w| shell.icon_image(&w.id).map(|i| (w.id.clone(), i)))
+        .collect();
+    StatusHost {
+        workspace: ws.map(workspace_entry),
+        workspaces: state.workspaces().iter().map(workspace_entry).collect(),
+        active_id: state.active_workspace().map(|w| w.id.clone()),
+        icons,
+        focus: match state.focus() {
+            FocusLevel::Off => Focus::Off,
+            FocusLevel::Focus => Focus::Focus,
+            FocusLevel::Zen => Focus::Zen,
+        },
+        cycle_focus: true,
+        notifications: Some(Permission::Granted),
+        verbose_cache: ws.and_then(|w| {
+            shell
+                .store()
+                .get(&claudius_status::verbose::cache_key(&w.id))
+                .map(str::to_owned)
+        }),
+        tab: shell.chat_tab(),
+    }
+}
+
+impl Shell {
+    /// What the status line asked of the page (U09c).
+    pub(crate) fn on_status_event(&mut self, ev: &StatusEvent, cx: &mut Context<Self>) {
+        match ev {
+            StatusEvent::Navigate(url) => self.open_url(url, cx),
+            // `setOpenTabs(… id)` + `switchSession(id)`: the strip binds
+            // the tab, and a live chat switches with it (`sync_chat`).
+            StatusEvent::SwitchSession(id) => {
+                let effects = self.state.select_tab(id);
+                self.run(effects, cx);
+            }
+            StatusEvent::NewSession => {
+                let effects = self.state.new_tab();
+                self.run(effects, cx);
+            }
+            StatusEvent::CycleFocus => {
+                self.state.cycle_focus();
+                self.persist_ui();
+                cx.notify();
+            }
+            StatusEvent::RefreshWorkspaces => {
+                let fut = self.data.workspaces();
+                cx.spawn(async move |this, cx| {
+                    let Ok(list) = fut.await else { return };
+                    this.update(cx, |this, cx| {
+                        let effects = this.state.workspaces_loaded(list);
+                        this.run(effects, cx);
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            StatusEvent::Store { key, value } => self.store.set(key, value),
+            // No native notification bridge yet (U15): the menu shows
+            // "Sent" as the desktop's bridge would.
+            StatusEvent::TestNotification { .. } => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------- fixture mode
+
+/// The status line over the fixture (U09e): the shown tab's session from
+/// the fixture's rows (ready; working while the row runs), the rows as the
+/// session list, and demo replies for the status line's own requests (the
+/// model list, the agents, the context reading, the notification prefs,
+/// the workspaces). Actions change the shown state and are recorded.
+pub struct FixtureShellStatus {
+    chat: Arc<FixtureStatus>,
+    fixture: Fixture,
+    shown: Mutex<Option<String>>,
+}
+
+impl FixtureShellStatus {
+    pub fn new(fixture: Fixture) -> Arc<Self> {
+        let chat = FixtureStatus::with_state(None);
+        for w in &fixture.workspaces.workspaces {
+            chat.reply(
+                &format!("/api/workspaces/{}", w.id),
+                200,
+                serde_json::to_value(w).unwrap_or(Value::Null),
+            );
+        }
+        Arc::new(FixtureShellStatus {
+            chat,
+            fixture,
+            shown: Mutex::new(None),
+        })
+    }
+
+    /// The recorded chat (its effects and requests, for the tests).
+    pub fn chat(&self) -> &Arc<FixtureStatus> {
+        &self.chat
+    }
+
+    /// The session the fixture shows, as the chat would hold it.
+    fn state_for(&self, id: &str) -> ChatState {
+        let row = self.fixture.sessions.iter().find(|s| s.id == id);
+        let mut s = ChatState::new(format!("tab-{id}"));
+        s.session_id = Some(id.to_owned());
+        s.ready = true;
+        s.pending = row.is_some_and(|r| r.status == Some(crate::data::LiveStatus::Running));
+        s.model = json!(
+            row.and_then(|r| r.model.clone())
+                .unwrap_or_else(|| "claude-opus-4-5".into())
+        );
+        s.cwd = row.map_or(Value::Null, |r| json!(r.cwd));
+        s.sessions = self
+            .fixture
+            .sessions
+            .iter()
+            .filter_map(|r| serde_json::to_value(r).ok())
+            .collect();
+        s.usage = json!({ "totalCostUsd": 0.4213, "outputTokens": 18_400 });
+        s.last_turn_completed_at = row.map(|r| r.created_at + 540_000.0);
+        s
+    }
+}
+
+impl StatusTarget for FixtureShellStatus {
+    fn read(&self, f: &mut dyn FnMut(&ChatState)) -> bool {
+        self.chat.read(f)
+    }
+
+    fn act(&self, f: Act) {
+        self.chat.act(f);
+    }
+
+    fn changes(&self) -> BoxStream<'static, ()> {
+        self.chat.changes()
+    }
+
+    fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        self.chat.fetch(req)
+    }
+
+    fn show(&self, session: Option<&str>) {
+        let mut shown = self.shown.lock().unwrap();
+        if shown.as_deref() == session {
+            return;
+        }
+        *shown = session.map(str::to_owned);
+        let Some(id) = session else {
+            self.chat.set_state(None);
+            return;
+        };
+        for (url, body) in [
+            (
+                format!("/api/sessions/{id}/model"),
+                json!({ "models": [
+                    { "value": "claude-opus-4-5", "displayName": "Opus 4.5", "description": "Most capable", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"], "supportsFastMode": true },
+                    { "value": "claude-sonnet-4-5", "displayName": "Sonnet 4.5", "description": "Fast and capable" },
+                ] }),
+            ),
+            (
+                format!("/api/sessions/{id}/agents"),
+                json!({ "agents": [
+                    { "name": "code-reviewer", "description": "Independent review of the current branch", "model": "sonnet" },
+                    { "name": "docs-writer", "description": "Drafts READMEs and changelogs from the code" },
+                ] }),
+            ),
+            (
+                format!("/api/sessions/{id}/context?detail=summary"),
+                json!({ "percentage": 38 }),
+            ),
+            (
+                format!("/api/sessions/{id}/notification-prefs"),
+                json!({ "sessionId": id, "blocked": false, "snoozeUntil": null }),
+            ),
+        ] {
+            self.chat.reply(&url, 200, body);
+        }
+        self.chat.set_state(Some(self.state_for(id)));
     }
 }

@@ -22,6 +22,9 @@ claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
+# The done time's `timeZone` setting (an IANA zone from the system tz
+# database), as claudius-core's cron zones.
+jiff = "0.2"
 serde_json.workspace = true
 
 [dev-dependencies]

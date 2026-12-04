@@ -167,6 +167,8 @@ pub struct Shell {
     /// Over a live chat, the mounted chat for the status line (U09a), and
     /// its view once the chat route showed it.
     live_status: Option<LiveStatus>,
+    /// Without a live chat, the status line's target (U09e: the fixture's).
+    status_target: Option<Arc<dyn claudius_status::StatusTarget>>,
     status_view: Option<Entity<claudius_status::StatusLineView>>,
     /// Over a live chat, the rail's and the goal banner's target (U09b),
     /// and their views, made with the status line's.
@@ -352,6 +354,7 @@ impl Shell {
             chat_views: Vec::new(),
             cards: Default::default(),
             live_status,
+            status_target: None,
             status_view: None,
             live_rail,
             rail_view: None,
@@ -509,18 +512,39 @@ impl Shell {
         self.status_view.clone()
     }
 
+    /// The status line's target without a live chat (U09e: the
+    /// fixture's); a live chat's is its own.
+    pub fn set_status_target(
+        &mut self,
+        target: Arc<dyn claudius_status::StatusTarget>,
+        cx: &mut Context<Self>,
+    ) {
+        self.status_target = Some(target);
+        cx.notify();
+    }
+
     fn sync_status_view(&mut self, cx: &mut Context<Self>) {
-        let Some(target) = self.live_status.clone() else {
-            return;
-        };
         let theme = self.theme;
         match &self.status_view {
-            Some(v) => v.update(cx, |v, cx| v.set_theme(theme, cx)),
+            Some(v) => {
+                // The page's parts (U09c).
+                let host = crate::status::host(self);
+                v.update(cx, |v, cx| {
+                    v.set_theme(theme, cx);
+                    v.set_host(host, cx);
+                })
+            }
             None if self.chat_tab().is_some() => {
-                let target: Arc<dyn claudius_status::StatusTarget> = Arc::new(target);
-                // The header's Clear (U07j).
+                let target: Arc<dyn claudius_status::StatusTarget> =
+                    match (&self.live_status, &self.status_target) {
+                        (Some(l), _) => Arc::new(l.clone()),
+                        (None, Some(t)) => t.clone(),
+                        (None, None) => return,
+                    };
+                let host = crate::status::host(self);
+                // The header's Clear (U07j), live and over the fixture.
                 let shell = cx.entity().downgrade();
-                self.status_view = Some(cx.new(|cx| {
+                let view = cx.new(|cx| {
                     let mut v = claudius_status::StatusLineView::new(target, theme, cx);
                     v.set_on_clear(
                         move |window, cx| {
@@ -528,8 +552,12 @@ impl Shell {
                         },
                         cx,
                     );
+                    v.set_host(host, cx);
                     v
-                }));
+                });
+                self._subscriptions
+                    .push(cx.subscribe(&view, |this, _, ev, cx| this.on_status_event(ev, cx)));
+                self.status_view = Some(view);
             }
             None => {}
         }

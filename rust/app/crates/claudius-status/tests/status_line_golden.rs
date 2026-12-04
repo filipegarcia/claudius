@@ -76,6 +76,7 @@ fn status_parts(p: &Value) -> Value {
         output_tokens: n("outputTokens"),
         disabled_modes: Vec::new(),
         zen: false,
+        clock: Default::default(),
     };
     let m = line::status_line(&props, NOW, &chrono::Utc);
     let (ctx, level, title) = match &m.context {

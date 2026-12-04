@@ -4,7 +4,10 @@
 //!
 //! `cargo run -p claudius-status --example status_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-<scene>.png` at 2x: idle, mid-turn, the mode
-//! menu open, the model picker open. macOS only.
+//! menu open, the model picker open, and the seams (U09c) with each of
+//! their menus open (the workspace switcher, the session picker, the
+//! agent picker, the notification menu, the verbosity selector). macOS
+//! only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -23,9 +26,11 @@ mod shots {
     use std::time::Duration;
 
     use claudius_gpui_theme::{ThemeName, hsla, icons::IconAssets};
+    use claudius_status::notify::Permission;
     use claudius_status::picker;
+    use claudius_status::seams::{Mark, WorkspaceEntry};
     use claudius_status::view::Popup;
-    use claudius_status::{FixtureStatus, StatusLineView, StatusTarget};
+    use claudius_status::{FixtureStatus, StatusHost, StatusLineView, StatusTarget};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, IntoElement,
         ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions, div, px,
@@ -56,6 +61,10 @@ mod shots {
 
     struct Scene {
         name: &'static str,
+        /// The page's seams (a [`StatusHost`]): the workspace chip, the
+        /// session picker, the bell, copy, focus and verbosity.
+        seams: bool,
+        width: f32,
         height: f32,
         running: bool,
         /// Seconds into the running turn.
@@ -67,6 +76,8 @@ mod shots {
         vec![
             Scene {
                 name: "idle",
+                seams: false,
+                width: 1200.,
                 height: 72.,
                 running: false,
                 at_sec: 0.,
@@ -74,6 +85,8 @@ mod shots {
             },
             Scene {
                 name: "mid-turn",
+                seams: false,
+                width: 1200.,
                 height: 72.,
                 running: true,
                 at_sec: 23.,
@@ -81,6 +94,8 @@ mod shots {
             },
             Scene {
                 name: "mode-open",
+                seams: false,
+                width: 1200.,
                 height: 500.,
                 running: false,
                 at_sec: 0.,
@@ -88,12 +103,134 @@ mod shots {
             },
             Scene {
                 name: "model-open",
+                seams: false,
+                width: 1200.,
                 height: 640.,
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Model),
             },
+            Scene {
+                name: "seams",
+                seams: true,
+                width: 1440.,
+                height: 72.,
+                running: false,
+                at_sec: 0.,
+                open: None,
+            },
+            Scene {
+                name: "workspace-open",
+                seams: true,
+                width: 1440.,
+                height: 360.,
+                running: false,
+                at_sec: 0.,
+                open: Some(Popup::Workspace),
+            },
+            Scene {
+                name: "session-picker-open",
+                seams: true,
+                width: 1440.,
+                height: 420.,
+                running: false,
+                at_sec: 0.,
+                open: Some(Popup::Session),
+            },
+            Scene {
+                name: "agent-picker-open",
+                seams: true,
+                width: 1440.,
+                height: 360.,
+                running: false,
+                at_sec: 0.,
+                open: Some(Popup::Agent),
+            },
+            Scene {
+                name: "notify-open",
+                seams: true,
+                width: 1440.,
+                height: 480.,
+                running: false,
+                at_sec: 0.,
+                open: Some(Popup::Notify),
+            },
+            Scene {
+                name: "verbose-open",
+                seams: true,
+                width: 1440.,
+                height: 640.,
+                running: false,
+                at_sec: 0.,
+                open: Some(Popup::Verbose),
+            },
         ]
+    }
+
+    fn workspace(id: &str, name: &str, root: &str, color: &str) -> WorkspaceEntry {
+        WorkspaceEntry {
+            id: id.into(),
+            name: name.into(),
+            root_path: root.into(),
+            mark: Mark::Letter {
+                letter: name[..1].to_uppercase(),
+                color: color.into(),
+            },
+            defaults: json!({ "verbose": "normal", "notifications": { "enabled": true } }),
+        }
+    }
+
+    /// What the chat route around the line holds.
+    fn host() -> StatusHost {
+        let project = workspace("wks_demo", "project", "/Users/demo/project", "#d97757");
+        let site = workspace("wks_site", "site", "/Users/demo/site", "#6a9bcc");
+        let notes = WorkspaceEntry {
+            mark: Mark::Wand {
+                color: Some("#788c5d".into()),
+            },
+            ..workspace("wks_notes", "notes", "/Users/demo/notes", "#788c5d")
+        };
+        StatusHost {
+            workspace: Some(project.clone()),
+            workspaces: vec![project, site, notes],
+            active_id: Some("wks_demo".into()),
+            cycle_focus: true,
+            notifications: Some(Permission::Granted),
+            tab: Some("s1".into()),
+            ..StatusHost::default()
+        }
+    }
+
+    /// The seams' own replies: the workspace's sessions, its agents and
+    /// the session's notification prefs (snoozed for the hour).
+    fn seam_replies(chat: &FixtureStatus) {
+        chat.update(|s| {
+            s.sessions = vec![
+                json!({ "id": "s1", "cwd": "/Users/demo/project", "title": "Port the status line", "model": "claude-opus-4-5" }),
+                json!({ "id": "7d0c4e2a91", "cwd": "/Users/demo/project", "title": "Fix the flaky scheduler test", "model": "claude-sonnet-4-5" }),
+                json!({ "id": "b3f9a7c210", "cwd": "/Users/demo/project", "title": "  " }),
+                json!({ "id": "e81d55aa07", "cwd": "/Users/demo/site", "title": "Elsewhere" }),
+            ];
+        });
+        chat.reply(
+            "/api/sessions/s1/agents",
+            200,
+            json!({ "agents": [
+                { "name": "code-reviewer", "description": "Independent review of the current branch", "model": "sonnet" },
+                { "name": "docs-writer", "description": "Drafts READMEs and changelogs from the code" },
+                { "name": "migration-engineer", "description": "Plans and writes database migrations safely", "model": "opus" },
+            ] }),
+        );
+        chat.reply(
+            "/api/sessions/s1/notification-prefs",
+            200,
+            json!({ "sessionId": "s1", "blocked": false, "snoozeUntil": T0 + 3_600_000. }),
+        );
+        chat.reply(
+            "/api/workspaces/wks_demo",
+            200,
+            json!({ "id": "wks_demo", "defaults": { "verbose": "normal" } }),
+        );
     }
 
     fn chat() -> Arc<FixtureStatus> {
@@ -165,6 +302,9 @@ mod shots {
             claudius_gpui_theme::init(theme, cx);
         });
         let chat = chat();
+        if scene.seams {
+            seam_replies(&chat);
+        }
         if scene.running {
             chat.event(json!({ "type": "turn_status", "status": "running" }));
         }
@@ -174,7 +314,7 @@ mod shots {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: Default::default(),
-                        size: size(px(1200.), px(scene.height)),
+                        size: size(px(scene.width), px(scene.height)),
                     })),
                     focus: false,
                     show: false,
@@ -185,6 +325,9 @@ mod shots {
                     let status = cx.new(|cx| {
                         let mut v = StatusLineView::new(target, theme, cx);
                         v.set_now(T0 + scene.at_sec * 1000., cx);
+                        if scene.seams {
+                            v.set_host(host(), cx);
+                        }
                         v
                     });
                     cx.new(|_| Frame { theme, status })

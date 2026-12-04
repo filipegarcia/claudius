@@ -414,6 +414,9 @@ pub struct StatusSettings {
     pub auto_mode_disabled: bool,
     /// `settings.maxEffortLevel`.
     pub max_effort_level: Option<String>,
+    /// `useClockOptions(cwd)` (U09c): `resolveClockOptions(timeFormat,
+    /// timeZone)`.
+    pub clock: crate::seams::ClockOptions,
 }
 
 impl StatusSettings {
@@ -446,6 +449,10 @@ pub fn settings_from(outcome: &FetchOutcome) -> StatusSettings {
         // `data.settings.maxEffortLevel` (a `null` settings throws into
         // the `.catch`: no cap).
         max_effort_level: s(js::prop(settings, "maxEffortLevel")),
+        clock: crate::seams::resolve_clock_options(
+            js::prop(settings, "timeFormat"),
+            js::prop(settings, "timeZone"),
+        ),
     }
 }
 

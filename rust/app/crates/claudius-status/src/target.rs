@@ -51,8 +51,14 @@ pub trait StatusTarget: Send + Sync + 'static {
     fn changes(&self) -> BoxStream<'static, ()>;
 
     /// One of the status line's own requests (the model list, the
-    /// settings, the context poll), relative to the page's origin.
+    /// settings, the context poll, the seams' requests), relative to the
+    /// page's origin.
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome>;
+
+    /// The tab the chat route shows now (U09e): a target that isn't one
+    /// live chat (the fixture's) reads that tab's session. A live chat
+    /// follows its own binding and ignores it.
+    fn show(&self, _session: Option<&str>) {}
 }
 
 /// A `GET` the status line makes.
@@ -84,6 +90,8 @@ struct Inner {
     effects: Vec<Effect>,
     replies: HashMap<String, FetchOutcome>,
     fetched: Vec<String>,
+    requests: Vec<(String, String, Option<String>)>,
+    shown: Vec<Option<String>>,
 }
 
 impl FixtureStatus {
@@ -104,6 +112,8 @@ impl FixtureStatus {
                 effects: Vec::new(),
                 replies: HashMap::new(),
                 fetched: Vec::new(),
+                requests: Vec::new(),
+                shown: Vec::new(),
             }),
             subscribers: Mutex::new(Vec::new()),
         })
@@ -118,6 +128,12 @@ impl FixtureStatus {
                 let _ = state.on_message(&ev.to_string(), env);
             }
         }
+        self.notify();
+    }
+
+    /// Replaces the state (`None`: no chat).
+    pub fn set_state(&self, state: Option<ChatState>) {
+        self.inner.lock().unwrap().state = state;
         self.notify();
     }
 
@@ -143,6 +159,36 @@ impl FixtureStatus {
                 body: body.to_string(),
             },
         );
+    }
+
+    /// Answers `method url` with `status` and `body` from now on (before
+    /// a reply for the URL alone).
+    pub fn reply_to(&self, method: &str, url: &str, status: u16, body: Value) {
+        self.inner.lock().unwrap().replies.insert(
+            format!("{method} {url}"),
+            FetchOutcome::Response {
+                status,
+                body: body.to_string(),
+            },
+        );
+    }
+
+    /// Fails `url`'s fetches (`Failed to fetch`) from now on.
+    pub fn fail(&self, url: &str) {
+        self.inner.lock().unwrap().replies.insert(
+            url.to_owned(),
+            FetchOutcome::Failed("Failed to fetch".into()),
+        );
+    }
+
+    /// Every request the status line made itself, as `(method, url, body)`.
+    pub fn requests(&self) -> Vec<(String, String, Option<String>)> {
+        self.inner.lock().unwrap().requests.clone()
+    }
+
+    /// The tabs [`StatusTarget::show`] was told of, in order.
+    pub fn shown(&self) -> Vec<Option<String>> {
+        self.inner.lock().unwrap().shown.clone()
     }
 
     /// Every effect the actions returned, in order.
@@ -211,12 +257,23 @@ impl StatusTarget for FixtureStatus {
         let (tx, rx) = oneshot::channel();
         let mut i = self.inner.lock().unwrap();
         i.fetched.push(req.url.clone());
+        i.requests
+            .push((req.method.to_owned(), req.url.clone(), req.body.clone()));
         let outcome = i
             .replies
-            .get(&req.url)
+            .get(&format!("{} {}", req.method, req.url))
+            .or_else(|| i.replies.get(&req.url))
             .cloned()
             .unwrap_or_else(|| FetchOutcome::Failed("Failed to fetch".into()));
         let _ = tx.send(outcome);
         rx
+    }
+
+    fn show(&self, session: Option<&str>) {
+        self.inner
+            .lock()
+            .unwrap()
+            .shown
+            .push(session.map(str::to_owned));
     }
 }

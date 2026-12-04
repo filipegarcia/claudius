@@ -1,0 +1,5173 @@
+{
+ "sections": {
+  "isValidTimeZone": [
+   {
+    "args": [
+     "UTC"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "utc"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Etc/UTC"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "GMT"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Z"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "+05:30"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "-08:00"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "+0530"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "+05"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "+14:00"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "+24:00"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "-00:00"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "+5"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "+005"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "05:30"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "+1:00"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "UTC+1"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "GMT+1"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "Etc/GMT+5"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Etc/GMT-14"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "EST"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "est"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "EST5EDT"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "CET"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "PST8PDT"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "America/New_York"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "america/new_york"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "AMERICA/NEW_YORK"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Europe/Kyiv"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Europe/Kiev"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "US/Pacific"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Asia/Kolkata"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Asia/Calcutta"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Asia/Kathmandu"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Pacific/Chatham"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Australia/Lord_Howe"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Antarctica/Troll"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Mars/Olympus"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "local"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     ""
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "Factory"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "Etc/Unknown"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "PST"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "IST"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "JST"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "CTT"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "VST"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "AST"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Japan"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "NZ"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Universal"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Zulu"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Greenwich"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "GMT0"
+    ],
+    "out": true
+   }
+  ],
+  "resolveClockOptions": [
+   {
+    "args": [
+     null,
+     null
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     null,
+     ""
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     null,
+     "   "
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     null,
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     null,
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     null,
+     "America/New_York"
+    ],
+    "out": {
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     null,
+     "Mars/Olympus"
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     null,
+     "UTC"
+    ],
+    "out": {
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     null,
+     "+05:30"
+    ],
+    "out": {
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     null,
+     5
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     null,
+     [
+      "UTC"
+     ]
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "auto",
+     null
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "auto",
+     ""
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "auto",
+     "   "
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "auto",
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "auto",
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "auto",
+     "America/New_York"
+    ],
+    "out": {
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     "auto",
+     "Mars/Olympus"
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "auto",
+     "UTC"
+    ],
+    "out": {
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "auto",
+     "+05:30"
+    ],
+    "out": {
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     "auto",
+     5
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "auto",
+     [
+      "UTC"
+     ]
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "12-hour",
+     null
+    ],
+    "out": {
+     "hourCycle": "h12"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     ""
+    ],
+    "out": {
+     "hourCycle": "h12"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     "   "
+    ],
+    "out": {
+     "hourCycle": "h12"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "hourCycle": "h12",
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "hourCycle": "h12",
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     "America/New_York"
+    ],
+    "out": {
+     "hourCycle": "h12",
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     "Mars/Olympus"
+    ],
+    "out": {
+     "hourCycle": "h12"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     "UTC"
+    ],
+    "out": {
+     "hourCycle": "h12",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     "+05:30"
+    ],
+    "out": {
+     "hourCycle": "h12",
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     5
+    ],
+    "out": {
+     "hourCycle": "h12"
+    }
+   },
+   {
+    "args": [
+     "12-hour",
+     [
+      "UTC"
+     ]
+    ],
+    "out": {
+     "hourCycle": "h12"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     null
+    ],
+    "out": {
+     "hourCycle": "h23"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     ""
+    ],
+    "out": {
+     "hourCycle": "h23"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     "   "
+    ],
+    "out": {
+     "hourCycle": "h23"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     "America/New_York"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     "Mars/Olympus"
+    ],
+    "out": {
+     "hourCycle": "h23"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     "UTC"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     "+05:30"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     5
+    ],
+    "out": {
+     "hourCycle": "h23"
+    }
+   },
+   {
+    "args": [
+     "24-hour",
+     [
+      "UTC"
+     ]
+    ],
+    "out": {
+     "hourCycle": "h23"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     null
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     ""
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "   "
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "America/New_York"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "Mars/Olympus"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "UTC"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "+05:30"
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     5
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     [
+      "UTC"
+     ]
+    ],
+    "out": {
+     "hourCycle": "h23",
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "%H:%M",
+     null
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "%H:%M",
+     ""
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "%H:%M",
+     "   "
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "%H:%M",
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "%H:%M",
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "%H:%M",
+     "America/New_York"
+    ],
+    "out": {
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     "%H:%M",
+     "Mars/Olympus"
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "%H:%M",
+     "UTC"
+    ],
+    "out": {
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "%H:%M",
+     "+05:30"
+    ],
+    "out": {
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     "%H:%M",
+     5
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "%H:%M",
+     [
+      "UTC"
+     ]
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "24-HOUR",
+     null
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "24-HOUR",
+     ""
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "24-HOUR",
+     "   "
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "24-HOUR",
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "24-HOUR",
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "24-HOUR",
+     "America/New_York"
+    ],
+    "out": {
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     "24-HOUR",
+     "Mars/Olympus"
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "24-HOUR",
+     "UTC"
+    ],
+    "out": {
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "24-HOUR",
+     "+05:30"
+    ],
+    "out": {
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     "24-HOUR",
+     5
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "24-HOUR",
+     [
+      "UTC"
+     ]
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "",
+     null
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "",
+     ""
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "",
+     "   "
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "",
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "",
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     "",
+     "America/New_York"
+    ],
+    "out": {
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     "",
+     "Mars/Olympus"
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "",
+     "UTC"
+    ],
+    "out": {
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     "",
+     "+05:30"
+    ],
+    "out": {
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     "",
+     5
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     "",
+     [
+      "UTC"
+     ]
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     12,
+     null
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     12,
+     ""
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     12,
+     "   "
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     12,
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     12,
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     12,
+     "America/New_York"
+    ],
+    "out": {
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     12,
+     "Mars/Olympus"
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     12,
+     "UTC"
+    ],
+    "out": {
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     12,
+     "+05:30"
+    ],
+    "out": {
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     12,
+     5
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     12,
+     [
+      "UTC"
+     ]
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     true,
+     null
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     true,
+     ""
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     true,
+     "   "
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     true,
+     " Asia/Kolkata "
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     true,
+     "Asia/Kolkata"
+    ],
+    "out": {
+     "timeZone": "Asia/Kolkata"
+    }
+   },
+   {
+    "args": [
+     true,
+     "America/New_York"
+    ],
+    "out": {
+     "timeZone": "America/New_York"
+    }
+   },
+   {
+    "args": [
+     true,
+     "Mars/Olympus"
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     true,
+     "UTC"
+    ],
+    "out": {
+     "timeZone": "UTC"
+    }
+   },
+   {
+    "args": [
+     true,
+     "+05:30"
+    ],
+    "out": {
+     "timeZone": "+05:30"
+    }
+   },
+   {
+    "args": [
+     true,
+     5
+    ],
+    "out": {}
+   },
+   {
+    "args": [
+     true,
+     [
+      "UTC"
+     ]
+    ],
+    "out": {}
+   }
+  ],
+  "formatClockTime": [
+   {
+    "args": [
+     null,
+     {}
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     null,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     0,
+     {}
+    ],
+    "out": "12:00 AM"
+   },
+   {
+    "args": [
+     0,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "12:00 AM"
+   },
+   {
+    "args": [
+     0,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "00:00"
+   },
+   {
+    "args": [
+     0,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "00:00"
+   },
+   {
+    "args": [
+     0,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "5:30 AM"
+   },
+   {
+    "args": [
+     0,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "05:30"
+   },
+   {
+    "args": [
+     0,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "7:00 PM"
+   },
+   {
+    "args": [
+     0,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "5:30 AM"
+   },
+   {
+    "args": [
+     0,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "16:00"
+   },
+   {
+    "args": [
+     0,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "12:45 PM"
+   },
+   {
+    "args": [
+     0,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "4:00 PM"
+   },
+   {
+    "args": [
+     1795683600000,
+     {}
+    ],
+    "out": "9:00 AM"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "9:00 AM"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "09:00"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "09:00"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "2:30 PM"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "14:45"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "4:00 AM"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "2:30 PM"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "01:00"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "10:45 PM"
+   },
+   {
+    "args": [
+     1795683600000,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "1:00 AM"
+   },
+   {
+    "args": [
+     1795683900000,
+     {}
+    ],
+    "out": "9:05 AM"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "9:05 AM"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "09:05"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "09:05"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "14:50"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "4:05 AM"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "01:05"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "10:50 PM"
+   },
+   {
+    "args": [
+     1795683900000,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "1:05 AM"
+   },
+   {
+    "args": [
+     1795694820000,
+     {}
+    ],
+    "out": "12:07 PM"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "12:07 PM"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "12:07"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "12:07"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "5:37 PM"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "17:52"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "7:07 AM"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "5:37 PM"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "04:07"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "1:52 AM"
+   },
+   {
+    "args": [
+     1795694820000,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "4:07 AM"
+   },
+   {
+    "args": [
+     1795651500000,
+     {}
+    ],
+    "out": "12:05 AM"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "12:05 AM"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "00:05"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "00:05"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "5:35 AM"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "05:50"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "7:05 PM"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "5:35 AM"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "16:05"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "1:50 PM"
+   },
+   {
+    "args": [
+     1795651500000,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "4:05 PM"
+   },
+   {
+    "args": [
+     1795694400000,
+     {}
+    ],
+    "out": "12:00 PM"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "12:00 PM"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "12:00"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "12:00"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "5:30 PM"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "17:45"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "7:00 AM"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "5:30 PM"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "04:00"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "1:45 AM"
+   },
+   {
+    "args": [
+     1795694400000,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "4:00 AM"
+   },
+   {
+    "args": [
+     1795737599000,
+     {}
+    ],
+    "out": "11:59 PM"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "11:59 PM"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "23:59"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "23:59"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "5:29 AM"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "05:44"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "6:59 PM"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "5:29 AM"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "15:59"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "1:44 PM"
+   },
+   {
+    "args": [
+     1795737599000,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "3:59 PM"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {}
+    ],
+    "out": "9:00 AM"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "9:00 AM"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "09:00"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "09:00"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "2:30 PM"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "14:45"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "4:00 AM"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "2:30 PM"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "01:00"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "10:45 PM"
+   },
+   {
+    "args": [
+     1795683600000.9,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "1:00 AM"
+   },
+   {
+    "args": [
+     -1,
+     {}
+    ],
+    "out": "11:59 PM"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "11:59 PM"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "23:59"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "hourCycle": "h23",
+      "timeZone": "UTC"
+     }
+    ],
+    "out": "23:59"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "timeZone": "Asia/Kolkata"
+     }
+    ],
+    "out": "5:29 AM"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "hourCycle": "h23",
+      "timeZone": "Asia/Kathmandu"
+     }
+    ],
+    "out": "05:29"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "hourCycle": "h12",
+      "timeZone": "America/New_York"
+     }
+    ],
+    "out": "6:59 PM"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "timeZone": "+05:30"
+     }
+    ],
+    "out": "5:29 AM"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "hourCycle": "h23",
+      "timeZone": "-08:00"
+     }
+    ],
+    "out": "15:59"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "timeZone": "Pacific/Chatham"
+     }
+    ],
+    "out": "12:44 PM"
+   },
+   {
+    "args": [
+     -1,
+     {
+      "timeZone": "PST"
+     }
+    ],
+    "out": "3:59 PM"
+   },
+   {
+    "args": [
+     8640000000000000,
+     {}
+    ],
+    "out": "12:00 AM"
+   },
+   {
+    "args": [
+     8640000000000000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "12:00 AM"
+   },
+   {
+    "args": [
+     8640000000000000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "00:00"
+   },
+   {
+    "args": [
+     8640000000000001,
+     {}
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     8640000000000001,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     8640000000000001,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": null
+   },
+   {
+    "args": [
+     -8640000000000000,
+     {}
+    ],
+    "out": "12:00 AM"
+   },
+   {
+    "args": [
+     -8640000000000000,
+     {
+      "hourCycle": "h12"
+     }
+    ],
+    "out": "12:00 AM"
+   },
+   {
+    "args": [
+     -8640000000000000,
+     {
+      "hourCycle": "h23"
+     }
+    ],
+    "out": "00:00"
+   }
+  ],
+  "doneClock": [
+   {
+    "args": [
+     null,
+     null,
+     1795683900000
+    ],
+    "out": "9:05 AM"
+   },
+   {
+    "args": [
+     null,
+     null,
+     1795651620000
+    ],
+    "out": "12:07 AM"
+   },
+   {
+    "args": [
+     null,
+     null,
+     1795730400000
+    ],
+    "out": "10:00 PM"
+   },
+   {
+    "args": [
+     null,
+     "Asia/Kolkata",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     null,
+     "Asia/Kolkata",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     null,
+     "Asia/Kolkata",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   },
+   {
+    "args": [
+     null,
+     "America/New_York",
+     1795683900000
+    ],
+    "out": "4:05 AM"
+   },
+   {
+    "args": [
+     null,
+     "America/New_York",
+     1795651620000
+    ],
+    "out": "7:07 PM"
+   },
+   {
+    "args": [
+     null,
+     "America/New_York",
+     1795730400000
+    ],
+    "out": "5:00 PM"
+   },
+   {
+    "args": [
+     null,
+     "+05:30",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     null,
+     "+05:30",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     null,
+     "+05:30",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   },
+   {
+    "args": [
+     "auto",
+     null,
+     1795683900000
+    ],
+    "out": "9:05 AM"
+   },
+   {
+    "args": [
+     "auto",
+     null,
+     1795651620000
+    ],
+    "out": "12:07 AM"
+   },
+   {
+    "args": [
+     "auto",
+     null,
+     1795730400000
+    ],
+    "out": "10:00 PM"
+   },
+   {
+    "args": [
+     "auto",
+     "Asia/Kolkata",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     "auto",
+     "Asia/Kolkata",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     "auto",
+     "Asia/Kolkata",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   },
+   {
+    "args": [
+     "auto",
+     "America/New_York",
+     1795683900000
+    ],
+    "out": "4:05 AM"
+   },
+   {
+    "args": [
+     "auto",
+     "America/New_York",
+     1795651620000
+    ],
+    "out": "7:07 PM"
+   },
+   {
+    "args": [
+     "auto",
+     "America/New_York",
+     1795730400000
+    ],
+    "out": "5:00 PM"
+   },
+   {
+    "args": [
+     "auto",
+     "+05:30",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     "auto",
+     "+05:30",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     "auto",
+     "+05:30",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   },
+   {
+    "args": [
+     "12-hour",
+     null,
+     1795683900000
+    ],
+    "out": "9:05 AM"
+   },
+   {
+    "args": [
+     "12-hour",
+     null,
+     1795651620000
+    ],
+    "out": "12:07 AM"
+   },
+   {
+    "args": [
+     "12-hour",
+     null,
+     1795730400000
+    ],
+    "out": "10:00 PM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "Asia/Kolkata",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "Asia/Kolkata",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "Asia/Kolkata",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "America/New_York",
+     1795683900000
+    ],
+    "out": "4:05 AM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "America/New_York",
+     1795651620000
+    ],
+    "out": "7:07 PM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "America/New_York",
+     1795730400000
+    ],
+    "out": "5:00 PM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "+05:30",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "+05:30",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     "12-hour",
+     "+05:30",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   },
+   {
+    "args": [
+     "24-hour",
+     null,
+     1795683900000
+    ],
+    "out": "09:05"
+   },
+   {
+    "args": [
+     "24-hour",
+     null,
+     1795651620000
+    ],
+    "out": "00:07"
+   },
+   {
+    "args": [
+     "24-hour",
+     null,
+     1795730400000
+    ],
+    "out": "22:00"
+   },
+   {
+    "args": [
+     "24-hour",
+     "Asia/Kolkata",
+     1795683900000
+    ],
+    "out": "14:35"
+   },
+   {
+    "args": [
+     "24-hour",
+     "Asia/Kolkata",
+     1795651620000
+    ],
+    "out": "05:37"
+   },
+   {
+    "args": [
+     "24-hour",
+     "Asia/Kolkata",
+     1795730400000
+    ],
+    "out": "03:30"
+   },
+   {
+    "args": [
+     "24-hour",
+     "America/New_York",
+     1795683900000
+    ],
+    "out": "04:05"
+   },
+   {
+    "args": [
+     "24-hour",
+     "America/New_York",
+     1795651620000
+    ],
+    "out": "19:07"
+   },
+   {
+    "args": [
+     "24-hour",
+     "America/New_York",
+     1795730400000
+    ],
+    "out": "17:00"
+   },
+   {
+    "args": [
+     "24-hour",
+     "+05:30",
+     1795683900000
+    ],
+    "out": "14:35"
+   },
+   {
+    "args": [
+     "24-hour",
+     "+05:30",
+     1795651620000
+    ],
+    "out": "05:37"
+   },
+   {
+    "args": [
+     "24-hour",
+     "+05:30",
+     1795730400000
+    ],
+    "out": "03:30"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     null,
+     1795683900000
+    ],
+    "out": "09:05"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     null,
+     1795651620000
+    ],
+    "out": "00:07"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     null,
+     1795730400000
+    ],
+    "out": "22:00"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "Asia/Kolkata",
+     1795683900000
+    ],
+    "out": "09:05"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "Asia/Kolkata",
+     1795651620000
+    ],
+    "out": "00:07"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "Asia/Kolkata",
+     1795730400000
+    ],
+    "out": "22:00"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "America/New_York",
+     1795683900000
+    ],
+    "out": "09:05"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "America/New_York",
+     1795651620000
+    ],
+    "out": "00:07"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "America/New_York",
+     1795730400000
+    ],
+    "out": "22:00"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "+05:30",
+     1795683900000
+    ],
+    "out": "09:05"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "+05:30",
+     1795651620000
+    ],
+    "out": "00:07"
+   },
+   {
+    "args": [
+     "24-hour-utc",
+     "+05:30",
+     1795730400000
+    ],
+    "out": "22:00"
+   },
+   {
+    "args": [
+     "%H:%M",
+     null,
+     1795683900000
+    ],
+    "out": "9:05 AM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     null,
+     1795651620000
+    ],
+    "out": "12:07 AM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     null,
+     1795730400000
+    ],
+    "out": "10:00 PM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "Asia/Kolkata",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "Asia/Kolkata",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "Asia/Kolkata",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "America/New_York",
+     1795683900000
+    ],
+    "out": "4:05 AM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "America/New_York",
+     1795651620000
+    ],
+    "out": "7:07 PM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "America/New_York",
+     1795730400000
+    ],
+    "out": "5:00 PM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "+05:30",
+     1795683900000
+    ],
+    "out": "2:35 PM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "+05:30",
+     1795651620000
+    ],
+    "out": "5:37 AM"
+   },
+   {
+    "args": [
+     "%H:%M",
+     "+05:30",
+     1795730400000
+    ],
+    "out": "3:30 AM"
+   }
+  ],
+  "verbose": [
+   {
+    "args": [
+     "ultra-compact"
+    ],
+    "out": {
+     "label": "Extra compact",
+     "description": "Only the prompt and the final answer of each turn. Intermediate messages, tool calls, and thinking are hidden from the chat (still visible in the right rail)."
+    }
+   },
+   {
+    "args": [
+     "compact"
+    ],
+    "out": {
+     "label": "Compact",
+     "description": "Only user + assistant text. Tool calls and thinking are hidden from the chat (still visible in the right rail)."
+    }
+   },
+   {
+    "args": [
+     "normal"
+    ],
+    "out": {
+     "label": "Normal",
+     "description": "Text + tool calls + subagent (Task) blocks. Thinking stays hidden."
+    }
+   },
+   {
+    "args": [
+     "verbose"
+    ],
+    "out": {
+     "label": "Verbose",
+     "description": "Everything \u2014 text, tool calls, Task, and the full thinking stream. Cards start collapsed."
+    }
+   },
+   {
+    "args": [
+     "ultra-verbose"
+    ],
+    "out": {
+     "label": "Extra verbose",
+     "description": "Everything, with every tool call, thinking, Task, and workflow card expanded by default."
+    }
+   }
+  ],
+  "isVerboseLevel": [
+   {
+    "args": [
+     null
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     ""
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "normal"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "Normal"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "ultra-compact"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "ultra_compact"
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     3
+    ],
+    "out": false
+   },
+   {
+    "args": [
+     "verbose"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "ultra-verbose"
+    ],
+    "out": true
+   },
+   {
+    "args": [
+     "extra"
+    ],
+    "out": false
+   }
+  ],
+  "cwdBasename": [
+   {
+    "args": [
+     "/"
+    ],
+    "out": "/"
+   },
+   {
+    "args": [
+     ""
+    ],
+    "out": ""
+   },
+   {
+    "args": [
+     "/a"
+    ],
+    "out": "a"
+   },
+   {
+    "args": [
+     "/a/b"
+    ],
+    "out": "b"
+   },
+   {
+    "args": [
+     "/a/b/"
+    ],
+    "out": "b"
+   },
+   {
+    "args": [
+     "a/b"
+    ],
+    "out": "b"
+   },
+   {
+    "args": [
+     "//x//"
+    ],
+    "out": "x"
+   },
+   {
+    "args": [
+     "/Users/demo/src/claudius"
+    ],
+    "out": "claudius"
+   },
+   {
+    "args": [
+     "rel"
+    ],
+    "out": "rel"
+   }
+  ],
+  "sessionLabel": [
+   {
+    "args": [
+     null
+    ],
+    "out": "\u2014"
+   },
+   {
+    "args": [
+     ""
+    ],
+    "out": "\u2014"
+   },
+   {
+    "args": [
+     "abc"
+    ],
+    "out": "Session abc"
+   },
+   {
+    "args": [
+     "12345678"
+    ],
+    "out": "Session 12345678"
+   },
+   {
+    "args": [
+     "123456789abcdef"
+    ],
+    "out": "Session 12345678"
+   },
+   {
+    "args": [
+     "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00x"
+    ],
+    "out": "Session \ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+   },
+   {
+    "args": [
+     "sess-\ud83d\ude00-1"
+    ],
+    "out": "Session sess-\ud83d\ude00-"
+   }
+  ],
+  "sessionMeta": [
+   {
+    "args": [
+     {
+      "id": "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70"
+     },
+     false
+    ],
+    "out": "8c1f0b2e"
+   },
+   {
+    "args": [
+     {
+      "id": "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70",
+      "cwd": "/Users/demo/src/claudius"
+     },
+     false
+    ],
+    "out": "8c1f0b2e \u00b7 claudius"
+   },
+   {
+    "args": [
+     {
+      "id": "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70",
+      "cwd": "/Users/demo/src/claudius/",
+      "model": "claude-opus-4-5"
+     },
+     false
+    ],
+    "out": "8c1f0b2e \u00b7 claudius \u00b7 claude-opus-4-5"
+   },
+   {
+    "args": [
+     {
+      "id": "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70",
+      "cwd": "",
+      "model": ""
+     },
+     false
+    ],
+    "out": "8c1f0b2e"
+   },
+   {
+    "args": [
+     {
+      "id": "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70",
+      "model": "sonnet",
+      "accountLabel": "Work"
+     },
+     false
+    ],
+    "out": "8c1f0b2e \u00b7 sonnet"
+   },
+   {
+    "args": [
+     {
+      "id": "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70",
+      "model": "sonnet",
+      "accountLabel": "Work"
+     },
+     true
+    ],
+    "out": "8c1f0b2e \u00b7 sonnet \u00b7 Work"
+   },
+   {
+    "args": [
+     {
+      "id": "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70",
+      "accountLabel": ""
+     },
+     true
+    ],
+    "out": "8c1f0b2e"
+   },
+   {
+    "args": [
+     {
+      "id": "short",
+      "cwd": "/",
+      "model": 5
+     },
+     true
+    ],
+    "out": "short \u00b7 / \u00b7 5"
+   }
+  ],
+  "pickerSessions": [
+   {
+    "args": [
+     null,
+     null
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "",
+     "b"
+    ],
+    "out": []
+   },
+   {
+    "args": [
+     "/p",
+     null
+    ],
+    "out": [
+     "a",
+     "e"
+    ]
+   },
+   {
+    "args": [
+     "/p",
+     "b"
+    ],
+    "out": [
+     "a",
+     "b",
+     "e"
+    ]
+   },
+   {
+    "args": [
+     "/p",
+     "a"
+    ],
+    "out": [
+     "a",
+     "e"
+    ]
+   },
+   {
+    "args": [
+     "/p",
+     "d"
+    ],
+    "out": [
+     "a",
+     "d",
+     "e"
+    ]
+   },
+   {
+    "args": [
+     "/q",
+     "zz"
+    ],
+    "out": [
+     "b"
+    ]
+   },
+   {
+    "args": [
+     "/p/",
+     null
+    ],
+    "out": [
+     "c"
+    ]
+   }
+  ],
+  "notifyTitle": [
+   {
+    "args": [
+     null,
+     1795683600000,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     null,
+     1795683600000,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     null,
+     1795683600000,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     null,
+     1795683600000,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     null,
+     1795683600000,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     null,
+     1795683600000,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     null,
+     1795683600000,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     null,
+     1795683600000,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     null,
+     0,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": null
+     },
+     0,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     1795683600000,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": "true",
+      "snoozeUntil": null
+     },
+     0,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Snoozed until 9:15:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Snoozed until 9:15:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Snoozed until 9:15:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Snoozed until 9:15:00 AM"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     1795683600000,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": 1795684500000,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795684500000
+     },
+     0,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     1795683600000,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 1795683599999
+     },
+     0,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     1795683600000,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications on"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications off \u2014 click to configure"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": false,
+      "snoozeUntil": 0
+     },
+     0,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": false,
+     "snoozedUntil": null,
+     "muted": false,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     1795683600000,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": 1795683660000,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "default",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "default",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "granted",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "granted",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications blocked for this session"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "denied",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "denied",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications denied \u2014 enable Claudius in macOS System Settings \u2192 Notifications"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "unsupported",
+     true
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   },
+   {
+    "args": [
+     {
+      "blocked": true,
+      "snoozeUntil": 1795683660000
+     },
+     0,
+     "unsupported",
+     false
+    ],
+    "out": {
+     "blocked": true,
+     "snoozedUntil": null,
+     "muted": true,
+     "triggerTitle": "Notifications not supported on this device"
+    }
+   }
+  ]
+ }
+}

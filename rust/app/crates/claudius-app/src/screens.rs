@@ -74,13 +74,15 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
         .into_any_element()
 }
 
-/// `StatusLine` over the chat (ChatSurface.tsx:2428): over a live chat,
-/// once a tab is open (the empty state has none).
+/// `StatusLine` over the chat (ChatSurface.tsx:2428): over a live chat
+/// mounted here, or the fixture's (U09e), once a tab is open (the empty
+/// state has none).
 fn with_status_line(this: &Shell, chat: AnyElement) -> AnyElement {
     let ws = this.state.active_workspace().map(|w| w.id.as_str());
-    let mounted = this
-        .live_chat()
-        .is_some_and(|l| Some(l.workspace_id()) == ws);
+    let mounted = !this.state.is_live_chat()
+        || this
+            .live_chat()
+            .is_some_and(|l| Some(l.workspace_id()) == ws);
     match this
         .status_view()
         .filter(|_| mounted && this.chat_tab().is_some())
