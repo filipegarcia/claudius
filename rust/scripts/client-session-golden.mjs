@@ -62,6 +62,17 @@
 //
 // Written to rust/crates/claudius-client/tests/fixtures/client_session_golden.json
 // and replayed by crates/claudius-client/tests/client_session_golden.rs.
+//
+// U01l: `node rust/scripts/client-session-golden.mjs acceptance` records the
+// acceptance fixture instead: its scenarios are the SSE logs the real Rust
+// server sent with the fake CLI (client_acceptance_sse.json, recorded by
+// crates/claudius-server/tests/client_acceptance.rs), one step per SSE
+// message or hook action with the log's `dt`. Every request the hook makes
+// is answered from the log, strictly: the next logged request of the
+// prelude or step must be the one the hook sends (method, url, body), and
+// each must be sent; anything else stops the recording. The output, in the
+// same shape (ASCII-only), is client_acceptance_golden.json, which
+// client_session_golden.rs replays through `ChatState` the same way.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { register } from "node:module";
@@ -72,7 +83,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
 const repo = resolve(rustDir, "..");
-const out = join(rustDir, "crates/claudius-client/tests/fixtures/client_session_golden.json");
+const MODE = process.env.CLIENT_SESSION_GOLDEN_MODE ?? (process.argv[2] === "acceptance" ? "acceptance" : "golden");
+if (MODE !== "golden" && MODE !== "acceptance") throw new Error(`unknown mode ${MODE}`);
+const FIXTURES = join(rustDir, "crates/claudius-client/tests/fixtures");
+const out = join(FIXTURES, MODE === "acceptance" ? "client_acceptance_golden.json" : "client_session_golden.json");
 const TZ = "America/New_York";
 const NOW = 1763300000000;
 
@@ -87,7 +101,7 @@ if (!process.env.CLIENT_SESSION_GOLDEN_CHILD) {
           cwd: repo,
           encoding: "utf8",
           maxBuffer: 1 << 26,
-          env: { PATH: process.env.PATH, HOME: root, TZ, CLIENT_SESSION_GOLDEN_CHILD: root },
+          env: { PATH: process.env.PATH, HOME: root, TZ, CLIENT_SESSION_GOLDEN_CHILD: root, CLIENT_SESSION_GOLDEN_MODE: MODE },
         },
       );
       if (r.status !== 0) {
@@ -312,6 +326,13 @@ const DEFAULT_ROUTES = [
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 /** [method, RegExp, spec, calls] for the current scenario. */
 let routes = [];
+/**
+ * U01l: the logged requests still due in this prelude or step (an
+ * acceptance scenario), answered in order instead of `routes`; `null`
+ * otherwise. A request off the log goes into `logErrors` and fails.
+ */
+let logged = null;
+let logErrors = [];
 function setRoutes(extra = []) {
   routes = [...extra, ...DEFAULT_ROUTES].map(([m, re, spec]) => ({ m, re: new RegExp(re), spec, calls: 0 }));
 }
@@ -322,6 +343,22 @@ globalThis.fetch = async (input, init = {}) => {
   if (init.headers) entry.headers = { ...init.headers };
   if (init.body !== undefined) entry.body = String(init.body);
   rec.fetches.push(entry);
+  if (logged) {
+    const want = logged[0];
+    if (!want || want.method !== method || want.url !== url || want.body !== entry.body) {
+      logErrors.push(
+        `the hook sent ${method} ${url} ${entry.body ?? ""}, the log has ${want ? `${want.method} ${want.url} ${want.body ?? ""}` : "nothing"}`,
+      );
+      entry.reject = "TypeError: off the log";
+      throw new TypeError("off the log");
+    }
+    logged.shift();
+    entry.response = { status: want.status, body: want.response };
+    return new Response(NULL_BODY_STATUSES.has(want.status) ? null : want.response, {
+      status: want.status,
+      headers: { "content-type": "application/json" },
+    });
+  }
   const hit = routes.find((r) => r.m === method && r.re.test(url));
   let spec = hit ? hit.spec : { status: 404, body: { error: "not stubbed" } };
   if (Array.isArray(spec)) spec = spec[Math.min(hit.calls++, spec.length - 1)];
@@ -496,6 +533,15 @@ async function runScenario(sc) {
   probeOpts = sc.defaultCwd !== undefined ? { defaultCwd: sc.defaultCwd } : undefined;
   setRoutes(sc.bootRoutes);
   rec = freshRec();
+  logErrors = [];
+  logged = sc.log ? [...sc.log.boot] : null;
+  /** U01l: every logged request was sent, and nothing else. */
+  const checkLog = (where) => {
+    if (logged && logged.length > 0) {
+      logErrors.push(`the hook never sent ${logged.map((f) => `${f.method} ${f.url}`).join(", ")}`);
+    }
+    if (logErrors.length > 0) throw new Error(`${sc.name} / ${where}: ${logErrors.join("; ")}`);
+  };
 
   let prevState = {};
   let prevStorage = JSON.stringify(sessionStorage.dump());
@@ -534,6 +580,10 @@ async function runScenario(sc) {
   }
   const tabId = es ? new URL(es.url, "http://localhost:3000").searchParams.get("tabId") : null;
   const prelude = record({ ...(es ? { eventSource: es.url } : {}), uuids: uuidN });
+  if (sc.log) {
+    checkLog("prelude");
+    if (es?.url !== sc.log.stream) throw new Error(`${sc.name}: the hook opened ${es?.url}, the log ${sc.log.stream}`);
+  }
   setRoutes(sc.routes);
   // The step's EventSource: `source` (its index), else the newest.
   const src = (i) => sources[i ?? sources.length - 1];
@@ -542,6 +592,7 @@ async function runScenario(sc) {
   for (const raw of sc.steps) {
     const st = typeof raw === "function" ? raw({ tabId }) : raw;
     const dt = st.dt ?? 1000;
+    if (sc.log) logged = [...(st.logged ?? [])];
     if (st.hidden !== undefined) document.hidden = st.hidden;
     await advance(dt);
     const input = {};
@@ -612,7 +663,9 @@ async function runScenario(sc) {
     steps.push(
       record({ ...(st.hidden !== undefined ? { hidden: st.hidden } : {}), ...(st.dt !== undefined ? { dt } : {}), ...input }),
     );
+    if (sc.log) checkLog(`step ${steps.length - 1}`);
   }
+  logged = null;
 
   rec = freshRec();
   await act(async () => {
@@ -4539,15 +4592,63 @@ scenarios.push(
   },
 );
 
-const results = [];
-for (const sc of scenarios) results.push(await runScenario(sc));
+// ------------------------------ U01l acceptance -----------------------------
 
-writeFileSync(
-  join(ROOT_DIR, "out.json"),
-  `${JSON.stringify(
-    { node: process.version, react: React.version, tz: process.env.TZ, now: NOW, scenarios: results },
-    null,
-    1,
-  )}\n`,
-);
+/** The actions the port answers with an `ActionResolved` (their promise value). */
+const PROMISE_ACTIONS = new Set([
+  "updateTodoItem",
+  "jumpToUuid",
+  "moveToActiveAccount",
+  "send",
+  "enqueue",
+  "editQueued",
+  "renameTitle",
+  "setGoal",
+  "clearGoal",
+  "submitFeedback",
+  "createNewSession",
+  "refreshSessions",
+]);
+
+/** The server-recorded SSE logs as scenarios (see the header). */
+function acceptanceScenarios() {
+  const log = JSON.parse(readFileSync(join(FIXTURES, "client_acceptance_sse.json"), "utf8"));
+  if (log.now !== NOW) throw new Error(`the log's clock starts at ${log.now}, not ${NOW}`);
+  return log.scenarios.map((s) => ({
+    name: s.name,
+    url: s.url,
+    log: { boot: s.boot, stream: s.stream },
+    steps: s.steps.map((st) => ({
+      dt: st.dt,
+      logged: st.fetches ?? [],
+      ...(st.data !== undefined
+        ? { data: st.data }
+        : st.es !== undefined
+          ? { es: st.es, ...(st.readyState !== undefined ? { readyState: st.readyState } : {}) }
+          : st.action !== undefined
+            ? { action: st.action, args: st.args, ...(PROMISE_ACTIONS.has(st.action) ? { resolve: true } : {}) }
+            : {}),
+    })),
+  }));
+}
+
+/** JSON text with every non-ASCII UTF-16 unit as a JSON backslash-u escape. */
+function asciiOnly(text) {
+  let o = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    o += c < 0x80 ? text[i] : `\\u${c.toString(16).padStart(4, "0")}`;
+  }
+  return o;
+}
+
+const results = [];
+for (const sc of MODE === "acceptance" ? acceptanceScenarios() : scenarios) results.push(await runScenario(sc));
+
+const text = `${JSON.stringify(
+  { node: process.version, react: React.version, tz: process.env.TZ, now: NOW, scenarios: results },
+  null,
+  1,
+)}\n`;
+writeFileSync(join(ROOT_DIR, "out.json"), MODE === "acceptance" ? asciiOnly(text) : text);
 process.exit(0);

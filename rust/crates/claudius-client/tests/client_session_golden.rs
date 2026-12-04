@@ -39,6 +39,10 @@
 //! step (`updateTodoItem`, and U01n / U01j's `queue-` actions) also records
 //! what its promise resolved to (`resolved`), which the harness compares
 //! with the [`Effect::ActionResolved`] the port gives (and its action).
+//!
+//! U01l: [`replays_the_server_recorded_sessions`] runs the same replay over
+//! `client_acceptance_golden.json`, the real hook fed whole sessions the
+//! Rust server sent (`rust/scripts/client-acceptance-record.sh`).
 
 use std::collections::VecDeque;
 
@@ -49,11 +53,8 @@ use claudius_client::state::ChatState;
 use claudius_core::js_string;
 use serde_json::{Map, Value, json};
 
-fn fixture() -> Value {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/client_session_golden.json"
-    );
+fn fixture(name: &str) -> Value {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     js_string::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -367,10 +368,41 @@ impl Harness<'_> {
 
 #[test]
 fn replays_the_ts_golden() {
-    let fx = fixture();
+    // U01c's 27, then U01d's and the later slices'.
+    replay(&fixture("client_session_golden.json"), 39);
+}
+
+/// U01l: the acceptance. `client_acceptance_golden.json` is the real hook
+/// fed the SSE logs the Rust server sent with the fake CLI (recorded by
+/// `claudius-server`'s `client_acceptance.rs` into
+/// `client_acceptance_sse.json`, then through the hook by
+/// `client-session-golden.mjs acceptance`, which answers every request the
+/// hook makes with the server's logged reply). The same replay and the same
+/// comparison as the hand-written scenarios, after every event.
+#[test]
+fn replays_the_server_recorded_sessions() {
+    let fx = fixture("client_acceptance_golden.json");
+    // Every scenario of the server log made it through the hook.
+    let log = fixture("client_acceptance_sse.json");
+    let names = |v: &Value| -> Vec<Value> {
+        v["scenarios"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].clone())
+            .collect()
+    };
+    assert_eq!(names(&fx), names(&log), "re-record the hook's replay");
+    replay(&fx, 2);
+}
+
+fn replay(fx: &Value, min_scenarios: usize) {
     let scenarios = fx["scenarios"].as_array().unwrap();
-    // U01c's 27, then U01d's.
-    assert!(scenarios.len() >= 39, "{} scenarios", scenarios.len());
+    assert!(
+        scenarios.len() >= min_scenarios,
+        "{} scenarios",
+        scenarios.len()
+    );
     // Every scenario's tab id is the same (`getRandomValues` is counted
     // from 0 per scenario); a boot that opens no stream has no URL to show it.
     let any_url = scenarios
