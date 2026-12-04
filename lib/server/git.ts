@@ -80,6 +80,28 @@ function gitEnv(): NodeJS.ProcessEnv {
   return { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
 }
 
+/**
+ * CC 2.1.337 parity — "Fixed the diff of an edit … showing another file's
+ * changes when the file name holds brackets or a star".
+ *
+ * Anything after `--` is a *pathspec*, and git reads a plain pathspec as a
+ * glob: `a[1].txt` also matches `a1.txt`, `b*.txt` also matches `bb.txt`.
+ * Every path we pass comes from `git status` and names exactly one file, so
+ * the diff pane showed other files' hunks — and stage/discard/delete acted on
+ * them too (`clean -fd -- a[1].txt` permanently deleted an untracked
+ * `a1.txt`). The `:(literal)` magic turns globbing off for that one path.
+ *
+ * Per path, not `GIT_LITERAL_PATHSPECS=1` / `--literal-pathspecs`: git hands
+ * that setting down to hooks, so a user's pre-commit or post-checkout hook
+ * running `git diff --cached -- '*.ts'` would silently match nothing.
+ *
+ * Not for `diff --no-index` (takes file paths, not pathspecs) or
+ * `show <rev>:<path>` (a blob lookup).
+ */
+export function literalPathspec(path: string): string {
+  return `:(literal)${path}`;
+}
+
 async function git(
   args: string[],
   cwd: string,
@@ -352,8 +374,8 @@ export async function getDiff(
     // never writes the index. `diff --cached` never writes it either.
     const args =
       mode === "staged"
-        ? ["diff", "--cached", "--no-color", "--no-textconv", "--", path]
-        : ["diff-files", "-p", "--no-color", "--no-textconv", "--", path];
+        ? ["diff", "--cached", "--no-color", "--no-textconv", "--", literalPathspec(path)]
+        : ["diff-files", "-p", "--no-color", "--no-textconv", "--", literalPathspec(path)];
     const { stdout } = await git(args, root);
     const binary = /^Binary files /m.test(stdout);
     return { diff: stdout, binary };
@@ -465,10 +487,10 @@ export async function stagePaths(
         return f.worktree !== " ";
       });
       if (toStage.length === 0) return { ok: true };
-      await git(["add", "-A", "--", ...toStage], root);
+      await git(["add", "-A", "--", ...toStage.map(literalPathspec)], root);
     } else if (op === "unstage") {
       // `git restore --staged --` works on all paths, including newly added.
-      await git(["restore", "--staged", "--", ...paths], root);
+      await git(["restore", "--staged", "--", ...paths.map(literalPathspec)], root);
     } else if (op === "discard") {
       // IntelliJ-style "rollback": restore tracked files (staged + unstaged)
       // to their HEAD state and delete anything untracked.
@@ -495,14 +517,14 @@ export async function stagePaths(
       const errors: string[] = [];
       if (toUnstage.length > 0) {
         try {
-          await git(["reset", "HEAD", "--", ...toUnstage], root);
+          await git(["reset", "HEAD", "--", ...toUnstage.map(literalPathspec)], root);
         } catch (err) {
           errors.push(err instanceof Error ? err.message : String(err));
         }
       }
       if (inHead.length > 0) {
         try {
-          await git(["checkout", "--", ...inHead], root);
+          await git(["checkout", "--", ...inHead.map(literalPathspec)], root);
         } catch (err) {
           errors.push(err instanceof Error ? err.message : String(err));
         }
@@ -510,7 +532,7 @@ export async function stagePaths(
       // Clean removes whatever's still untracked: pure untracked entries plus
       // staged-additions that became untracked after `reset HEAD` above.
       try {
-        await git(["clean", "-fd", "--", ...paths], root);
+        await git(["clean", "-fd", "--", ...paths.map(literalPathspec)], root);
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
       }
@@ -542,7 +564,7 @@ export async function stagePaths(
         try {
           // `git rm -f` handles every tracked state: clean, modified, deleted-
           // from-worktree, staged-addition (with -f it strips from index too).
-          await git(["rm", "-f", "--", ...tracked], root);
+          await git(["rm", "-f", "--", ...tracked.map(literalPathspec)], root);
         } catch (err) {
           errors.push(err instanceof Error ? err.message : String(err));
         }
@@ -596,7 +618,7 @@ export async function getDiffForCommit(
       // Plumbing `diff-index -p HEAD` = `git diff HEAD` without the index
       // refresh under `index.lock` (CC 2.1.314, see `gitEnv`/`getDiff`).
       const { stdout } = await git(
-        ["diff-index", "-p", "--no-color", "--no-textconv", "HEAD", "--", ...tracked],
+        ["diff-index", "-p", "--no-color", "--no-textconv", "HEAD", "--", ...tracked.map(literalPathspec)],
         root,
       );
       if (stdout) parts.push(stdout);
