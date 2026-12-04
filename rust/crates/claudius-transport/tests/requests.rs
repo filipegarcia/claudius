@@ -241,3 +241,40 @@ async fn in_process_a_body_that_panics_breaks_off() {
     ));
     assert!(res.body.next().await.is_none());
 }
+
+#[tokio::test]
+async fn remote_sends_the_access_token_as_a_bearer_header() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, router()).await.unwrap() });
+    let base = format!("http://{addr}");
+    let auth = |v: &Value| {
+        v["headers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h[0] == "authorization")
+            .map(|h| h[1].as_str().unwrap().to_owned())
+    };
+
+    let token = "test-token-xxxxxxxxxxxxxxxxxxxxx";
+    let t = RemoteTransport::new(&base)
+        .unwrap()
+        .with_access_token(Some(token))
+        .unwrap();
+    let res = t.fetch(Request::get("/echo")).await.unwrap();
+    let v: Value = serde_json::from_str(&res.text()).unwrap();
+    assert_eq!(auth(&v), Some(format!("Bearer {token}")));
+
+    // A caller's own Authorization header wins; blank tokens send none.
+    let own = Request::get("/echo").header("authorization", "Bearer mine");
+    let v: Value = serde_json::from_str(&t.fetch(own).await.unwrap().text()).unwrap();
+    assert_eq!(auth(&v).as_deref(), Some("Bearer mine"));
+    let none = RemoteTransport::new(&base)
+        .unwrap()
+        .with_access_token(Some("  "))
+        .unwrap();
+    let v: Value =
+        serde_json::from_str(&none.fetch(Request::get("/echo")).await.unwrap().text()).unwrap();
+    assert_eq!(auth(&v), None);
+}

@@ -38,6 +38,7 @@ pub mod pages;
 pub mod peer_source;
 pub mod plugins;
 pub mod proxy;
+pub mod request_guard;
 pub mod schedule;
 pub mod schedule_live;
 pub mod session_account;
@@ -77,6 +78,9 @@ pub struct AppState {
     /// The account profile-info cache over [`Self::https`] (TS
     /// `account-profile.ts` module state; [`accounts::profile_resolver`]).
     pub profile_info: Arc<ProfileInfoResolver>,
+    /// [`request_guard`]'s token mode: `Some` makes every request carry it.
+    /// `None` (the default, and always in-process) is local mode.
+    pub access_token: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -93,7 +97,14 @@ impl AppState {
             dev_routes,
             https,
             profile_info,
+            access_token: None,
         }
+    }
+
+    /// Turn on [`request_guard`]'s token mode (`None` leaves local mode).
+    pub fn with_access_token(mut self, token: Option<String>) -> AppState {
+        self.access_token = token.map(Arc::from);
+        self
     }
 }
 
@@ -159,5 +170,10 @@ pub fn app(state: AppState) -> Router {
         .fallback(pages::handler)
         .layer(axum::middleware::map_request(drain::unread_bodies))
         .layer(DefaultBodyLimit::max(256 * 1024 * 1024))
+        // Outermost, so it answers before any route or the Next proxy runs.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            request_guard::layer,
+        ))
         .with_state(state)
 }

@@ -33,6 +33,8 @@ struct Args {
     claude_bin: Option<PathBuf>,
     scheduler: bool,
     boot_tasks: bool,
+    /// `--token` / `CLAUDIUS_ACCESS_TOKEN`: the request guard's token mode.
+    token: Option<String>,
 }
 
 /// `CLAUDIUS_BOOT_TASKS`: `1` / `true` / `yes` / `on` (trimmed, any case)
@@ -56,6 +58,7 @@ fn parse_args() -> anyhow::Result<Args> {
         claude_bin: std::env::var_os(claudius_agent::binary::ENV_OVERRIDE).map(PathBuf::from),
         scheduler: scheduler::enabled_by_env(std::env::var("CLAUDIUS_SCHEDULER").ok().as_deref()),
         boot_tasks: boot_tasks_by_env(std::env::var("CLAUDIUS_BOOT_TASKS").ok().as_deref()),
+        token: std::env::var(claudius_server::request_guard::TOKEN_ENV).ok(),
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -71,11 +74,12 @@ fn parse_args() -> anyhow::Result<Args> {
             "--claude-bin" => a.claude_bin = Some(PathBuf::from(val("--claude-bin")?)),
             "--scheduler" => a.scheduler = true,
             "--no-scheduler" => a.scheduler = false,
+            "--token" => a.token = Some(val("--token")?),
             "--boot-tasks" => a.boot_tasks = true,
             "--no-boot-tasks" => a.boot_tasks = false,
             "-h" | "--help" => {
                 println!(
-                    "claudius [--host 127.0.0.1] [--port 3100] [--next http://127.0.0.1:3000 | --no-next] [--claude-bin PATH] [--no-scheduler] [--boot-tasks]"
+                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--claude-bin PATH] [--no-scheduler] [--boot-tasks]"
                 );
                 std::process::exit(0);
             }
@@ -83,6 +87,26 @@ fn parse_args() -> anyhow::Result<Args> {
         }
     }
     Ok(a)
+}
+
+/// The request guard's token for a server bound to `addr`. A non-loopback
+/// bind needs one: without it anything that reaches the port could drive
+/// every session, the `bash` route included (U02e).
+fn access_token_for(addr: &SocketAddr, raw: Option<&str>) -> anyhow::Result<Option<String>> {
+    use claudius_server::request_guard::{MIN_TOKEN_LENGTH, TOKEN_ENV, configured_token};
+    let given = raw.is_some_and(|t| !t.trim().is_empty());
+    let token = configured_token(raw);
+    if given && token.is_none() {
+        anyhow::bail!("the access token must be at least {MIN_TOKEN_LENGTH} characters");
+    }
+    if token.is_none() && !addr.ip().is_loopback() {
+        anyhow::bail!(
+            "refusing to listen on {} without an access token: set {TOKEN_ENV} (or --token) \
+             to {MIN_TOKEN_LENGTH}+ random characters, or bind 127.0.0.1",
+            addr.ip()
+        );
+    }
+    Ok(token)
 }
 
 #[tokio::main]
@@ -162,6 +186,7 @@ async fn main() -> anyhow::Result<()> {
         .transpose()?
         .map(Arc::new);
     let addr: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
+    let token = access_token_for(&addr, args.token.as_deref())?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     claudius_core::preview_server::reserve_port(listener.local_addr()?.port());
     tracing::info!(
@@ -175,7 +200,14 @@ async fn main() -> anyhow::Result<()> {
     if dev_routes {
         tracing::info!("dev-only test routes (dev-*) enabled");
     }
-    let state = AppState::new(mgr.clone(), proxy, dev_routes);
+    let lan_login = token
+        .as_ref()
+        .filter(|_| !addr.ip().is_loopback())
+        .map(|t| format!("http://<this-machine>:{}/?token={t}", addr.port()));
+    let state = AppState::new(mgr.clone(), proxy, dev_routes).with_access_token(token);
+    if let Some(link) = lan_login {
+        tracing::warn!("token mode: requests need the access token; open once per device: {link}");
+    }
     let (stop_http, http_stopped) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, app(state)).with_graceful_shutdown(async {
         let _ = http_stopped.await;
@@ -231,7 +263,29 @@ async fn shutdown_signal() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::boot_tasks_by_env;
+    use super::{access_token_for, boot_tasks_by_env};
+
+    #[test]
+    fn non_loopback_bind_needs_a_token() {
+        let local: std::net::SocketAddr = "127.0.0.1:3100".parse().unwrap();
+        let lan: std::net::SocketAddr = "0.0.0.0:3100".parse().unwrap();
+        let v6: std::net::SocketAddr = "[::1]:3100".parse().unwrap();
+        let good = "test-token-xxxxxxxxxxxxxxxxxxxxx";
+        assert_eq!(access_token_for(&local, None).unwrap(), None);
+        assert_eq!(access_token_for(&v6, None).unwrap(), None);
+        assert!(access_token_for(&lan, None).is_err());
+        assert!(access_token_for(&lan, Some("  ")).is_err());
+        assert!(access_token_for(&lan, Some("short")).is_err());
+        assert!(access_token_for(&local, Some("short")).is_err());
+        assert_eq!(
+            access_token_for(&lan, Some(good)).unwrap().as_deref(),
+            Some(good)
+        );
+        assert_eq!(
+            access_token_for(&local, Some(good)).unwrap().as_deref(),
+            Some(good)
+        );
+    }
 
     #[test]
     fn boot_tasks_env_is_opt_in() {

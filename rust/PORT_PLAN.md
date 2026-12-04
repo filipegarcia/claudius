@@ -192,7 +192,8 @@ cd rust && cargo run -p claudius-server -- --port 3100 --next http://127.0.0.1:3
 ```
 
 Flags and environment variables:
-- `--host` / `CLAUDIUS_RS_HOST` (default `127.0.0.1`)
+- `--host` / `CLAUDIUS_RS_HOST` (default `127.0.0.1`). A non-loopback host needs `--token` / `CLAUDIUS_ACCESS_TOKEN` (16+ characters); the server logs the `?token=` link to open once per device (U02e).
+- `--token` / `CLAUDIUS_ACCESS_TOKEN`: token mode. Every request needs `Authorization: Bearer <token>` or the `claudius.access` cookie that opening any page with `?token=<token>` sets. Without a token, requests must name a loopback `Host`. Either way, cross-site `/api` requests are refused (`request_guard.rs`, the same rules as the TS `proxy.ts`).
 - `--port`, `-p` / `CLAUDIUS_RS_PORT` (default `3100`)
 - `--next URL` / `CLAUDIUS_NEXT_URL` (default `http://127.0.0.1:3000`), or `--no-next` to run without a proxy
 - `--claude-bin PATH` / `CLAUDIUS_CLAUDE_BIN`. Otherwise the binary is found the same way the SDK finds it: the bundled `node_modules/@anthropic-ai/claude-agent-sdk-<platform>/claude`, then `claude` on `PATH`.
@@ -1115,7 +1116,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Not emulated: redirects (a 3xx fails a stream; no route redirects), `https://`, Chromium's charset refusal, the 6-connection limit, CORS. A `Last-Event-ID` with control bytes no header can carry fails the source.
 - In-process responses have no `date` or `transfer-encoding`. A body that fails early: over HTTP it can be a network error with no head; in-process the head arrives, then the body errors. In-process, a handler runs to completion if the caller drops before the head.
 - Deliberate: lowercase `patch` is sent as given (the server answers 405, as `fetch` does); `Last-Event-ID` goes as UTF-8 bytes (Chromium; undici refuses non-ByteString ids); the id buffer starts from the last id after a reconnect; `retry:` applies when read (Chromium; undici at the block's end); `ready_state()` moves when the host takes the event; dropping an `EventSource` closes it.
-- Remote access has no authentication (U02e, for the user).
+- Remote access: the server's request guard (U02e) refuses cross-site API calls and non-loopback `Host`s, and with a token requires it on every request; `RemoteTransport::with_access_token` sends it as a bearer (the native app reads `CLAUDIUS_ACCESS_TOKEN`). Plain HTTP only: put a TLS front in front for anything beyond a trusted LAN.
 
 **Native UI theme (U03b–U03d)**
 - Fonts: Geist / Geist Mono are bundled (U03c), without italics. The React UI's `italic` / `<em>` is Chromium's synthesized oblique; gpui doesn't synthesize one, so it draws the upright face. A theme file has no font features, so gpui-component's own code surfaces (TextView, code editor, diff) take only the family; the ligature-off features come from `fonts::code_style` where U04 applies them. Geist Mono has no `liga` / `calt` today, so nothing differs on screen (globals.css's comment that it "ships programming ligatures" is stale; TS, the user's call).
@@ -1201,7 +1202,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 
 **Native live shell (U04b)**
 - Gaps:
-  - Remote mode is unauthenticated (U02e).
+  - Remote mode authenticates with a bearer token from `CLAUDIUS_ACCESS_TOKEN` (U02e); there's no in-app UI to enter one yet.
   - Session storage is per mount (U04f).
 - Deliberate differences:
   - **Engine:** the scheduler is opt-in (`CLAUDIUS_APP_SCHEDULER`); the updater and boot tasks never run; there is no Next proxy or listener.

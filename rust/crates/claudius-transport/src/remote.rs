@@ -1,18 +1,15 @@
 //! [`RemoteTransport`]: HTTP/1.1 to a `claudius` server's origin, with the
 //! same requests as [`crate::InProcessTransport`] (see the crate docs).
 //!
-//! **What the server checks: nothing.** The Rust front door
-//! (`claudius-server`) has no `Origin` / `Host` check, no CSRF token and no
-//! authentication on any route; `proxy.ts` only does the workspace cookie
-//! and page redirects, and its matcher skips `/api/`. Routes read only the
-//! request's body, its query, `Cookie` (`claudius.workspace`, for the
-//! active workspace) and, in two places, `Content-Type` and
-//! `Content-Length`. So a remote client must send just what a page's
-//! `fetch` sends, which this does, `Origin` included in case a guard is
-//! added. The server binds `127.0.0.1` unless started with `--host` /
-//! `CLAUDIUS_RS_HOST`: reach another machine's server through an SSH
-//! tunnel, since anything that reaches the port can drive every session
-//! (the `bash` route included).
+//! **What the server checks** (`claudius-server`'s `request_guard`, U02e):
+//! its `Host` must be loopback unless the server runs in token mode; in token
+//! mode every request needs the token; and `/api` refuses cross-site
+//! requests (a foreign `Origin` / `Sec-Fetch-Site: cross-site`). This sends
+//! what a page's `fetch` sends, `Origin` included (same-origin, so it
+//! passes), plus `Authorization: Bearer <token>` when built with
+//! [`RemoteTransport::with_access_token`]. The server binds `127.0.0.1`
+//! unless started with `--host` / `CLAUDIUS_RS_HOST`, and refuses a
+//! non-loopback bind without a token.
 //!
 //! The client is hyper's pooled one (`hyper-util` legacy, as the server's
 //! tests use), with `TCP_NODELAY`; `https://` isn't supported (the server
@@ -37,6 +34,8 @@ pub struct RemoteTransport {
     client: Client<HttpConnector, Full<Bytes>>,
     origin: Arc<Origin>,
     jar: Arc<CookieJar>,
+    /// `Authorization: Bearer` value for a server in token mode.
+    bearer: Option<http::HeaderValue>,
 }
 
 impl std::fmt::Debug for RemoteTransport {
@@ -59,7 +58,23 @@ impl RemoteTransport {
             client,
             origin: Arc::new(origin),
             jar: Arc::new(CookieJar::new()),
+            bearer: None,
         })
+    }
+
+    /// Send `token` as `Authorization: Bearer` on every request (a server in
+    /// token mode). Blank leaves requests as they were.
+    pub fn with_access_token(mut self, token: Option<&str>) -> Result<Self, TransportError> {
+        self.bearer = match token.map(str::trim).filter(|t| !t.is_empty()) {
+            None => None,
+            Some(t) => {
+                let mut v = http::HeaderValue::from_str(&format!("Bearer {t}"))
+                    .map_err(|_| TransportError::Invalid("invalid access token".into()))?;
+                v.set_sensitive(true);
+                Some(v)
+            }
+        };
+        Ok(self)
     }
 
     /// Use `jar` for the page's cookies.
@@ -81,7 +96,12 @@ impl RemoteTransport {
 #[async_trait]
 impl Transport for RemoteTransport {
     async fn send(&self, req: Request) -> Result<StreamResponse, TransportError> {
-        let req = build(&self.origin, &self.jar, req, Target::Absolute)?.map(Full::new);
+        let mut req = build(&self.origin, &self.jar, req, Target::Absolute)?.map(Full::new);
+        if let Some(bearer) = &self.bearer {
+            req.headers_mut()
+                .entry(http::header::AUTHORIZATION)
+                .or_insert_with(|| bearer.clone());
+        }
         let res = self
             .client
             .request(req)
