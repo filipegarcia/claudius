@@ -160,6 +160,9 @@ pub struct MdText {
     pub key: String,
     pub text: Arc<str>,
     pub fold: Fold,
+    /// `<Markdown math>` (a plan, a subagent's text): `text` went through
+    /// [`crate::math::prepare`] and its formulas are typeset.
+    pub math: bool,
 }
 
 /// `JsonBlock`.
@@ -693,7 +696,15 @@ pub(crate) fn pre_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full
 }
 
 /// A markdown section, folded as message text is.
-fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str) -> MdText {
+fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str, math: bool) -> MdText {
+    let prepared;
+    let (full, math) = if math {
+        let (text, on) = crate::math::prepare(full);
+        prepared = text;
+        (prepared.as_str(), on)
+    } else {
+        (full, false)
+    };
     let fold_key = format!("fold:{key}");
     let fold = match text::fold_cut(full, opts.fold_bytes) {
         None => Fold::Whole,
@@ -707,6 +718,7 @@ fn md_text(opts: &ViewOptions, b: &mut RowBuilder, key: String, full: &str) -> M
         text: b.text(key.clone(), full),
         key,
         fold,
+        math,
     }
 }
 
@@ -918,9 +930,9 @@ fn call_body(
 ) -> CallBody {
     let opts = ctx.opts;
     let main = if let Some(plan) = plan {
-        CallMain::Plan(md_text(opts, b, format!("{key}/plan"), plan))
+        CallMain::Plan(md_text(opts, b, format!("{key}/plan"), plan, true))
     } else if let Some(text) = feedback {
-        CallMain::Feedback(md_text(opts, b, format!("{key}/feedback"), &text))
+        CallMain::Feedback(md_text(opts, b, format!("{key}/feedback"), &text, false))
     } else {
         let json = claudius_core::js_string::stringify_pretty(c.input);
         CallMain::Input {
@@ -1187,7 +1199,7 @@ fn sub_message(
         .map(|(i, block)| {
             let k = format!("{task_key}/inner:{}:{i}", m.uuid);
             match block {
-                DisplayBlock::Text { text } => SubBlock::Text(md_text(ctx.opts, b, k, text)),
+                DisplayBlock::Text { text } => SubBlock::Text(md_text(ctx.opts, b, k, text, true)),
                 DisplayBlock::Thinking { text, redacted } => {
                     let (label, body) =
                         thinking_parts(text, *redacted == Some(true), false, || {

@@ -20,9 +20,11 @@
 //! shows one.
 
 mod card_view;
+mod math_view;
 mod pill_view;
 
 pub use card_view::CardAction;
+pub use math_view::MathImages;
 pub use pill_view::PillAction;
 
 use std::collections::VecDeque;
@@ -225,6 +227,10 @@ pub struct TranscriptView {
     list: ListState,
     md: MarkdownCache,
     ext: MarkdownExtensions,
+    /// The registrations with the math plugins, per text size (U05b).
+    /// The plugins take their colors from the global theme as they draw.
+    math_ext: Vec<(u32, MarkdownExtensions)>,
+    math_images: Arc<MathImages>,
     /// `lastUserUuid` at the last jump to the bottom.
     anchored_user: Option<String>,
     /// The stamps' "today" (the wall clock when `None`).
@@ -296,6 +302,8 @@ impl TranscriptView {
             list,
             md: MarkdownCache::default(),
             ext: MarkdownExtensions::default().raw_html(false),
+            math_ext: Vec::new(),
+            math_images: Arc::default(),
             anchored_user: None,
             now_ms: None,
             style: None,
@@ -335,6 +343,11 @@ impl TranscriptView {
 
     pub fn markdown_stats(&self) -> MarkdownStats {
         self.md.stats()
+    }
+
+    /// The rasterized formulas (U05b).
+    pub fn math_images(&self) -> &MathImages {
+        &self.math_images
     }
 
     /// How many times the rows were rebuilt.
@@ -708,18 +721,54 @@ impl TranscriptView {
         style
     }
 
+    /// The registration with the math plugins at `text_px` (U05b). The
+    /// parser revision is fixed, so a new size swaps the renderers without
+    /// parsing again; a new theme needs no new registration (the plugins
+    /// read the global theme's colors as they draw).
+    fn math_ext(&mut self, text_px: f32) -> MarkdownExtensions {
+        if let Some((_, ext)) = self
+            .math_ext
+            .iter()
+            .find(|(px, _)| *px == text_px.to_bits())
+        {
+            return ext.clone();
+        }
+        let look = math_view::MathLook { text_px };
+        let ext = MarkdownExtensions::default()
+            .raw_html(false)
+            .parser_revision(math_view::PARSER_REVISION)
+            .plugin(math_view::InlineMath {
+                look: look.clone(),
+                images: self.math_images.clone(),
+            })
+            .plugin(math_view::BlockMath {
+                look,
+                images: self.math_images.clone(),
+            });
+        self.math_ext.push((text_px.to_bits(), ext.clone()));
+        ext
+    }
+
+    /// `math`: `<Markdown math>`. A text with no `$$` and no `math` fence
+    /// keeps the plain registration, so it parses once.
     fn markdown(
         &mut self,
         key: String,
         text: &Arc<str>,
         text_px: f32,
+        math: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ext = if math && (text.contains("$$") || text.contains("math")) {
+            self.math_ext(text_px)
+        } else {
+            self.ext.clone()
+        };
         let state = self.md.get(&key, text, cx);
         TextView::new(&state)
             .selectable(true)
             .style(self.md_style(text_px))
-            .markdown_extensions(self.ext.clone())
+            .markdown_extensions(ext)
             .w_full()
             .into_any_element()
     }
@@ -964,7 +1013,7 @@ impl TranscriptView {
                     text: t,
                     fold,
                     too_deep,
-                } => self.folded_text(&u.uuid, n, kind, t, fold, *too_deep, text, c, cx),
+                } => self.folded_text(&u.uuid, n, kind, t, fold, (*too_deep, false), text, c, cx),
                 UserSegment::Plain { text: t } => div()
                     .whitespace_normal()
                     .child(t.to_string())
@@ -1132,6 +1181,7 @@ impl TranscriptView {
     }
 
     /// A markdown block, folded behind "Show more" past the fold size.
+    /// `(too_deep, math)`: plain text with the note, or `<Markdown math>`.
     #[allow(clippy::too_many_arguments)]
     fn folded_text(
         &mut self,
@@ -1140,7 +1190,7 @@ impl TranscriptView {
         kind: &str,
         full: &Arc<str>,
         fold: &Fold,
-        too_deep: bool,
+        (too_deep, math): (bool, bool),
         text: f32,
         c: &Colors,
         cx: &mut Context<Self>,
@@ -1164,7 +1214,7 @@ impl TranscriptView {
         let md = if too_deep {
             plain_fallback(&shown, text, c)
         } else {
-            self.markdown(key, &shown, text, cx)
+            self.markdown(key, &shown, text, math, cx)
         };
         let Some(label) = button else {
             return md;
@@ -1288,7 +1338,18 @@ impl TranscriptView {
                     text: t,
                     fold,
                     too_deep,
-                } => self.folded_text(&m.uuid, *index, "t", t, fold, *too_deep, text, c, cx),
+                    math,
+                } => self.folded_text(
+                    &m.uuid,
+                    *index,
+                    "t",
+                    t,
+                    fold,
+                    (*too_deep, *math),
+                    text,
+                    c,
+                    cx,
+                ),
                 AssistantBlock::Thinking {
                     index,
                     label,

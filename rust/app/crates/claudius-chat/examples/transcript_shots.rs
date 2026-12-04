@@ -55,6 +55,7 @@ mod shots {
         src.insert("pills", &parse_log(golden::PILLS));
         src.insert("cards", &script::tool_cards("cards", t, CARDS_ROOT, false));
         src.insert("parity", &script::parity_turns("parity", t));
+        src.insert("math", &script::math_turn("math", t));
         src.insert(
             "cards-running",
             &script::tool_cards("cards-running", t, CARDS_ROOT, true),
@@ -303,6 +304,12 @@ mod shots {
                 session: "parity",
                 height: 800.,
                 setup: rate_limit_levers,
+            },
+            Scene {
+                name: "math",
+                session: "math",
+                height: 1000.,
+                setup: |_, _| {},
             },
             Scene {
                 name: "cards-failed",

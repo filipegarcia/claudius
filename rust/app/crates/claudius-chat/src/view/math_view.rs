@@ -1,0 +1,320 @@
+//! Math in the markdown (U05b): gpui-base markdown plugins that typeset
+//! what [`crate::math::claim`] claims with RaTeX, as rehype-katex does.
+//!
+//! - The parse (gpui-base's, often on a background task) lays the formula
+//!   out once: its box in em, or the error. No color, no size: those are
+//!   the render's.
+//! - The render rasterizes RaTeX's SVG at the window's scale factor and
+//!   draws it at its logical size, so it is as crisp as the text. Images
+//!   are cached by TeX, display, device size and color ([`MathImages`]), so
+//!   a theme change (a new color) or a move to another display (a new
+//!   scale) renders again; nothing else does.
+//! - Inline math takes the surrounding text's size and color and sits on
+//!   its baseline; display math is the global theme's foreground (the
+//!   `TextView`'s text color), centered, and
+//!   scrolls sideways when wider than the bubble (`globals.css`'s
+//!   `.katex-display { overflow-x: auto; padding: 0.25em 0 }`).
+//! - TeX RaTeX rejects shows as its source in the muted color, titled with
+//!   the error (`throwOnError: false`, `errorColor: var(--muted)`, the
+//!   global theme's `muted_foreground`), in the text's font, not the math
+//!   font; a display error is not centered.
+
+use std::collections::{HashMap, VecDeque};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::text::{
+    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
+    markdown_ast as mdast,
+};
+use gpui_kit::{
+    AnyElement, App, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, img, px,
+};
+
+use crate::math::{self, Formula, KATEX_SCALE, Metrics};
+
+/// Bumped when what the plugins parse changes, so a state parsed by an
+/// older registration parses again (`MarkdownExtensions::parser_revision`).
+pub(super) const PARSER_REVISION: u64 = 0x05b1;
+
+/// Rasterized formulas kept (a few screens of math, at two scales).
+const IMAGES: usize = 512;
+
+/// The plugins' names: the custom nodes', and the tests' selectors
+/// (`math-inline:<tex>`, `math-block:<tex>`, `math-image:<tex>`,
+/// `math-error:<tex>`).
+pub const INLINE: &str = "math-inline";
+pub const BLOCK: &str = "math-block";
+pub const ERROR: &str = "math-error";
+
+/// A claimed formula after the parse.
+struct Parsed {
+    formula: Formula,
+    /// The box in em of the math font, or the error.
+    metrics: Result<Metrics, String>,
+}
+
+fn parse(node: &mdast::Node, cx: &MarkdownParseContext<'_>, display: bool) -> Option<MarkdownNode> {
+    let formula = math::claim(node, cx.node_source(node)).filter(|f| f.display == display)?;
+    let metrics = math::layout(&formula.tex, formula.display);
+    let name = if display { BLOCK } else { INLINE };
+    let text = formula.tex.clone();
+    Some(
+        MarkdownNode::new(name, Parsed { formula, metrics })
+            .text(text)
+            .markdown(cx.node_source(node).unwrap_or_default().to_owned()),
+    )
+}
+
+/// The cache key: TeX, display, device px per em, color.
+type Key = (String, bool, u32, [u32; 4]);
+
+/// The images by key, and the keys from least to most recently used.
+type Lru = (HashMap<Key, Arc<Image>>, VecDeque<Key>);
+
+/// Rasterized formulas, least recently used dropped past [`IMAGES`].
+#[derive(Default)]
+pub struct MathImages {
+    inner: Mutex<Lru>,
+    rendered: std::sync::atomic::AtomicUsize,
+}
+
+impl MathImages {
+    /// The device px per em `tex` is cached at (the tests).
+    pub fn sizes(&self, tex: &str) -> Vec<f32> {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .0
+            .keys()
+            .filter(|k| k.0 == tex)
+            .map(|k| f32::from_bits(k.2))
+            .collect()
+    }
+
+    /// How many rasters were made (the tests count re-renders).
+    pub fn rendered(&self) -> usize {
+        self.rendered.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// `tex` at `font_px` device px per em in `color`; an error (shown as
+    /// the source) when RaTeX can't draw it.
+    fn get(&self, f: &Formula, font_px: f32, color: Hsla) -> Result<Arc<Image>, String> {
+        let rgb = color.to_rgb();
+        let rgba = [rgb.r, rgb.g, rgb.b, rgb.a];
+        let key: Key = (
+            f.tex.clone(),
+            f.display,
+            font_px.to_bits(),
+            rgba.map(f32::to_bits),
+        );
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let (map, order) = &mut *guard;
+        if let Some(img) = map.get(&key) {
+            let img = img.clone();
+            if let Some(p) = order.iter().position(|k| *k == key) {
+                let k = order.remove(p).expect("in range");
+                order.push_back(k);
+            }
+            return Ok(img);
+        }
+        let svg = math::svg(&f.tex, f.display, f64::from(font_px), rgba)?;
+        let img = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        self.rendered
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        map.insert(key.clone(), img.clone());
+        order.push_back(key);
+        while order.len() > IMAGES {
+            if let Some(old) = order.pop_front() {
+                map.remove(&old);
+            }
+        }
+        Ok(img)
+    }
+}
+
+/// The formula drawn at `em` logical px per em of the math font.
+fn image(
+    images: &MathImages,
+    p: &Parsed,
+    m: &Metrics,
+    em: f32,
+    color: Hsla,
+    window: &Window,
+) -> Result<AnyElement, String> {
+    let scale = window.scale_factor();
+    let image = images.get(&p.formula, em * scale, color)?;
+    let w = (m.width as f32 * em).max(1.);
+    let h = ((m.height + m.depth) as f32 * em).max(1.);
+    Ok(img(image)
+        .w(px(w))
+        .h(px(h))
+        .flex_none()
+        .debug_selector({
+            let tex = p.formula.tex.clone();
+            move || format!("math-image:{tex}")
+        })
+        .into_any_element())
+}
+
+fn hash(p: &Parsed, node: &MarkdownNode) -> u64 {
+    let mut h = DefaultHasher::new();
+    p.formula.hash(&mut h);
+    node.source_range().map(|r| r.start).hash(&mut h);
+    h.finish()
+}
+
+/// The source in the muted color, titled with the error.
+fn error_text(
+    p: &Parsed,
+    node: &MarkdownNode,
+    err: &str,
+    muted: Hsla,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let title = err.to_owned();
+    div()
+        .id(SharedString::from(format!(
+            "math-error-{:x}",
+            hash(p, node)
+        )))
+        .debug_selector({
+            let tex = p.formula.tex.clone();
+            move || format!("{ERROR}:{tex}")
+        })
+        .text_color(muted)
+        .child(p.formula.tex.clone())
+        .tooltip(super::tip(title))
+}
+
+/// How the plugins draw: display math's text size (inline math takes the
+/// surrounding text's). Colors come from the global theme as they draw.
+#[derive(Clone)]
+pub struct MathLook {
+    pub text_px: f32,
+}
+
+pub struct InlineMath {
+    pub look: MathLook,
+    pub images: Arc<MathImages>,
+}
+
+pub struct BlockMath {
+    pub look: MathLook,
+    pub images: Arc<MathImages>,
+}
+
+impl InlineMath {
+    fn draw(
+        &self,
+        node: &MarkdownNode,
+        size: Pixels,
+        (color, muted): (Hsla, Hsla),
+        window: &Window,
+    ) -> (AnyElement, Option<Pixels>) {
+        let Some(p) = node.data::<Parsed>() else {
+            return (div().into_any_element(), None);
+        };
+        let em = f32::from(size) * KATEX_SCALE;
+        let drawn = p.metrics.as_ref().map_err(String::clone).and_then(|m| {
+            image(&self.images, p, m, em, color, window).map(|el| (el, m.height as f32 * em))
+        });
+        match drawn {
+            Ok((el, ascent)) => (
+                div()
+                    .flex_none()
+                    .debug_selector({
+                        let tex = p.formula.tex.clone();
+                        move || format!("{INLINE}:{tex}")
+                    })
+                    .child(el)
+                    .into_any_element(),
+                Some(px(ascent)),
+            ),
+            Err(e) => (error_text(p, node, &e, muted).into_any_element(), None),
+        }
+    }
+}
+
+impl MarkdownPlugin for InlineMath {
+    fn name(&self) -> &str {
+        INLINE
+    }
+
+    fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        parse(node, cx, false)
+    }
+
+    fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = (cx.theme().foreground, cx.theme().muted_foreground);
+        self.draw(node, px(self.look.text_px), colors, window).0
+    }
+
+    fn render_inline(
+        &self,
+        node: &MarkdownNode,
+        context: &InlineRenderContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<InlineElement> {
+        let colors = (context.text_style().color, cx.theme().muted_foreground);
+        let (el, baseline) = self.draw(node, context.font_size(), colors, window);
+        // An error is a line of the text's own style (gpui-base's wrapper
+        // carries it), so its default bottom alignment is the text's.
+        let el = InlineElement::new(el);
+        Some(match baseline {
+            Some(b) => el.with_baseline(b),
+            None => el,
+        })
+    }
+}
+
+impl MarkdownPlugin for BlockMath {
+    fn is_block(&self) -> bool {
+        true
+    }
+
+    fn name(&self) -> &str {
+        BLOCK
+    }
+
+    fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        parse(node, cx, true)
+    }
+
+    fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Some(p) = node.data::<Parsed>() else {
+            return div().into_any_element();
+        };
+        let text_px = self.look.text_px;
+        let em = text_px * KATEX_SCALE;
+        let drawn = p
+            .metrics
+            .as_ref()
+            .map_err(String::clone)
+            .and_then(|m| image(&self.images, p, m, em, cx.theme().foreground, window));
+        match drawn {
+            // Auto margins center it while it fits and pin it left once it
+            // scrolls, so its start stays reachable.
+            Ok(el) => div()
+                .id(SharedString::from(format!(
+                    "math-block-{:x}",
+                    hash(p, node)
+                )))
+                .debug_selector({
+                    let tex = p.formula.tex.clone();
+                    move || format!("{BLOCK}:{tex}")
+                })
+                .w_full()
+                .flex()
+                .overflow_x_scroll()
+                .py(px(text_px * 0.25))
+                .child(div().flex_none().mx_auto().child(el))
+                .into_any_element(),
+            Err(e) => error_text(p, node, &e, cx.theme().muted_foreground)
+                .w_full()
+                .into_any_element(),
+        }
+    }
+}

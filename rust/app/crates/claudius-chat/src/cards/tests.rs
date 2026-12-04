@@ -456,6 +456,34 @@ fn exit_plan_mode_shows_its_plan_as_markdown_with_a_suffix() {
 }
 
 #[test]
+fn a_plan_typesets_math_and_a_feedback_draft_does_not() {
+    // U05b: `<Markdown math>{planText}`, `<Markdown>{feedbackDraftText}`.
+    let s = one(tool_use(
+        "x",
+        "ExitPlanMode",
+        json!({"plan": "Cost \\(O(n^2)\\) or $5"}),
+        Some(result("ok", false)),
+    ));
+    let k = only_call(&s, &ViewOptions::default()).key;
+    let CallMain::Plan(md) = only_call(&s, &opened(&[&k])).body.unwrap().main else {
+        panic!()
+    };
+    assert!(md.math);
+    assert_eq!(&*md.text, "Cost $$O(n^2)$$ or $5");
+    let s = one(tool_use(
+        "x",
+        "SendFeedback",
+        json!({"title": "T", "details": "\\(x\\)"}),
+        None,
+    ));
+    let CallMain::Feedback(md) = only_call(&s, &opened(&[&k])).body.unwrap().main else {
+        panic!()
+    };
+    assert!(!md.math);
+    assert_eq!(&*md.text, "**T**\n\n\\(x\\)");
+}
+
+#[test]
 fn an_empty_plan_is_no_plan() {
     let s = one(tool_use(
         "x",

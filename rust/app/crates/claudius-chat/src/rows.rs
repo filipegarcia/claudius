@@ -37,6 +37,7 @@ use claudius_client::{
 use serde_json::Value;
 
 use crate::cards::{self, Card, CardKind, FileLink};
+use crate::math;
 use crate::prepass;
 use crate::rate_limit::Levers;
 use crate::text::{self, Segment, truthy};
@@ -417,14 +418,16 @@ pub struct AssistantRow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AssistantBlock {
-    /// `<Markdown math>`, after [`prepass::preserve_lone_backslashes`];
-    /// math is raw TeX until U05b. `too_deep`: `isMarkdownTooDeep`, so
-    /// `text` is the raw text, shown plain with the note.
+    /// `<Markdown math>`, after [`prepass::preserve_lone_backslashes`]
+    /// and [`math::prepare`]; `math` is false past the pathological dollar
+    /// runs. `too_deep`: `isMarkdownTooDeep`, so `text` is the raw text,
+    /// shown plain with the note.
     Text {
         index: usize,
         text: Arc<str>,
         fold: Fold,
         too_deep: bool,
+        math: bool,
     },
     /// `ThinkingBlock`.
     Thinking {
@@ -1094,16 +1097,18 @@ fn assistant_row(
                 // `Markdown.tsx:512-523`: past the depth cap the raw text
                 // shows plain; else the lone-backslash pass runs first.
                 let too_deep = prepass::is_markdown_too_deep(text);
-                let shown = if too_deep {
-                    text.clone()
+                let (shown, math) = if too_deep {
+                    (text.clone(), false)
                 } else {
-                    prepass::preserve_lone_backslashes(text)
+                    // `Markdown.tsx:515-523`: the math pass runs last.
+                    math::prepare(&prepass::preserve_lone_backslashes(text))
                 };
                 blocks.push(AssistantBlock::Text {
                     index,
                     fold: fold(opts, &m.uuid, index, &shown, (streaming, too_deep), b),
                     text: b.text(format!("t:{}:{index}", m.uuid), &shown),
                     too_deep,
+                    math,
                 })
             }
             DisplayBlock::Thinking { text, redacted } => {

@@ -1,0 +1,280 @@
+//! U05b's math in a headless GPUI window (`TestAppContext`, CoreText): a
+//! reply's formulas are typeset (an image, not the TeX), inline ones sit on
+//! the text's baseline, a display formula wider than the bubble scrolls
+//! sideways, a theme change draws them again, invalid TeX shows as its
+//! source, and a prompt's dollars stay as typed. macOS (the CoreText text
+//! system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::Arc;
+
+use claudius_chat::TranscriptView;
+use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts};
+use claudius_chat::script;
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+/// A transcript of one turn: `prompt`, then `reply`.
+fn open<'a>(
+    app: &'a mut TestAppContext,
+    prompt: &str,
+    reply: &str,
+) -> (Entity<TranscriptView>, &'a mut VisualTestContext) {
+    let src = FixtureTranscripts::new();
+    src.insert("s", &script::turn("s", DEMO_START_MS, prompt, reply));
+    let source: Arc<dyn claudius_chat::TranscriptSource> = Arc::new(src);
+    let (view, cx) = app.add_window_view(|_, cx| {
+        let mut v = TranscriptView::new(source, "s", ThemeName::Dark, cx);
+        v.set_now(DEMO_START_MS + 3_600_000.0, cx);
+        v
+    });
+    cx.simulate_resize(size(px(900.), px(900.)));
+    settle(cx);
+    (view, cx)
+}
+
+/// The element drawn with `kind:tex` (`math-image`, `math-inline`,
+/// `math-block`, `math-error`).
+fn at(cx: &mut VisualTestContext, kind: &str, tex: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(Box::leak(format!("{kind}:{tex}").into_boxed_str()))
+}
+
+fn image(cx: &mut VisualTestContext, tex: &str) -> Bounds<Pixels> {
+    at(cx, "math-image", tex).unwrap_or_else(|| panic!("{tex} is drawn"))
+}
+
+/// What the app does on a theme change: the global theme (the text's
+/// color), then the view's.
+fn theme(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, name: ThemeName) {
+    cx.update(|_, cx| {
+        claudius_gpui_theme::apply(name, cx);
+        view.update(cx, |v, cx| v.set_theme(name, cx));
+    });
+    settle(cx);
+}
+
+fn rendered(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> usize {
+    cx.update(|_, cx| view.read(cx).math_images().rendered())
+}
+
+#[test]
+fn a_replys_formulas_are_typeset_not_shown_as_tex() {
+    let mut app = app();
+    let (view, cx) = open(
+        &mut app,
+        "Typeset $$x^2$$ please",
+        "Inline $a^2+b^2=c^2$ and a block:\n\n$$\n\\int_0^1 x\\,dx = \\tfrac12\n$$\n\nIt costs $5 and $10.",
+    );
+    assert!(at(cx, "math-inline", "a^2+b^2=c^2").is_some());
+    assert!(at(cx, "math-block", "\\int_0^1 x\\,dx = \\tfrac12").is_some());
+    image(cx, "a^2+b^2=c^2");
+    // The prompt's `$$x^2$$` and the reply's prices aren't math.
+    assert!(at(cx, "math-image", "x^2").is_none());
+    assert!(at(cx, "math-image", "5 and ").is_none());
+    // Drawn once at this size (the window's first frame was another size).
+    let n = rendered(&view, cx);
+    settle(cx);
+    assert_eq!(rendered(&view, cx), n);
+}
+
+#[test]
+fn inline_formulas_sit_on_the_texts_baseline() {
+    let mut app = app();
+    // `x` has no depth, `y` descends, `\frac` rises and descends: on one
+    // baseline their tops and bottoms differ by exactly their boxes.
+    let (_, cx) = open(
+        &mut app,
+        "q",
+        "See $$x$$ and $$y$$ and $$\\frac{a}{b}$$ here.",
+    );
+    let (x, y, frac) = (image(cx, "x"), image(cx, "y"), image(cx, "\\frac{a}{b}"));
+    // KaTeX's boxes (em of the math font): x 0.431 / 0, y 0.431 / 0.194,
+    // \frac{a}{b} in text style 0.695 / 0.345.
+    let em = f64::from(x.size.height) / 0.4306;
+    let baseline = |b: Bounds<Pixels>, height: f64| f64::from(b.origin.y) + height * em;
+    let bx = baseline(x, 0.4306);
+    assert!((baseline(y, 0.4306) - bx).abs() < 1.0, "{x:?} {y:?}");
+    assert!((baseline(frac, 0.6954) - bx).abs() < 1.0, "{x:?} {frac:?}");
+    assert!(
+        y.bottom() > x.bottom() + px(1.),
+        "y descends below the baseline"
+    );
+    assert!(
+        frac.origin.y < x.origin.y - px(1.),
+        "the fraction rises above x"
+    );
+    // The math font is 1.21 the text's 14 px (900 px wide).
+    assert!((em - 14. * 1.21).abs() < 0.75, "em {em}");
+    // The text's baseline: an inline error is a line of the text, and it
+    // sits on the same baseline as the formulas around it.
+    let (_, cx) = open(&mut app, "q", "See $$x$$ and $$\\frac{1}{$$ here.");
+    let x = image(cx, "x");
+    let err = at(cx, "math-error", "\\frac{1}{").expect("the error is drawn");
+    assert!(
+        x.bottom() > err.origin.y + (err.size.height * 0.5) && x.bottom() < err.bottom(),
+        "the formula's baseline is inside the text line: {x:?} {err:?}"
+    );
+}
+
+#[test]
+fn formulas_rasterize_at_the_windows_scale_factor() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "q", "Inline $$x$$ here.");
+    let scale = cx.update(|window, _| window.scale_factor());
+    assert!(scale > 1., "the test window is a Retina one: {scale}");
+    // The image's logical size is the formula's box at the math font.
+    let em = f32::from(image(cx, "x").size.height) / 0.4306;
+    let sizes = cx.update(|_, cx| view.read(cx).math_images().sizes("x"));
+    assert!(
+        // (The drawn height snaps to the pixel grid.)
+        sizes.iter().any(|px| (px / scale - em).abs() < 0.75),
+        "{sizes:?} for {em} px per em at {scale}x"
+    );
+}
+
+#[test]
+fn display_math_wider_than_the_bubble_scrolls_sideways() {
+    let mut app = app();
+    let wide: String = (0..40).map(|i| format!("a_{{{i}}}+")).collect::<String>() + "z";
+    let (_, cx) = open(
+        &mut app,
+        "q",
+        &format!("Wide:\n\n$$\n{wide}\n$$\n\nNarrow:\n\n$$\nx=1\n$$"),
+    );
+    let wide_box = at(cx, "math-block", &wide).expect("drawn");
+    let wide_img = image(cx, &wide);
+    assert!(
+        wide_img.size.width > wide_box.size.width,
+        "{wide_img:?} in {wide_box:?}"
+    );
+    assert_eq!(
+        wide_img.origin.x, wide_box.origin.x,
+        "a wide formula starts at the left"
+    );
+    // The narrow one is centered in its block.
+    let nb = at(cx, "math-block", "x=1").expect("drawn");
+    let ni = image(cx, "x=1");
+    let left = ni.origin.x - nb.origin.x;
+    let right = nb.right() - ni.right();
+    assert!(
+        (left - right).abs() < px(1.),
+        "centered: {left:?} vs {right:?}"
+    );
+    // A sideways wheel over it scrolls it, and only it.
+    cx.simulate_event(ScrollEvent {
+        position: wide_box.center(),
+        delta: ScrollDelta::Pixels(point(px(-200.), px(0.))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+    let after = image(cx, &wide);
+    assert!(
+        after.origin.x < wide_img.origin.x - px(100.),
+        "{wide_img:?} -> {after:?}"
+    );
+    assert_eq!(after.origin.y, wide_img.origin.y);
+    assert_eq!(image(cx, "x=1").origin.x, ni.origin.x);
+}
+
+#[test]
+fn a_theme_change_draws_the_formulas_again() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "q", "Inline $$x^2$$ and\n\n$$\ny^2\n$$");
+    let before = rendered(&view, cx);
+    // Another frame draws from the cache.
+    settle(cx);
+    assert_eq!(rendered(&view, cx), before);
+    theme(&view, cx, ThemeName::Light);
+    settle(cx);
+    assert_eq!(
+        rendered(&view, cx),
+        before + 2,
+        "both drawn in the new color"
+    );
+    image(cx, "x^2");
+    image(cx, "y^2");
+    // Back to dark: still cached.
+    theme(&view, cx, ThemeName::Dark);
+    settle(cx);
+    assert_eq!(rendered(&view, cx), before + 2);
+}
+
+#[test]
+fn invalid_tex_shows_as_its_source() {
+    let mut app = app();
+    let (view, cx) = open(
+        &mut app,
+        "q",
+        "Broken $$\\frac{1}{$$ inline, and\n\n$$\n\\begin{pmatrix} a\n$$\n\nfine $$x$$.",
+    );
+    assert!(at(cx, "math-error", "\\frac{1}{").is_some());
+    assert!(at(cx, "math-error", "\\begin{pmatrix} a").is_some());
+    assert!(at(cx, "math-image", "\\frac{1}{").is_none());
+    image(cx, "x");
+    assert!(rendered(&view, cx) > 0);
+}
+
+#[test]
+fn a_prompts_dollars_stay_as_typed() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, "Is $$x^2$$ and $5 typeset?", "No.");
+    assert!(at(cx, "math-image", "x^2").is_none());
+    assert_eq!(rendered(&view, cx), 0);
+}
+
+#[test]
+fn the_math_turn_typesets_every_formula() {
+    let mut app = app();
+    let src = FixtureTranscripts::new();
+    src.insert("s", &script::math_turn("s", DEMO_START_MS));
+    let source: Arc<dyn claudius_chat::TranscriptSource> = Arc::new(src);
+    let (view, cx) =
+        app.add_window_view(|_, cx| TranscriptView::new(source, "s", ThemeName::Light, cx));
+    cx.simulate_resize(size(px(900.), px(2000.)));
+    settle(cx);
+    for tex in ["n", "\\theta", "e^{i\\pi} + 1 = 0"] {
+        assert!(at(cx, "math-inline", tex).is_some(), "{tex}");
+    }
+    assert!(
+        at(
+            cx,
+            "math-block",
+            "\\sum_{k=1}^{n} k^2 = \\frac{n(n+1)(2n+1)}{6}"
+        )
+        .is_some()
+    );
+    assert!(at(cx, "math-error", "\\frac{1}{2").is_some());
+    // 4 inline, 3 display, at each size the window was drawn at.
+    assert_eq!(rendered(&view, cx) % 7, 0);
+}

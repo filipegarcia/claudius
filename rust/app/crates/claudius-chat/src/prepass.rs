@@ -54,7 +54,7 @@ fn ascii(u: Option<&u16>) -> Option<u8> {
 }
 
 /// `/\s/.test(unit)`: a surrogate is never whitespace.
-fn space(u: u16) -> bool {
+pub(crate) fn space(u: u16) -> bool {
     char::from_u32(u32::from(u)).is_some_and(is_js_space)
 }
 
@@ -69,7 +69,7 @@ fn alnum(u: u16) -> bool {
 }
 
 /// `text.indexOf(needle, from)` over code units.
-fn index_of(text: &[u16], needle: &[u16], from: usize) -> Option<usize> {
+pub(crate) fn index_of(text: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     if needle.is_empty() {
         return Some(from.min(text.len()));
     }

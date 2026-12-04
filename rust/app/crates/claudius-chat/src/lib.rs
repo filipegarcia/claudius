@@ -14,6 +14,7 @@
 pub mod cards;
 pub mod fixture;
 pub mod markdown;
+pub mod math;
 pub mod prepass;
 pub mod rate_limit;
 pub mod rows;

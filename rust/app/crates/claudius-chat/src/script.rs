@@ -851,7 +851,7 @@ The transcript now renders **natively**. A few highlights, with *emphasis*, ~~st
 | assistant | `AssistantMessage.tsx` | yes |
 | pill | `SystemPill.tsx` | no |
 
-Math stays raw until U05b: $e^{i\pi} + 1 = 0$, and as a block:
+Math, inline: $e^{i\pi} + 1 = 0$, and as a block:
 
 $$
 \int_0^1 x^2 \, dx = \tfrac{1}{3}
@@ -909,6 +909,42 @@ pub fn markdown_turn(session: &str, start_ms: f64) -> Vec<EventLine> {
         start_ms,
         "Write the release notes for the native transcript.",
         MARKDOWN,
+    )
+}
+
+/// U05b's reply: inline math on the baseline (`$…$` and `\(…\)`), prices
+/// left as prose, display math (`$$` and `\[…\]`), a matrix, a formula
+/// wider than the bubble and an unfinished one, under a prompt whose
+/// dollars stay as typed.
+pub const MATH: &str = r#"The roots are $x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$, and Euler's identity \(e^{i\pi} + 1 = 0\) sits on the line too. Prices stay prose: $5 and $10.
+
+The sum of the first $n$ squares:
+
+$$
+\sum_{k=1}^{n} k^2 = \frac{n(n+1)(2n+1)}{6}
+$$
+
+A rotation by $\theta$:
+
+\[
+R(\theta) = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix}
+\]
+
+The full expansion scrolls sideways:
+
+$$
+(a+b)^{12} = a^{12} + 12a^{11}b + 66a^{10}b^2 + 220a^9b^3 + 495a^8b^4 + 792a^7b^5 + 924a^6b^6 + 792a^5b^7 + 495a^4b^8 + 220a^3b^9 + 66a^2b^{10} + 12ab^{11} + b^{12}
+$$
+
+An unfinished formula shows as its source: $$\frac{1}{2$$"#;
+
+/// [`MATH`] under a prompt with dollars in it.
+pub fn math_turn(session: &str, start_ms: f64) -> Vec<EventLine> {
+    turn(
+        session,
+        start_ms,
+        "Typeset $$x^2$$ for me, and is $5 enough?",
+        MATH,
     )
 }
 

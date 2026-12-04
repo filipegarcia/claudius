@@ -19,12 +19,21 @@ futures = "0.3"
 gpui-kit.workspace = true
 # The client's `goal_uuids` / `suggested_uuids` sets.
 indexmap = "2"
+# Math (U05b): RaTeX, KaTeX's parser, layout rules and fonts in Rust (MIT;
+# the embedded KaTeX fonts are OFL-1.1), as U00a's spike prototyped it.
+ratex-layout = "=0.1.16"
+ratex-parser = "=0.1.16"
+ratex-svg = { version = "=0.1.16", features = ["embed-fonts"] }
+ratex-types = "=0.1.16"
 serde_json.workspace = true
 # `/[\p{L}\p{N}]/u` in the asterisk pre-pass (already in the lock via rustybuzz).
 unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 
 [dev-dependencies]
 anyhow = "1"
+# The math golden parses as gpui-base does (`markdown-rs`, already in the
+# lock through gpui-base).
+markdown = "=1.0.0"
 # The bench's per-thread CPU clock (`CLOCK_THREAD_CPUTIME_ID`), as U00a's.
 libc = "0.2"
 # The screenshot example's PNGs.
