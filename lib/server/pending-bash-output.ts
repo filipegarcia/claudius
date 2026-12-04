@@ -32,6 +32,7 @@
  * queue alongside the instance — identical pattern to the reminder queue.
  */
 
+import { stripAnsi } from "@/lib/shared/hook-ask";
 import type { ReminderHost } from "./system-reminders";
 
 const queues = new WeakMap<ReminderHost, string[]>();
@@ -90,9 +91,14 @@ export function formatBashIOBlock(
   command: string,
   result: { stdout: string; stderr: string },
 ): string {
+  // CC 2.1.337 parity — "Fixed ordinary text showing as codes … in command
+  // output". `git -c color.ui=always`, `ls --color=always`, `grep --color`
+  // etc. write ANSI escapes even into a pipe; the chat showed them as
+  // `[31m…[0m` and the model got them too. Strip once here so the echo and
+  // the model-facing copy stay byte-identical (see `Session.runBash`).
   return (
     `<bash-input>${command}</bash-input>\n` +
-    `<bash-stdout>${result.stdout}</bash-stdout>` +
-    `<bash-stderr>${result.stderr}</bash-stderr>`
+    `<bash-stdout>${stripAnsi(result.stdout)}</bash-stdout>` +
+    `<bash-stderr>${stripAnsi(result.stderr)}</bash-stderr>`
   );
 }
