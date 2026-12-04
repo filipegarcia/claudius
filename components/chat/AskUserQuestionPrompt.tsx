@@ -194,6 +194,19 @@ export function AskUserQuestionPrompt({
   // returned to, the highlighted row is its pick (see `lastActive` above).
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const otherButtonRef = useRef<HTMLButtonElement>(null);
+  // CC 2.1.337 parity — "[VSCode] Fixed Escape doing nothing in a question's
+  // 'Other' field". Inline (the live question under the transcript) has no
+  // window key listener — a global Escape would decline the question
+  // mid-sentence — so Escape in the Other field did nothing at all. It now
+  // leaves the field for the Other row, keeping what was typed, so Tab and
+  // Shift+Tab move through the options again. The modal keeps its own
+  // Escape (dismiss), so this only acts inline.
+  const escapeOtherField = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!inline || e.key !== "Escape" || isImeComposing(e.nativeEvent)) return false;
+    e.preventDefault();
+    otherButtonRef.current?.focus();
+    return true;
+  };
   useEffect(() => {
     if (inline || isTypingInField(document.activeElement)) return;
     optionRefs.current[focusedOption]?.focus();
@@ -648,6 +661,7 @@ export function AskUserQuestionPrompt({
                       value={w.custom}
                       onChange={(e) => setCustom(e.target.value)}
                       onKeyDown={(e) => {
+                        if (escapeOtherField(e)) return;
                         // Cmd/Ctrl+Enter advances or submits; plain Enter is a newline.
                         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                           e.preventDefault();
@@ -679,6 +693,7 @@ export function AskUserQuestionPrompt({
               value={w.custom}
               onChange={setCustom}
               textareaRef={otherInputRef}
+              onEscape={escapeOtherField}
               onSubmitShortcut={() => {
                 if (isLast) {
                   if (allReady) void submit();
@@ -769,11 +784,14 @@ function OtherPane({
   value,
   onChange,
   textareaRef,
+  onEscape,
   onSubmitShortcut,
 }: {
   value: string;
   onChange: (v: string) => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** Returns true when it handled the key (CC 2.1.337 — Escape leaves the field). */
+  onEscape: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean;
   onSubmitShortcut: () => void;
 }) {
   return (
@@ -789,6 +807,7 @@ function OtherPane({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          if (onEscape(e)) return;
           // Cmd/Ctrl+Enter is the submit/advance shortcut. Plain Enter inserts
           // a newline so the user can write paragraphs without surprises.
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
