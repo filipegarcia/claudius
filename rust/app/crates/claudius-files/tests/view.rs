@@ -632,27 +632,105 @@ fn leaving_the_route_unmounts_and_coming_back_mounts_again() {
     assert_eq!(s.count(roots), 2);
 }
 
+/// What the user sees at a point of the editor's empty lower half: the
+/// color of the topmost quad painted there (text is sprites, not quads),
+/// and how many opaque quads lie under it.
+fn editor_fill(s: &mut Screen<'_>, lang: &str) -> (Option<gpui::Hsla>, usize) {
+    let sel: &'static str = Box::leak(format!("files-editor-{lang}").into_boxed_str());
+    let b = s.cx.debug_bounds(sel).expect("the editor is drawn");
+    s.cx.update(|window, _| {
+        let at = gpui::point(
+            b.origin.x + b.size.width * 0.5,
+            b.origin.y + b.size.height * 0.75,
+        )
+        .scale(window.scale_factor());
+        let mut under: Vec<_> = window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.bounds.intersect(&q.content_mask.bounds).contains(&at))
+            .filter_map(|q| Some((q.order, q.background.as_solid()?)))
+            .filter(|(_, c)| c.a > 0.)
+            .collect();
+        under.sort_by_key(|(order, _)| *order);
+        (under.last().map(|(_, c)| *c), under.len())
+    })
+}
+
 #[test]
-fn the_editor_paints_on_the_palette_s_background() {
-    // HighlightedEditor.tsx paints on `var(--background)`: on a light
-    // palette the code editor isn't the chat block's black.
+fn the_editor_paints_on_each_palette_s_background() {
+    // HighlightedEditor.tsx:61 / :71 paints on `var(--background)`, and so
+    // does each palette's code editor (U03e): on a light palette it isn't
+    // the chat block's black, and a theme change repaints it.
     let mut app = app();
-    let route = RouteInfo {
-        theme: ThemeName::Light,
-        ..info(None, None)
+    let at = |theme| RouteInfo {
+        theme,
+        ..info(None, Some("src/main.rs"))
     };
-    let mut s = open_at(&mut app, demo(), route);
-    s.open_file("README.md");
-    let bg = s.cx.update(|_, cx| {
+    let mut s = open_at(&mut app, demo(), at(ThemeName::Dark));
+    assert_eq!(s.editor_text().as_deref(), Some(MAIN));
+    let black = claudius_gpui_theme::hsla(claudius_theme::color::parse("#0a0a0a").unwrap());
+    for name in ThemeName::ALL {
+        s.cx.update(|_, cx| claudius_gpui_theme::apply(name, cx));
+        s.view
+            .update_in(s.cx, |v, window, cx| v.sync_route(at(name), window, cx));
+        s.settle();
+        let want = claudius_gpui_theme::hsla(claudius_theme::Theme::of(name).palette.background);
+        let (top, layers) = editor_fill(&mut s, "rust");
+        assert_eq!(top, Some(want), "{}", name.id());
+        assert_ne!(top, Some(black), "{}", name.id());
+        // The code editor's own fill over the pane's: the editor paints it.
+        assert!(layers >= 2, "{}: {layers} opaque quads", name.id());
+    }
+}
+
+#[test]
+fn the_route_leaves_the_global_highlight_theme_alone() {
+    // The page paints with the theme's own highlight style; it doesn't
+    // write the global theme. The route names another palette than the one
+    // applied, so a write would show.
+    let mut app = app();
+    app.update(|cx| claudius_gpui_theme::apply(ThemeName::Paper, cx));
+    let global = |cx: &gpui::App| {
         gpui_kit::component::Theme::global(cx)
             .highlight_theme
-            .style
-            .editor_background
+            .clone()
+    };
+    let before = app.update(|cx| global(cx));
+    let route = RouteInfo {
+        theme: ThemeName::Light,
+        ..info(None, Some("src/main.rs"))
+    };
+    let mut s = open_at(&mut app, demo(), route.clone());
+    assert_eq!(s.editor_text().as_deref(), Some(MAIN));
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("main");
+    s.wait();
+    s.view.update_in(s.cx, |v, window, cx| {
+        v.sync_route(
+            RouteInfo {
+                on_files: false,
+                ..route.clone()
+            },
+            window,
+            cx,
+        )
     });
-    let want = claudius_gpui_theme::hsla(
-        claudius_theme::Theme::of(ThemeName::Light)
+    s.settle();
+    s.view
+        .update_in(s.cx, |v, window, cx| v.sync_route(route, window, cx));
+    s.settle();
+    let after = s.cx.update(|_, cx| global(cx));
+    assert!(std::sync::Arc::ptr_eq(&before, &after), "the same theme");
+    assert_eq!(
+        after.style,
+        claudius_gpui_theme::code::highlight_style(ThemeName::Paper)
+    );
+    // The editor shows the applied palette's background.
+    let paper = claudius_gpui_theme::hsla(
+        claudius_theme::Theme::of(ThemeName::Paper)
             .palette
             .background,
     );
-    assert_eq!(bg, Some(want));
+    assert_eq!(editor_fill(&mut s, "rust").0, Some(paper));
 }

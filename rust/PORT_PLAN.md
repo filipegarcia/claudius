@@ -1183,7 +1183,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Mirrored TS quirks: near-invisible diff text on light themes; `busy: X` in the branch popover; MM files only under Staged; a closed popover's reload leaves `loading` set.
 
 **Native Files page (U12c)**
-- Gaps: the HTML preview (U06c); the assets page's FileDetail / FileGrid (U12d); the active find match while the editor is unfocused (U12e); a per-palette editor background (U03e).
+- Gaps: the HTML preview (U06c); the assets page's FileDetail / FileGrid (U12d); the active find match while the editor is unfocused (U12e).
 - Deliberate differences: the page mounts FindInFile, FindInFolder and the last-open memory, which the branch's page leaves unmounted; a binary image shows its picture; in-window dialogs for `prompt()` / `confirm()`. The rest is in TODO U12c.
 - Mirrored TS quirks: Cmd-S saves a clean file; the URL keeps `?path=` after a delete; case-insensitive find applies `toLowerCase` offsets to the original text; github-dark-default colours in light themes; a failed roots read falls back to the primary root.
 

@@ -6,8 +6,10 @@
 //! light ones included. Chat code blocks paint it on a fixed `bg-[#0a0a0a]`
 //! (`components/chat/CodeBlock.tsx`, with `.shiki-host pre`'s background
 //! forced transparent); the file editor paints it on `var(--background)`.
-//! So light and dark get the same styles here, and the block background is
-//! [`CODE_BLOCK_BACKGROUND`] in both.
+//! So every palette gets the same token styles here. The backgrounds differ:
+//! chat blocks paint [`CODE_BLOCK_BACKGROUND`] themselves (claudius-chat),
+//! and the highlight style's `editor_background`, which only gpui-component's
+//! code editor reads, is the palette's [`editor_background`].
 //!
 //! gpui-component's `syntect` backend doesn't color with a syntect theme. It
 //! maps each TextMate scope onto one of 41 highlight names (`keyword`,
@@ -23,6 +25,7 @@
 //! `tag.doctype`, `text.code.span`, `variant`, and the editor-only `hint`,
 //! `predictive`, `primary`) are left unset.
 
+use claudius_theme::{Theme as Tokens, ThemeName};
 use gpui_kit::{
     Hsla, Rgba,
     component::highlighter::{HighlightThemeStyle, SyntaxColors, ThemeStyle},
@@ -30,8 +33,24 @@ use gpui_kit::{
 use serde_json::json;
 
 /// `bg-[#0a0a0a]` on CodeBlock.tsx's container: a component literal, not a
-/// palette token, and the same on every theme.
+/// palette token, and the same on every theme. Chat blocks paint it
+/// themselves; the code editor paints [`editor_background`].
 pub const CODE_BLOCK_BACKGROUND: &str = "#0a0a0a";
+
+/// The code editor's background on a palette: its `--background`.
+///
+/// The Files page's HighlightedEditor paints the file on
+/// `bg-[var(--background)]` (`components/files/HighlightedEditor.tsx:61`
+/// while Shiki boots, `:71` after), so a light palette's editor is light
+/// (`app/globals.css`: dark `#0b0b0c` :11, light `#fafafa` :21, midnight
+/// `#070914` :31, paper `#f6f1e7` :41, tui `#000000` :53, tui-light
+/// `#fafaf7` :63, synthwave `#14092b` :76). It is the only React code
+/// surface with a palette background, and gpui-component's code editor
+/// (`Input` in code-editor mode: its fill, gutter and inline completions)
+/// is the only reader of the highlight style's `editor_background`.
+pub fn editor_background(name: ThemeName) -> claudius_theme::Rgba {
+    Tokens::of(name).palette.background
+}
 
 /// github-dark-default's `editor.foreground`: text no rule colors.
 pub const FOREGROUND: &str = "#e6edf3";
@@ -310,16 +329,18 @@ fn color(hex: &str) -> Option<Hsla> {
     Some(Rgba::try_from(hex).expect("a hex color").into())
 }
 
-/// The theme's code highlighting: the editor colors and [`SYNTAX`].
+/// A palette's code highlighting: the editor colors (the background is
+/// the palette's [`editor_background`], the rest github-dark-default's) and
+/// [`SYNTAX`].
 ///
 /// Set by field, not from a theme file: with `syntect` (and not
 /// `tree-sitter`), gpui-component 0.10 compiles a `HighlightThemeStyle`
 /// whose editor colors and `comment_doc` have no Zed-style serde names, so a
 /// theme file's `editor.background` and `comment.doc` would be dropped
 /// without an error.
-pub fn highlight_style() -> HighlightThemeStyle {
+pub fn highlight_style(name: ThemeName) -> HighlightThemeStyle {
     let mut style = HighlightThemeStyle::default();
-    style.editor_background = color(CODE_BLOCK_BACKGROUND);
+    style.editor_background = Some(crate::hsla(editor_background(name)));
     style.editor_foreground = color(FOREGROUND);
     style.editor_active_line = color(ACTIVE_LINE);
     style.editor_line_number = color(LINE_NUMBER);

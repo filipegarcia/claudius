@@ -76,12 +76,13 @@ pub fn theme_json(name: ThemeName) -> Value {
     })
 }
 
-/// The gpui-component theme file for a palette, with the code highlighting
-/// ([`code::highlight_style`]).
+/// The gpui-component theme file for a palette, with its code highlighting
+/// ([`code::highlight_style`]: the editor paints on the palette's
+/// background).
 pub fn theme_config(name: ThemeName) -> ThemeConfig {
     let mut config: ThemeConfig =
         serde_json::from_value(theme_json(name)).expect("the theme table is a valid theme file");
-    config.highlight = Some(code::highlight_style());
+    config.highlight = Some(code::highlight_style(name));
     config
 }
 

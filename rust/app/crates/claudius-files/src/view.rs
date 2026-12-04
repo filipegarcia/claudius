@@ -175,23 +175,6 @@ fn icon_button_over(id: impl Into<String>, hover: Hsla) -> gpui_kit::Stateful<Di
         .hover(move |d| d.bg(hover))
 }
 
-/// HighlightedEditor.tsx:61 / :71 paints the file on `var(--background)`.
-/// claudius-gpui-theme gives code editors the chat block's `#0a0a0a` on
-/// every palette, and gpui-component draws an editor's plain text in the
-/// theme's foreground: on a light palette, dark text on black. So while the
-/// page shows, code editors (only this page has one) paint on the
-/// palette's background, as the TS's does; checked each frame, since a
-/// theme change re-applies the highlight style.
-fn paint_editors_on_background(theme: ThemeName, cx: &mut App) {
-    let want = Some(hsla(Tokens::of(theme).palette.background));
-    let t = gpui_kit::component::Theme::global_mut(cx);
-    if t.highlight_theme.style.editor_background != want {
-        let mut h = (*t.highlight_theme).clone();
-        h.style.editor_background = want;
-        t.highlight_theme = Arc::new(h);
-    }
-}
-
 fn image_format(content_type: &str, path: &str) -> Option<ImageFormat> {
     let mime = content_type
         .split(';')
@@ -341,9 +324,6 @@ impl FilesScreen {
         if info.theme != self.theme {
             self.theme = info.theme;
             cx.notify();
-        }
-        if info.on_files {
-            paint_editors_on_background(info.theme, cx);
         }
         if !info.on_files {
             if self.mounted {

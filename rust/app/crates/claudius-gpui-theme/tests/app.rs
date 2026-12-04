@@ -19,6 +19,14 @@ fn assert_palette(cx: &gpui::App, name: ThemeName) {
     assert_eq!(theme.muted_foreground, hsla(p.muted));
     // The components paint from the tokens: they follow the colors.
     assert_eq!(theme.tokens.background.color, theme.background);
+    // The code editor paints on the palette's background (U03e).
+    assert_eq!(theme.highlight_theme.style, code::highlight_style(name));
+    assert_eq!(
+        theme.highlight_theme.style.editor_background,
+        Some(hsla(p.background)),
+        "{}",
+        name.id()
+    );
 }
 
 #[gpui::test]
@@ -31,7 +39,10 @@ fn init_apply_and_change_modes(cx: &mut TestAppContext) {
         let sel = Tokens::of(ThemeName::Midnight).selection;
         assert_eq!(cx.theme().selection, hsla(sel));
         assert_eq!(cx.theme().tokens.selection.color, hsla(sel));
-        assert_eq!(cx.theme().highlight_theme.style, code::highlight_style());
+        assert_eq!(
+            cx.theme().highlight_theme.style,
+            code::highlight_style(ThemeName::Midnight)
+        );
 
         // `init` registered `light` for the light mode.
         Theme::change(ThemeMode::Light, None, cx);
