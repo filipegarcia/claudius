@@ -102,7 +102,8 @@ test.describe("Git diff view ignores workspace textconv drivers (CC 2.1.222 pari
       await page.goto(`/${ws.id}/git`);
       await statusLoaded;
 
-      const fileRow = page.getByRole("button", { name: /file\.txt/ });
+      // The row itself, not its "Open file.txt in new window" button.
+      const fileRow = page.locator('[data-change-row$=":file.txt"]');
       await expect(fileRow).toBeVisible({ timeout: 10_000 });
 
       const diffLoaded = page.waitForResponse(
