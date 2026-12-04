@@ -3934,6 +3934,3099 @@
           "data": "{\"type\":\"goal_changed\",\"goal\":\"Ship the release\",\"achieved\":false,\"summary\":null,\"setAt\":1763300002400,\"achievedAt\":null}"
         }
       ]
+    },
+    {
+      "name": "acc-MCP elicitation, answered, then cancelled by the CLI",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[{\"name\":\"tracker\",\"status\":\"connected\"}],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "file an issue"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"file an issue\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"file an issue\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-el1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_el1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_mcp\",\"name\":\"mcp__tracker__create_issue\",\"input\":{\"title\":\"Login fails on Safari\"}}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mcp_elicitation_request\",\"requestId\":\"00000000-0000-4000-a000-000000000003\",\"serverName\":\"tracker\",\"message\":\"Which project should the issue go to?\",\"mode\":\"form\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\",\"title\":\"Project\",\"enum\":[\"web\",\"api\"]}},\"required\":[\"project\"]}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"needs_input\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 1000,
+          "action": "resolveElicitation",
+          "args": [
+            "00000000-0000-4000-a000-000000000003",
+            {
+              "action": "accept",
+              "content": {
+                "project": "web"
+              }
+            }
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/elicitation",
+              "body": "{\"requestId\":\"00000000-0000-4000-a000-000000000003\",\"decision\":{\"action\":\"accept\",\"content\":{\"project\":\"web\"}}}",
+              "status": 200,
+              "response": "{\"ok\":true}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"prompt_settled\",\"kind\":\"elicitation\",\"requestId\":\"00000000-0000-4000-a000-000000000003\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-mcp\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_mcp\",\"content\":\"Created TRK-12 in web.\",\"is_error\":false}]},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004100}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-el2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_el2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Filed TRK-12 in web.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Filed TRK-12 in web.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000004\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300004300}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300004300,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300004600}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "label it"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"label it\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000002\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"label it\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300005800}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mcp_elicitation_request\",\"requestId\":\"00000000-0000-4000-a000-000000000005\",\"serverName\":\"tracker\",\"message\":\"Add a label?\",\"mode\":\"form\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}}}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"needs_input\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"prompt_settled\",\"kind\":\"elicitation\",\"requestId\":\"00000000-0000-4000-a000-000000000005\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-el3\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_el3\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Left it without a label.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300006300}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Left it without a label.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000006\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300006400}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300006400,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":2,\"durationMs\":3000,\"durationApiMs\":1200,\"inputTokens\":24,\"outputTokens\":14,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300006700}"
+        }
+      ]
+    },
+    {
+      "name": "acc-switchSession between two live sessions",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "hello alpha"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"hello alpha\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello alpha\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-sw1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_sw1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Alpha here.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Alpha here.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300002700}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300002700,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300003000}"
+        },
+        {
+          "dt": 1000,
+          "action": "createNewSession",
+          "args": [],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions",
+              "body": "{}",
+              "status": 200,
+              "response": "{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\"}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/advisor",
+              "status": 200,
+              "response": "{\"model\":null}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300004000,\"status\":\"idle\"},{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300004000,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/suggested-messages",
+              "status": 200,
+              "response": "{\"uuids\":[]}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/goal-messages",
+              "status": 200,
+              "response": "{\"uuids\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "es": "open"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000004\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000004\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000005\"},\"at\":1763300004300}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000004\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000004\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "hello beta"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/input",
+              "body": "{\"text\":\"hello beta\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000002\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello beta\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000004\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300006600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-sw2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_sw2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Beta here.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000004\"},\"at\":1763300006700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Beta here.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000004\",\"uuid\":\"00000000-0000-4000-a000-000000000006\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300006800}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300006800,\"status\":\"idle\"},{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300006800,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300007100}"
+        },
+        {
+          "dt": 1000,
+          "action": "switchSession",
+          "args": [
+            "00000000-0000-4000-a000-000000000001"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions",
+              "body": "{\"resume\":\"00000000-0000-4000-a000-000000000001\"}",
+              "status": 200,
+              "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+              "status": 200,
+              "response": "{\"model\":null}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300008100,\"status\":\"idle\"},{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300008100,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+              "status": 200,
+              "response": "{\"uuids\":[]}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+              "status": 200,
+              "response": "{\"uuids\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "es": "open"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300008400}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello alpha\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300008600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-sw1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_sw1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Alpha here.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300008700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Alpha here.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300008800}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300008800,\"status\":\"idle\"},{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300008800,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300009000}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"lastUserPrompt\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"text\":\"hello alpha\",\"at\":1763300009200},\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "switchSession",
+          "args": [
+            "00000000-0000-4000-a000-000000000004"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions",
+              "body": "{\"resume\":\"00000000-0000-4000-a000-000000000004\"}",
+              "status": 200,
+              "response": "{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\"}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/advisor",
+              "status": 200,
+              "response": "{\"model\":null}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300011100,\"status\":\"idle\"},{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300011100,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/suggested-messages",
+              "status": 200,
+              "response": "{\"uuids\":[]}"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/goal-messages",
+              "status": 200,
+              "response": "{\"uuids\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "es": "open"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000004\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000004\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000005\"},\"at\":1763300011400}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello beta\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000004\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300011600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-sw2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_sw2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Beta here.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000004\"},\"at\":1763300011700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Beta here.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000004\",\"uuid\":\"00000000-0000-4000-a000-000000000006\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300011800}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300011800,\"status\":\"idle\"},{\"id\":\"00000000-0000-4000-a000-000000000004\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300011800,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300012000}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000004/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"lastUserPrompt\":{\"uuid\":\"00000000-0000-4000-8000-000000000002\",\"text\":\"hello beta\",\"at\":1763300012200},\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000004\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000004\"}"
+        }
+      ]
+    },
+    {
+      "name": "acc-recap, then one inside the dedupe window",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "fix the login redirect"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"fix the login redirect\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"fix the login redirect\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-rp2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_rp2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Fixed the login redirect.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Fixed the login redirect.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300002700}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300002700,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300003000}"
+        },
+        {
+          "dt": 1000,
+          "action": "requestRecap",
+          "args": [
+            "manual"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/recap",
+              "body": "{\"origin\":\"manual\"}",
+              "status": 202,
+              "response": "{\"ok\":true}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_recap\",\"text\":\"You were fixing the Safari login redirect; next, run the auth tests.\",\"at\":1763300004100,\"origin\":\"manual\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "dismissRecap",
+          "args": [],
+          "fetches": []
+        },
+        {
+          "dt": 1000,
+          "action": "requestRecap",
+          "args": [
+            "away"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/recap",
+              "body": "{\"origin\":\"away\"}",
+              "status": 202,
+              "response": "{\"ok\":true}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_recap_error\",\"reason\":\"rate_limited\"}"
+        }
+      ]
+    },
+    {
+      "name": "acc-a failed /compact",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "/compact",
+            null,
+            {
+              "asSlashCommand": true
+            }
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"/compact\",\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"slash\":true}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"status\",\"uuid\":\"st-1\",\"status\":\"compacting\",\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"status\",\"uuid\":\"st-2\",\"status\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"\",\"duration_ms\":1,\"duration_api_ms\":1,\"num_turns\":1,\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"errors\":[\"Not enough messages to compact.\"]},\"at\":1763300002800}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300002800,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":1,\"durationMs\":1,\"durationApiMs\":1,\"inputTokens\":1,\"outputTokens\":1,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        }
+      ]
+    },
+    {
+      "name": "acc-a reload mid-/compact, then interrupt",
+      "url": "http://localhost:3000/?session=00000000-0000-4000-a000-000000000001",
+      "boot": [
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{\"resume\":\"00000000-0000-4000-a000-000000000001\"}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"running\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/compact\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\"},\"at\":1763300000400}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"status\",\"uuid\":\"st-1\",\"status\":\"compacting\",\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300000500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"uuid\":\"cb-1\",\"compact_metadata\":{\"trigger\":\"manual\",\"pre_tokens\":80000,\"post_tokens\":6000,\"duration_ms\":3100},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300000600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "interrupt",
+          "args": [],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/interrupt",
+              "status": 200,
+              "response": "{\"ok\":true,\"stillQueued\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"duration_ms\":900,\"duration_api_ms\":800,\"num_turns\":1,\"stop_reason\":null,\"total_cost_usd\":0.004,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"modelUsage\":{},\"permission_denials\":[],\"errors\":[\"Request was aborted.\"],\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000004\"},\"at\":1763300002800}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300002800,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.004,\"numTurns\":1,\"durationMs\":900,\"durationApiMs\":800,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        }
+      ]
+    },
+    {
+      "name": "acc-background Bash, then KillBash",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "serve the app"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"serve the app\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"serve the app\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bg1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bg1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_bg\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run dev\",\"run_in_background\":true,\"description\":\"Start the dev server\"}}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-bg\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_bg\",\"content\":\"Command running in background with ID: bash_1\",\"is_error\":false}]},\"tool_use_result\":{\"stdout\":\"\",\"stderr\":\"\",\"interrupted\":false,\"isImage\":false,\"backgroundTaskId\":\"bash_1\"},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":1}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"task_started\",\"uuid\":\"ts-bg\",\"task_id\":\"bash_1\",\"tool_use_id\":\"toolu_bg\",\"description\":\"Start the dev server\",\"task_type\":\"local_bash\",\"is_backgrounded\":true,\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002900}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bg2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bg2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"The dev server is running.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300003000}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"The dev server is running.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300003100}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300003100,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":1}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300003400}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "stop the server"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"stop the server\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000002\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":1}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"stop the server\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300004600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bg3\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bg3\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_kill\",\"name\":\"KillBash\",\"input\":{\"shell_id\":\"bash_1\"}}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-kill\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_kill\",\"content\":\"Successfully killed shell: bash_1 (npm run dev)\",\"is_error\":false}]},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004800}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"task_notification\",\"uuid\":\"tn-bg\",\"task_id\":\"bash_1\",\"tool_use_id\":\"toolu_bg\",\"status\":\"killed\",\"summary\":\"Start the dev server\",\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300005000}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bg4\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bg4\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Stopped it.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300005100}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Stopped it.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000004\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300005200}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300005200,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":2,\"durationMs\":3000,\"durationApiMs\":1200,\"inputTokens\":24,\"outputTokens\":14,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300005500}"
+        }
+      ]
+    },
+    {
+      "name": "acc-Cron and ScheduleWakeup loops",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "watch the deploy"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"watch the deploy\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"watch the deploy\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lp1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lp1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_cron\",\"name\":\"CronCreate\",\"input\":{\"cron\":\"*/5 * * * *\",\"prompt\":\"check the deploy\",\"recurring\":true}}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-cron\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_cron\",\"content\":\"Scheduled recurring job 1545ddb6 (Every 5 minutes). Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.\",\"is_error\":false}]},\"tool_use_result\":{\"id\":\"1545ddb6\",\"humanSchedule\":\"Every 5 minutes\",\"recurring\":true,\"nextFireAt\":1763300300000},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lp2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lp2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_wake\",\"name\":\"ScheduleWakeup\",\"input\":{\"delaySeconds\":600,\"reason\":\"wait for CI\",\"prompt\":\"check CI again\"}}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002800}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-wake\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_wake\",\"content\":\"Wake-up scheduled in 600s.\",\"is_error\":false}]},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002900}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lp3\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lp3\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Watching the deploy and CI.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300003000}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Watching the deploy and CI.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300003100}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300003100,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300003400}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "stop watching"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"stop watching\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000002\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"stop watching\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300004600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lp4\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lp4\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_stop\",\"name\":\"ScheduleWakeup\",\"input\":{\"stop\":true}}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-stop\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_stop\",\"content\":\"Stopped the loop.\",\"is_error\":false}]},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004800}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lp5\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lp5\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_del\",\"name\":\"CronDelete\",\"input\":{\"id\":\"1545ddb6\"}}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004900}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-del\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_del\",\"content\":\"Cancelled job 1545ddb6.\",\"is_error\":false}]},\"tool_use_result\":{\"id\":\"1545ddb6\",\"endedLoopWakeup\":true},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300005000}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lp6\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lp6\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Both stopped.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300005100}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Both stopped.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000004\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300005200}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300005200,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":2,\"durationMs\":3000,\"durationApiMs\":1200,\"inputTokens\":24,\"outputTokens\":14,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300005500}"
+        }
+      ]
+    },
+    {
+      "name": "acc-/clear (conversation_reset), then /model",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "hello there"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"hello there\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello there\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-cl1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_cl1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Hi.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Hi.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300002700}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300002700,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300003000}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "/clear",
+            null,
+            {
+              "asSlashCommand": true
+            }
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"/clear\",\"uuid\":\"00000000-0000-4000-8000-000000000002\",\"slash\":true}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000002\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/clear\",\"args\":\"\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300004200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"conversation_reset\",\"uuid\":\"cr-1\",\"new_conversation_id\":\"00000000-0000-4000-a000-000000000004\",\"trigger\":\"clear\",\"user_message_uuid\":\"00000000-0000-4000-8000-000000000002\",\"timestamp\":\"2026-03-04T05:06:07.000Z\",\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300004300}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"duration_ms\":1,\"duration_api_ms\":1,\"num_turns\":1,\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000005\"},\"at\":1763300004400}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300004400,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":2,\"durationMs\":1501,\"durationApiMs\":1201,\"inputTokens\":13,\"outputTokens\":8,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300004700}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "/model claude-sonnet-4-5",
+            null,
+            {
+              "asSlashCommand": true
+            }
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"/model claude-sonnet-4-5\",\"uuid\":\"00000000-0000-4000-8000-000000000003\",\"slash\":true}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000003\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"slash_invoked\",\"command\":\"/model\",\"args\":\"claude-sonnet-4-5\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000003\"},\"at\":1763300005900}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"local_command_output\",\"uuid\":\"lc-1\",\"content\":\"Set model to claude-sonnet-4-5\",\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300006000}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"claude-sonnet-4-5\",\"source\":\"chat_command\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"duration_ms\":1,\"duration_api_ms\":1,\"num_turns\":1,\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000006\"},\"at\":1763300006200}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"model\":\"claude-sonnet-4-5\",\"title\":null,\"createdAt\":1763300006200,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":3,\"durationMs\":1502,\"durationApiMs\":1201,\"inputTokens\":14,\"outputTokens\":9,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "again please"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"again please\",\"uuid\":\"00000000-0000-4000-8000-000000000005\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000005\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"again please\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000005\"},\"at\":1763300007700}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-cl2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_cl2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Fresh start.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300007800}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Fresh start.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000007\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300007900}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"model\":\"claude-sonnet-4-5\",\"title\":null,\"createdAt\":1763300007900,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0246,\"numTurns\":4,\"durationMs\":3002,\"durationApiMs\":2400,\"inputTokens\":26,\"outputTokens\":16,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300008200}"
+        }
+      ]
+    },
+    {
+      "name": "acc-an image send",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "what is in [Image #1]?",
+            [
+              {
+                "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+                "mediaType": "image/png"
+              }
+            ]
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"what is in [Image #1]?\",\"images\":[{\"id\":\"00000000-0000-4000-8000-000000000001\",\"ordinal\":1,\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==\",\"mediaType\":\"image/png\"}],\"uuid\":\"00000000-0000-4000-8000-000000000002\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000002\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"what is in \"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==\"}},{\"type\":\"text\",\"text\":\"?\"}]},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000002\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-im1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_im1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"A one-pixel PNG.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"A one-pixel PNG.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300002700}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300002700,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300003000}"
+        }
+      ]
+    },
+    {
+      "name": "acc-a second recovery attempt waits longer",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "build it"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"build it\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"build it\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bo1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bo1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Building.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 100,
+          "es": "error",
+          "readyState": 2
+        },
+        {
+          "dt": 1000,
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+              "status": 200,
+              "response": "{\"model\":null}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "es": "error",
+          "readyState": 2
+        },
+        {
+          "dt": 2000,
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+              "status": 200,
+              "response": "{\"model\":null}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "es": "open"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300006100}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"build it\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300006300}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bo1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bo1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Building.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300006400}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"lastUserPrompt\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"text\":\"build it\",\"at\":1763300006600},\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "es": "error",
+          "readyState": 2
+        },
+        {
+          "dt": 1000,
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+              "status": 200,
+              "response": "{\"model\":null}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "es": "open"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300008900}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"build it\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300009100}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bo1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bo1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Building.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300009200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"lastUserPrompt\":{\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"text\":\"build it\",\"at\":1763300009400},\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-bo2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_bo2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Built.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300010400}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Built.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300010500}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300010500,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300010800}"
+        }
+      ]
+    },
+    {
+      "name": "acc-the 30 s poll during a long turn",
+      "url": "http://localhost:3000/",
+      "boot": [
+        {
+          "method": "GET",
+          "url": "/api/sessions/open-tabs",
+          "status": 200,
+          "response": "{\"tabs\":[],\"activeId\":null,\"labelMaxWidth\":180,\"titles\":{},\"pinned\":[]}"
+        },
+        {
+          "method": "POST",
+          "url": "/api/sessions",
+          "body": "{}",
+          "status": 200,
+          "response": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\"}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/advisor",
+          "status": 200,
+          "response": "{\"model\":null}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions",
+          "status": 200,
+          "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300000000,\"status\":\"idle\"}]"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/all?limit=25",
+          "status": 200,
+          "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/suggested-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        },
+        {
+          "method": "GET",
+          "url": "/api/sessions/00000000-0000-4000-a000-000000000001/goal-messages",
+          "status": 200,
+          "response": "{\"uuids\":[]}"
+        }
+      ],
+      "stream": "/api/sessions/00000000-0000-4000-a000-000000000001/stream?tail=20&tabId=tab-0b30557a9fc4e90e",
+      "steps": [
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/work/proj\",\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"model\":\"fake-model\",\"permissionMode\":\"default\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"00000000-0000-4000-a000-000000000002\"},\"at\":1763300000200}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/pending-prompts",
+              "status": 200,
+              "response": "{\"asks\":[],\"permissions\":[],\"elicitations\":[]}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"session_snapshot\",\"init\":{\"slashCommands\":[\"clear\",\"compact\"],\"agents\":[],\"skills\":[],\"cwd\":\"/work/proj\"}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"mode_changed\",\"mode\":\"default\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"model_changed\",\"model\":\"fake-model\",\"source\":\"sdk\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"effort_applied\",\"effort\":null}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0,\"numTurns\":0,\"durationMs\":0,\"durationApiMs\":0,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"tips\",\"tips\":[{\"id\":\"mcp\",\"text\":\"Plug in tools from anywhere over the Model Context Protocol \u2014 they show up to Claude automatically.\",\"command\":\"mcp\"},{\"id\":\"skills\",\"text\":\"Skills are short, opinionated playbooks Claude calls up when the moment is right.\",\"command\":\"skills\"},{\"id\":\"cost\",\"text\":\"See exactly where your tokens go \u2014 spend broken down per session, per model, per day.\",\"command\":\"cost\"},{\"id\":\"schedule\",\"text\":\"Run the agent on a cron schedule \u2014 daily standups, deploy checks, log triage, without you there.\",\"command\":\"schedule\"},{\"id\":\"memory\",\"text\":\"Claude keeps notes that persist across sessions, so you don't re-explain the same context.\",\"command\":\"memory\"},{\"id\":\"context\",\"text\":\"Watch how full your context window is \u2014 and compact it before it overflows.\",\"command\":\"context\"},{\"id\":\"goal\",\"text\":\"Set a goal for this session and Claude tracks it until it's achieved.\",\"command\":\"goal\"},{\"id\":\"files\",\"text\":\"Browse the exact project tree the agent sees \u2014 with quick file previews.\",\"command\":\"files\"},{\"id\":\"hooks\",\"text\":\"Run shell commands at lifecycle events \u2014 guardrails, notifications, auto-formatting.\",\"command\":\"hooks\"},{\"id\":\"plugins\",\"text\":\"Install community plugins from any marketplace you trust \u2014 skills, agents, MCP servers, and hooks.\",\"command\":\"plugin\"},{\"id\":\"keybindings\",\"text\":\"Rebind any shortcut \u2014 including chords \u2014 to match the muscle memory you already have.\",\"command\":\"keybindings\"},{\"id\":\"help\",\"text\":\"Lost? Open the full list of slash commands and keyboard shortcuts.\",\"command\":\"help\"},{\"id\":\"focus\",\"text\":\"Cut the chrome and keep just the conversation in view \u2014 /focus cycles a distraction-free layout.\",\"command\":\"focus\"},{\"id\":\"desktop\",\"text\":\"Prefer a dedicated window? /desktop opens \u2014 or recommends \u2014 the Claudius desktop app.\",\"command\":\"desktop\"},{\"id\":\"multi-claude-color-rename\",\"text\":\"Running multiple Claude sessions? Use /color and /rename to tell them apart at a glance.\",\"minSessions\":2},{\"id\":\"default-permission-mode-config\",\"text\":\"Liked Plan Mode? Make it sticky in Workspace settings \u2192 Permission mode (it'll apply to every new session here).\",\"requiresPlanModeNudge\":true},{\"id\":\"powerup-onboarding\",\"text\":\"New to Claudius? Run /powerup for a quick interactive tutorial.\",\"requiresNewUser\":true}]}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"holder_changed\",\"holderId\":\"tab-0b30557a9fc4e90e\"}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"ready\",\"sessionId\":\"00000000-0000-4000-a000-000000000001\"}"
+        },
+        {
+          "dt": 1000,
+          "action": "send",
+          "args": [
+            "run the migration"
+          ],
+          "fetches": [
+            {
+              "method": "POST",
+              "url": "/api/sessions/00000000-0000-4000-a000-000000000001/input",
+              "body": "{\"text\":\"run the migration\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"}",
+              "status": 200,
+              "response": "{\"ok\":true,\"queued\":false,\"uuid\":\"00000000-0000-4000-8000-000000000001\"}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"running\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"run the migration\"},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000001\"},\"at\":1763300002500}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lg1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lg1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Running the migration.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300002600}"
+        },
+        {
+          "dt": 27400,
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300030000,\"status\":\"running\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"as-lg2\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_lg2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[{\"type\":\"text\",\"text\":\"Migrated.\"}],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300030100}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Migrated.\",\"duration_ms\":1500,\"duration_api_ms\":1200,\"num_turns\":1,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":12,\"output_tokens\":7,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"stop_reason\":\"end_turn\",\"modelUsage\":{},\"permission_denials\":[]},\"at\":1763300030200}",
+          "fetches": [
+            {
+              "method": "GET",
+              "url": "/api/sessions",
+              "status": 200,
+              "response": "[{\"id\":\"00000000-0000-4000-a000-000000000001\",\"cwd\":\"/work/proj\",\"title\":null,\"createdAt\":1763300030200,\"status\":\"idle\"}]"
+            },
+            {
+              "method": "GET",
+              "url": "/api/sessions/all?limit=25",
+              "status": 200,
+              "response": "{\"sessions\":[],\"accountsConfigured\":0}"
+            }
+          ]
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"turn_status\",\"status\":\"idle\",\"backgroundTasks\":0}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"usage_snapshot\",\"usage\":{\"totalCostUsd\":0.0123,\"numTurns\":1,\"durationMs\":1500,\"durationApiMs\":1200,\"inputTokens\":12,\"outputTokens\":7,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0}}"
+        },
+        {
+          "dt": 100,
+          "data": "{\"type\":\"plan_usage\",\"subscriptionType\":null,\"rateLimitsAvailable\":false,\"rateLimits\":{},\"fetchedAt\":1763300030500}"
+        },
+        {
+          "dt": 29500
+        }
+      ]
     }
   ]
 }

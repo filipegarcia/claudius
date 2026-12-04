@@ -42,7 +42,10 @@
 //!
 //! U01l: [`replays_the_server_recorded_sessions`] runs the same replay over
 //! `client_acceptance_golden.json`, the real hook fed whole sessions the
-//! Rust server sent (`rust/scripts/client-acceptance-record.sh`).
+//! Rust server sent (`rust/scripts/client-acceptance-record.sh`). U01s's
+//! sessions move between two live sessions, rebind after failed streams
+//! (the backoff) and run past the hook's 30 s poll (the harness's fake
+//! clock fires it, as the recorder's did).
 
 use std::collections::VecDeque;
 

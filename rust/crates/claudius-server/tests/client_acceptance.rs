@@ -48,7 +48,30 @@
 //!   are taken once the drained turn runs (held on its gate);
 //! - the queued-prompt scenario leaves the CLI's `get_usage` unanswered (the
 //!   plan usage is fetched fire-and-forget after each turn, racing the
-//!   drain), and the user settings turn the 5 % feedback nudge off.
+//!   drain), and the user settings turn the 5 % feedback nudge off;
+//! - after a `/model`, the server asks the CLI for the applied effort
+//!   (`get_settings`) and, once the turn ends, for the plan usage
+//!   (`get_usage`), and which request reaches the CLI first is a race: the
+//!   CLI answers the first 300 ms late (so `effort_applied` follows the
+//!   turn's end) and leaves that turn's `get_usage` unanswered.
+//!
+//! U01s adds sessions the hook drives across more than one stream or past
+//! its timers:
+//! - `createNewSession` / `switchSession` move the hook to another live
+//!   session: the outgoing stream closes, the create (with the CLI's init
+//!   waited for, as at boot) or wake POST and the bind's GETs are the
+//!   action's requests, and the new stream's `onopen` is a step of its own;
+//! - a scenario with `before` reloads the page on a session a previous page
+//!   left mid-turn (`?session=<id>`; that page's requests are off the log);
+//! - the recovery rebind follows the hook's backoff (1 s, doubling with each
+//!   rebind whose stream fails before it opens, back to 1 s after an
+//!   `onopen`);
+//! - the hook's clock (the steps' `dt`s) never passes its 30 s poll
+//!   unnoticed: [`Driver::poll`] waits for it and logs the `refreshSessions`
+//!   it makes when a turn is in flight, and any other step that would cross
+//!   it fails the recording;
+//! - an MCP elicitation is the CLI's `elicitation` control request (the
+//!   init lists the server); its withdrawal is a `control_cancel_request`.
 #![cfg(unix)]
 
 mod common;
@@ -131,6 +154,12 @@ struct Driver {
     /// A `result` step whose `refreshSessions` replies wait for the drained
     /// turn (see [`Driver::event`]).
     deferred: Option<usize>,
+    /// The hook's fake clock after the last logged step (the recorder's
+    /// `NOW` plus every step's `dt`).
+    clock: i64,
+    /// When the hook's 30 s poll fires next (armed at mount): only
+    /// [`Driver::poll`] may move the clock past it.
+    next_poll: i64,
 }
 
 fn rec_fetch(method: &str, path: &str, body: Option<&str>, status: u16, text: &str) -> Value {
@@ -165,6 +194,19 @@ impl Driver {
         (status, String::from_utf8(bytes.to_vec()).unwrap())
     }
 
+    /// Log a step, moving the hook's clock by its `dt`. A step that would
+    /// take the clock past the 30 s poll fails: the poll's requests are the
+    /// hook's too, so a scenario that runs that long logs them with
+    /// [`Driver::poll`].
+    fn push_step(&mut self, step: Value) {
+        self.clock += step["dt"].as_i64().unwrap();
+        assert!(
+            self.clock < self.next_poll,
+            "the hook's 30 s poll fires in this step: log it with `poll`"
+        );
+        self.steps.push(step);
+    }
+
     /// A request the hook makes, with the server's reply, as logged.
     async fn fetch(&self, method: &str, path: &str, body: Option<&str>) -> Value {
         let (status, text) = self.request(method, path, body).await;
@@ -191,29 +233,10 @@ impl Driver {
         let id = self.id.clone();
         // The CLI starts with the session. Whether its init lands before the
         // hook's stream opens (in the replay) or after (live) is a race; the
-        // log takes the first: a probe stream (no tab id, so no holder)
-        // waits for the init, and until the stream is quiet, off the log.
-        let mut probe = self.open_sse(&format!("/api/sessions/{id}/stream")).await;
-        let start = Instant::now();
-        loop {
-            let left = Duration::from_secs(60).saturating_sub(start.elapsed());
-            let data = probe.next(left).await.expect("the CLI's init in 60 s");
-            if data.contains(r#""subtype":"init""#) {
-                break;
-            }
-        }
-        while probe.next(SETTLE).await.is_some() {}
-        drop(probe);
-        for path in [
-            format!("/api/sessions/{id}/advisor"),
-            "/api/sessions".to_owned(),
-            "/api/sessions/all?limit=25".to_owned(),
-            format!("/api/sessions/{id}/suggested-messages"),
-            format!("/api/sessions/{id}/goal-messages"),
-        ] {
-            let f = self.fetch("GET", &path, None).await;
-            self.boot.push(f);
-        }
+        // log takes the first.
+        self.await_init().await;
+        let fetches = self.bind_fetches().await;
+        self.boot.extend(fetches);
         let sse = self
             .open_sse(&format!("/api/sessions/{id}/stream?tail=20&tabId={TAB_ID}"))
             .await;
@@ -333,7 +356,7 @@ impl Driver {
         if !fetches.is_empty() {
             step.insert("fetches".into(), json!(fetches));
         }
-        self.steps.push(Value::Object(step));
+        self.push_step(Value::Object(step));
     }
 
     /// A hook action whose requests are `reqs` (method, path, body).
@@ -342,7 +365,7 @@ impl Driver {
         for (m, p, b) in reqs {
             fetches.push(self.fetch(m, p, b.as_deref()).await);
         }
-        self.steps.push(json!({
+        self.push_step(json!({
             "dt": DT_ACTION,
             "action": name,
             "args": args,
@@ -380,8 +403,7 @@ impl Driver {
     /// same source): a new stream on the same URL, which replays the
     /// window.
     async fn reconnect(&mut self) {
-        self.steps
-            .push(json!({ "dt": DT_EVENT, "es": "error", "readyState": 0 }));
+        self.push_step(json!({ "dt": DT_EVENT, "es": "error", "readyState": 0 }));
         drop(self.sse.take());
         // The server sees the old subscriber go before the new one comes.
         tokio::time::sleep(SETTLE).await;
@@ -392,20 +414,29 @@ impl Driver {
             ))
             .await;
         self.sse = Some(sse);
-        self.steps.push(json!({ "dt": DT_ACTION, "es": "open" }));
+        self.push_step(json!({ "dt": DT_ACTION, "es": "open" }));
     }
 
     /// The browser gives up on the stream (`onerror` with `readyState`
-    /// CLOSED): the hook's recovery timer (1 s on the first attempt)
-    /// rebinds, which GETs the advisor and opens a new `EventSource`, and
-    /// its `onopen` rebuilds the transcript from the replay.
-    async fn recover(&mut self) {
-        self.steps
-            .push(json!({ "dt": DT_EVENT, "es": "error", "readyState": 2 }));
+    /// CLOSED): the hook's recovery timer rebinds after its backoff
+    /// (`streamRecoveryDelayMs`: 1 s, doubling with each failure since the
+    /// last `onopen`), which GETs the advisor and opens a new `EventSource`,
+    /// and its `onopen` rebuilds the transcript from the replay. The first
+    /// `failed` rebinds fail as well (their stream's `onerror`, CLOSED,
+    /// before any `onopen`: the server answered the stream with an error),
+    /// so each waits twice as long as the one before.
+    async fn recover(&mut self, failed: u32) {
+        self.push_step(json!({ "dt": DT_EVENT, "es": "error", "readyState": 2 }));
         drop(self.sse.take());
         tokio::time::sleep(SETTLE).await;
         let advisor = format!("/api/sessions/{}/advisor", self.id);
-        let advisor = self.fetch("GET", &advisor, None).await;
+        for attempt in 0..=failed {
+            let f = self.fetch("GET", &advisor, None).await;
+            self.push_step(json!({ "dt": 1000_i64 << attempt, "fetches": [f] }));
+            if attempt < failed {
+                self.push_step(json!({ "dt": DT_EVENT, "es": "error", "readyState": 2 }));
+            }
+        }
         let sse = self
             .open_sse(&format!(
                 "/api/sessions/{}/stream?tail=20&tabId={TAB_ID}",
@@ -413,8 +444,101 @@ impl Driver {
             ))
             .await;
         self.sse = Some(sse);
-        self.steps.push(json!({ "dt": 1000, "fetches": [advisor] }));
-        self.steps.push(json!({ "dt": DT_EVENT, "es": "open" }));
+        self.push_step(json!({ "dt": DT_EVENT, "es": "open" }));
+    }
+
+    /// Wait (a step with no input) until the hook's 30 s poll fires, with
+    /// the requests it makes then: `refreshSessions()` when the hook has a
+    /// turn in flight or the list it holds shows a session running (the
+    /// scenario says), else none.
+    async fn poll(&mut self, refreshes: bool) {
+        let dt = self.next_poll - self.clock;
+        let mut step = json!({ "dt": dt });
+        if refreshes {
+            step["fetches"] = json!(self.refresh_sessions().await);
+        }
+        self.next_poll += 30_000;
+        self.push_step(step);
+    }
+
+    /// Wait for the CLI's init on the current session, off the log: a
+    /// probe stream (no tab id, so no holder) reads until the init, then
+    /// until the stream is quiet. The init then lands in the replay of the
+    /// hook's stream, never live (that is a race, which the log pins).
+    async fn await_init(&mut self) {
+        let id = self.id.clone();
+        let mut probe = self.open_sse(&format!("/api/sessions/{id}/stream")).await;
+        let start = Instant::now();
+        loop {
+            let left = Duration::from_secs(60).saturating_sub(start.elapsed());
+            let data = probe.next(left).await.expect("the CLI's init in 60 s");
+            if data.contains(r#""subtype":"init""#) {
+                break;
+            }
+        }
+        while probe.next(SETTLE).await.is_some() {}
+    }
+
+    /// The GETs that follow a bind: `bindToSession`'s advisor, then
+    /// `refreshSessions()`' two, then the per-session effects' two.
+    async fn bind_fetches(&self) -> Vec<Value> {
+        let id = &self.id;
+        let mut out = Vec::new();
+        for path in [
+            format!("/api/sessions/{id}/advisor"),
+            "/api/sessions".to_owned(),
+            "/api/sessions/all?limit=25".to_owned(),
+            format!("/api/sessions/{id}/suggested-messages"),
+            format!("/api/sessions/{id}/goal-messages"),
+        ] {
+            out.push(self.fetch("GET", &path, None).await);
+        }
+        out
+    }
+
+    /// The hook's stream on the current session, and its `onopen`.
+    async fn open_stream(&mut self) {
+        let sse = self
+            .open_sse(&format!(
+                "/api/sessions/{}/stream?tail=20&tabId={TAB_ID}",
+                self.id
+            ))
+            .await;
+        self.sse = Some(sse);
+        self.push_step(json!({ "dt": DT_EVENT, "es": "open" }));
+    }
+
+    /// `createNewSession()`: the outgoing stream closes, the create, then
+    /// the bind's GETs (the CLI's init first, as at boot), then the new
+    /// stream opens.
+    async fn create_new_session(&mut self) -> String {
+        drop(self.sse.take());
+        let created = self.fetch("POST", "/api/sessions", Some("{}")).await;
+        let body: Value = serde_json::from_str(created["response"].as_str().unwrap()).unwrap();
+        self.id = body["id"].as_str().expect("a session id").to_owned();
+        self.await_init().await;
+        let mut fetches = vec![created];
+        fetches.extend(self.bind_fetches().await);
+        self.push_step(json!({
+            "dt": DT_ACTION, "action": "createNewSession", "args": [], "fetches": fetches,
+        }));
+        self.open_stream().await;
+        self.id.clone()
+    }
+
+    /// `switchSession(id)` to a live session: the outgoing stream closes,
+    /// the wake POST, the bind's GETs, then the stream opens.
+    async fn switch_session(&mut self, to: &str) {
+        drop(self.sse.take());
+        let body = json!({ "resume": to }).to_string();
+        let woke = self.fetch("POST", "/api/sessions", Some(&body)).await;
+        self.id = to.to_owned();
+        let mut fetches = vec![woke];
+        fetches.extend(self.bind_fetches().await);
+        self.push_step(json!({
+            "dt": DT_ACTION, "action": "switchSession", "args": [to], "fetches": fetches,
+        }));
+        self.open_stream().await;
     }
 
     /// Let a turn blocked on `{"$wait_file": "$GATE/<name>"}` go on.
@@ -449,6 +573,49 @@ impl Driver {
             Some(body),
         )
         .await;
+    }
+
+    async fn resolve_elicitation(&mut self, request_id: &str, decision: Value) {
+        let body = json!({ "requestId": request_id, "decision": decision });
+        self.post(
+            "resolveElicitation",
+            json!([request_id, decision]),
+            "elicitation",
+            Some(body),
+        )
+        .await;
+    }
+
+    /// `requestRecap(origin)`.
+    async fn request_recap(&mut self, origin: &str) {
+        let body = json!({ "origin": origin });
+        self.post("requestRecap", json!([origin]), "recap", Some(body))
+            .await;
+    }
+
+    /// `send(text, images)`: an image without an `id` gets the next
+    /// `crypto.randomUUID()` (before the message's own), and its 1-based
+    /// position as the `ordinal`.
+    async fn send_images(&mut self, text: &str, images: Value) {
+        let normalized: Vec<Value> = images
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(i, img)| {
+                let id = img
+                    .get("id")
+                    .cloned()
+                    .unwrap_or_else(|| json!(self.next_uuid()));
+                let ordinal = img.get("ordinal").cloned().unwrap_or(json!(i + 1));
+                json!({"id": id, "ordinal": ordinal, "data": img["data"], "mediaType": img["mediaType"]})
+            })
+            .collect();
+        let uuid = self.next_uuid();
+        let body = json!({ "text": text, "images": normalized, "uuid": uuid }).to_string();
+        let path = format!("/api/sessions/{}/input", self.id);
+        self.action("send", json!([text, images]), &[("POST", path, Some(body))])
+            .await;
     }
 
     async fn resolve_plan(&mut self, decision: Value) {
@@ -657,8 +824,15 @@ struct Scenario {
     /// A transcript on disk to resume (`?session=<RESUME_ID>`), as JSONL
     /// records for `(session id, project)`.
     resume: Option<fn(&str, &str) -> Vec<Value>>,
+    /// Off the log, before the hook's page loads: a previous page's work on
+    /// the session it leaves in `Driver::id`, which the hook then opens with
+    /// `?session=<id>` (a reload).
+    before: Option<for<'a> fn(&'a mut Driver) -> Body<'a>>,
     run: for<'a> fn(&'a mut Driver) -> Body<'a>,
 }
+
+/// A 1x1 PNG, base64.
+const PNG_1PX: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 
 /// The session a resume scenario's transcript belongs to.
 const RESUME_ID: &str = "5e551017-0000-4000-8000-00000000f00d";
@@ -793,6 +967,7 @@ fn scenarios() -> Vec<Scenario> {
                 stream_event(7, json!({"type": "message_stop"})),
             ], result_msg("Hello, world."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -820,6 +995,7 @@ fn scenarios() -> Vec<Scenario> {
                 ].concat(), result_msg("Not removed.")),
             ]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -857,6 +1033,7 @@ fn scenarios() -> Vec<Scenario> {
                 stream_event(11, json!({"type": "message_stop"})),
             ], result_msg("Option B."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -882,6 +1059,7 @@ fn scenarios() -> Vec<Scenario> {
                 ],
             ].concat(), result_msg("Postgres it is."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -905,6 +1083,7 @@ fn scenarios() -> Vec<Scenario> {
                 ],
             ].concat(), result_msg("Starting on the plan."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -940,6 +1119,7 @@ fn scenarios() -> Vec<Scenario> {
                 ], result_msg("Second done.")),
             ]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -971,6 +1151,7 @@ fn scenarios() -> Vec<Scenario> {
                 "turns": [turn("long", vec![assistant("in1", text("Starting a long job."))], json!(false))],
             }),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -999,6 +1180,7 @@ fn scenarios() -> Vec<Scenario> {
                 assistant("sa4", text("The repo has two modules.")),
             ], result_msg("The repo has two modules."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1023,6 +1205,7 @@ fn scenarios() -> Vec<Scenario> {
                 assistant("td3", text("Half way there.")),
             ], result_msg("Half way there."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1041,6 +1224,7 @@ fn scenarios() -> Vec<Scenario> {
                        "message": {"role": "user", "content": "This session is being continued from a previous conversation. Summary: we fixed the bug."}}),
             ], json!({"result": ""}))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1075,6 +1259,7 @@ fn scenarios() -> Vec<Scenario> {
                     ),
                 ]
             }),
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1097,6 +1282,7 @@ fn scenarios() -> Vec<Scenario> {
                       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
                       "modelUsage": {}, "permission_denials": []}))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1109,6 +1295,7 @@ fn scenarios() -> Vec<Scenario> {
             name: "acc-model and mode changes",
             script: json!({"turns": [turn("which", vec![assistant("mm1", text("Sonnet here."))], result_msg("Sonnet here."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1143,6 +1330,7 @@ fn scenarios() -> Vec<Scenario> {
                 assistant("rc2", text("Slept.")),
             ], result_msg("Slept."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1164,12 +1352,13 @@ fn scenarios() -> Vec<Scenario> {
                 assistant("rb2", text("Built.")),
             ], result_msg("Built."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
                     d.send("build it").await;
                     d.until("the reply", sdk_assistant).await;
-                    d.recover().await;
+                    d.recover(0).await;
                     d.until("the replay's end", is("replay_done")).await;
                     d.open_gate("build");
                     d.turn_end().await;
@@ -1188,6 +1377,7 @@ fn scenarios() -> Vec<Scenario> {
                 json!({"type": "prompt_suggestion", "uuid": "ps-1", "suggestion": "Commit the change"}),
             ], result_msg("All 12 tests pass."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1205,6 +1395,7 @@ fn scenarios() -> Vec<Scenario> {
                 json!({"$exit": 1}),
             ], json!(false))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1218,6 +1409,7 @@ fn scenarios() -> Vec<Scenario> {
             name: "acc-another tab takes the session, then takeOver",
             script: json!({"turns": [turn("back", vec![assistant("tb1", text("Back with you."))], result_msg("Back with you."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1247,6 +1439,7 @@ fn scenarios() -> Vec<Scenario> {
             name: "acc-goal",
             script: json!({"turns": [turn("Ship", vec![assistant("gl1", text("Working toward the goal."))], result_msg("Working toward the goal."))]}),
             resume: None,
+            before: None,
             run: |d| {
                 Box::pin(async move {
                     d.booted().await;
@@ -1259,6 +1452,343 @@ fn scenarios() -> Vec<Scenario> {
                     .await;
                     d.until("the goal", is("goal_changed")).await;
                     d.settle().await;
+                })
+            },
+        },
+        // ───────────────────────────── U01s ─────────────────────────────
+        Scenario {
+            name: "acc-MCP elicitation, answered, then cancelled by the CLI",
+            // An MCP server's tool asks the user through the CLI (the
+            // `elicitation` control request): the hook answers the first;
+            // the second the CLI withdraws (`control_cancel_request`), which
+            // only `prompt_settled` takes off the hook's queue.
+            script: json!({
+                "init": {"mcp_servers": [{"name": "tracker", "status": "connected"}]},
+                "turns": [
+                    turn("file", [
+                        vec![assistant("el1", tool_use("toolu_mcp", "mcp__tracker__create_issue", json!({"title": "Login fails on Safari"})))],
+                        vec![json!({"$delay_ms": 150}), json!({"$control": {"subtype": "elicitation", "mcp_server_name": "tracker",
+                            "message": "Which project should the issue go to?", "mode": "form",
+                            "requested_schema": {"type": "object", "properties": {"project": {"type": "string", "title": "Project", "enum": ["web", "api"]}}, "required": ["project"]}}})],
+                        vec![tool_result("tr-mcp", "toolu_mcp", "Created TRK-12 in web.", false), assistant("el2", text("Filed TRK-12 in web."))],
+                    ].concat(), result_msg("Filed TRK-12 in web.")),
+                    turn("label", vec![
+                        json!({"$send": {"subtype": "elicitation", "mcp_server_name": "tracker", "message": "Add a label?", "mode": "form",
+                            "requested_schema": {"type": "object", "properties": {"label": {"type": "string"}}}}, "$id": "el_label"}),
+                        json!({"$wait_file": "$GATE/cancel"}),
+                        json!({"type": "control_cancel_request", "request_id": "el_label"}),
+                        json!({"$delay_ms": 150}),
+                        assistant("el3", text("Left it without a label.")),
+                    ], result_msg("Left it without a label.")),
+                ],
+            }),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send("file an issue").await;
+                    d.until("the elicitation", needs_input).await;
+                    let id = last_request(d, "mcp_elicitation_request");
+                    d.resolve_elicitation(
+                        &id,
+                        json!({"action": "accept", "content": {"project": "web"}}),
+                    )
+                    .await;
+                    d.turn_end().await;
+                    d.send("label it").await;
+                    d.until("the elicitation", needs_input).await;
+                    d.open_gate("cancel");
+                    d.turn_end().await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-switchSession between two live sessions",
+            // Each session's CLI loads the script: the first takes `alpha`,
+            // the second `beta`.
+            script: json!({"turns": [
+                turn("alpha", vec![assistant("sw1", text("Alpha here."))], result_msg("Alpha here.")),
+                turn("beta", vec![assistant("sw2", text("Beta here."))], result_msg("Beta here.")),
+            ]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    let a = d.id.clone();
+                    d.send("hello alpha").await;
+                    d.turn_end().await;
+                    let b = d.create_new_session().await;
+                    d.booted().await;
+                    d.send("hello beta").await;
+                    d.turn_end().await;
+                    d.switch_session(&a).await;
+                    d.booted().await;
+                    d.switch_session(&b).await;
+                    d.booted().await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-recap, then one inside the dedupe window",
+            // The recap runs its own CLI (the same script) on a prompt that
+            // quotes the transcript: its turn goes first, so the session's
+            // own prompt (which it doesn't match) never takes it.
+            script: json!({"turns": [
+                turn("stepped away", vec![assistant("rp1", text("You were fixing the Safari login redirect; next, run the auth tests."))], result_msg("")),
+                turn("login", vec![assistant("rp2", text("Fixed the login redirect."))], result_msg("Fixed the login redirect.")),
+            ]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send("fix the login redirect").await;
+                    d.turn_end().await;
+                    d.request_recap("manual").await;
+                    d.until("the recap", is("session_recap")).await;
+                    d.action("dismissRecap", json!([]), &[]).await;
+                    d.request_recap("away").await;
+                    d.until("the refusal", is("session_recap_error")).await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-a failed /compact",
+            script: json!({"turns": [turn("/compact", vec![
+                system("status", "st-1", json!({"status": "compacting"})),
+                system("status", "st-2", json!({"status": null})),
+            ], json!({"subtype": "error_during_execution", "is_error": true, "result": "", "errors": ["Not enough messages to compact."]}))]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send_slash("/compact").await;
+                    // An errored turn: no plan usage after it.
+                    d.until("the turn's usage", |e| usage_after(e, 1)).await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-a reload mid-/compact, then interrupt",
+            // The previous page sent `/compact`; this one loads while it
+            // runs, so `slash_invoked` comes in the replay (before the turn
+            // is known to run) and the hook tracks the compaction, which
+            // the boundary settles before the interrupt ends the turn.
+            script: json!({
+                "control": {"interrupt": {"$response": {"still_queued": []}, "$emit": [
+                    {"type": "result", "subtype": "error_during_execution", "is_error": true, "duration_ms": 900,
+                     "duration_api_ms": 800, "num_turns": 1, "stop_reason": null, "total_cost_usd": 0.004,
+                     "usage": usage(), "modelUsage": {}, "permission_denials": [], "errors": ["Request was aborted."]},
+                ]}},
+                "turns": [turn("/compact", vec![
+                    system("status", "st-1", json!({"status": "compacting"})),
+                    system("compact_boundary", "cb-1", json!({"compact_metadata": {"trigger": "manual", "pre_tokens": 80000, "post_tokens": 6000, "duration_ms": 3100}})),
+                ], json!(false))],
+            }),
+            resume: None,
+            before: Some(|d| {
+                Box::pin(async move {
+                    let (st, body) = d.request("POST", "/api/sessions", Some("{}")).await;
+                    assert_eq!(st, 200);
+                    let body: Value = serde_json::from_str(&body).unwrap();
+                    d.id = body["id"].as_str().unwrap().to_owned();
+                    d.await_init().await;
+                    let path = format!("/api/sessions/{}/input", d.id);
+                    let body = json!({"text": "/compact", "uuid": "c0ffee00-0000-4000-8000-000000000001", "slash": true});
+                    let (st, _) = d.request("POST", &path, Some(&body.to_string())).await;
+                    assert_eq!(st, 200);
+                    let mut probe = d.open_sse(&format!("/api/sessions/{}/stream", d.id)).await;
+                    while let Some(data) = probe.next(Duration::from_secs(60)).await {
+                        if data.contains("compact_boundary") {
+                            break;
+                        }
+                    }
+                    while probe.next(SETTLE).await.is_some() {}
+                })
+            }),
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.post("interrupt", json!([]), "interrupt", None).await;
+                    d.until("the turn's usage", |e| usage_after(e, 1)).await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-background Bash, then KillBash",
+            script: json!({"turns": [
+                turn("serve", vec![
+                    assistant("bg1", tool_use("toolu_bg", "Bash", json!({"command": "npm run dev", "run_in_background": true, "description": "Start the dev server"}))),
+                    json!({"type": "user", "uuid": "tr-bg", "parent_tool_use_id": null,
+                           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "Command running in background with ID: bash_1", "is_error": false}]},
+                           "tool_use_result": {"stdout": "", "stderr": "", "interrupted": false, "isImage": false, "backgroundTaskId": "bash_1"}}),
+                    system("task_started", "ts-bg", json!({"task_id": "bash_1", "tool_use_id": "toolu_bg", "description": "Start the dev server", "task_type": "local_bash", "is_backgrounded": true})),
+                    assistant("bg2", text("The dev server is running.")),
+                ], result_msg("The dev server is running.")),
+                turn("stop", vec![
+                    assistant("bg3", tool_use("toolu_kill", "KillBash", json!({"shell_id": "bash_1"}))),
+                    tool_result("tr-kill", "toolu_kill", "Successfully killed shell: bash_1 (npm run dev)", false),
+                    system("task_notification", "tn-bg", json!({"task_id": "bash_1", "tool_use_id": "toolu_bg", "status": "killed", "summary": "Start the dev server"})),
+                    assistant("bg4", text("Stopped it.")),
+                ], result_msg("Stopped it.")),
+            ]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send("serve the app").await;
+                    d.turn_end().await;
+                    d.send("stop the server").await;
+                    d.turn_end().await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-Cron and ScheduleWakeup loops",
+            script: json!({"turns": [
+                turn("watch", vec![
+                    assistant("lp1", tool_use("toolu_cron", "CronCreate", json!({"cron": "*/5 * * * *", "prompt": "check the deploy", "recurring": true}))),
+                    json!({"type": "user", "uuid": "tr-cron", "parent_tool_use_id": null,
+                           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_cron",
+                               "content": "Scheduled recurring job 1545ddb6 (Every 5 minutes). Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.", "is_error": false}]},
+                           "tool_use_result": {"id": "1545ddb6", "humanSchedule": "Every 5 minutes", "recurring": true, "nextFireAt": 1763300300000_i64}}),
+                    assistant("lp2", tool_use("toolu_wake", "ScheduleWakeup", json!({"delaySeconds": 600, "reason": "wait for CI", "prompt": "check CI again"}))),
+                    tool_result("tr-wake", "toolu_wake", "Wake-up scheduled in 600s.", false),
+                    assistant("lp3", text("Watching the deploy and CI.")),
+                ], result_msg("Watching the deploy and CI.")),
+                turn("stop", vec![
+                    assistant("lp4", tool_use("toolu_stop", "ScheduleWakeup", json!({"stop": true}))),
+                    tool_result("tr-stop", "toolu_stop", "Stopped the loop.", false),
+                    assistant("lp5", tool_use("toolu_del", "CronDelete", json!({"id": "1545ddb6"}))),
+                    json!({"type": "user", "uuid": "tr-del", "parent_tool_use_id": null,
+                           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_del", "content": "Cancelled job 1545ddb6.", "is_error": false}]},
+                           "tool_use_result": {"id": "1545ddb6", "endedLoopWakeup": true}}),
+                    assistant("lp6", text("Both stopped.")),
+                ], result_msg("Both stopped.")),
+            ]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send("watch the deploy").await;
+                    d.turn_end().await;
+                    d.send("stop watching").await;
+                    d.turn_end().await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-/clear (conversation_reset), then /model",
+            // `/model` answers with a `local_command_output` the server reads
+            // the new model from (`model_changed`, source `chat_command`).
+            // The applied effort it then asks the CLI for (`get_settings`)
+            // races the plan usage after the turn (`get_usage`): the effort
+            // comes 300 ms late, and that turn's (the third) plan usage
+            // never comes.
+            script: json!({"control": {
+                "get_settings": {"$before": [{"$delay_ms": 300}]},
+                "get_usage": {"$sequence": [{"$before": []}, {"$before": []}, {"$no_reply": true}, {"$before": []}]},
+            }, "turns": [
+                turn("hello", vec![assistant("cl1", text("Hi."))], result_msg("Hi.")),
+                turn("/clear", vec![
+                    json!({"type": "conversation_reset", "uuid": "cr-1", "new_conversation_id": "c1ea0000-0000-4000-8000-000000000001",
+                           "trigger": "clear", "user_message_uuid": "00000000-0000-4000-8000-000000000002", "timestamp": "2026-03-04T05:06:07.000Z"}),
+                ], json!({"result": ""})),
+                turn("/model", vec![
+                    system("local_command_output", "lc-1", json!({"content": "Set model to claude-sonnet-4-5"})),
+                ], json!({"result": ""})),
+                turn("again", vec![assistant("cl2", text("Fresh start."))], result_msg("Fresh start.")),
+            ]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send("hello there").await;
+                    d.turn_end().await;
+                    d.send_slash("/clear").await;
+                    d.turn_end().await;
+                    d.send_slash("/model claude-sonnet-4-5").await;
+                    d.until("the applied effort", is("effort_applied")).await;
+                    // The chat-command notice took a `randomUUID()`.
+                    d.uuids += 1;
+                    d.send("again please").await;
+                    d.turn_end().await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-an image send",
+            // The composer puts an `[Image #n]` token where the image goes;
+            // the server inlines the image there (one without a token is
+            // dropped, as in the TS).
+            script: json!({"turns": [turn("what is in", vec![assistant("im1", text("A one-pixel PNG."))], result_msg("A one-pixel PNG."))]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send_images(
+                        "what is in [Image #1]?",
+                        json!([{"data": PNG_1PX, "mediaType": "image/png"}]),
+                    )
+                    .await;
+                    d.turn_end().await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-a second recovery attempt waits longer",
+            script: json!({"turns": [turn("build", vec![
+                assistant("bo1", text("Building.")),
+                json!({"$wait_file": "$GATE/build"}),
+                assistant("bo2", text("Built.")),
+            ], result_msg("Built."))]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send("build it").await;
+                    d.until("the reply", sdk_assistant).await;
+                    // 1 s, failed; 2 s, open.
+                    d.recover(1).await;
+                    d.until("the replay's end", is("replay_done")).await;
+                    // The `onopen` reset the count: the next outage starts
+                    // over at 1 s.
+                    d.recover(0).await;
+                    d.until("the replay's end", is("replay_done")).await;
+                    d.open_gate("build");
+                    d.turn_end().await;
+                })
+            },
+        },
+        Scenario {
+            name: "acc-the 30 s poll during a long turn",
+            script: json!({"turns": [turn("migration", vec![
+                assistant("lg1", text("Running the migration.")),
+                json!({"$wait_file": "$GATE/migrate"}),
+                assistant("lg2", text("Migrated.")),
+            ], result_msg("Migrated."))]}),
+            resume: None,
+            before: None,
+            run: |d| {
+                Box::pin(async move {
+                    d.booted().await;
+                    d.send("run the migration").await;
+                    d.until("the reply", sdk_assistant).await;
+                    // A turn in flight: the poll refreshes the list, which
+                    // says the session still runs.
+                    d.poll(true).await;
+                    d.open_gate("migrate");
+                    d.turn_end().await;
+                    // Idle, and nothing running in the list: no requests.
+                    d.poll(false).await;
                 })
             },
         },
@@ -1316,20 +1846,29 @@ async fn record(sc: &Scenario) -> Value {
         gates,
         queued: 0,
         deferred: None,
+        clock: NOW,
+        next_poll: NOW + 30_000,
     };
-    let url = match sc.resume {
-        Some(_) => {
+    let url = match (sc.resume, sc.before) {
+        (Some(_), _) => {
             d.boot(Some(RESUME_ID)).await;
             format!("http://localhost:3000/?session={RESUME_ID}")
         }
-        None => {
+        (None, Some(before)) => {
+            before(&mut d).await;
+            let id = d.id.clone();
+            d.boot(Some(&id)).await;
+            format!("http://localhost:3000/?session={id}")
+        }
+        (None, None) => {
             d.boot(None).await;
             "http://localhost:3000/".to_owned()
         }
     };
+    // The boot's stream (a scenario may move to other sessions).
+    let stream = format!("/api/sessions/{}/stream?tail=20&tabId={TAB_ID}", d.id);
     (sc.run)(&mut d).await;
     assert!(d.deferred.is_none(), "{}: no drained turn ran", sc.name);
-    let stream = format!("/api/sessions/{}/stream?tail=20&tabId={TAB_ID}", d.id);
     let (boot, steps) = (std::mem::take(&mut d.boot), std::mem::take(&mut d.steps));
     drop(d);
     let t1 = now_ms();
