@@ -3423,6 +3423,7 @@ export default function ChatSurface({
           )}
           <MessageList
             messages={session.messages}
+            agentCwd={session.agentCwd}
             systemEntries={session.systemEntries}
             pending={session.pending}
             onRewind={onRewind}

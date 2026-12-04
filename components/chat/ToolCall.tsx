@@ -235,7 +235,7 @@ export function ToolCall({
   // structure (not just their external editor). Null when there's no workspace
   // context yet or the path lives outside the workspace root.
   const fileLink = useFileLink();
-  const fileRel = fileTarget && fileLink ? toWorkspaceRelative(fileTarget.path, fileLink.cwd) : null;
+  const fileRel = fileTarget && fileLink ? toWorkspaceRelative(fileTarget.path, fileLink.cwd, fileLink.agentCwd) : null;
   // CC 2.1.335 parity — carry the tool's line so the Files view opens
   // scrolled to it with the line highlighted. Only for tools whose
   // `offset` / `line` IS a file line (Read's 1-based start line, LSP's
@@ -498,7 +498,7 @@ export function ToolCall({
           className="space-y-0.5 border-t border-[var(--border)] px-3 py-1.5"
         >
           {(showAllFound ? found.filenames : found.filenames.slice(0, SEARCH_FOUND_PREVIEW)).map((f) => {
-            const rel = fileLink ? toWorkspaceRelative(f, fileLink.cwd) : null;
+            const rel = fileLink ? toWorkspaceRelative(f, fileLink.cwd, fileLink.agentCwd) : null;
             return (
               <li key={f} className="flex min-w-0 items-center font-mono text-xs">
                 {rel && fileLink ? (

@@ -32,6 +32,12 @@ import { FileLinkProvider, type FileLinkBase } from "@/lib/client/file-link-cont
 
 type Props = {
   messages: DisplayMessage[];
+  /**
+   * Claude's current folder (`session.agentCwd`). Relative file paths in the
+   * transcript resolve against it (CC 2.1.337 — clicking a path after Claude
+   * changed folder opened the wrong file or none).
+   */
+  agentCwd?: string | null;
   systemEntries: SystemEntry[];
   pending: boolean;
   onRewind?: (uuid: string) => void;
@@ -145,6 +151,7 @@ type Props = {
 
 export function MessageList({
   messages,
+  agentCwd = null,
   systemEntries,
   pending,
   onRewind,
@@ -225,8 +232,8 @@ export function MessageList({
     if (!activeWorkspaceId) return null;
     const ws = workspaceItems.find((w) => w.id === activeWorkspaceId);
     if (!ws) return null;
-    return { workspaceId: ws.id, cwd: ws.rootPath };
-  }, [workspaceItems, activeWorkspaceId]);
+    return { workspaceId: ws.id, cwd: ws.rootPath, agentCwd };
+  }, [workspaceItems, activeWorkspaceId, agentCwd]);
 
   // CC 2.1.234 — whether the usage-limit panel should say "Continuing
   // automatically at HH:MM". Read once here (shared by every rate-limit bubble)
