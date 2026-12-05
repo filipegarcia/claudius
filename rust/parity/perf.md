@@ -326,3 +326,18 @@ bun run build && cd rust && cargo build --release -p claudius-server \
 ```
 
 It takes about 15–20 minutes, builds included. It writes only into `rust/target/perf/world` (deleted at the end) and the results dir. Add the tables here as "Baseline B, TS".
+
+## F02: session search memory (5 Dec 2026)
+
+The synthetic world, the pre-change and the final release binaries run back to back, alternating, 3 runs each (load average 66–170 on 18 cores). Held memory per phase-probe step, MiB, median of 3:
+
+| step | before: after-step | before: peak | after: after-step | after: peak |
+|---|---|---|---|---|
+| idle | 17 | 17 | 17 | 17 |
+| every transcript once (32) | 755 | 890 | 756 | 942 |
+| 107 MB transcript ×3 | 760 | 862 | 755 | 864 |
+| **search ×3** | **2,114 (+1,312)** | **2,114** | **747 (+0)** | **841** |
+| session list, 8 at once | 1,119 | 2,114 | 641 | 747 |
+| 107 MB transcript, 4 at once | 2,784 | 3,093 | 2,688 | 3,187 |
+
+Steps after the search are noisy (macOS reclaimed pages under memory pressure in both runs). Search, the bench's row: p50 median 548 → 157 ms (final binary 139); server CPU per search 917–961 → 282–289 ms, steady to about ±3% between runs. Both targets met (≤ 100 MB added, ≤ 206 ms).

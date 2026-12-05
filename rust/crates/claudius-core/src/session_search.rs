@@ -23,6 +23,16 @@
 //! skipped, and so is one Node can't hold as a string (over 2 GiB, or over
 //! V8's 2^29 − 24 units once decoded).
 //!
+//! How it reads (F02): TS holds each file whole as a string; here a worker
+//! reads and scans it in bounded chunks (the `scan` module), with the
+//! answer [`first_hit`] and [`snippet`] give on the whole text. The refusals
+//! stay node's: the 2 GiB one from the regular file's size before any read,
+//! the string-length one from the units decoded so far. Every byte decodes
+//! to at most one unit, so a regular file of at most 2^29 − 24 bytes can't
+//! be refused and its scan stops at the hit; any other file is decoded to
+//! its end (or to the limit) before a hit counts, the units counted and
+//! dropped chunk by chunk.
+//!
 //! The match: TS escapes the query (MDN's metacharacter escape) and runs
 //! `new RegExp(escaped, "gi").exec(text)` on the lossily decoded text. Here
 //! no regex is built: [`find`] is a linear scan for the query as a literal
@@ -65,6 +75,7 @@
 //! golden pins that with one libuv thread); under load TS can answer a big
 //! file's match after a smaller, older one's.
 
+use std::io::Read;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -73,6 +84,8 @@ use claudius_agent::js;
 use crate::js_string::MAX_STRING_LENGTH;
 use crate::node_fs::IO_MAX_LENGTH;
 use crate::{node_fs, node_path, paths};
+
+mod scan;
 
 /// UTF-16 units of context on each side of the match.
 pub const SNIPPET_RADIUS: usize = 60;
@@ -106,8 +119,9 @@ impl Limits {
     /// regular file over `io_max` bytes refused unread, then the bytes
     /// decoded with U+FFFD for invalid sequences (a BOM is kept), and a text
     /// over `max_units` UTF-16 units refused (`result += chunk` throws).
-    /// `usage_seed`, `asset_ingest` and the search read through it (I27), and
-    /// `cost_aggregate` (I29).
+    /// `usage_seed` and `asset_ingest` read through it (I27), and
+    /// `cost_aggregate` (I29); the search used to, and now reads in chunks
+    /// with the same refusals (F02).
     pub fn read_utf8(self, file: std::fs::File) -> Result<String, ReadError> {
         let meta = file
             .metadata()
@@ -431,9 +445,31 @@ fn is_session_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
 }
 
+/// A worker's read buffers, reused for every file it scans: `chunk` bytes
+/// (plus a sequence cut at the last chunk's end) and their units.
+struct Buffers {
+    bytes: Vec<u8>,
+    units: Vec<u16>,
+}
+
+impl Buffers {
+    fn new(chunk: usize) -> Buffers {
+        Buffers {
+            bytes: vec![0; chunk.max(1) + 3],
+            units: Vec::with_capacity(chunk.max(1) + 3),
+        }
+    }
+}
+
 /// One worker step: `name`'s match, if it is a plain id that reads and
 /// holds `query`.
-fn scan_file(base: &str, name: &str, query: &[u16], limits: Limits) -> Option<Match> {
+fn scan_file(
+    base: &str,
+    name: &str,
+    pat: &scan::Pattern,
+    limits: Limits,
+    buf: &mut Buffers,
+) -> Option<Match> {
     let session_id = name.strip_suffix(".jsonl")?;
     if !is_session_id(session_id) {
         return None;
@@ -445,16 +481,56 @@ fn scan_file(base: &str, name: &str, query: &[u16], limits: Limits) -> Option<Ma
         return None;
     }
     // `readFile(target, "utf8")`: any rejection skips the file.
-    let file = std::fs::File::open(&target).ok()?;
-    let text = limits.read_utf8(file).ok()?;
-    // The walk needs the line around each match, so the text is held as the
-    // UTF-16 units V8 holds it as.
-    let text: Vec<u16> = text.encode_utf16().collect();
-    let hit = first_hit(&text, query)?;
+    let mut file = std::fs::File::open(&target).ok()?;
+    let meta = file.metadata().ok()?;
+    if meta.is_file() && meta.len() > limits.io_max {
+        return None; // ERR_FS_FILE_TOO_LARGE
+    }
+    // A byte decodes to at most one unit, so this file can't be too long
+    // for V8 and its first hit is final.
+    let fits = meta.is_file() && meta.len() <= limits.max_units as u64;
+    let found = scan_read(&mut file, fits, pat, limits.max_units, buf)?;
     Some(Match {
         session_id: session_id.to_owned(),
-        snippet: snippet(&text, &hit, query.len()),
+        snippet: found.snippet,
     })
+}
+
+/// Reads `file` to its end through `buf`, decoding and walking each chunk:
+/// the walk's answer, or `None` when the read fails, the text decodes to
+/// more than `max_units`, or nothing matches. When `fits`, the read stops
+/// at the answer.
+fn scan_read(
+    file: &mut impl Read,
+    fits: bool,
+    pat: &scan::Pattern,
+    max_units: usize,
+    buf: &mut Buffers,
+) -> Option<scan::Found> {
+    let mut scanner = scan::Scanner::new(pat);
+    let (mut carry, mut units, mut done) = (0, 0usize, false);
+    loop {
+        let read = match file.read(&mut buf.bytes[carry..]) {
+            Ok(read) => read,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        let filled = carry + read;
+        buf.units.clear();
+        carry = scan::decode(&buf.bytes[..filled], read == 0, &mut buf.units);
+        buf.bytes.copy_within(filled - carry..filled, 0);
+        units += buf.units.len();
+        if units > max_units {
+            return None; // V8's "Invalid string length"
+        }
+        if !done {
+            done = scanner.feed(&buf.units);
+        }
+        if read == 0 || (done && fits) {
+            break;
+        }
+    }
+    scanner.finish()
 }
 
 /// The route's search over `base`: the first `limit` matching files in
@@ -466,18 +542,31 @@ pub fn search_in(base: &str, query: &str, limit: usize) -> Vec<Match> {
 }
 
 fn search_with(base: &str, query: &str, limit: usize, limits: Limits) -> Vec<Match> {
+    search_chunked(base, query, limit, limits, scan::CHUNK_BYTES)
+}
+
+/// [`search_with`], reading `chunk` bytes at a time (tests shrink it).
+fn search_chunked(
+    base: &str,
+    query: &str,
+    limit: usize,
+    limits: Limits,
+    chunk: usize,
+) -> Vec<Match> {
     let files = list_files(base);
     let query: Vec<u16> = query.encode_utf16().collect();
+    let pat = scan::Pattern::new(&query);
     let cursor = AtomicUsize::new(0);
     let found = AtomicUsize::new(0);
     let hits = Mutex::new(Vec::new());
     std::thread::scope(|s| {
         for _ in 0..CONCURRENCY.min(files.len()) {
             s.spawn(|| {
+                let mut buf = Buffers::new(chunk);
                 while found.load(Ordering::SeqCst) < limit {
                     let i = cursor.fetch_add(1, Ordering::SeqCst);
                     let Some(name) = files.get(i) else { break };
-                    if let Some(m) = scan_file(base, name, &query, limits) {
+                    if let Some(m) = scan_file(base, name, &pat, limits, &mut buf) {
                         hits.lock().unwrap().push((i, m));
                         found.fetch_add(1, Ordering::SeqCst);
                     }
