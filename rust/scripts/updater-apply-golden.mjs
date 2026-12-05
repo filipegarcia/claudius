@@ -47,7 +47,9 @@
 //   `updater.json` mid-apply) and runs `$ROOT/claudiusd-scenario.sh`; the
 //   install's `.claudius/claudiusd.state` says what the daemon runs. Each
 //   phase has an `env` its server starts with (the front-door env phases set
-//   CLAUDIUS_BACKEND / CLAUDIUS_RS_BIN).
+//   CLAUDIUS_BACKEND / CLAUDIUS_RS_BIN). The no-cargo phase (N12c) has it
+//   exit with the real claudiusd's `RS_STALE_EXIT` (read from
+//   `bin/claudiusd`): stale, and no cargo to rebuild it.
 // * restart: `restart.ts`'s detached spawn and its 1.5 s self-SIGTERM are
 //   recorded, not run, one JSON line each in `$ROOT/restart.log`, as the
 //   Rust server's `CLAUDIUS_DEV_RESTART_LOG` boundary writes them. `setsid`
@@ -660,9 +662,9 @@ function lstatSyncSafe(p) {
 let seq = 0;
 /**
  * A scenario: settings, the fakes' behaviour, and a fresh install clone at
- * upstream's tip that `current` points at.
+ * upstream's tip that `current` points at (`i<n>`, or `dir`).
  */
-function begin({ mode = null, file = null, gitOver = [], bun = {}, claude = null, pre = null, clone = true } = {}) {
+function begin({ mode = null, file = null, gitOver = [], bun = {}, claude = null, pre = null, clone = true, dir = null } = {}) {
   op({ op: "begin" });
   settings(file !== null ? file : mode === null ? null : { mode });
   gitScenario(gitOver);
@@ -671,7 +673,7 @@ function begin({ mode = null, file = null, gitOver = [], bun = {}, claude = null
   claudePre(pre);
   if (existsSync(P("claude-n"))) rm("claude-n");
   if (!clone) return null;
-  const name = `i${++seq}`;
+  const name = dir ?? `i${++seq}`;
   git("", "clone", "-q", "$ROOT/remote.git", name);
   target(name);
   return name;
@@ -1258,6 +1260,52 @@ for (const [n, [label, extra, calls]] of FD_ENV.entries()) {
   up(`fd-env-${n}.txt`, "fd\n", `feat: fd env ${n}`);
   daemonOn(i);
   await apply(`front door env, ${label}: ${calls}`);
+}
+
+// ---- N12c: no cargo. `build-rust` exits with claudiusd's RS_STALE_EXIT
+// when the binary is stale and can't be rebuilt: the apply stops in build
+// (recoverable, no restart, the running server keeps serving) with its own
+// "install cargo or set CLAUDIUS_RS_BIN" message, and the resume runs it
+// again. A current binary needs no cargo: exit 0, the restart. Its own phase
+// after the env phases, its installs numbered apart (`i900<n>`, so `seq`
+// doesn't move; still `i<digits>`, which the scheduler replay skips as an
+// install) and no upstream commits (each install starts one commit behind),
+// so every scenario recorded before or after it is unchanged.
+const RS_STALE_EXIT = Number(/^RS_STALE_EXIT=(\d+)$/m.exec(readFileSync(join(repo, "bin/claudiusd"), "utf8"))[1]);
+const shq = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+/** What the real claudiusd prints for a stale binary without cargo. */
+const FD_STALE = [
+  `printf '%s\\n' ${shq(
+    `${ch(0x2717)} Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it ${DASH} \`claudiusd up\` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts`,
+  )} >&2`,
+  `exit ${RS_STALE_EXIT}`,
+].join("; ");
+/** ... and for a current one. */
+const FD_CURRENT = `printf '${ch(0x2713)} the Rust front door is up to date (rust/target/release/claudius)\\n'`;
+phase("front door: no cargo");
+{
+  const a = begin({ mode: "ff-only", dir: "i9001" });
+  git(a, "reset", "-q", "--hard", "HEAD~1");
+  daemonOn(a, { pid: true });
+  claudiusdScenario(FD_STALE);
+  await apply("front door, no cargo: a stale binary: build-rust's stale status is a recoverable build failure, no restart");
+  await apply("front door, no cargo: the resume, still stale: build-rust again, the same failure");
+  claudiusdScenario(FD_BUILD);
+  await apply("front door, no cargo: cargo installed: the resume builds, then restarts");
+
+  // The status means something from build-rust only.
+  const b = begin({ mode: "ff-only", dir: "i9002", bun: { build: `echo 'error: build broke' >&2; exit ${RS_STALE_EXIT}` } });
+  git(b, "reset", "-q", "--hard", "HEAD~1");
+  daemonOn(b, { pid: true });
+  claudiusdScenario(FD_STALE);
+  await apply("front door, no cargo: bun run build exits with the same status: the plain message, no build-rust");
+
+  // Last, so the fakes are back to their defaults for the scheduler.
+  const c = begin({ mode: "ff-only", dir: "i9003" });
+  git(c, "reset", "-q", "--hard", "HEAD~1");
+  daemonOn(c, { pid: true });
+  claudiusdScenario(FD_CURRENT);
+  await apply("front door, no cargo: a current binary: build-rust exits 0, then the restart");
 }
 // The scheduler runs without them.
 for (const k of phaseExtra) delete process.env[k];

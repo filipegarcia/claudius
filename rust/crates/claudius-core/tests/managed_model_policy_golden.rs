@@ -230,7 +230,7 @@ fn model_policy_carries_did_not_load_with_the_source() {
     std::fs::create_dir(dir.path().join("managed-settings.d")).unwrap();
     std::fs::write(dir.path().join("managed-settings.d/bad.json"), "{").unwrap();
     let unanswered = managed_settings::OsPolicy {
-        hklm_unanswered: Some(true),
+        hklm_read: Some(managed_settings::RegRead::Unanswered.outcome()),
         ..managed_settings::OsPolicy::default()
     };
     let file = managed_settings::file_tier(&unanswered, dir.path(), None);

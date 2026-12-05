@@ -870,7 +870,7 @@ async fn replay_caller(c: &Value) -> Value {
             let s = session();
             let t0 = claudius_core::now_ms();
             match s.try_set_permission_mode("auto", false).await {
-                Ok(()) => {}
+                Ok(_) => {}
                 Err(e) => {
                     got.insert("throws".into(), json!(e));
                     want.insert("throws".into(), c["throws"]["message"].clone());

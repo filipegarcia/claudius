@@ -87,9 +87,6 @@ fn snapshot_is_on_sdk_version() {
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
 const PENDING_RERECORD: &[(&str, &str)] = &[
-    // 0.3.327's `listSessions` path predicates moved (lazy init) and it reads
-    // the `archived` sidecar.
-    ("list_sessions_golden.json", "R14m"),
     // TS drift, CC 2.1.314: deleted sessions stay deleted; the transcript
     // route's `historyError`.
     ("sessions_all_golden.json", "R14p"),

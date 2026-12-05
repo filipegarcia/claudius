@@ -6938,6 +6938,284 @@
      "claude": null
     }
    ]
+  },
+  {
+   "name": "front door: no cargo",
+   "env": {
+    "CLAUDIUS_INSTALL_ROOT": "$ROOT/current"
+   },
+   "steps": [
+    {
+     "op": "begin"
+    },
+    {
+     "op": "write",
+     "path": "home/.claude/.claudius/updater.json",
+     "text": "{\"mode\":\"ff-only\"}"
+    },
+    {
+     "op": "git",
+     "cwd": "",
+     "args": [
+      "clone",
+      "-q",
+      "$ROOT/remote.git",
+      "i9001"
+     ],
+     "fails": false
+    },
+    {
+     "op": "link",
+     "path": "current",
+     "to": "$ROOT/i9001"
+    },
+    {
+     "op": "git",
+     "cwd": "i9001",
+     "args": [
+      "reset",
+      "-q",
+      "--hard",
+      "HEAD~1"
+     ],
+     "fails": false
+    },
+    {
+     "op": "write",
+     "path": "i9001/.claudius/claudiusd.state",
+     "text": "MODE=up\nBACKEND=rust\nHOST=127.0.0.1\nPORT=3000\nNEXT_PORT=3001\nRS_BIN=/x/rust/target/release/claudius\n"
+    },
+    {
+     "op": "write",
+     "path": "i9001/.claudius/claudius.pid",
+     "text": "4242\n"
+    },
+    {
+     "op": "write",
+     "path": "i9001/bin/claudiusd",
+     "text": "#!/bin/sh\ncase \"$(pwd -P)\" in \"$GIT_CEILING_DIRECTORIES\"/*) ;; *) echo \"fake: outside the golden root\" >&2; exit 97 ;; esac\nr=\"$GIT_CEILING_DIRECTORIES\"\n{\n  printf 'claudiusd %s %s' \"$0\" \"$(pwd -P)\"\n  for a in \"$@\"; do printf ' [%s]' \"$a\"; done\n  printf ' NODE_ENV=%s' \"${NODE_ENV--}\"\n  printf ' SC=%s ORIGIN=%s TURBOPACK=%s DEPLOY=%s' \"${__NEXT_PRIVATE_STANDALONE_CONFIG--}\" \"${__NEXT_PRIVATE_ORIGIN--}\" \"${TURBOPACK--}\" \"${NEXT_DEPLOYMENT_ID--}\"\n  printf ' BACKEND=%s RS_BIN=%s' \"${CLAUDIUS_BACKEND--}\" \"${CLAUDIUS_RS_BIN--}\"\n  printf ' TP=%s AP=%s P0=%s\\n' \"$GIT_TERMINAL_PROMPT\" \"$GIT_ASKPASS\" \"${PATH%%:*}\"\n  printf '  updater.json: %s\\n' \"$(tr -s ' \\n' '  ' 2>/dev/null < \"$GIT_CEILING_DIRECTORIES/home/.claude/.claudius/updater.json\")\"\n} >> \"$r/home/.bun/bin/calls.log\"\n. \"$r/claudiusd-scenario.sh\"\nexit 0\n"
+    },
+    {
+     "op": "chmod",
+     "path": "i9001/bin/claudiusd",
+     "mode": "755"
+    },
+    {
+     "op": "write",
+     "path": "claudiusd-scenario.sh",
+     "text": "printf '%s\\n' '✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn'\\''t installed to rebuild it — `claudiusd up` can'\\''t start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts' >&2; exit 75\n"
+    },
+    {
+     "op": "req",
+     "label": "front door, no cargo: a stale binary: build-rust's stale status is a recoverable build failure, no restart",
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"kind\":\"error\",\"message\":\"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\",\"phase\":\"build\"}"
+     },
+     "tree": "## main...origin/main\n--\n--\n84afdba feat: fd env 2\n277fbae feat: fd env 1\n718dcdc feat: fd env 0\n",
+     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T100,\n    \"lastError\": \"build: the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\",\n    \"pending\": {\n      \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: fd env 2\"\n      ]\n    },\n    \"recovery\": {\n      \"phase\": \"build\",\n      \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\",\n      \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\n      \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\",\n      \"detectedAt\": $T100\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "log": "\n=== $ISO apply (ff-only) from 277fbae → 84afdba ===\ninstall: no native dep change since 277fbae — skipping rebuild scripts\n[build/err] ✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\napply failed in build: the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\nbuild failed — recoverable, tree left at 84afdba\n",
+     "restart": null,
+     "calls": "git $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-list] [--left-right] [--count] [HEAD...origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [log] [--pretty=%s] [-n] [8] [HEAD..origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [pull] [--ff-only] [--quiet] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--name-only] [277fbaec499f148e63f2c56a4dfbbdcadfc7a665] [HEAD] [--] [bun.lock] [bun.lockb] [patches] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\nbun $ROOT/i9001 [install] [--frozen-lockfile] [--ignore-scripts] NODE_ENV=development SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T100, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T100, \"strategy\": \"ff-only\" } } } \nbun $ROOT/i9001 [run] [build] NODE_ENV=production SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T100, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T100, \"strategy\": \"ff-only\" } } } \nclaudiusd $ROOT/current/bin/claudiusd $ROOT/i9001 [build-rust] NODE_ENV=- SC=- ORIGIN=- TURBOPACK=- DEPLOY=- BACKEND=- RS_BIN=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T100, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T100, \"strategy\": \"ff-only\" } } } \ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n",
+     "claude": null
+    },
+    {
+     "op": "req",
+     "label": "front door, no cargo: the resume, still stale: build-rust again, the same failure",
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"kind\":\"error\",\"message\":\"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\",\"phase\":\"build\"}"
+     },
+     "tree": "## main...origin/main\n--\n--\n84afdba feat: fd env 2\n277fbae feat: fd env 1\n718dcdc feat: fd env 0\n",
+     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T101,\n    \"lastError\": \"build: the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\",\n    \"recovery\": {\n      \"phase\": \"build\",\n      \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\",\n      \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\n      \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\",\n      \"detectedAt\": $T101\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "log": "install: no native dep change since 277fbae — skipping rebuild scripts\n[build/err] ✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\napply failed in build: the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\nbuild failed — recoverable, tree left at 84afdba\n",
+     "restart": null,
+     "calls": "git $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--name-only] [277fbaec499f148e63f2c56a4dfbbdcadfc7a665] [HEAD] [--] [bun.lock] [bun.lockb] [patches] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\nbun $ROOT/i9001 [install] [--ignore-scripts] NODE_ENV=development SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T101, \"recovery\": { \"phase\": \"build\", \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\", \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\", \"detectedAt\": $T100 }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T101, \"strategy\": \"cc-merge\" } } } \nbun $ROOT/i9001 [run] [build] NODE_ENV=production SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T101, \"recovery\": { \"phase\": \"build\", \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\", \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\", \"detectedAt\": $T100 }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T101, \"strategy\": \"cc-merge\" } } } \nclaudiusd $ROOT/current/bin/claudiusd $ROOT/i9001 [build-rust] NODE_ENV=- SC=- ORIGIN=- TURBOPACK=- DEPLOY=- BACKEND=- RS_BIN=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T101, \"recovery\": { \"phase\": \"build\", \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\", \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\", \"detectedAt\": $T100 }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T101, \"strategy\": \"cc-merge\" } } } \ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n",
+     "claude": null
+    },
+    {
+     "op": "write",
+     "path": "claudiusd-scenario.sh",
+     "text": "printf 'Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs) — running `cargo build --release -p claudius-server`\\n'; sleep 0.2; printf '   Compiling claudius-server v0.1.0\\n    Finished `release` profile [optimized] target(s) in 1m 02s\\n' >&2; sleep 0.2; printf '✓ rust build complete\\n'\n"
+    },
+    {
+     "op": "req",
+     "label": "front door, no cargo: cargo installed: the resume builds, then restarts",
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"kind\":\"applied\",\"strategy\":\"cc-merge\",\"fromSha\":\"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\",\"toSha\":\"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\"restart\":{\"kind\":\"scheduled\",\"mode\":\"daemon\",\"pid\":$PID}}"
+     },
+     "tree": "## main...origin/main\n--\n--\n84afdba feat: fd env 2\n277fbae feat: fd env 1\n718dcdc feat: fd env 0\n",
+     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T102,\n    \"lastUpdateAt\": $T102,\n    \"lastUpdateSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\n    \"status\": {\n      \"kind\": \"restarting\",\n      \"startedAt\": $T102\n    }\n  }\n}\n",
+     "log": "install: no native dep change since 277fbae — skipping rebuild scripts\n[build/out] Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs) — running `cargo build --release -p claudius-server`\n[build/err]    Compiling claudius-server v0.1.0\n[build/err]     Finished `release` profile [optimized] target(s) in 1m 02s\n[build/out] ✓ rust build complete\napply ok — restarting (was 277fbae, now 84afdba)\n",
+     "restart": "{\"spawn\":{\"program\":\"nohup\",\"args\":[\"bash\",\"-c\",\"#!/usr/bin/env bash\\n# claudius updater — detached restarter (parent pid $PID)\\nset -u\\nLOG='$ROOT/current/.claudius/logs/claudius.log'\\n{\\n  echo \\\"\\\"\\n  echo \\\"[updater] $(date) waiting for parent pid $PID to exit\\\"\\n  for i in $(seq 1 60); do\\n    kill -0 $PID 2>/dev/null || break\\n    sleep 0.5\\n  done\\n  if kill -0 $PID 2>/dev/null; then\\n    echo \\\"[updater] $(date) parent still alive after 30s — forcing claudiusd restart\\\"\\n    '$ROOT/current/bin/claudiusd' restart >>\\\"$LOG\\\" 2>&1\\n  else\\n    echo \\\"[updater] $(date) parent gone — running claudiusd up\\\"\\n    '$ROOT/current/bin/claudiusd' up >>\\\"$LOG\\\" 2>&1\\n  fi\\n} >>\\\"$LOG\\\" 2>&1\\n\"],\"detached\":true,\"stdio\":\"ignore\",\"PATH\":\"$ROOT/home/.bun/bin:$ROOT/xbin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin\"}}\n{\"selfExit\":{\"delayMs\":1500,\"signal\":\"SIGTERM\"}}\n",
+     "calls": "git $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9001 [diff] [--name-only] [277fbaec499f148e63f2c56a4dfbbdcadfc7a665] [HEAD] [--] [bun.lock] [bun.lockb] [patches] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\nbun $ROOT/i9001 [install] [--ignore-scripts] NODE_ENV=development SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T102, \"recovery\": { \"phase\": \"build\", \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\", \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\", \"detectedAt\": $T101 }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T102, \"strategy\": \"cc-merge\" } } } \nbun $ROOT/i9001 [run] [build] NODE_ENV=production SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T102, \"recovery\": { \"phase\": \"build\", \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\", \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\", \"detectedAt\": $T101 }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T102, \"strategy\": \"cc-merge\" } } } \nclaudiusd $ROOT/current/bin/claudiusd $ROOT/i9001 [build-rust] NODE_ENV=- SC=- ORIGIN=- TURBOPACK=- DEPLOY=- BACKEND=- RS_BIN=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T102, \"recovery\": { \"phase\": \"build\", \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\", \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"detail\": \"the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`\\n✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\", \"detectedAt\": $T101 }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T102, \"strategy\": \"cc-merge\" } } } \ngit $ROOT/i9001 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n",
+     "claude": null
+    },
+    {
+     "op": "begin"
+    },
+    {
+     "op": "write",
+     "path": "home/.claude/.claudius/updater.json",
+     "text": "{\"mode\":\"ff-only\"}"
+    },
+    {
+     "op": "write",
+     "path": "home/.bun/bin/bun-scenario.sh",
+     "text": "case \"$1 $2\" in\n  \"install \"*) : ;;\n  \"run build\") echo 'error: build broke' >&2; exit 75 ;;\nesac\n"
+    },
+    {
+     "op": "git",
+     "cwd": "",
+     "args": [
+      "clone",
+      "-q",
+      "$ROOT/remote.git",
+      "i9002"
+     ],
+     "fails": false
+    },
+    {
+     "op": "link",
+     "path": "current",
+     "to": "$ROOT/i9002"
+    },
+    {
+     "op": "git",
+     "cwd": "i9002",
+     "args": [
+      "reset",
+      "-q",
+      "--hard",
+      "HEAD~1"
+     ],
+     "fails": false
+    },
+    {
+     "op": "write",
+     "path": "i9002/.claudius/claudiusd.state",
+     "text": "MODE=up\nBACKEND=rust\nHOST=127.0.0.1\nPORT=3000\nNEXT_PORT=3001\nRS_BIN=/x/rust/target/release/claudius\n"
+    },
+    {
+     "op": "write",
+     "path": "i9002/.claudius/claudius.pid",
+     "text": "4242\n"
+    },
+    {
+     "op": "write",
+     "path": "i9002/bin/claudiusd",
+     "text": "#!/bin/sh\ncase \"$(pwd -P)\" in \"$GIT_CEILING_DIRECTORIES\"/*) ;; *) echo \"fake: outside the golden root\" >&2; exit 97 ;; esac\nr=\"$GIT_CEILING_DIRECTORIES\"\n{\n  printf 'claudiusd %s %s' \"$0\" \"$(pwd -P)\"\n  for a in \"$@\"; do printf ' [%s]' \"$a\"; done\n  printf ' NODE_ENV=%s' \"${NODE_ENV--}\"\n  printf ' SC=%s ORIGIN=%s TURBOPACK=%s DEPLOY=%s' \"${__NEXT_PRIVATE_STANDALONE_CONFIG--}\" \"${__NEXT_PRIVATE_ORIGIN--}\" \"${TURBOPACK--}\" \"${NEXT_DEPLOYMENT_ID--}\"\n  printf ' BACKEND=%s RS_BIN=%s' \"${CLAUDIUS_BACKEND--}\" \"${CLAUDIUS_RS_BIN--}\"\n  printf ' TP=%s AP=%s P0=%s\\n' \"$GIT_TERMINAL_PROMPT\" \"$GIT_ASKPASS\" \"${PATH%%:*}\"\n  printf '  updater.json: %s\\n' \"$(tr -s ' \\n' '  ' 2>/dev/null < \"$GIT_CEILING_DIRECTORIES/home/.claude/.claudius/updater.json\")\"\n} >> \"$r/home/.bun/bin/calls.log\"\n. \"$r/claudiusd-scenario.sh\"\nexit 0\n"
+    },
+    {
+     "op": "chmod",
+     "path": "i9002/bin/claudiusd",
+     "mode": "755"
+    },
+    {
+     "op": "write",
+     "path": "claudiusd-scenario.sh",
+     "text": "printf '%s\\n' '✗ Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs), and cargo isn'\\''t installed to rebuild it — `claudiusd up` can'\\''t start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts' >&2; exit 75\n"
+    },
+    {
+     "op": "req",
+     "label": "front door, no cargo: bun run build exits with the same status: the plain message, no build-rust",
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"kind\":\"error\",\"message\":\"bun run build exited with code 75\\nerror: build broke\",\"phase\":\"build\"}"
+     },
+     "tree": "## main...origin/main\n--\n--\n84afdba feat: fd env 2\n277fbae feat: fd env 1\n718dcdc feat: fd env 0\n",
+     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T103,\n    \"lastError\": \"build: bun run build exited with code 75\\nerror: build broke\",\n    \"pending\": {\n      \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: fd env 2\"\n      ]\n    },\n    \"recovery\": {\n      \"phase\": \"build\",\n      \"fromSha\": \"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\",\n      \"toSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\n      \"detail\": \"bun run build exited with code 75\\nerror: build broke\",\n      \"detectedAt\": $T103\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "log": "\n=== $ISO apply (ff-only) from 277fbae → 84afdba ===\ninstall: no native dep change since 277fbae — skipping rebuild scripts\n[build/err] error: build broke\napply failed in build: bun run build exited with code 75\nerror: build broke\nbuild failed — recoverable, tree left at 84afdba\n",
+     "restart": null,
+     "calls": "git $ROOT/i9002 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [rev-list] [--left-right] [--count] [HEAD...origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [log] [--pretty=%s] [-n] [8] [HEAD..origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [pull] [--ff-only] [--quiet] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9002 [diff] [--name-only] [277fbaec499f148e63f2c56a4dfbbdcadfc7a665] [HEAD] [--] [bun.lock] [bun.lockb] [patches] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\nbun $ROOT/i9002 [install] [--frozen-lockfile] [--ignore-scripts] NODE_ENV=development SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T103, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T103, \"strategy\": \"ff-only\" } } } \nbun $ROOT/i9002 [run] [build] NODE_ENV=production SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T103, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T103, \"strategy\": \"ff-only\" } } } \ngit $ROOT/i9002 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n",
+     "claude": null
+    },
+    {
+     "op": "begin"
+    },
+    {
+     "op": "write",
+     "path": "home/.claude/.claudius/updater.json",
+     "text": "{\"mode\":\"ff-only\"}"
+    },
+    {
+     "op": "write",
+     "path": "home/.bun/bin/bun-scenario.sh",
+     "text": "case \"$1 $2\" in\n  \"install \"*) : ;;\n  \"run build\") : ;;\nesac\n"
+    },
+    {
+     "op": "git",
+     "cwd": "",
+     "args": [
+      "clone",
+      "-q",
+      "$ROOT/remote.git",
+      "i9003"
+     ],
+     "fails": false
+    },
+    {
+     "op": "link",
+     "path": "current",
+     "to": "$ROOT/i9003"
+    },
+    {
+     "op": "git",
+     "cwd": "i9003",
+     "args": [
+      "reset",
+      "-q",
+      "--hard",
+      "HEAD~1"
+     ],
+     "fails": false
+    },
+    {
+     "op": "write",
+     "path": "i9003/.claudius/claudiusd.state",
+     "text": "MODE=up\nBACKEND=rust\nHOST=127.0.0.1\nPORT=3000\nNEXT_PORT=3001\nRS_BIN=/x/rust/target/release/claudius\n"
+    },
+    {
+     "op": "write",
+     "path": "i9003/.claudius/claudius.pid",
+     "text": "4242\n"
+    },
+    {
+     "op": "write",
+     "path": "i9003/bin/claudiusd",
+     "text": "#!/bin/sh\ncase \"$(pwd -P)\" in \"$GIT_CEILING_DIRECTORIES\"/*) ;; *) echo \"fake: outside the golden root\" >&2; exit 97 ;; esac\nr=\"$GIT_CEILING_DIRECTORIES\"\n{\n  printf 'claudiusd %s %s' \"$0\" \"$(pwd -P)\"\n  for a in \"$@\"; do printf ' [%s]' \"$a\"; done\n  printf ' NODE_ENV=%s' \"${NODE_ENV--}\"\n  printf ' SC=%s ORIGIN=%s TURBOPACK=%s DEPLOY=%s' \"${__NEXT_PRIVATE_STANDALONE_CONFIG--}\" \"${__NEXT_PRIVATE_ORIGIN--}\" \"${TURBOPACK--}\" \"${NEXT_DEPLOYMENT_ID--}\"\n  printf ' BACKEND=%s RS_BIN=%s' \"${CLAUDIUS_BACKEND--}\" \"${CLAUDIUS_RS_BIN--}\"\n  printf ' TP=%s AP=%s P0=%s\\n' \"$GIT_TERMINAL_PROMPT\" \"$GIT_ASKPASS\" \"${PATH%%:*}\"\n  printf '  updater.json: %s\\n' \"$(tr -s ' \\n' '  ' 2>/dev/null < \"$GIT_CEILING_DIRECTORIES/home/.claude/.claudius/updater.json\")\"\n} >> \"$r/home/.bun/bin/calls.log\"\n. \"$r/claudiusd-scenario.sh\"\nexit 0\n"
+    },
+    {
+     "op": "chmod",
+     "path": "i9003/bin/claudiusd",
+     "mode": "755"
+    },
+    {
+     "op": "write",
+     "path": "claudiusd-scenario.sh",
+     "text": "printf '✓ the Rust front door is up to date (rust/target/release/claudius)\\n'\n"
+    },
+    {
+     "op": "req",
+     "label": "front door, no cargo: a current binary: build-rust exits 0, then the restart",
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"kind\":\"applied\",\"strategy\":\"ff-only\",\"fromSha\":\"277fbaec499f148e63f2c56a4dfbbdcadfc7a665\",\"toSha\":\"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\"restart\":{\"kind\":\"scheduled\",\"mode\":\"daemon\",\"pid\":$PID}}"
+     },
+     "tree": "## main...origin/main\n--\n--\n84afdba feat: fd env 2\n277fbae feat: fd env 1\n718dcdc feat: fd env 0\n",
+     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T104,\n    \"lastUpdateAt\": $T104,\n    \"lastUpdateSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\",\n    \"status\": {\n      \"kind\": \"restarting\",\n      \"startedAt\": $T104\n    }\n  }\n}\n",
+     "log": "\n=== $ISO apply (ff-only) from 277fbae → 84afdba ===\ninstall: no native dep change since 277fbae — skipping rebuild scripts\n[build/out] ✓ the Rust front door is up to date (rust/target/release/claudius)\napply ok — restarting (was 277fbae, now 84afdba)\n",
+     "restart": "{\"spawn\":{\"program\":\"nohup\",\"args\":[\"bash\",\"-c\",\"#!/usr/bin/env bash\\n# claudius updater — detached restarter (parent pid $PID)\\nset -u\\nLOG='$ROOT/current/.claudius/logs/claudius.log'\\n{\\n  echo \\\"\\\"\\n  echo \\\"[updater] $(date) waiting for parent pid $PID to exit\\\"\\n  for i in $(seq 1 60); do\\n    kill -0 $PID 2>/dev/null || break\\n    sleep 0.5\\n  done\\n  if kill -0 $PID 2>/dev/null; then\\n    echo \\\"[updater] $(date) parent still alive after 30s — forcing claudiusd restart\\\"\\n    '$ROOT/current/bin/claudiusd' restart >>\\\"$LOG\\\" 2>&1\\n  else\\n    echo \\\"[updater] $(date) parent gone — running claudiusd up\\\"\\n    '$ROOT/current/bin/claudiusd' up >>\\\"$LOG\\\" 2>&1\\n  fi\\n} >>\\\"$LOG\\\" 2>&1\\n\"],\"detached\":true,\"stdio\":\"ignore\",\"PATH\":\"$ROOT/home/.bun/bin:$ROOT/xbin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin\"}}\n{\"selfExit\":{\"delayMs\":1500,\"signal\":\"SIGTERM\"}}\n",
+     "calls": "git $ROOT/i9003 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [rev-list] [--left-right] [--count] [HEAD...origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [log] [--pretty=%s] [-n] [8] [HEAD..origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [pull] [--ff-only] [--quiet] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i9003 [diff] [--name-only] [277fbaec499f148e63f2c56a4dfbbdcadfc7a665] [HEAD] [--] [bun.lock] [bun.lockb] [patches] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\nbun $ROOT/i9003 [install] [--frozen-lockfile] [--ignore-scripts] NODE_ENV=development SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T104, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T104, \"strategy\": \"ff-only\" } } } \nbun $ROOT/i9003 [run] [build] NODE_ENV=production SC=- ORIGIN=- TURBOPACK=- DEPLOY=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T104, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T104, \"strategy\": \"ff-only\" } } } \nclaudiusd $ROOT/current/bin/claudiusd $ROOT/i9003 [build-rust] NODE_ENV=- SC=- ORIGIN=- TURBOPACK=- DEPLOY=- BACKEND=- RS_BIN=- TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n  updater.json: { \"mode\": \"ff-only\", \"remote\": \"origin\", \"branch\": \"main\", \"intervalHours\": 24, \"state\": { \"lastCheckAt\": $T104, \"pending\": { \"remoteSha\": \"84afdba700ef630e5ba6ca0e3a9b7837f71432d7\", \"ahead\": 0, \"behind\": 1, \"dirty\": false, \"branch\": \"main\", \"upstreamBranch\": \"origin/main\", \"recentCommits\": [ \"feat: fd env 2\" ] }, \"status\": { \"kind\": \"applying\", \"startedAt\": $T104, \"strategy\": \"ff-only\" } } } \ngit $ROOT/i9003 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n",
+     "claude": null
+    }
+   ]
   }
  ],
  "scheduler": [
@@ -7070,7 +7348,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T104,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T109,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i71 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     },
     {
@@ -7084,7 +7362,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T105,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T110,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i71 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i71 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7321,7 +7599,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T110,\n    \"pending\": {\n      \"remoteSha\": \"6f60b5e8c01bacada4741fa971d7c59a2fdf8aa1\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched notify\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T115,\n    \"pending\": {\n      \"remoteSha\": \"6f60b5e8c01bacada4741fa971d7c59a2fdf8aa1\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched notify\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i76 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [rev-list] [--left-right] [--count] [HEAD...origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i76 [log] [--pretty=%s] [-n] [8] [HEAD..origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7394,7 +7672,7 @@
      "events": [
       "apply"
      ],
-     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T111,\n    \"pending\": {\n      \"remoteSha\": \"f94d965f1337131b6658f91e0789cc74f853f971\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched ff\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T116,\n    \"pending\": {\n      \"remoteSha\": \"f94d965f1337131b6658f91e0789cc74f853f971\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched ff\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i77 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [rev-list] [--left-right] [--count] [HEAD...origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i77 [log] [--pretty=%s] [-n] [8] [HEAD..origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7466,7 +7744,7 @@
      "events": [
       "apply"
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T112,\n    \"pending\": {\n      \"remoteSha\": \"875e3346b280e9f452b2f08b0e4adcfd7fd2c765\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched cc\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T117,\n    \"pending\": {\n      \"remoteSha\": \"875e3346b280e9f452b2f08b0e4adcfd7fd2c765\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched cc\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i78 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [rev-list] [--left-right] [--count] [HEAD...origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i78 [log] [--pretty=%s] [-n] [8] [HEAD..origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7542,7 +7820,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T113,\n    \"pending\": {\n      \"remoteSha\": \"9aea7bf9ffb1e050a2f6bab890c77347421624ee\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched manual\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T118,\n    \"pending\": {\n      \"remoteSha\": \"9aea7bf9ffb1e050a2f6bab890c77347421624ee\",\n      \"ahead\": 0,\n      \"behind\": 1,\n      \"dirty\": false,\n      \"branch\": \"main\",\n      \"upstreamBranch\": \"origin/main\",\n      \"recentCommits\": [\n        \"feat: sched manual\"\n      ]\n    },\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i79 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [rev-list] [--left-right] [--count] [HEAD...origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i79 [log] [--pretty=%s] [-n] [8] [HEAD..origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7582,7 +7860,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T114,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T119,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i80 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     },
     {
@@ -7596,7 +7874,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T115,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T120,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i80 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i80 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7638,7 +7916,7 @@
      "events": [
       "apply"
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T116,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T121,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i81 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i81 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7681,7 +7959,7 @@
      "events": [
       "apply"
      ],
-     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T117,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"ff-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T122,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i82 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i82 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7726,7 +8004,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T118,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"notify-only\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T123,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i83 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i83 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i83 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i83 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i83 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i83 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i83 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i83 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7776,7 +8054,7 @@
        "set": 10800000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 3,\n  \"state\": {\n    \"lastCheckAt\": $T119,\n    \"lastError\": \"fetch failed: fatal: '$ROOT/missing.git' does not appear to be a git repository\\nfatal: Could not read from remote repository.\\n\\nPlease make sure you have the correct access rights\\nand the repository exists.\",\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 3,\n  \"state\": {\n    \"lastCheckAt\": $T124,\n    \"lastError\": \"fetch failed: fatal: '$ROOT/missing.git' does not appear to be a git repository\\nfatal: Could not read from remote repository.\\n\\nPlease make sure you have the correct access rights\\nand the repository exists.\",\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i84 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i84 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i84 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i84 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i84 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -7914,7 +8192,7 @@
        "set": 3600000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 0.5,\n  \"state\": {\n    \"lastCheckAt\": $T122,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 0.5,\n  \"state\": {\n    \"lastCheckAt\": $T127,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i87 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     },
     {
@@ -7933,7 +8211,7 @@
        "set": 9000000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 2.5,\n  \"state\": {\n    \"lastCheckAt\": $T123,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 2.5,\n  \"state\": {\n    \"lastCheckAt\": $T128,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i87 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     },
     {
@@ -7952,7 +8230,7 @@
        "set": 3600000000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 1000,\n  \"state\": {\n    \"lastCheckAt\": $T124,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 1000,\n  \"state\": {\n    \"lastCheckAt\": $T129,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i87 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     },
     {
@@ -7971,7 +8249,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T125,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T130,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i87 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i87 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     }
    ]
@@ -8019,7 +8297,7 @@
        "set": 86400000
       }
      ],
-     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T126,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
+     "file": "{\n  \"mode\": \"cc-merge\",\n  \"remote\": \"origin\",\n  \"branch\": \"main\",\n  \"intervalHours\": 24,\n  \"state\": {\n    \"lastCheckAt\": $T131,\n    \"status\": {\n      \"kind\": \"idle\"\n    }\n  }\n}\n",
      "calls": "git $ROOT/i88 [rev-parse] [--is-inside-work-tree] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [rev-parse] [--abbrev-ref] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [fetch] [--quiet] [--no-tags] [origin] [main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [rev-parse] [HEAD] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [rev-parse] [origin/main] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [status] [--porcelain] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [ls-files] [-u] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\ngit $ROOT/i88 [diff] [--check] [HEAD] [--] TP=0 AP=/bin/echo P0=$ROOT/home/.bun/bin\n"
     },
     {

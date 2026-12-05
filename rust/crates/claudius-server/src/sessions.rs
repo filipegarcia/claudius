@@ -741,10 +741,21 @@ async fn mode_post(State(app): State<AppState>, Path(id): Path<String>, body: By
     let Some(mode) = b["mode"].as_str().filter(|m| MODES.contains(m)) else {
         return err(StatusCode::BAD_REQUEST, "invalid mode");
     };
-    if s.try_set_permission_mode(mode, false).await.is_err() {
+    // CC 2.1.314: answer with the mode actually in use (coercions
+    // included), and 409 with the engine's reason when it refused the
+    // switch.
+    let Ok(result) = s.try_set_permission_mode(mode, false).await else {
         return crate::body::thrown();
+    };
+    match result.refused {
+        Some(refused) => json(
+            StatusCode::CONFLICT,
+            json!({"ok": false, "mode": result.mode, "refused": {
+                "requested": refused.requested, "reason": refused.reason,
+            }}),
+        ),
+        None => ok(json!({"ok": true, "mode": result.mode})),
     }
-    ok(json!({"ok": true, "mode": mode}))
 }
 
 async fn mode_get(State(app): State<AppState>, Path(id): Path<String>) -> Response {

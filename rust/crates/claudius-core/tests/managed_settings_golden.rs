@@ -16,15 +16,24 @@
 //! count too. The plist cases run on macOS only (the SDK reads plists only
 //! there, with `/usr/bin/plutil`). Cases with a `remote` cache aren't staged
 //! at all: the SDK ignores that cache, and their expected results show it.
-//! `regReads` (how often the SDK queried the hives: it reads again at once
-//! after an unanswered HKLM read) belongs to the unported OS-policy re-read
-//! and isn't replayed.
+//! `regReads` (how often the SDK queried the hives in that one call: it
+//! reads again at once after an unanswered first read) must match the first
+//! read's queries, doubled when `OsPolicyState` starts a re-read at once.
+//!
+//! `sequences` replay 0.3.327's OS-policy re-read: per step, the case's
+//! changes are staged, and `OsPolicyState` runs on the step's clock (`at`)
+//! with the real readers (`read_registry` on the fake, `read_mdm_tier`).
+//! What the SDK's call returned, `regReads`, the re-read state and the
+//! reading in force after each step must match. The SDK's call waits for a
+//! re-read it starts while at most one read in a row went unanswered (all
+//! the fake's answers come within its 1 s), so the replay shows the new
+//! reading then, and the old one otherwise.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use claudius_agent::js;
-use claudius_core::managed_settings::{self, ManagedModelPolicy, OsPolicy, RegRead};
-use serde_json::{Value, json};
+use claudius_core::managed_settings::{self, ManagedModelPolicy, OsPolicy, OsPolicyState, RegRead};
+use serde_json::{Map, Value, json};
 
 fn fixture() -> Vec<Value> {
     let raw = std::fs::read_to_string(
@@ -72,46 +81,70 @@ fn file_bytes(spec: &Value) -> Vec<u8> {
 /// The recorder's fake `reg.exe`, written once: each case links it into its
 /// own folder (`$0`'s), next to that case's per-hive answers. A link, not a
 /// fresh script per case, so no exec ever races a write (`ETXTBSY`).
+/// It logs each call (as the recorder's does), and a `<hive>.once/` folder
+/// answers one call only.
 #[cfg(unix)]
 const FAKE_REG: &str = r#"#!/bin/sh
 d="$(dirname "$0")"
+line="$(printf '%s\037' "$@")"; printf '%s\n' "$line" >> "$d/calls"
 case "$2" in HKLM*) f=hklm;; *) f=hkcu;; esac
-[ -f "$d/$f.out" ] && cat "$d/$f.out"
-[ -f "$d/$f.err" ] && cat "$d/$f.err" >&2
-[ -f "$d/$f.sleep" ] && exec sleep "$(cat "$d/$f.sleep")"
-[ -f "$d/$f.signal" ] && kill -"$(cat "$d/$f.signal")" $$
-if [ -f "$d/$f.code" ]; then exit "$(cat "$d/$f.code")"; else exit 1; fi
+s="$d/$f"
+if [ -d "$d/$f.once" ] && mv "$d/$f.once" "$d/$f.used.$$"; then s="$d/$f.used.$$/$f"; fi
+[ -f "$s.out" ] && cat "$s.out"
+[ -f "$s.err" ] && cat "$s.err" >&2
+[ -f "$s.sleep" ] && exec sleep "$(cat "$s.sleep")"
+[ -f "$s.signal" ] && kill -"$(cat "$s.signal")" $$
+if [ -f "$s.code" ]; then exit "$(cat "$s.code")"; else exit 1; fi
 "#;
 
-/// Stage a case's `registry` answers under `<tmp>/reg` the way the recorder
-/// did (`out` padded with `pad` spaces and `code` always, `err`, `sleep`,
-/// `signal` when given) and run `read_registry` on them, through the linked
-/// fake or, with `regMissing`, a `reg.exe` that isn't there.
-#[cfg(unix)]
-fn read_case_registry(case: &Value, tmp: &Path, fake: &Path) -> (RegRead, RegRead) {
-    let reg = tmp.join("reg");
-    std::fs::create_dir(&reg).unwrap();
-    for (hive, spec) in case["registry"].as_object().unwrap() {
+/// Write `reg query` answers into `dir` the way the recorder did: per hive,
+/// `out` padded with `pad` spaces and `code` always, `err`, `sleep`,
+/// `signal` when given.
+fn stage_registry(dir: &Path, registry: &Value) {
+    for (hive, spec) in registry.as_object().unwrap() {
         let pad = spec["pad"].as_u64().unwrap_or(0) as usize;
         let out = format!("{}{}", spec["out"].as_str().unwrap_or(""), " ".repeat(pad));
-        std::fs::write(reg.join(format!("{hive}.out")), out).unwrap();
+        std::fs::write(dir.join(format!("{hive}.out")), out).unwrap();
         let code = spec["code"].as_i64().unwrap_or(0);
-        std::fs::write(reg.join(format!("{hive}.code")), code.to_string()).unwrap();
+        std::fs::write(dir.join(format!("{hive}.code")), code.to_string()).unwrap();
         for key in ["err", "sleep", "signal"] {
             let text = match &spec[key] {
                 Value::Null => continue,
                 Value::String(s) => s.clone(),
                 v => v.to_string(),
             };
-            std::fs::write(reg.join(format!("{hive}.{key}")), text).unwrap();
+            std::fs::write(dir.join(format!("{hive}.{key}")), text).unwrap();
         }
     }
+}
+
+/// `<reg>/reg.exe`, linked to the fake.
+#[cfg(unix)]
+fn link_fake(reg: &Path, fake: &Path) -> PathBuf {
+    let exe = reg.join("reg.exe");
+    std::os::unix::fs::symlink(fake, &exe).unwrap();
+    exe
+}
+
+/// How many `reg query` calls the fake under `reg` logged.
+fn reg_calls(reg: &Path) -> usize {
+    std::fs::read_to_string(reg.join("calls"))
+        .map(|log| log.lines().count())
+        .unwrap_or(0)
+}
+
+/// Stage a case's `registry` answers under `<tmp>/reg` and run
+/// `read_registry` on them, through the linked fake or, with `regMissing`,
+/// a `reg.exe` that isn't there.
+#[cfg(unix)]
+fn read_case_registry(case: &Value, tmp: &Path, fake: &Path) -> (RegRead, RegRead) {
+    let reg = tmp.join("reg");
+    std::fs::create_dir(&reg).unwrap();
+    stage_registry(&reg, &case["registry"]);
     let exe = if case["regMissing"] == true {
         reg.join("missing").join("reg.exe")
     } else {
-        let exe = reg.join("reg.exe");
-        std::os::unix::fs::symlink(fake, &exe).unwrap();
-        exe
+        link_fake(&reg, fake)
     };
     managed_settings::read_registry(exe.to_str().unwrap())
 }
@@ -260,6 +293,9 @@ fn managed_source_matches_the_sdk() {
             "fixture lost the unanswered HKLM {key} case"
         );
     }
+    // An unanswered first read is read again at once.
+    let twice = cases.iter().filter(|c| c["regReads"] == 2).count();
+    assert!(twice >= 30, "fixture lost the read-again cases ({twice})");
     // Any name works for staging; it only has to match what the reader gets.
     let user = managed_settings::current_username().unwrap_or_else(|| "user".into());
     #[cfg(unix)]
@@ -322,6 +358,13 @@ fn managed_source_matches_the_sdk() {
         let file = managed_settings::file_tier(&os, &managed_dir, windows_dir);
         let resolved = managed_settings::resolve(&os, &file);
         let machine = did_not_load_json(&managed_settings::machine_policy(&os, &file));
+        // `regReads`: the first read's queries, and as many again when that
+        // reading leaves a re-read due at once.
+        let reg_reads = case.get("regReads").map(|_| {
+            let first = reg_calls(&tmp.path().join("reg")) / 2;
+            let mut state = OsPolicyState::loaded(os.clone(), 0, detected == Some(true));
+            json!(first * (1 + usize::from(state.begin(0).is_some())))
+        });
         unstage(&tmp, &user);
         ran += 1;
         let got = resolved
@@ -352,6 +395,11 @@ fn managed_source_matches_the_sdk() {
                 "machinePolicy",
                 machine,
                 &case["machinePolicy"]["didNotLoad"],
+            ),
+            (
+                "regReads",
+                reg_reads.unwrap_or(Value::Null),
+                &case["regReads"],
             ),
         ];
         for (what, got, want) in checks {
@@ -402,5 +450,249 @@ fn cowork_entrypoints_match_the_sdk() {
     assert_eq!(
         fixture_field("coworkEntrypoints"),
         json!(managed_settings::COWORK_CLOUD_ENTRYPOINTS)
+    );
+}
+
+/// The three managed keys of a settings map, or null when it holds none
+/// (the recorder's `projectKeys`).
+fn project_keys(settings: Option<&Map<String, Value>>) -> Value {
+    let out: Map<String, Value> = managed_settings::MANAGED_KEYS
+        .iter()
+        .filter_map(|k| Some(((*k).to_owned(), settings?.get(*k)?.clone())))
+        .collect();
+    if out.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(out)
+    }
+}
+
+/// One sequence's folders: the managed dir, the Windows folder, the plist
+/// root and the fake's folder.
+struct SequenceDirs {
+    tmp: tempfile::TempDir,
+    exe: PathBuf,
+}
+
+impl SequenceDirs {
+    fn path(&self, name: &str) -> PathBuf {
+        self.tmp.path().join(name)
+    }
+
+    fn plists(&self, user: &str) -> [PathBuf; 2] {
+        let plist = "com.anthropic.claudecode.plist";
+        [
+            self.path("mdm").join(user).join(plist),
+            self.path("mdm").join(plist),
+        ]
+    }
+
+    /// Make the plists removable again.
+    fn unlock(&self, user: &str) {
+        #[cfg(unix)]
+        for path in self.plists(user) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
+        }
+        #[cfg(not(unix))]
+        let _ = user;
+    }
+
+    /// Stage a step's changes the way the recorder did; returns the
+    /// `reg.exe` to query.
+    fn stage(&self, step: &Value, user: &str) -> PathBuf {
+        let reg = self.path("reg");
+        if step.get("registry").is_some() {
+            for hive in ["hklm", "hkcu"] {
+                for key in ["out", "code", "err", "sleep", "signal"] {
+                    let _ = std::fs::remove_file(reg.join(format!("{hive}.{key}")));
+                }
+            }
+            stage_registry(&reg, &step["registry"]);
+        }
+        for (hive, spec) in step["once"].as_object().into_iter().flatten() {
+            let once = reg.join(format!("{hive}.once"));
+            std::fs::create_dir(&once).unwrap();
+            stage_registry(&once, &json!({ hive: spec }));
+        }
+        if let Some(plists) = step["plists"].as_object() {
+            self.unlock(user);
+            let [user_plist, device_plist] = self.plists(user);
+            for path in [&user_plist, &device_plist] {
+                let _ = std::fs::remove_file(path);
+            }
+            for (role, spec) in plists {
+                let path = if role == "user" {
+                    &user_plist
+                } else {
+                    &device_plist
+                };
+                if let Some(b64) = spec["base64"].as_str() {
+                    std::fs::write(path, base64_decode(b64)).unwrap();
+                } else {
+                    std::fs::write(path, spec["xml"].as_str().unwrap()).unwrap();
+                }
+                #[cfg(unix)]
+                if let Some(mode) = spec["mode"].as_u64() {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode as u32))
+                        .unwrap();
+                }
+            }
+        }
+        for (key, dir) in [("managedDir", "managed"), ("win", "win")] {
+            if step.get(key).is_some() {
+                std::fs::remove_dir_all(self.path(dir)).unwrap();
+                stage_tree(&self.path(dir), &step[key]);
+            }
+        }
+        if step["regMissing"] == true {
+            reg.join("missing").join("reg.exe")
+        } else {
+            self.exe.clone()
+        }
+    }
+}
+
+/// 0.3.327's OS-policy re-read, step by step against the SDK's records.
+#[cfg(unix)]
+#[test]
+fn os_policy_rereads_match_the_sdk() {
+    let sequences = fixture_field("sequences");
+    let sequences = sequences.as_array().unwrap();
+    assert!(sequences.len() >= 20, "fixture lost sequences");
+    let steps = |pred: &dyn Fn(&Value) -> bool| {
+        sequences
+            .iter()
+            .flat_map(|s| s["steps"].as_array().unwrap())
+            .filter(|s| pred(s))
+            .count()
+    };
+    // Every way a step can end: taken, pending, not taken, in a burst.
+    assert!(
+        steps(&|s| s["state"]["lossSeen"] != "") >= 5,
+        "no pending losses"
+    );
+    assert!(
+        steps(&|s| s["state"]["unansweredReadsInARow"] == 5) >= 3,
+        "no long bursts"
+    );
+    assert!(
+        steps(&|s| s["inForce"]["wslInherits"] == true) >= 5,
+        "no WSL steps"
+    );
+    assert!(
+        steps(&|s| s["managed"] != s["inForce"]["mdm"] && s["inForce"]["hkcu"].is_null()) >= 5,
+        "no unseen re-reads"
+    );
+    let user = managed_settings::current_username().unwrap_or_else(|| "user".into());
+    let root = unsafe { libc::geteuid() } == 0;
+    let fake_dir = tempfile::tempdir().unwrap();
+    let fake = {
+        use std::os::unix::fs::PermissionsExt;
+        let fake = fake_dir.path().join("reg.sh");
+        std::fs::write(&fake, FAKE_REG).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fake
+    };
+    let mut failures = Vec::new();
+    let mut ran = 0;
+    for seq in sequences {
+        let name = seq["name"].as_str().unwrap();
+        let steps = seq["steps"].as_array().unwrap();
+        let plists = steps.iter().any(|s| s.get("plists").is_some());
+        let chmods = steps
+            .iter()
+            .flat_map(|s| s["plists"].as_object().into_iter().flatten())
+            .any(|(_, p)| p.get("mode").is_some());
+        if (plists && !cfg!(target_os = "macos")) || (chmods && root) {
+            continue;
+        }
+        let registry = steps.iter().any(|s| {
+            s.get("registry").is_some() || s.get("once").is_some() || s.get("regMissing").is_some()
+        });
+        let wsl = seq.get("linux").is_some_and(case_detects_wsl);
+        assert_eq!(
+            wsl,
+            seq.get("linux").is_some(),
+            "{name}: the sequences' Linux is WSL"
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        for dir in ["managed", "win", "reg"] {
+            std::fs::create_dir(tmp.path().join(dir)).unwrap();
+        }
+        std::fs::create_dir_all(tmp.path().join("mdm").join(&user)).unwrap();
+        let exe = link_fake(&tmp.path().join("reg"), &fake);
+        let dirs = SequenceDirs { tmp, exe };
+        let (managed, win, mdm) = (dirs.path("managed"), dirs.path("win"), dirs.path("mdm"));
+        let windows_dir = wsl.then_some(win.as_path());
+        let mut state: Option<OsPolicyState> = None;
+        for (i, step) in steps.iter().enumerate() {
+            let exe = dirs.stage(step, &user);
+            let read = || {
+                if registry {
+                    let (hklm, hkcu) = managed_settings::read_registry(exe.to_str().unwrap());
+                    managed_settings::registry_policy(&hklm, &hkcu, &managed, windows_dir)
+                } else {
+                    OsPolicy::plist(managed_settings::read_mdm_tier(&mdm, Some(&user)))
+                }
+            };
+            let at = step["at"].as_i64().unwrap();
+            let calls = reg_calls(&dirs.path("reg"));
+            let state = state.get_or_insert_with(|| OsPolicyState::loaded(read(), at, wsl));
+            let started = state.begin(at);
+            let earlier = state.in_force();
+            if let Some(started) = started {
+                state.finish(started, Some(read()), at);
+            }
+            let shown = match started {
+                Some(started) if started.unanswered <= 1 => state.in_force(),
+                _ => earlier,
+            };
+            let file = managed_settings::file_tier(&shown, &managed, windows_dir);
+            let resolved = managed_settings::resolve(&shown, &file);
+            let in_force = state.in_force();
+            let mut got = json!({
+                "managed": project_keys(resolved.as_ref().map(|m| &m.settings)),
+                "origin": resolved.as_ref().map_or(Value::Null, |m| json!(m.origin)),
+                "machinePolicy": {"didNotLoad": did_not_load_json(&managed_settings::machine_policy(&shown, &file))},
+                "state": {
+                    "unansweredReadsInARow": state.unanswered(),
+                    "answered": state.answered_once(),
+                    "lastReadAt": state.last_read_at(),
+                    "lossSeen": state.loss_seen(),
+                },
+                "inForce": {
+                    "mdm": project_keys(in_force.mdm.settings()),
+                    "hkcu": project_keys(in_force.hkcu.as_ref()),
+                    "wslInherits": in_force.wsl_inherits,
+                },
+            });
+            if registry {
+                got["regReads"] = json!((reg_calls(&dirs.path("reg")) - calls) / 2);
+            }
+            for (key, got) in got.as_object().unwrap() {
+                if js::stringify(got) != js::stringify(&step[key]) {
+                    failures.push(format!(
+                        "{name} step {i} (at {at}) {key}:\n    got  {}\n    want {}",
+                        js::stringify(got),
+                        js::stringify(&step[key])
+                    ));
+                }
+            }
+        }
+        dirs.unlock(&user);
+        ran += 1;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let expected = if cfg!(target_os = "macos") {
+        sequences.len() - usize::from(root)
+    } else {
+        15
+    };
+    assert!(
+        ran >= expected,
+        "ran {ran} of {} sequences",
+        sequences.len()
     );
 }

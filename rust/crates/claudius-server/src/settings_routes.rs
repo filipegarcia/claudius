@@ -14,7 +14,8 @@
 //!   object or array) over the scope's file as it is.
 //! * `GET /api/settings/permissions?cwd=`: each scope's `permissions ?? {}`.
 //!   `POST {scope, cwd?, patch}` spreads `patch` over the scope's
-//!   `permissions` and answers the whole new value.
+//!   `permissions` and answers the whole new value. (CC 2.1.323's
+//!   `ruleDelta` body is not ported.)
 //! * `/api/settings/auto-mode`: the user scope's `autoMode` (GET), `patch`
 //!   spread over it (POST), or the key dropped (DELETE, `cwd` in the query).
 //! * `POST /api/settings/additional-dirs {scope, cwd?, add?, remove?}`:
@@ -31,11 +32,15 @@
 //! non-string `cwd` is no input: the server's cwd). Bodies are a bare `await
 //! req.json()` (an empty or malformed body is Next's empty 500), read with
 //! ±Infinity kept apart from `null` ([`db_agents::json_parse`]), as are the
-//! files. Nothing here catches a throw: a file that doesn't load, an fs
-//! error, or V8's `TypeError` (reading a key off a `null` file, a
-//! non-string in `add`, a non-iterable `remove`) is the empty 500, logged as
-//! `[api/settings/…] <name>: <message>`. No live session is told: the CLI
-//! reads these files at its next start.
+//! files. A throw is the empty 500, logged as `[api/settings/…] <name>:
+//! <message>`: a file that doesn't load, an fs error, or V8's `TypeError`
+//! (reading a key off a `null` file, a non-string in `add`). The exception
+//! is a permissions or `/add-dir` save (CC 2.1.326): from the file's read
+//! to its write, a failure is `{error}` naming the settings file
+//! ([`settings::settings_save_failure`]), 422 when the file doesn't load and
+//! 500 otherwise (with the errno's hint, or `couldn't update` for a
+//! `TypeError`, a non-iterable `remove` included), and nothing is logged.
+//! No live session is told: the CLI reads these files at its next start.
 
 use axum::Router;
 use axum::body::Bytes;
@@ -105,6 +110,20 @@ fn failed(route: &str, name: &str, message: &dyn std::fmt::Display) -> Response 
 
 fn update_failed(route: &str, e: &UpdateError) -> Response {
     failed(route, e.name(), e)
+}
+
+/// The `catch` around a permissions / `/add-dir` save (CC 2.1.326):
+/// `settingsSaveFailure(body.scope, cwd, err)` as `{error}` with its status
+/// (422 for a file that doesn't load, else 500), nothing logged. Only
+/// `pathFor` refusing the cwd escapes it, as Next's empty 500.
+fn save_failed(route: &str, scope: Scope, cwd: &str, e: &UpdateError) -> Response {
+    match settings::settings_save_failure(scope, cwd, e) {
+        Ok(f) => json_text(
+            StatusCode::from_u16(f.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            &json!({ "error": f.error }),
+        ),
+        Err(thrown) => failed(route, thrown.name(), &thrown),
+    }
 }
 
 /// `await req.json()`, uncaught.
@@ -240,9 +259,11 @@ async fn post_permissions(bytes: Bytes) -> Response {
     let Some(cwd) = trusted(text(&b, "cwd")) else {
         return unknown_cwd();
     };
+    // CC 2.1.326: a rule must never look saved when the file wasn't
+    // written.
     match settings::update_permissions(scope, &cwd, &b["patch"]) {
         Ok(next) => ok(&json!({ "ok": true, "settings": settings::plain(&next) })),
-        Err(e) => update_failed(ROUTE, &e),
+        Err(e) => save_failed(ROUTE, scope, &cwd, &e),
     }
 }
 
@@ -370,14 +391,27 @@ async fn post_additional_dirs(bytes: Bytes) -> Response {
     let Some(cwd) = trusted(text(&b, "cwd")) else {
         return unknown_cwd();
     };
-    let current = match settings::read_settings_twin(scope, &cwd) {
-        Ok(s) => s,
-        Err(e) => return failed(ROUTE, e.name(), &e),
-    };
-    let permissions = match settings::get_twin(&current, "permissions") {
-        Ok(p) => p,
-        Err(e) => return update_failed(ROUTE, &e),
-    };
+    // CC 2.1.326: a folder must never look added when the file wasn't
+    // written.
+    match save_additional_dirs(scope, &cwd, &b, add) {
+        Ok(dirs) => ok(&json!({
+            "ok": true,
+            "additionalDirectories": settings::plain(&Value::Array(dirs)),
+        })),
+        Err(e) => save_failed(ROUTE, scope, &cwd, &e),
+    }
+}
+
+/// `saveAdditionalDirs(body, cwd)`: the merged list, written. Everything it
+/// throws goes to the route's `catch`, the `TypeError`s included.
+fn save_additional_dirs(
+    scope: Scope,
+    cwd: &str,
+    b: &Value,
+    add: &[Value],
+) -> Result<Vec<Value>, UpdateError> {
+    let current = settings::read_settings_twin(scope, cwd)?;
+    let permissions = settings::get_twin(&current, "permissions")?;
     // `new Set(Array.isArray(settings.permissions?.additionalDirectories) ? … : [])`
     let mut dirs = match permissions.and_then(|p| p.get("additionalDirectories")) {
         Some(Value::Array(items)) => js::dedupe(items.clone()),
@@ -395,7 +429,7 @@ async fn post_additional_dirs(bytes: Bytes) -> Response {
         Some(v @ Value::String(s)) if db_agents::as_str(v).is_some() => {
             s.chars().map(|c| Value::String(c.into())).collect()
         }
-        Some(v) => return type_error(&not_iterable(v)),
+        Some(v) => return Err(UpdateError::Type(not_iterable(v))),
     };
     for r in &remove {
         if let Some(i) = dirs.iter().position(|d| same_value_zero(d, r)) {
@@ -415,13 +449,8 @@ async fn post_additional_dirs(bytes: Bytes) -> Response {
     if drop_permissions {
         next.shift_remove("permissions");
     }
-    match settings::write_settings_value(scope, &cwd, &settings::plain(&Value::Object(next))) {
-        Ok(()) => ok(&json!({
-            "ok": true,
-            "additionalDirectories": settings::plain(&Value::Array(dirs)),
-        })),
-        Err(e) => failed(ROUTE, e.name(), &e),
-    }
+    settings::write_settings_value(scope, cwd, &settings::plain(&Value::Object(next)))?;
+    Ok(dirs)
 }
 
 /// The project scope's `skillOverrides ?? {}`, for GET.

@@ -32,6 +32,1120 @@
    ]
   ]
  },
+ "module": {
+  "errnoHint": [
+   [
+    "EACCES",
+    "permission denied"
+   ],
+   [
+    "EPERM",
+    "operation not permitted"
+   ],
+   [
+    "EROFS",
+    "read-only file system"
+   ],
+   [
+    "ENOSPC",
+    "no space left on device"
+   ],
+   [
+    "EISDIR",
+    "is a directory"
+   ],
+   [
+    "ENOTDIR",
+    "not a directory"
+   ],
+   [
+    "ENOENT",
+    null
+   ],
+   [
+    "EEXIST",
+    null
+   ],
+   [
+    "ELOOP",
+    null
+   ],
+   [
+    "EBUSY",
+    null
+   ],
+   [
+    "eacces",
+    null
+   ],
+   [
+    "Eacces",
+    null
+   ],
+   [
+    " EACCES",
+    null
+   ],
+   [
+    "EACCES ",
+    null
+   ],
+   [
+    "",
+    null
+   ],
+   [
+    "toString",
+    null
+   ],
+   [
+    "__proto__",
+    null
+   ],
+   [
+    "hasOwnProperty",
+    null
+   ],
+   [
+    "constructor",
+    null
+   ],
+   [
+    "valueOf",
+    null
+   ],
+   [
+    "Unknown system error -999",
+    null
+   ],
+   [
+    "UNKNOWN",
+    null
+   ]
+  ],
+  "saveFailedMessage": [
+   [
+    "/p/.claude/settings.json",
+    {},
+    "Not saved: couldn't update /p/.claude/settings.json."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "parseReason": "Unexpected end of JSON input"
+    },
+    "Not saved: /p/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "parseReason": "Unexpected token '中'"
+    },
+    "Not saved: /p/.claude/settings.json doesn't load (Unexpected token '中'). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "parseReason": ""
+    },
+    "Not saved: couldn't update /p/.claude/settings.json."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "parseReason": "",
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — permission denied (EACCES)."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "parseReason": "r",
+     "code": "EACCES"
+    },
+    "Not saved: /p/.claude/settings.json doesn't load (r). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "parseReason": "",
+     "code": ""
+    },
+    "Not saved: couldn't update /p/.claude/settings.json."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": ""
+    },
+    "Not saved: couldn't update /p/.claude/settings.json."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — permission denied (EACCES)."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "EPERM"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — operation not permitted (EPERM)."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "EROFS"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — read-only file system (EROFS)."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "ENOSPC"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — no space left on device (ENOSPC)."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "EISDIR"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — is a directory (EISDIR)."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "ENOTDIR"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — not a directory (ENOTDIR)."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "ENOENT"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — ENOENT."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "EEXIST"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — EEXIST."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "ELOOP"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — ELOOP."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "EBUSY"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — EBUSY."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "eacces"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — eacces."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "Eacces"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — Eacces."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": " EACCES"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json —  EACCES."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "EACCES "
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — EACCES ."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "toString"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — toString."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "__proto__"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — __proto__."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "hasOwnProperty"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — hasOwnProperty."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "constructor"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — constructor."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "valueOf"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — valueOf."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "Unknown system error -999"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — Unknown system error -999."
+   ],
+   [
+    "/p/.claude/settings.json",
+    {
+     "code": "UNKNOWN"
+    },
+    "Not saved: couldn't write /p/.claude/settings.json — UNKNOWN."
+   ],
+   [
+    "",
+    {},
+    "Not saved: couldn't update ."
+   ],
+   [
+    "",
+    {
+     "parseReason": "Unexpected end of JSON input"
+    },
+    "Not saved:  doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "",
+    {
+     "parseReason": "Unexpected token '中'"
+    },
+    "Not saved:  doesn't load (Unexpected token '中'). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "",
+    {
+     "parseReason": ""
+    },
+    "Not saved: couldn't update ."
+   ],
+   [
+    "",
+    {
+     "parseReason": "",
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write  — permission denied (EACCES)."
+   ],
+   [
+    "",
+    {
+     "parseReason": "r",
+     "code": "EACCES"
+    },
+    "Not saved:  doesn't load (r). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "",
+    {
+     "parseReason": "",
+     "code": ""
+    },
+    "Not saved: couldn't update ."
+   ],
+   [
+    "",
+    {
+     "code": ""
+    },
+    "Not saved: couldn't update ."
+   ],
+   [
+    "",
+    {
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write  — permission denied (EACCES)."
+   ],
+   [
+    "",
+    {
+     "code": "EPERM"
+    },
+    "Not saved: couldn't write  — operation not permitted (EPERM)."
+   ],
+   [
+    "",
+    {
+     "code": "EROFS"
+    },
+    "Not saved: couldn't write  — read-only file system (EROFS)."
+   ],
+   [
+    "",
+    {
+     "code": "ENOSPC"
+    },
+    "Not saved: couldn't write  — no space left on device (ENOSPC)."
+   ],
+   [
+    "",
+    {
+     "code": "EISDIR"
+    },
+    "Not saved: couldn't write  — is a directory (EISDIR)."
+   ],
+   [
+    "",
+    {
+     "code": "ENOTDIR"
+    },
+    "Not saved: couldn't write  — not a directory (ENOTDIR)."
+   ],
+   [
+    "",
+    {
+     "code": "ENOENT"
+    },
+    "Not saved: couldn't write  — ENOENT."
+   ],
+   [
+    "",
+    {
+     "code": "EEXIST"
+    },
+    "Not saved: couldn't write  — EEXIST."
+   ],
+   [
+    "",
+    {
+     "code": "ELOOP"
+    },
+    "Not saved: couldn't write  — ELOOP."
+   ],
+   [
+    "",
+    {
+     "code": "EBUSY"
+    },
+    "Not saved: couldn't write  — EBUSY."
+   ],
+   [
+    "",
+    {
+     "code": "eacces"
+    },
+    "Not saved: couldn't write  — eacces."
+   ],
+   [
+    "",
+    {
+     "code": "Eacces"
+    },
+    "Not saved: couldn't write  — Eacces."
+   ],
+   [
+    "",
+    {
+     "code": " EACCES"
+    },
+    "Not saved: couldn't write  —  EACCES."
+   ],
+   [
+    "",
+    {
+     "code": "EACCES "
+    },
+    "Not saved: couldn't write  — EACCES ."
+   ],
+   [
+    "",
+    {
+     "code": "toString"
+    },
+    "Not saved: couldn't write  — toString."
+   ],
+   [
+    "",
+    {
+     "code": "__proto__"
+    },
+    "Not saved: couldn't write  — __proto__."
+   ],
+   [
+    "",
+    {
+     "code": "hasOwnProperty"
+    },
+    "Not saved: couldn't write  — hasOwnProperty."
+   ],
+   [
+    "",
+    {
+     "code": "constructor"
+    },
+    "Not saved: couldn't write  — constructor."
+   ],
+   [
+    "",
+    {
+     "code": "valueOf"
+    },
+    "Not saved: couldn't write  — valueOf."
+   ],
+   [
+    "",
+    {
+     "code": "Unknown system error -999"
+    },
+    "Not saved: couldn't write  — Unknown system error -999."
+   ],
+   [
+    "",
+    {
+     "code": "UNKNOWN"
+    },
+    "Not saved: couldn't write  — UNKNOWN."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {},
+    "Not saved: couldn't update /a b/.claude/settings.local.json."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "parseReason": "Unexpected end of JSON input"
+    },
+    "Not saved: /a b/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "parseReason": "Unexpected token '中'"
+    },
+    "Not saved: /a b/.claude/settings.local.json doesn't load (Unexpected token '中'). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "parseReason": ""
+    },
+    "Not saved: couldn't update /a b/.claude/settings.local.json."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "parseReason": "",
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — permission denied (EACCES)."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "parseReason": "r",
+     "code": "EACCES"
+    },
+    "Not saved: /a b/.claude/settings.local.json doesn't load (r). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "parseReason": "",
+     "code": ""
+    },
+    "Not saved: couldn't update /a b/.claude/settings.local.json."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": ""
+    },
+    "Not saved: couldn't update /a b/.claude/settings.local.json."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — permission denied (EACCES)."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "EPERM"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — operation not permitted (EPERM)."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "EROFS"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — read-only file system (EROFS)."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "ENOSPC"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — no space left on device (ENOSPC)."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "EISDIR"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — is a directory (EISDIR)."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "ENOTDIR"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — not a directory (ENOTDIR)."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "ENOENT"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — ENOENT."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "EEXIST"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — EEXIST."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "ELOOP"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — ELOOP."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "EBUSY"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — EBUSY."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "eacces"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — eacces."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "Eacces"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — Eacces."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": " EACCES"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json —  EACCES."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "EACCES "
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — EACCES ."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "toString"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — toString."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "__proto__"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — __proto__."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "hasOwnProperty"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — hasOwnProperty."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "constructor"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — constructor."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "valueOf"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — valueOf."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "Unknown system error -999"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — Unknown system error -999."
+   ],
+   [
+    "/a b/.claude/settings.local.json",
+    {
+     "code": "UNKNOWN"
+    },
+    "Not saved: couldn't write /a b/.claude/settings.local.json — UNKNOWN."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {},
+    "Not saved: couldn't update /u/é😀/settings.json."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "parseReason": "Unexpected end of JSON input"
+    },
+    "Not saved: /u/é😀/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "parseReason": "Unexpected token '中'"
+    },
+    "Not saved: /u/é😀/settings.json doesn't load (Unexpected token '中'). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "parseReason": ""
+    },
+    "Not saved: couldn't update /u/é😀/settings.json."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "parseReason": "",
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — permission denied (EACCES)."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "parseReason": "r",
+     "code": "EACCES"
+    },
+    "Not saved: /u/é😀/settings.json doesn't load (r). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "parseReason": "",
+     "code": ""
+    },
+    "Not saved: couldn't update /u/é😀/settings.json."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": ""
+    },
+    "Not saved: couldn't update /u/é😀/settings.json."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — permission denied (EACCES)."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "EPERM"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — operation not permitted (EPERM)."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "EROFS"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — read-only file system (EROFS)."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "ENOSPC"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — no space left on device (ENOSPC)."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "EISDIR"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — is a directory (EISDIR)."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "ENOTDIR"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — not a directory (ENOTDIR)."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "ENOENT"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — ENOENT."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "EEXIST"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — EEXIST."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "ELOOP"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — ELOOP."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "EBUSY"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — EBUSY."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "eacces"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — eacces."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "Eacces"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — Eacces."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": " EACCES"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json —  EACCES."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "EACCES "
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — EACCES ."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "toString"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — toString."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "__proto__"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — __proto__."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "hasOwnProperty"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — hasOwnProperty."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "constructor"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — constructor."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "valueOf"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — valueOf."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "Unknown system error -999"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — Unknown system error -999."
+   ],
+   [
+    "/u/é😀/settings.json",
+    {
+     "code": "UNKNOWN"
+    },
+    "Not saved: couldn't write /u/é😀/settings.json — UNKNOWN."
+   ],
+   [
+    "q\"\\t",
+    {},
+    "Not saved: couldn't update q\"\\t."
+   ],
+   [
+    "q\"\\t",
+    {
+     "parseReason": "Unexpected end of JSON input"
+    },
+    "Not saved: q\"\\t doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "q\"\\t",
+    {
+     "parseReason": "Unexpected token '中'"
+    },
+    "Not saved: q\"\\t doesn't load (Unexpected token '中'). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "q\"\\t",
+    {
+     "parseReason": ""
+    },
+    "Not saved: couldn't update q\"\\t."
+   ],
+   [
+    "q\"\\t",
+    {
+     "parseReason": "",
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write q\"\\t — permission denied (EACCES)."
+   ],
+   [
+    "q\"\\t",
+    {
+     "parseReason": "r",
+     "code": "EACCES"
+    },
+    "Not saved: q\"\\t doesn't load (r). Fix the file, then try again. It was not changed."
+   ],
+   [
+    "q\"\\t",
+    {
+     "parseReason": "",
+     "code": ""
+    },
+    "Not saved: couldn't update q\"\\t."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": ""
+    },
+    "Not saved: couldn't update q\"\\t."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "EACCES"
+    },
+    "Not saved: couldn't write q\"\\t — permission denied (EACCES)."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "EPERM"
+    },
+    "Not saved: couldn't write q\"\\t — operation not permitted (EPERM)."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "EROFS"
+    },
+    "Not saved: couldn't write q\"\\t — read-only file system (EROFS)."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "ENOSPC"
+    },
+    "Not saved: couldn't write q\"\\t — no space left on device (ENOSPC)."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "EISDIR"
+    },
+    "Not saved: couldn't write q\"\\t — is a directory (EISDIR)."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "ENOTDIR"
+    },
+    "Not saved: couldn't write q\"\\t — not a directory (ENOTDIR)."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "ENOENT"
+    },
+    "Not saved: couldn't write q\"\\t — ENOENT."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "EEXIST"
+    },
+    "Not saved: couldn't write q\"\\t — EEXIST."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "ELOOP"
+    },
+    "Not saved: couldn't write q\"\\t — ELOOP."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "EBUSY"
+    },
+    "Not saved: couldn't write q\"\\t — EBUSY."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "eacces"
+    },
+    "Not saved: couldn't write q\"\\t — eacces."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "Eacces"
+    },
+    "Not saved: couldn't write q\"\\t — Eacces."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": " EACCES"
+    },
+    "Not saved: couldn't write q\"\\t —  EACCES."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "EACCES "
+    },
+    "Not saved: couldn't write q\"\\t — EACCES ."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "toString"
+    },
+    "Not saved: couldn't write q\"\\t — toString."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "__proto__"
+    },
+    "Not saved: couldn't write q\"\\t — __proto__."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "hasOwnProperty"
+    },
+    "Not saved: couldn't write q\"\\t — hasOwnProperty."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "constructor"
+    },
+    "Not saved: couldn't write q\"\\t — constructor."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "valueOf"
+    },
+    "Not saved: couldn't write q\"\\t — valueOf."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "Unknown system error -999"
+    },
+    "Not saved: couldn't write q\"\\t — Unknown system error -999."
+   ],
+   [
+    "q\"\\t",
+    {
+     "code": "UNKNOWN"
+    },
+    "Not saved: couldn't write q\"\\t — UNKNOWN."
+   ]
+  ]
+ },
  "groups": [
   {
    "name": "cwd",
@@ -7101,7 +8215,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7137,7 +8253,9 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7173,7 +8291,9 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7384,7 +8504,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7420,7 +8542,9 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7456,7 +8580,9 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7704,7 +8830,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -7740,7 +8868,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -7776,7 +8906,9 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -7906,7 +9038,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7942,7 +9076,9 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -7978,7 +9114,9 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -8189,7 +9327,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -8225,7 +9365,9 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -8261,7 +9403,9 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -8509,7 +9653,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -8545,7 +9691,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -8581,7 +9729,9 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'permissions')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -18305,7 +19455,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18341,7 +19493,9 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18377,7 +19531,9 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18582,7 +19738,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18618,7 +19776,9 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18654,7 +19814,9 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18896,7 +20058,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18932,7 +20096,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -18968,7 +20134,9 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19092,7 +20260,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19128,7 +20298,9 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19164,7 +20336,9 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19369,7 +20543,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19405,7 +20581,9 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19441,7 +20619,9 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19683,7 +20863,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19719,7 +20901,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19755,7 +20939,9 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19879,7 +21065,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19915,7 +21103,9 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -19951,7 +21141,9 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20156,7 +21348,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20192,7 +21386,9 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20228,7 +21424,9 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20470,7 +21668,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20506,7 +21706,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20542,7 +21744,9 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20666,7 +21870,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20702,7 +21908,9 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20738,7 +21946,9 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20943,7 +22153,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -20979,7 +22191,9 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21015,7 +22229,9 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21257,7 +22473,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21293,7 +22511,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21329,7 +22549,9 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21453,7 +22675,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21489,7 +22713,9 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21525,7 +22751,9 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21730,7 +22958,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21766,7 +22996,9 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21802,7 +23034,9 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22044,7 +23278,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22080,7 +23316,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22116,7 +23354,9 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -41085,7 +42325,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"x\"]}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-$PID-$SEQ'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
      },
      "changes": []
     },
@@ -43982,7 +45224,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/a\",\"/b\",\"/\"],\"remove\":5}"
      },
      "got": {
-      "threw": "TypeError: number 5 is not iterable (cannot read property Symbol(Symbol.iterator))"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -43993,7 +45237,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/a\",\"/b\",\"/\"],\"remove\":0}"
      },
      "got": {
-      "threw": "TypeError: number 0 is not iterable (cannot read property Symbol(Symbol.iterator))"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -44004,7 +45250,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/a\",\"/b\",\"/\"],\"remove\":{}}"
      },
      "got": {
-      "threw": "TypeError: object is not iterable (cannot read property Symbol(Symbol.iterator))"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -44015,7 +45263,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/a\",\"/b\",\"/\"],\"remove\":true}"
      },
      "got": {
-      "threw": "TypeError: boolean true is not iterable (cannot read property Symbol(Symbol.iterator))"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -44026,7 +45276,9 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/a\",\"/b\",\"/\"],\"remove\":false}"
      },
      "got": {
-      "threw": "TypeError: boolean false is not iterable (cannot read property Symbol(Symbol.iterator))"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -44111,7 +45363,9 @@
       "body": "{\"scope\":\"local\",\"remove\":1e400}"
      },
      "got": {
-      "threw": "TypeError: number Infinity is not iterable (cannot read property Symbol(Symbol.iterator))"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.local.json.\"}"
      },
      "changes": []
     },
@@ -47132,6 +48386,2169 @@
      "kind": "file",
      "mode": 420,
      "text": "{\n  \"where\": \"ws project\"\n}\n"
+    },
+    "ws-extra": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws-extra/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws-extra/.claude/settings.local.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"where\":\"ws-extra local\"}\n"
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":\"untrusted\"}\n"
+    },
+    "config": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":\"config dir\"}\n"
+    }
+   }
+  },
+  {
+   "name": "save-failures",
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "rm",
+       "path": "ws/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"a\"]},}\n"
+      }
+     ],
+     "label": "unparsable / user"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(user)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"user\",\"add\":[\"/user\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"user\",\"remove\":[\"/a\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"user\",\"add\":[\"/x\"],\"remove\":5}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"a\"]},}\n"
+      }
+     ],
+     "label": "unparsable / project"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"remove\":[\"/a\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/x\"],\"remove\":5}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"permissions\":{\"allow\":[\"a\"]},}\n"
+      }
+     ],
+     "label": "unparsable / local"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"remove\":[\"/a\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/x\"],\"remove\":5}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "setup": [],
+     "label": "unparsable / reasons"
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"apiKeyHelper\": \"hunter2\" oops}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected ',' or '}' after property value in JSON at position 27 (line 1 column 28)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected ',' or '}' after property value in JSON at position 27 (line 1 column 28)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{中}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "﻿{}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "bytes": [
+        123,
+        34,
+        255,
+        34,
+        58
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [],
+     "label": "unparsable / checked first"
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/net/host\"]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"Network paths aren't allowed as additional directories: /net/host. On Windows, use a mapped drive letter instead.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":\"str\"}"
+     },
+     "got": {
+      "threw": "TypeError: (body.add ?? []).filter is not a function"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[5]}"
+     },
+     "got": {
+      "threw": "TypeError: raw.trim is not a function"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"bogus\",\"add\":[\"/a\"]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid scope\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"patch required\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":5}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"patch required\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/untrusted\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"unknown cwd\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/untrusted\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"unknown cwd\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{"
+     },
+     "got": {
+      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{"
+     },
+     "got": {
+      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "ws/.claude/settings.local.json",
+       "text": "{bad"
+      }
+     ],
+     "label": "unparsable / another workspace"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/ws/.claude/settings.local.json doesn't load (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/ws/.claude/settings.local.json doesn't load (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"cwd\":\"$ROOT/ws\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"where\":\"ws project\",\"permissions\":{\"allow\":[\"Bash(project)\"]}}}"
+     },
+     "changes": [
+      [
+       "ws/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(project)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"cwd\":\"$ROOT/ws\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/project\"]}"
+     },
+     "changes": [
+      [
+       "ws/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(project)\"\n    ],\n    \"additionalDirectories\": [\n      \"/project\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "ws/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": "null"
+      }
+     ],
+     "label": "null file"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"remove\":[\"/a\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": " null "
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": "{\"permissions\":{\"additionalDirectories\":[\"/a\"]}}\n"
+      }
+     ],
+     "label": "remove not iterable"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/b\"],\"remove\":5}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/b\"],\"remove\":0}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/b\"],\"remove\":true}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/b\"],\"remove\":false}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/b\"],\"remove\":{}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"remove\":1e400}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"permissions\":{\"allow\":[\"a\"]}}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 292
+      }
+     ],
+     "label": "read-only file"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(local)\"]}}}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 292,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/local\"]}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 292,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ],\n    \"additionalDirectories\": [\n      \"/local\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 256
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"remove\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 256,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 0
+      }
+     ],
+     "label": "unreadable file"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 128
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 420
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 365
+      }
+     ],
+     "label": "read-only folder"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 365
+      }
+     ],
+     "label": "folder not creatable"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "home/.claude"
+      },
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"u\"]}}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ],
+     "label": "read-only user folder"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(user)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/home/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"user\",\"add\":[\"/user\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/home/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(user)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/home/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"user\",\"add\":[\"/user\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/home/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "mkdir",
+       "path": "shared"
+      },
+      {
+       "op": "write",
+       "path": "shared/ro.json",
+       "text": "{\"linked\":true}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "shared/ro.json",
+       "mode": 292
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude/settings.local.json",
+       "target": "../../shared/ro.json"
+      }
+     ],
+     "label": "symlink to a read-only target"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared/ro.json",
+       "mode": 420
+      },
+      {
+       "op": "chmod",
+       "path": "shared",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"linked\":true,\"permissions\":{\"allow\":[\"Bash(local)\"]}}}"
+     },
+     "changes": [
+      [
+       "shared/ro.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"linked\": true,\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/local\"]}"
+     },
+     "changes": [
+      [
+       "shared/ro.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"linked\": true,\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ],\n    \"additionalDirectories\": [\n      \"/local\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "shared/ro.json",
+       "text": "{oops"
+      }
+     ],
+     "label": "symlink to an unparsable target"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "shared/ro.json",
+       "text": "{}"
+      },
+      {
+       "op": "chmod",
+       "path": "shared/ro.json",
+       "mode": 0
+      }
+     ],
+     "label": "symlink to an unreadable target"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared/ro.json",
+       "mode": 420
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude/settings.local.json",
+       "target": "../../nowhere/x.json"
+      }
+     ],
+     "label": "dangling symlink"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — ENOENT.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — ENOENT.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude/settings.local.json",
+       "target": "settings.local.json"
+      }
+     ],
+     "label": "symlink loop"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — ELOOP.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — ELOOP.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "mkdir",
+       "path": "shared/dot"
+      },
+      {
+       "op": "write",
+       "path": "shared/dot/settings.json",
+       "text": "{}"
+      },
+      {
+       "op": "chmod",
+       "path": "shared/dot",
+       "mode": 365
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude",
+       "target": "../shared/dot"
+      }
+     ],
+     "label": "symlinked folder, read-only"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared/dot",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "rm",
+       "path": "shared"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude/settings.local.json"
+      }
+     ],
+     "label": "a folder in the way"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — is a directory (EISDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — is a directory (EISDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json/inner",
+       "text": "x"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — is a directory (EISDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — is a directory (EISDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude",
+       "text": "a file"
+      }
+     ],
+     "label": "a file in the way"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — not a directory (ENOTDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — not a directory (ENOTDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — not a directory (ENOTDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — not a directory (ENOTDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"a\"],\"additionalDirectories\":[\"/a\"]}}\n"
+      }
+     ],
+     "label": "fixed"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(project)\"],\"additionalDirectories\":[\"/a\"]}}}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(project)\"\n    ],\n    \"additionalDirectories\": [\n      \"/a\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/a\",\"/project\"]}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(project)\"\n    ],\n    \"additionalDirectories\": [\n      \"/a\",\n      \"/project\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"remove\":[\"/a\",\"/project\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(project)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(local)\"]}}}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/local\"]}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ],\n    \"additionalDirectories\": [\n      \"/local\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(user)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(user)\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(user)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"user\",\"add\":[\"/user\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/user\"]}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(user)\"\n    ],\n    \"additionalDirectories\": [\n      \"/user\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{\"allow\":[\"Bash(user)\"],\"additionalDirectories\":[\"/user\"]},\"project\":{\"allow\":[\"Bash(project)\"]},\"local\":{\"allow\":[\"Bash(local)\"],\"additionalDirectories\":[\"/local\"]}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/.claudius/workspaces.json",
+       "text": "{\n  \"version\": 1,\n  \"workspaces\": [\n    {\n      \"id\": \"wks_golden00001\",\n      \"name\": \"ws\",\n      \"rootPath\": \"$ROOT/ws\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {\n        \"additionalDirectories\": [\n          \"$ROOT/ws-extra\"\n        ]\n      }\n    },\n    {\n      \"id\": \"wks_golden00002\",\n      \"name\": \"root\",\n      \"rootPath\": \"/\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {}\n    }\n  ]\n}\n"
+      }
+     ],
+     "label": "a workspace at the root"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"cwd\":\"/\",\"patch\":{\"allow\":[\"Bash(project)\"]}}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"project\",\"cwd\":\"/\",\"add\":[\"/project\"]}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"cwd\":\"/\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"cwd\":\"/\",\"add\":[\"/local\"]}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"local\",\"cwd\":\"/\",\"remove\":5}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"cwd\":\"/\",\"patch\":{\"allow\":[\"Bash(user)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(user)\"],\"additionalDirectories\":[\"/user\"]}}}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/additional-dirs",
+      "body": "{\"scope\":\"user\",\"cwd\":\"/\",\"add\":[\"/user\"]}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/user\"]}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/.claudius/workspaces.json",
+       "text": "{\n  \"version\": 1,\n  \"workspaces\": [\n    {\n      \"id\": \"wks_golden00001\",\n      \"name\": \"ws\",\n      \"rootPath\": \"$ROOT/ws\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {\n        \"additionalDirectories\": [\n          \"$ROOT/ws-extra\"\n        ]\n      }\n    }\n  ]\n}\n"
+      }
+     ]
+    }
+   ],
+   "final": {
+    "home": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(user)\"\n    ],\n    \"additionalDirectories\": [\n      \"/user\"\n    ]\n  }\n}\n"
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(project)\"\n    ]\n  }\n}\n"
+    },
+    "project/.claude/settings.local.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ],\n    \"additionalDirectories\": [\n      \"/local\"\n    ]\n  }\n}\n"
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(project)\"\n    ],\n    \"additionalDirectories\": [\n      \"/project\"\n    ]\n  }\n}\n"
     },
     "ws-extra": {
      "kind": "dir",

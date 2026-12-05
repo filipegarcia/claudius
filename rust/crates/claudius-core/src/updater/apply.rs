@@ -24,7 +24,10 @@
 //!    the state is cleared and the process restarted ([`super::restart`]).
 //!
 //! An install or build failure (the cargo one included) is recoverable: the
-//! tree stays advanced, `recovery` is recorded and nothing restarts. Any other failure records `lastError`; the
+//! tree stays advanced, `recovery` is recorded and nothing restarts. So is
+//! `build-rust`'s "stale, and no cargo to rebuild it" exit status
+//! ([`RUST_FRONT_DOOR_STALE_EXIT`]), with its own message: the restart's
+//! `up` would stop on that binary. Any other failure records `lastError`; the
 //! rollback the TS has for a `merge`-phase throw can't happen (nothing
 //! throws one) but is kept. Everything goes into
 //! `<root>/.claudius/logs/updater.log` (best effort).
@@ -553,6 +556,7 @@ async fn try_apply(
         &install_args,
         Phase::Install,
         &env_for_bun_phase(Phase::Install),
+        &[],
     )
     .await?;
     run_streamed(
@@ -561,11 +565,13 @@ async fn try_apply(
         &["run", "build"],
         Phase::Build,
         &env_for_bun_phase(Phase::Build),
+        &[],
     )
     .await?;
     // The Rust front door, when the daemon runs one: `claudiusd build-rust`
     // runs the cargo build the restart's `up` would otherwise run while the
-    // app is down. A failure is a recoverable `build` one, like bun's.
+    // app is down. A failure is a recoverable `build` one, like bun's; so is
+    // a stale binary with no cargo to rebuild it (its own exit status).
     if root::process_daemon_runs_rust_front_door(&root) {
         run_streamed(
             &root,
@@ -573,6 +579,7 @@ async fn try_apply(
             &["build-rust"],
             Phase::Build,
             &env_for_rust_build(),
+            &[(RUST_FRONT_DOOR_STALE_EXIT, RUST_FRONT_DOOR_STALE)],
         )
         .await?;
     }
@@ -1188,17 +1195,29 @@ pub fn env_for_rust_build() -> Vec<(&'static str, Option<&'static str>)> {
     SCRUBBED_NEXT_BUILD_ENV.iter().map(|k| (*k, None)).collect()
 }
 
-/// `runStreamed(root, cmd, args, phase, env)`: every line into the log as
-/// `[<phase>/<out|err>] <line>`; a spawn failure (with the bun-not-on-PATH
-/// hint for an ENOENT) or a non-zero exit (`<cmd> <args> exited with code
-/// N`, then the last 15 non-blank stderr lines, each cut at 400 units) is
-/// a throw in `phase`.
+/// `RUST_FRONT_DOOR_STALE_EXIT`: `claudiusd build-rust`'s exit status when
+/// the Rust front door is stale (missing, or older than its sources) and
+/// cargo isn't installed to rebuild it (`RS_STALE_EXIT` in `bin/claudiusd`;
+/// sysexits' EX_TEMPFAIL).
+pub const RUST_FRONT_DOOR_STALE_EXIT: i32 = 75;
+
+/// `RUST_FRONT_DOOR_STALE`: the first line of the build-phase error for
+/// that status (claudiusd's stderr follows, as for any failed command).
+pub const RUST_FRONT_DOOR_STALE: &str = "the Rust front door is out of date and cargo isn't installed to rebuild it \u{2014} not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`";
+
+/// `runStreamed(root, cmd, args, phase, env, exitHeads)`: every line into
+/// the log as `[<phase>/<out|err>] <line>`; a spawn failure (with the
+/// bun-not-on-PATH hint for an ENOENT) or a non-zero exit (`<cmd> <args>
+/// exited with code N`, or the `exit_heads` message for that status, then
+/// the last 15 non-blank stderr lines, each cut at 400 units) is a throw in
+/// `phase`.
 async fn run_streamed(
     root: &str,
     cmd: &str,
     args: &[&str],
     phase: Phase,
     env: &[(&str, Option<&str>)],
+    exit_heads: &[(i32, &str)],
 ) -> Result<(), Thrown> {
     let mut err_tail: VecDeque<String> = VecDeque::new();
     let code = git::spawn_streamed(cmd, args, root, env, |line, stream| {
@@ -1234,7 +1253,10 @@ async fn run_streamed(
         }
     };
     if code != 0 {
-        let head = format!("{cmd} {} exited with code {code}", args.join(" "));
+        let head = match exit_heads.iter().find(|(c, _)| *c == code) {
+            Some((_, head)) => (*head).to_owned(),
+            None => format!("{cmd} {} exited with code {code}", args.join(" ")),
+        };
         let detail = if err_tail.is_empty() {
             String::new()
         } else {

@@ -1,5 +1,6 @@
-//! `listSessions` (SDK 0.3.299 `LMt` → `wU`, plus 0.3.312's git-stub guard;
-//! the golden is recorded on 0.3.312), without a `sessionStore`.
+//! `listSessions` (SDK 0.3.299 `LMt` → `wU`, plus 0.3.312's git-stub guard
+//! and 0.3.327's changes; the golden is recorded on 0.3.327), without a
+//! `sessionStore`.
 //!
 //! - **Scan** (`dRe` / `uRe` / `RU` / `Hn` / `xm`): with no `dir`, every
 //!   directory in `<config>/projects`. With a `dir`, only the project dir of
@@ -11,8 +12,10 @@
 //!   entry, also every project dir named after a worktree. Directory
 //!   listings are byte-sorted, as libuv sorts them; a transcript is
 //!   `<uuid>.jsonl` (any case).
-//! - **Each session** (`TU`): the 64 KiB head and tail (a symlink, FIFO or
-//!   non-file isn't read); with `includeProgrammatic: false`, SDK-started
+//! - **Each session** (`TU`, 0.3.327 `YB`): the 64 KiB head and tail (a
+//!   symlink, FIFO or non-file isn't read), read as
+//!   [`sessions_store::listed_info`] reads them (typed title entries, the
+//!   `archived` mark); with `includeProgrammatic: false`, SDK-started
 //!   sessions (`entrypoint` `sdk-*`, `sessionKind` `daemon*`) are dropped.
 //!   A session whose tail ends in a `continued-in` record is hidden once the
 //!   session it continued in exists next to it with a `"parentUuid":` line
@@ -21,7 +24,8 @@
 //!   dir name as the listed path but resolves elsewhere belongs to that
 //!   other path and is hidden (`mD`), unless the cwd is inside one of the
 //!   listed worktrees (`gD`), or either path is a network / device path or
-//!   reaches one through a symlink (`xc` / `nP`).
+//!   reaches one through a symlink, or through a symlink whose text isn't
+//!   clean UTF-8 (`xc` / `nP`).
 //! - **Order** (`cRe` / `lRe`): without a positive `limit` or `offset`,
 //!   every session once (the copy with the newest mtime, the first on a
 //!   tie), newest first, then by id descending. With one, candidates are
@@ -546,17 +550,8 @@ fn session_info(c: &Candidate, include_programmatic: bool) -> Option<SessionInfo
     {
         return None;
     }
-    let sidecar = if last_string_field(&ht.tail, "customTitle").is_none() {
-        sessions_store::sidecar_title(&c.file, &c.session_id)
-    } else {
-        None
-    };
-    let mut info = sessions_store::info_from_head_tail(
-        &c.session_id,
-        &ht,
-        c.project_path.as_deref(),
-        sidecar,
-    )?;
+    let mut info =
+        sessions_store::listed_info(&c.session_id, &c.file, &ht, c.project_path.as_deref())?;
     if let (Some(cwd), Some(project)) = (recorded_cwd(&ht), &c.project_path)
         && !inside_worktree(&cwd, c.own_worktrees.as_deref(), CASE_INSENSITIVE)
         && belongs_elsewhere(&cwd, project, CASE_INSENSITIVE)
@@ -821,6 +816,8 @@ re!(
     r"(?i)^[\\/](GLOBAL\?\?|GLOBALROOT|DosDevices|Device)[\\/]"
 );
 re!(SPECIAL_HINT, r"(?i)/\.(?:vol|file|nofollow|resolve)(?:/|$)");
+// `Nn`: a `.` / `..` segment, or one of only dots and spaces after them.
+re!(DOT_SEGMENT, r"(^|[\\/])\.{1,2}[. ]*([\\/]|$)");
 re!(SPECIAL_ROOT, r"(?i)^\.(?:vol|file|nofollow|resolve)$");
 
 /// Lexical `/`-segments of an absolute path (`..` pops, `.` and empty
@@ -885,6 +882,13 @@ fn net_root(e: &str) -> bool {
 /// `ho`: under `/Network`.
 fn network_dir(e: &str) -> bool {
     e.starts_with('/') && walk_segments(e, |t| t.len() == 1 && t[0].to_lowercase() == "network")
+}
+
+/// The walk's `/Network` check (SDK 0.3.327 `r`, with no anchors): any path
+/// under `/Network` on macOS, elsewhere only one that is also an automount
+/// path (`/Network/Servers/<host>`).
+fn network_landing(e: &str) -> bool {
+    network_dir(e) && (cfg!(target_os = "macos") || automount(e))
 }
 
 /// `ss`: under `/.vol`, `/.file`, `/.nofollow` or `/.resolve`.
@@ -1000,12 +1004,16 @@ fn split_segments(s: &str) -> impl Iterator<Item = String> + '_ {
     s.split('/').filter(|x| !x.is_empty()).map(str::to_owned)
 }
 
-/// `Lc(ES, e) !== undefined` (`rP` with no options): walk `e` one component
-/// at a time with `lstat`, following symlinks by hand, and report a
-/// component, link target or end point on a share or automount path, or a
-/// chain of 64 links. Any other failure ends the walk unflagged.
+/// `Lc(ES, e) !== undefined` (0.3.327 `Pd(RA, e, { literalLinkText:
+/// "undecodable" })`): walk `e` one component at a time with `lstat`,
+/// following symlinks by hand, and report a component, link target or end
+/// point on a share or automount path ([`network_landing`] for `/Network`),
+/// a link whose text holds U+FFFD (bytes that aren't UTF-8, as `readlink`
+/// decodes them), or a chain of 64 links. A link target with a `.` / `..`
+/// segment isn't judged on its text as a `/Network` path; the walk goes on
+/// through it. Any other failure ends the walk unflagged.
 fn ancestry_reaches_network(e: &str) -> bool {
-    if network_dir(e) {
+    if network_landing(e) {
         return true;
     }
     if share_path(e) || automount(e) {
@@ -1018,7 +1026,7 @@ fn ancestry_reaches_network(e: &str) -> bool {
     let mut seen = HashSet::new();
     while !rest.is_empty() && hops < 64 {
         let comp = join_segment(&s, &rest[0]);
-        if automount(&comp) || network_dir(&comp) || special_root(&comp) {
+        if automount(&comp) || network_landing(&comp) || special_root(&comp) {
             return true;
         }
         let under_fd =
@@ -1063,6 +1071,9 @@ fn ancestry_reaches_network(e: &str) -> bool {
             return false;
         };
         let link = link.to_string_lossy().into_owned();
+        if link.contains('\u{fffd}') {
+            return true;
+        }
         rest.pop_front();
         if !link.starts_with('/') {
             for seg in split_segments(&link).collect::<Vec<_>>().into_iter().rev() {
@@ -1070,7 +1081,10 @@ fn ancestry_reaches_network(e: &str) -> bool {
             }
             continue;
         }
-        if share_path(&link) || automount(&link) || network_dir(&link) {
+        if share_path(&link)
+            || automount(&link)
+            || !DOT_SEGMENT.is_match(&link) && network_landing(&link)
+        {
             return true;
         }
         s = "/".to_owned();
@@ -1081,7 +1095,7 @@ fn ancestry_reaches_network(e: &str) -> bool {
     if !rest.is_empty() {
         return true;
     }
-    (hops > 0 && net_root(&s)) || network_dir(&s)
+    (hops > 0 && net_root(&s)) || network_landing(&s)
 }
 
 /// ENOENT, ENOTDIR or ENAMETOOLONG: the walk's "not there" errors.
@@ -1178,14 +1192,25 @@ mod tests {
             symlink("//server/share", root.join("tounc")).unwrap();
             symlink("real", root.join("rel")).unwrap();
             symlink("/Network", root.join("tonetwork")).unwrap();
-            // Flagged at the link (`ho` reads it lexically); walking it
-            // would stop at the missing `/s33-missing`.
+            // 0.3.327 no longer reads a target with `..` as a `/Network`
+            // path: the walk stops at the missing `/s33-missing`.
             symlink("/s33-missing/../Network", root.join("tonetwork2")).unwrap();
+            // Link text that isn't clean UTF-8 is flagged, wherever it points.
+            {
+                use std::os::unix::ffi::OsStrExt;
+                let bad = std::ffi::OsStr::from_bytes(b"real/\xff");
+                symlink(bad, root.join("undecodable")).unwrap();
+            }
+            std::fs::create_dir(root.join("real").join("\u{fffd}")).unwrap();
+            symlink("real/\u{fffd}", root.join("replacement")).unwrap();
             symlink("loop", root.join("loop")).unwrap();
             assert!(ancestry_reaches_network(&format!("{r}/tonet/x")));
             assert!(ancestry_reaches_network(&format!("{r}/tounc")));
             assert!(ancestry_reaches_network(&format!("{r}/tonetwork/y")));
-            assert!(ancestry_reaches_network(&format!("{r}/tonetwork2/y")));
+            assert!(!ancestry_reaches_network(&format!("{r}/tonetwork2/y")));
+            assert!(ancestry_reaches_network(&format!("{r}/undecodable/y")));
+            assert!(ancestry_reaches_network(&format!("{r}/replacement")));
+            assert!(!ancestry_reaches_network(&format!("{r}/real/\u{fffd}")));
             assert!(!ancestry_reaches_network(&format!("{r}/rel/x")));
             assert!(!ancestry_reaches_network(&format!("{r}/loop/x")));
             // 70 relative hops pass the 64-link cap.

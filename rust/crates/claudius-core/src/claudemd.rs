@@ -23,6 +23,7 @@ use std::path::Path;
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
+use crate::errno_hint::errno_hint;
 use crate::js_string;
 use crate::node_fs::{self, NodeError};
 use crate::node_path;
@@ -300,7 +301,7 @@ pub fn write_scope(
     Ok(path)
 }
 
-// ---- lib/shared/claudemd-writable.ts, errno-hint.ts ---------------------------
+// ---- lib/shared/claudemd-writable.ts ------------------------------------------
 
 /// `MEMORY_READONLY_NOTICE`: the Memory page's warning over a file that
 /// exists but isn't `writable`.
@@ -310,20 +311,6 @@ pub const MEMORY_READONLY_NOTICE: &str = "This file is read-only \u{2014} change
 /// exist yet and its folder can't be written.
 pub const MEMORY_READONLY_FOLDER_NOTICE: &str =
     "This folder is read-only \u{2014} the file may not be created.";
-
-/// `errnoHint(code)`: plain words for the errno codes a failed settings or
-/// memory-file write reports, `None` for one it doesn't name.
-pub fn errno_hint(code: &str) -> Option<&'static str> {
-    Some(match code {
-        "EACCES" => "permission denied",
-        "EPERM" => "operation not permitted",
-        "EROFS" => "read-only file system",
-        "ENOSPC" => "no space left on device",
-        "EISDIR" => "is a directory",
-        "ENOTDIR" => "not a directory",
-        _ => return None,
-    })
-}
 
 /// `formatClaudeMdWriteError(err, fallbackPath?)` over the error's `code`,
 /// `path` and `message`: `Couldn't save <path>: <CODE> (<hint>)` (no hint
@@ -540,19 +527,6 @@ mod tests {
             MEMORY_READONLY_FOLDER_NOTICE,
             "This folder is read-only \u{2014} the file may not be created."
         );
-        for (code, hint) in [
-            ("EACCES", "permission denied"),
-            ("EPERM", "operation not permitted"),
-            ("EROFS", "read-only file system"),
-            ("ENOSPC", "no space left on device"),
-            ("EISDIR", "is a directory"),
-            ("ENOTDIR", "not a directory"),
-        ] {
-            assert_eq!(errno_hint(code), Some(hint));
-        }
-        for code in ["ENOENT", "EEXIST", "eacces", "toString", "__proto__", ""] {
-            assert_eq!(errno_hint(code), None, "{code}");
-        }
     }
 
     /// `WriteError::describe` reads the `SystemError`'s own `code` and

@@ -14,7 +14,9 @@
 //! not run. The "front door" scenarios (N12a) give an install claudiusd's
 //! state file and a logging fake `bin/claudiusd`, whose `build-rust` the
 //! apply runs after `bun run build`; each phase's server starts with that
-//! phase's env (`CLAUDIUS_BACKEND`, `CLAUDIUS_RS_BIN`).
+//! phase's env (`CLAUDIUS_BACKEND`, `CLAUDIUS_RS_BIN`). The "no cargo"
+//! phase (N12c) has it exit with claudiusd's stale-without-cargo status:
+//! a recoverable build failure with its own message, no restart.
 //!
 //! SAFETY: every request first checks that the install root resolves
 //! under the test's temp dir; the fake `git` and `bun` refuse to run
@@ -692,7 +694,7 @@ fn updater_apply_replays_the_ts_golden() {
         drop(server);
     }
     assert!(
-        requests >= 95 || only.is_some(),
+        requests >= 104 || only.is_some(),
         "only {requests} requests replayed"
     );
     assert!(

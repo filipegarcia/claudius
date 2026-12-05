@@ -28,6 +28,16 @@
 // entry differs from before the request: kind, mode, UTF-8 text or raw
 // bytes, symlink target, or nothing for an unreadable file or folder; `null`
 // when it is gone). `final` is every watched path at the end of the group.
+// The `save-failures` group (CC 2.1.326, `settingsSaveFailure`) drives the
+// permissions and `/add-dir` saves into files that don't load (422) and
+// reads or writes that fail (500 naming the file, with the errno's hint):
+// unreadable and read-only files and folders, symlinks to read-only,
+// missing and unparsable targets, a symlink loop, a folder or a file in
+// the way, a `null` file.
+//
+// Also records `module`: `errnoHint` (lib/shared/errno-hint.ts) and
+// `settingsSaveFailedMessage` (lib/shared/settings-load-error.ts) on their
+// own, over hand-written codes, paths and details.
 //
 // Written to rust/crates/claudius-server/tests/fixtures/settings_routes_golden.json
 // and replayed by crates/claudius-server/tests/settings_routes.rs against
@@ -95,7 +105,8 @@ if (!process.env.SETTINGS_ROUTES_GOLDEN_ROOT) {
   const fixture = JSON.parse(runs[0]);
   writeFileSync(out, `${JSON.stringify(fixture, null, 1)}\n`);
   const steps = fixture.groups.reduce((n, g) => n + g.steps.filter((s) => s.request).length, 0);
-  console.log(`wrote ${out.slice(repo.length + 1)}: ${fixture.groups.length} groups (${steps} requests, node ${fixture.node})`);
+  const cases = fixture.module.errnoHint.length + fixture.module.saveFailedMessage.length;
+  console.log(`wrote ${out.slice(repo.length + 1)}: ${fixture.groups.length} groups (${steps} requests), ${cases} module cases, node ${fixture.node}`);
   process.exit(0);
 }
 
@@ -143,6 +154,8 @@ const ROUTES = {
   "/api/settings/skill-overrides": await import(join(repo, "app/api/settings/skill-overrides/route.ts")),
 };
 const { __resetTrustedCwdCache } = await import(join(repo, "lib/server/trusted-cwd.ts"));
+const { errnoHint } = await import(join(repo, "lib/shared/errno-hint.ts"));
+const { settingsSaveFailedMessage } = await import(join(repo, "lib/shared/settings-load-error.ts"));
 
 /** Characters by code point, so this file stays ASCII. */
 const U = (...cps) => String.fromCodePoint(...cps);
@@ -777,6 +790,149 @@ const SKILL_STEPS = [
   POST_SKILL({ name: "pdf", value: "off", cwd: "$ROOT/untrusted" }),
 ];
 
+// ---- save failures (CC 2.1.326): the permissions and /add-dir saves ----
+
+const WORKSPACES = "home/.claude/.claudius/workspaces.json";
+/** The world's workspaces plus one rooted at `/`. */
+const ROOT_WORKSPACES = (() => {
+  const doc = JSON.parse(WORLD.files[0][1]);
+  doc.workspaces.push({ ...doc.workspaces[0], id: "wks_golden00002", name: "root", rootPath: "/", defaults: {} });
+  return `${JSON.stringify(doc, null, 2)}\n`;
+})();
+
+/** Both saves on one scope (a fresh rule, a fresh folder). */
+const SAVES = (scope, extra = {}) => [
+  POST_PERM({ scope, ...extra, patch: { allow: [`Bash(${scope})`] } }),
+  POST_DIRS({ scope, ...extra, add: [`/${scope}`] }),
+];
+
+const SAVE_STEPS = [
+  CLEAN,
+  // A file that doesn't load: 422 with its path and the sanitized reason,
+  // the file untouched. Every scope.
+  ...["user", "project", "local"].flatMap((scope) => [
+    SL(`unparsable / ${scope}`, MK("project/.claude"), W(PATH_OF[scope], '{"permissions":{"allow":["a"]},}\n')),
+    ...SAVES(scope),
+    POST_DIRS({ scope, remove: ["/a"] }),
+    POST_DIRS({ scope, add: ["/x"], remove: 5 }),
+    POST_PERM({ scope, patch: {} }),
+    S(RM(PATH_OF[scope])),
+  ]),
+  SL("unparsable / reasons"),
+  S(MK("project/.claude"), W(LOCAL, '{"apiKeyHelper": "hunter2" oops}')),
+  ...SAVES("local"),
+  S(W(LOCAL, `{${U(0x4e2d)}}`)),
+  ...SAVES("local"),
+  S(W(LOCAL, "")),
+  ...SAVES("local"),
+  S(W(LOCAL, `${U(0xfeff)}{}`)),
+  ...SAVES("local"),
+  S(WB(LOCAL, [0x7b, 0x22, 0xff, 0x22, 0x3a])),
+  ...SAVES("local"),
+  // What is answered before the file is read, broken file or not.
+  SL("unparsable / checked first"),
+  S(W(LOCAL, "{")),
+  POST_DIRS({ scope: "local", add: ["/net/host"] }),
+  POST_DIRS({ scope: "local", add: "str" }),
+  POST_DIRS({ scope: "local", add: [5] }),
+  POST_DIRS({ scope: "bogus", add: ["/a"] }),
+  POST_PERM({ scope: "local" }),
+  POST_PERM({ scope: "local", patch: 5 }),
+  ...SAVES("local", { cwd: "$ROOT/untrusted" }),
+  POST_PERM("{"),
+  POST_DIRS("{"),
+  // Another workspace's file is the one named.
+  SL("unparsable / another workspace", W(WSLOCAL, "{bad")),
+  ...SAVES("local", { cwd: "$ROOT/ws" }),
+  ...SAVES("project", { cwd: "$ROOT/ws" }),
+  S(RM(WSLOCAL), RM(LOCAL)),
+  // A `null` file: V8's TypeError, no errno: "couldn't update".
+  SL("null file", W(PROJ, "null")),
+  ...SAVES("project"),
+  POST_DIRS({ scope: "project", remove: ["/a"] }),
+  S(W(PROJ, " null ")),
+  ...SAVES("project"),
+  // A non-iterable `remove` on a good file is the same TypeError.
+  SL("remove not iterable", W(PROJ, '{"permissions":{"additionalDirectories":["/a"]}}\n')),
+  ...[5, 0, true, false, {}, "1e400"].map((remove) =>
+    remove === "1e400" ? POST_DIRS('{"scope":"project","remove":1e400}') : POST_DIRS({ scope: "project", add: ["/b"], remove }),
+  ),
+  // A read-only file in a writable folder: the temp file is renamed over it
+  // (saved, the mode kept).
+  SL("read-only file", W(LOCAL, '{"permissions":{"allow":["a"]}}\n'), CH(LOCAL, 0o444)),
+  ...SAVES("local"),
+  S(CH(LOCAL, 0o400)),
+  POST_DIRS({ scope: "local", remove: ["/local"] }),
+  // An unreadable file: the read fails, EACCES.
+  SL("unreadable file", CH(LOCAL, 0o000)),
+  ...SAVES("local"),
+  S(CH(LOCAL, 0o200)),
+  ...SAVES("local"),
+  S(CH(LOCAL, 0o644)),
+  // A read-only folder: the temp file can't be created, EACCES; with the file
+  // there or not.
+  SL("read-only folder", RM(PROJ), CH("project/.claude", 0o555)),
+  ...SAVES("local"),
+  ...SAVES("project"),
+  S(CH("project/.claude", 0o755)),
+  // The folder can't be created.
+  SL("folder not creatable", RM("project/.claude"), CH("project", 0o555)),
+  ...SAVES("project"),
+  ...SAVES("local"),
+  S(CH("project", 0o755)),
+  // The user scope's folder read-only.
+  SL("read-only user folder", MK("home/.claude"), W(USER, '{"permissions":{"allow":["u"]}}\n'), CH("home/.claude", 0o555)),
+  ...SAVES("user"),
+  S(CH("home/.claude", 0o755), RM(USER), CH("home/.claude", 0o555)),
+  ...SAVES("user"),
+  S(CH("home/.claude", 0o755)),
+  // Symlinks: written through in place, so a read-only target refuses
+  // (EACCES naming the link); a missing folder is ENOENT (no hint); an
+  // unparsable target is the 422, naming the link.
+  SL("symlink to a read-only target", MK("project/.claude"), MK("shared"), W("shared/ro.json", '{"linked":true}\n'), CH("shared/ro.json", 0o444), RM(LOCAL), LN(LOCAL, "../../shared/ro.json")),
+  ...SAVES("local"),
+  S(CH("shared/ro.json", 0o644), CH("shared", 0o555)),
+  ...SAVES("local"),
+  S(CH("shared", 0o755)),
+  SL("symlink to an unparsable target", W("shared/ro.json", "{oops")),
+  ...SAVES("local"),
+  SL("symlink to an unreadable target", W("shared/ro.json", "{}"), CH("shared/ro.json", 0o000)),
+  ...SAVES("local"),
+  S(CH("shared/ro.json", 0o644)),
+  SL("dangling symlink", RM(LOCAL), LN(LOCAL, "../../nowhere/x.json")),
+  ...SAVES("local"),
+  SL("symlink loop", RM(LOCAL), LN(LOCAL, "settings.local.json")),
+  ...SAVES("local"),
+  SL("symlinked folder, read-only", RM(LOCAL), RM("project/.claude"), MK("shared/dot"), W("shared/dot/settings.json", "{}"), CH("shared/dot", 0o555), LN("project/.claude", "../shared/dot")),
+  ...SAVES("project"),
+  S(CH("shared/dot", 0o755), RM("project/.claude"), RM("shared")),
+  // Something in the way: the settings path is a folder (EISDIR), `.claude`
+  // is a file (ENOTDIR).
+  SL("a folder in the way", MK(LOCAL)),
+  ...SAVES("local"),
+  S(W(`${LOCAL}/inner`, "x")),
+  ...SAVES("local"),
+  SL("a file in the way", RM("project/.claude"), W("project/.claude", "a file")),
+  ...SAVES("project"),
+  ...SAVES("local"),
+  // Fixed: saves land again, answered as before.
+  SL("fixed", RM("project/.claude"), MK("project/.claude"), W(PROJ, '{"permissions":{"allow":["a"],"additionalDirectories":["/a"]}}\n')),
+  ...SAVES("project"),
+  POST_DIRS({ scope: "project", remove: ["/a", "/project"] }),
+  ...SAVES("local"),
+  ...SAVES("user"),
+  GET_PERM(),
+  // A workspace registered at `/`: `pathFor` refuses its project files, and
+  // `settingsSaveFailure`'s own `pathFor` throws that out of the `catch`
+  // (Next's empty 500, logged). The user scope doesn't depend on the cwd.
+  SL("a workspace at the root", W(WORKSPACES, ROOT_WORKSPACES)),
+  ...SAVES("project", { cwd: "/" }),
+  ...SAVES("local", { cwd: "/" }),
+  POST_DIRS({ scope: "local", cwd: "/", remove: 5 }),
+  ...SAVES("user", { cwd: "/" }),
+  S(W(WORKSPACES, WORLD.files[0][1])),
+];
+
 const GROUPS = [
   { name: "cwd", steps: CWD_STEPS },
   { name: "shapes", steps: SHAPE_STEPS },
@@ -786,11 +942,32 @@ const GROUPS = [
   { name: "auto-mode", steps: AUTO_STEPS },
   { name: "additional-dirs", steps: DIRS_STEPS },
   { name: "skill-overrides", steps: SKILL_STEPS },
+  { name: "save-failures", steps: SAVE_STEPS },
 ];
+
+// ---- module: errnoHint, settingsSaveFailedMessage ----
+
+const CODES = ["EACCES", "EPERM", "EROFS", "ENOSPC", "EISDIR", "ENOTDIR", "ENOENT", "EEXIST", "ELOOP", "EBUSY", "eacces", "Eacces", " EACCES", "EACCES ", "", "toString", "__proto__", "hasOwnProperty", "constructor", "valueOf", "Unknown system error -999", "UNKNOWN"];
+const MSG_PATHS = ["/p/.claude/settings.json", "", "/a b/.claude/settings.local.json", `/u/${U(0xe9)}${U(0x1f600)}/settings.json`, `q"${BS}t`];
+const DETAILS = [
+  {},
+  { parseReason: "Unexpected end of JSON input" },
+  { parseReason: `Unexpected token '${U(0x4e2d)}'` },
+  { parseReason: "" },
+  { parseReason: "", code: "EACCES" },
+  { parseReason: "r", code: "EACCES" },
+  { parseReason: "", code: "" },
+  { code: "" },
+  ...CODES.filter((c) => c !== "").map((code) => ({ code })),
+];
+const moduleCases = {
+  errnoHint: CODES.map((c) => [c, errnoHint(c) ?? null]),
+  saveFailedMessage: MSG_PATHS.flatMap((p) => DETAILS.map((d) => [p, d, settingsSaveFailedMessage(p, d)])),
+};
 
 const groups = [];
 for (const g of GROUPS) groups.push(await runGroup(g));
 
 // A file, not stdout: `process.exit` would cut a piped stdout short.
-writeFileSync(join(ROOT, "out.json"), JSON.stringify({ node: process.version, world: WORLD, groups }));
+writeFileSync(join(ROOT, "out.json"), JSON.stringify({ node: process.version, world: WORLD, module: moduleCases, groups }));
 process.exit(0);

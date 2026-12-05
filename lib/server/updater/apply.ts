@@ -230,9 +230,13 @@ async function runApply(opts: { allowCcMerge?: boolean }): Promise<ApplyOutcome>
     // while the app is down (minutes), when the pull made the binary stale.
     // Part of the build phase: a failed cargo build is a recoverable `build`
     // failure like `bun run build`'s (no restart, the old binary keeps
-    // serving); no cargo is only a warning in its output.
+    // serving). So is a stale binary with no cargo to rebuild it (its own
+    // exit status, RUST_FRONT_DOOR_STALE_EXIT): the restart's `up` would stop
+    // on that binary and leave the app down. A current binary needs no cargo.
     if (daemonRunsRustFrontDoor(root)) {
-      await runStreamed(root, join(root, "bin", "claudiusd"), ["build-rust"], "build", envForRustBuild());
+      await runStreamed(root, join(root, "bin", "claudiusd"), ["build-rust"], "build", envForRustBuild(), {
+        [RUST_FRONT_DOOR_STALE_EXIT]: RUST_FRONT_DOOR_STALE,
+      });
     }
 
     const toSha = await headSha(root);
@@ -827,6 +831,21 @@ export function envForRustBuild(): Partial<NodeJS.ProcessEnv> {
   return scrub;
 }
 
+/**
+ * `claudiusd build-rust`'s exit status when the Rust front door is stale
+ * (missing, or older than its sources) and cargo isn't installed to rebuild
+ * it: `RS_STALE_EXIT` in `bin/claudiusd`. 75 is sysexits' EX_TEMPFAIL.
+ */
+export const RUST_FRONT_DOOR_STALE_EXIT = 75;
+
+/**
+ * The first line of the build-phase error for that exit status (claudiusd's
+ * own stderr follows it, as for any failed command). The update stops before
+ * the restart, recoverably, and the next run tries the build again.
+ */
+export const RUST_FRONT_DOOR_STALE =
+  "the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`";
+
 async function runStreamed(
   root: string,
   cmd: string,
@@ -837,6 +856,9 @@ async function runStreamed(
   // `{ NODE_ENV: "production" }` both type-check against Next.js's ambient
   // `ProcessEnv` (which marks NODE_ENV as required).
   env: Partial<NodeJS.ProcessEnv> = {},
+  // An exit status with a meaning of its own: its message replaces the
+  // `<cmd> exited with code N` head (the stderr tail still follows).
+  exitHeads: Readonly<Partial<Record<number, string>>> = {},
 ): Promise<void> {
   // Ring buffer of recent stderr lines so we can include them in the error
   // message. Stdout typically just contains progress noise we don't want in
@@ -873,7 +895,7 @@ async function runStreamed(
     throw phaseError(phase, `${raw}${hint}`);
   }
   if (code !== 0) {
-    const head = `${cmd} ${args.join(" ")} exited with code ${code}`;
+    const head = exitHeads[code] ?? `${cmd} ${args.join(" ")} exited with code ${code}`;
     // Keep the head as the first line so the banner (which truncates) still
     // shows something useful; the tail gives /updater room to render detail.
     const detail = errTail.length > 0 ? `\n${errTail.join("\n")}` : "";

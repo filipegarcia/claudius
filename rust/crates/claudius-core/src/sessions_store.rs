@@ -72,6 +72,9 @@ pub struct SessionInfo {
     pub tag: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<i64>,
+    /// SDK 0.3.327: the `archived.json` mark ([`crate::sessions_archived`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
 }
 
 pub struct HeadTail {
@@ -117,6 +120,7 @@ pub(crate) fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// `_i()` — first and last 64 KiB of a regular file (not through a symlink).
+/// Each read fills its 64 KiB unless the file ends first (SDK 0.3.327 `X0`).
 pub fn read_head_tail(path: &Path) -> Option<HeadTail> {
     let mut f = open_no_follow(path).ok()?;
     let meta = f.metadata().ok()?;
@@ -124,8 +128,9 @@ pub fn read_head_tail(path: &Path) -> Option<HeadTail> {
         return None;
     }
     let size = meta.len();
-    let mut buf = vec![0u8; HEAD_TAIL];
-    let n = f.read(&mut buf).ok()?;
+    let mut buf = Vec::with_capacity(HEAD_TAIL);
+    (&mut f).take(HEAD_TAIL as u64).read_to_end(&mut buf).ok()?;
+    let n = buf.len();
     if n == 0 {
         return None;
     }
@@ -528,7 +533,13 @@ pub(crate) fn sidecar_title(file: &Path, session_id: &str) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-/// `sl` — build `SDKSessionInfo` from head/tail.
+/// `sl` (SDK 0.3.327 `Ua`) — build `SDKSessionInfo` from head/tail. The
+/// title is the last `custom-title` entry (tail, then the sidecar, then
+/// head), then the last `ai-title` entry (tail, head), each read with
+/// [`last_typed_field`]; `lastPrompt` and `summary` are the last line's
+/// top-level field ([`last_json_field`]); the tag is the last `tag` entry.
+/// 0.3.312 took the last `"<key>":"…"` text of any line for all five.
+/// `archived` is left unset ([`listed_info`] reads it).
 pub fn info_from_head_tail(
     session_id: &str,
     ht: &HeadTail,
@@ -542,18 +553,19 @@ pub fn info_from_head_tail(
     let (h, t) = (&ht.head, &ht.tail);
     // `a || b || …`: an empty string falls through.
     let some = |v: Option<String>| v.filter(|s| !s.is_empty());
-    let custom_title = some(last_string_field(t, "customTitle"))
+    let typed = |text: &str, entry_type: &str| some(last_typed_field(text, entry_type));
+    let custom_title = typed(t, "custom-title")
         .or(sidecar)
-        .or_else(|| some(last_string_field(h, "customTitle")))
-        .or_else(|| some(last_string_field(t, "aiTitle")))
-        .or_else(|| some(last_string_field(h, "aiTitle")));
+        .or_else(|| typed(h, "custom-title"))
+        .or_else(|| typed(t, "ai-title"))
+        .or_else(|| typed(h, "ai-title"));
     let first_prompt = some(Some(first_prompt(h)));
     let created_at =
         some(first_string_field(h, "timestamp")).and_then(|ts| crate::js_date::date_parse(&ts));
     let summary = custom_title
         .clone()
-        .or_else(|| some(last_string_field(t, "lastPrompt")))
-        .or_else(|| some(last_string_field(t, "summary")))
+        .or_else(|| some(last_json_field(t, "lastPrompt", None)))
+        .or_else(|| some(last_json_field(t, "summary", None)))
         .or_else(|| first_prompt.clone())
         .or_else(|| some(Some(media_fallback(h))))?;
     let git_branch = some(last_string_field(t, "gitBranch"))
@@ -561,12 +573,7 @@ pub fn info_from_head_tail(
     let cwd = some(last_json_field(t, "relocatedCwd", Some("relocated")))
         .or_else(|| some(first_string_field(h, "cwd")))
         .or_else(|| some(project_path.map(str::to_owned)));
-    let tag = t
-        .split('\n')
-        .rev()
-        .find(|l| l.contains("\"type\":\"tag\"") && l.contains("\"tag\":\""))
-        .and_then(|l| last_string_field(l, "tag"))
-        .filter(|s| !s.is_empty());
+    let tag = typed(t, "tag");
     Some(SessionInfo {
         session_id: session_id.to_owned(),
         summary,
@@ -578,7 +585,29 @@ pub fn info_from_head_tail(
         cwd,
         tag,
         created_at,
+        archived: None,
     })
+}
+
+/// One session as `listSessions` (`TU` / 0.3.327 `YB`) and `getSessionInfo`
+/// build it from its head and tail: the sidecar title only when the tail
+/// has no `custom-title` entry, then [`info_from_head_tail`], then
+/// `archived` from the mark beside the transcript.
+pub(crate) fn listed_info(
+    session_id: &str,
+    file: &Path,
+    ht: &HeadTail,
+    project_path: Option<&str>,
+) -> Option<SessionInfo> {
+    let sidecar = if last_typed_field(&ht.tail, "custom-title").is_none() {
+        sidecar_title(file, session_id)
+    } else {
+        None
+    };
+    let mark = crate::sessions_archived::read_mark(file, session_id);
+    let mut info = info_from_head_tail(session_id, ht, project_path, sidecar)?;
+    info.archived = crate::sessions_archived::state(mark.as_ref(), ht);
+    Some(info)
 }
 
 fn realpath(p: &str) -> String {
@@ -603,16 +632,10 @@ pub fn git_worktrees(dir: &str) -> Vec<String> {
         .collect()
 }
 
-/// `getSessionInfo`'s read of a found transcript (`xU`): the sidecar title
-/// only when the tail has no `customTitle`.
+/// `getSessionInfo`'s read of a found transcript (`xU`, 0.3.327 `GQ`): as a
+/// listing reads it ([`listed_info`]).
 fn info_for(session_id: &str, file: &Path, project_path: Option<&str>) -> Option<SessionInfo> {
-    let ht = read_head_tail(file)?;
-    let sidecar = if last_string_field(&ht.tail, "customTitle").is_none() {
-        sidecar_title(file, session_id)
-    } else {
-        None
-    };
-    info_from_head_tail(session_id, &ht, project_path, sidecar)
+    listed_info(session_id, file, &read_head_tail(file)?, project_path)
 }
 
 /// `lib/server/sessions-store.ts` `list({ dir, limit, includeWorktrees })`:
@@ -845,14 +868,23 @@ pub fn rename(session_id: &str, title: &str, dir: Option<&str>) -> anyhow::Resul
 /// ([`crate::session_file::find`]), read as `xU` reads it (not through a
 /// symlink, so a linked or directory `<id>.jsonl` is `None`).
 pub fn info(session_id: &str, dir: Option<&str>) -> Option<SessionInfo> {
-    if !is_uuid(session_id) {
-        return None;
-    }
-    let found = crate::session_file::find(
+    info_in(
         session_id,
         dir,
         &crate::sessions_list::ListEnv::from_process(),
-    )?;
+    )
+}
+
+/// [`info`] against an explicit projects dir (tests).
+pub fn info_in(
+    session_id: &str,
+    dir: Option<&str>,
+    env: &crate::sessions_list::ListEnv,
+) -> Option<SessionInfo> {
+    if !is_uuid(session_id) {
+        return None;
+    }
+    let found = crate::session_file::find(session_id, dir, env)?;
     info_for(session_id, &found.file, found.project_path.as_deref())
 }
 

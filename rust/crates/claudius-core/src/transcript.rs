@@ -333,6 +333,11 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
         .collect();
     for b in boundaries {
         let meta = b.get("compactMetadata");
+        // Deliberate difference: the SDK's `Bp` throws (a TypeError, so the
+        // whole read or fork fails) on a truthy `preservedMessages` without an
+        // array `uuids` (`5`, `"x"`, `true`, `[]`, `{}`, `{"uuids":"abc"}`).
+        // The CLI never writes one; here a non-object falls to
+        // `preservedSegment` and an object without uuids is skipped.
         if let Some(pm) = meta
             .and_then(|m| m.get("preservedMessages"))
             .filter(|v| v.is_object())

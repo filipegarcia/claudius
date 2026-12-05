@@ -254,7 +254,9 @@ struct State {
     permission_mode: String,
     /// `permissionModeSeq`: bumped on every `permission_mode` write after
     /// construction, so a switch whose engine call was overtaken by plan
-    /// acceptance doesn't record its own mode (CC 2.1.317).
+    /// acceptance (which writes the mode outside the switch chain) neither
+    /// rolls it back on a refusal (CC 2.1.314) nor records its own mode
+    /// over it (CC 2.1.317).
     permission_mode_seq: u64,
     /// `appliedEffort`: the effort the next request will send, as the CLI's
     /// `get_settings` last reported it. `None` = not read yet (`undefined`),
@@ -1460,6 +1462,39 @@ pub struct Session {
     /// The manager that created this session, for `recoverInPlace` and
     /// `noteThinkingRecoverySuccess`; the process-wide one otherwise.
     manager: std::sync::OnceLock<Weak<crate::session_manager::SessionManager>>,
+    /// `permissionModeChain` (CC 2.1.314): the last switch's "settled"
+    /// signal (its sender drops when it is over), which the next one waits
+    /// for. See [`Session::try_set_permission_mode`].
+    permission_mode_chain: Mutex<Option<oneshot::Receiver<()>>>,
+}
+
+/// `SetPermissionModeResult` (CC 2.1.314): what a switch reports — the mode
+/// in use once it settled (coercions included) and, when the engine refused
+/// it, what was asked for and why. `POST /api/sessions/:id/mode` answers
+/// with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetPermissionModeResult {
+    pub mode: String,
+    pub refused: Option<PermissionModeRefusal>,
+}
+
+/// `PermissionModeRefusal`: the mode the engine refused (after the
+/// restricted / auto coercions) and the error its control response carried.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PermissionModeRefusal {
+    pub requested: String,
+    pub reason: String,
+}
+
+impl SetPermissionModeResult {
+    /// The TS object: `{mode}`, or `{mode, refused: {requested, reason}}`.
+    pub fn to_json(&self) -> Value {
+        let mut out = json!({"mode": self.mode});
+        if let Some(r) = &self.refused {
+            out["refused"] = json!({"requested": r.requested, "reason": r.reason});
+        }
+        out
+    }
 }
 
 /// The JSONL watcher's state ([`Session::start_jsonl_watcher`]).
@@ -1565,6 +1600,7 @@ impl Session {
             full_usage: crate::usage_behaviors::FullUsageMemo::new(now_ms),
             mcp_notices: Default::default(),
             manager: std::sync::OnceLock::new(),
+            permission_mode_chain: Mutex::new(None),
         }))
     }
 
@@ -3999,6 +4035,8 @@ impl Session {
     }
 
     /// `leaveAutoIfModelUnsupported` → display name when auto was turned off.
+    /// None when the engine refused to leave auto (CC 2.1.314): the session
+    /// is still in auto, so there is no "auto mode is off" to announce.
     async fn leave_auto_if_model_unsupported(
         &self,
         model: Option<&str>,
@@ -4012,7 +4050,11 @@ impl Session {
         if info.as_ref().and_then(|i| i.get("supportsAutoMode")) != Some(&Value::Bool(false)) {
             return None;
         }
-        Box::pin(self.set_permission_mode("default", true)).await;
+        if let Ok(switched) = self.try_set_permission_mode("default", true).await
+            && switched.refused.is_some()
+        {
+            return None;
+        }
         Some(
             info.and_then(|i| {
                 i.get("displayName")
@@ -4025,22 +4067,65 @@ impl Session {
     }
 
     /// `setPermissionMode(mode, {skipAutoExitReminder})`, ignoring what
-    /// [`Session::try_set_permission_mode`] throws.
+    /// [`Session::try_set_permission_mode`] returns.
     pub async fn set_permission_mode(&self, mode: &str, skip_auto_exit_reminder: bool) {
         let _ = self
             .try_set_permission_mode(mode, skip_auto_exit_reminder)
             .await;
     }
 
-    /// `setPermissionMode(mode, {skipAutoExitReminder})`. `Err` is the
-    /// `TypeError` TS throws, before changing anything, for `auto` over a
-    /// `null` user settings file.
-    pub async fn try_set_permission_mode(
+    /// `setPermissionMode(mode, {skipAutoExitReminder})`: the mode in use
+    /// once the switch settled, and the engine's refusal if it refused it.
+    ///
+    /// CC 2.1.314 runs switches one at a time (`permissionModeChain`), so
+    /// each one's rollback target is a mode the engine already answered
+    /// for: two quick refused switches could otherwise roll back onto the
+    /// first, also-refused pick. The switch takes its place in the chain
+    /// when this is called (not when the future is first polled), and runs
+    /// on its own task, so a caller that goes away (an HTTP client hanging
+    /// up) can't stop it halfway, as a TS promise can't be. Each one starts
+    /// once the one before it settled, however that ended.
+    ///
+    /// `Err` is a throw out of `applyPermissionMode`, which TS's routes turn
+    /// into a 500. Nothing in it throws any more (SDK 0.3.312's auto gate
+    /// reads a `null` settings file as "not disabled"), so today it is only
+    /// a switch the runtime dropped while shutting down.
+    pub fn try_set_permission_mode(
         &self,
         mode: &str,
         skip_auto_exit_reminder: bool,
-    ) -> Result<(), String> {
-        let mut mode = mode.to_owned();
+    ) -> impl std::future::Future<Output = Result<SetPermissionModeResult, String>> + Send + 'static
+    {
+        let (settled, next) = oneshot::channel::<()>();
+        let previous = self.permission_mode_chain.lock().unwrap().replace(next);
+        let me = self.arc();
+        let mode = mode.to_owned();
+        let run = tokio::spawn(async move {
+            if let Some(previous) = previous {
+                // Sent or dropped: either way that switch is over.
+                let _ = previous.await;
+            }
+            let result = me
+                .apply_permission_mode(mode, skip_auto_exit_reminder)
+                .await;
+            drop(settled);
+            result
+        });
+        async move {
+            match run.await {
+                Ok(result) => Ok(result),
+                Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+                Err(e) => Err(e.to_string()),
+            }
+        }
+    }
+
+    /// `applyPermissionMode`: one switch, its turn in the chain come.
+    async fn apply_permission_mode(
+        &self,
+        mut mode: String,
+        skip_auto_exit_reminder: bool,
+    ) -> SetPermissionModeResult {
         if self.opts.restricted_mode == Some(true) && mode == "bypassPermissions" {
             mode = "default".into();
         }
@@ -4062,12 +4147,43 @@ impl Session {
         {
             mode = "default".into();
         }
-        let (was_plan, was_auto, seq) = self.with(|st| {
-            let w = (st.permission_mode == "plan", st.permission_mode == "auto");
+        let (was_plan, was_auto, prev, seq) = self.with(|st| {
+            let was = (st.permission_mode == "plan", st.permission_mode == "auto");
             st.permission_mode_seq += 1;
-            st.permission_mode = mode.clone();
-            (w.0, w.1, st.permission_mode_seq)
+            let prev = std::mem::replace(&mut st.permission_mode, mode.clone());
+            (was.0, was.1, prev, st.permission_mode_seq)
         });
+        // CC 2.1.314 — the engine answers a refused `set_permission_mode`
+        // with an error control response. Roll back and report it, so every
+        // tab's pill ends on the mode in use. A dead or closing session
+        // can't answer at all ("Query closed before response received"):
+        // that isn't a refusal, so the pick is kept for the restart.
+        if let Some(h) = self.handle()
+            && let Err(e) = h.set_permission_mode(&mode).await
+        {
+            let reason = e.to_string();
+            if !self.is_dead() && !self.with(|st| st.done) && !is_transport_closed_error(&reason) {
+                // Only undo our own write: plan acceptance may have written
+                // the mode during the await. The check, the rollback and its
+                // broadcast under one lock, so it can't land in between.
+                let current = self.with(|st| {
+                    if st.permission_mode_seq == seq {
+                        st.permission_mode = prev.clone();
+                        st.broadcast(json!({"type": "mode_changed", "mode": prev}));
+                    }
+                    st.permission_mode.clone()
+                });
+                return SetPermissionModeResult {
+                    mode: current,
+                    refused: Some(PermissionModeRefusal {
+                        requested: mode,
+                        reason,
+                    }),
+                };
+            }
+        }
+        // Reminders only once the engine took the switch: a refused switch
+        // didn't leave plan or auto.
         if !was_plan && mode == "plan" {
             let state = sessions_db::get_session_state(&self.cwd, &self.id);
             if let Some(prior) = state
@@ -4082,27 +4198,16 @@ impl Session {
         if was_auto && mode != "auto" && !skip_auto_exit_reminder {
             self.with(|st| st.queue_reminder(auto_mode_exit_reminder_body()));
         }
-        // CC 2.1.314's refusal: the engine answered the switch with an error
-        // while the session is up. TS rolls the mode back then; Rust keeps
-        // it (the rollback isn't ported), but neither records it below.
-        let mut refused = false;
-        if let Some(h) = self.handle()
-            && let Err(e) = h.set_permission_mode(&mode).await
-        {
-            refused = !self.is_dead()
-                && !self.with(|st| st.done)
-                && !is_transport_closed_error(&e.to_string());
-        }
         self.broadcast(json!({"type": "mode_changed", "mode": mode}));
         // CC 2.1.317 — record the switch so a reap or restart before the
-        // next prompt still knows it (`resume_permission_mode`). Only once
-        // the engine took it, and not when plan acceptance wrote the mode
-        // during the await: `resolve_plan` recorded its own `acceptEdits`,
-        // which is the mode in use. Best effort, as TS's fire-and-forget.
-        // The check and the write under one lock, so plan acceptance can't
-        // land between them.
+        // next prompt still knows it (`resume_permission_mode`). Only here,
+        // once the engine took it (a refusal returned above), and not when
+        // plan acceptance wrote the mode during the await: `resolve_plan`
+        // recorded its own `acceptEdits`, which is the mode in use. Best
+        // effort, as TS's fire-and-forget. The check and the write under one
+        // lock, so plan acceptance can't land between them.
         self.with(|st| {
-            if !refused && st.permission_mode_seq == seq {
+            if st.permission_mode_seq == seq {
                 let _ = sessions_db::merge_session_state(
                     &self.cwd,
                     &self.id,
@@ -4110,7 +4215,10 @@ impl Session {
                 );
             }
         });
-        Ok(())
+        SetPermissionModeResult {
+            mode: self.permission_mode(),
+            refused: None,
+        }
     }
 
     /// `setModel(model, source)`.

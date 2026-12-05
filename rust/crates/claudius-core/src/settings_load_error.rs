@@ -1,9 +1,15 @@
 //! `lib/shared/settings-load-error.ts`: `sanitizeJsonParseReason`, which
 //! turns V8's `JSON.parse` message into a reason safe to show (the echoed
-//! source is dropped, since settings files hold secrets). Replayed against
-//! the TS in `tests/settings_errors_golden.rs`.
+//! source is dropped, since settings files hold secrets), replayed against
+//! the TS in `tests/settings_errors_golden.rs`; and
+//! `settingsSaveFailedMessage` (CC 2.1.326), the error a permissions or
+//! `/add-dir` save that didn't reach disk answers with, replayed in
+//! `claudius-server/tests/settings_routes.rs`. (`pluginSettingsWriteBlockedMessage`
+//! is [`crate::plugins`]' own.)
 
 use claudius_agent::js;
+
+use crate::errno_hint::errno_hint;
 
 const SUFFIX: &str = "\" is not valid JSON";
 const ECHO: &str = ", \"";
@@ -80,4 +86,70 @@ pub fn sanitize_json_parse_reason(message: &str) -> String {
     char::decode_utf16(sanitize_json_parse_reason_utf16(&units))
         .filter_map(Result::ok)
         .collect()
+}
+
+/// `settingsSaveFailedMessage(path, {parseReason, code})` (CC 2.1.326):
+/// what a permissions / `/add-dir` save that didn't reach disk says, naming
+/// the settings file. A non-empty `parse_reason` (the file doesn't load, so
+/// nothing was written) wins: `Not saved: <path> doesn't load (<reason>).
+/// Fix the file, then try again. It was not changed.` Otherwise a non-empty
+/// errno `code` gives `Not saved: couldn't write <path> — <hint>
+/// (<code>).` ([`errno_hint`]; the bare code for one it doesn't name), and
+/// no code `Not saved: couldn't update <path>.` (both are JS truthiness
+/// checks, so an empty string counts as absent).
+pub fn settings_save_failed_message(
+    path: &str,
+    parse_reason: Option<&str>,
+    code: Option<&str>,
+) -> String {
+    if let Some(reason) = parse_reason.filter(|r| !r.is_empty()) {
+        return format!(
+            "Not saved: {path} doesn't load ({reason}). Fix the file, then try again. It was not changed."
+        );
+    }
+    let Some(code) = code.filter(|c| !c.is_empty()) else {
+        return format!("Not saved: couldn't update {path}.");
+    };
+    match errno_hint(code) {
+        Some(hint) => format!("Not saved: couldn't write {path} \u{2014} {hint} ({code})."),
+        None => format!("Not saved: couldn't write {path} \u{2014} {code}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `settingsSaveFailedMessage` (settings-load-error.ts:58) on each
+    /// shape its detail can have.
+    #[test]
+    fn save_failures_name_the_file() {
+        let f = settings_save_failed_message;
+        let p = "/p/.claude/settings.json";
+        assert_eq!(
+            f(p, Some("Unexpected end of JSON input"), None),
+            "Not saved: /p/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed."
+        );
+        assert_eq!(
+            f(p, Some("r"), Some("EACCES")),
+            "Not saved: /p/.claude/settings.json doesn't load (r). Fix the file, then try again. It was not changed."
+        );
+        assert_eq!(
+            f(p, Some(""), Some("EACCES")),
+            "Not saved: couldn't write /p/.claude/settings.json \u{2014} permission denied (EACCES)."
+        );
+        assert_eq!(
+            f(p, None, Some("EROFS")),
+            "Not saved: couldn't write /p/.claude/settings.json \u{2014} read-only file system (EROFS)."
+        );
+        assert_eq!(
+            f(p, None, Some("ELOOP")),
+            "Not saved: couldn't write /p/.claude/settings.json \u{2014} ELOOP."
+        );
+        assert_eq!(
+            f(p, Some(""), Some("")),
+            "Not saved: couldn't update /p/.claude/settings.json."
+        );
+        assert_eq!(f("", None, None), "Not saved: couldn't update .");
+    }
 }

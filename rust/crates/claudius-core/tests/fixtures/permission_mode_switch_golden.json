@@ -1,0 +1,1207 @@
+{
+ "sdkVersion": "0.3.327",
+ "refusal": "set_permission_mode:bypassPermissions rejected — disabled by settings",
+ "cases": [
+  {
+   "name": "accepted",
+   "id": "r14s-case-0",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "plan"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "plan"
+    }
+   ],
+   "mode": "plan",
+   "requests": [
+    "plan"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"plan\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "refused: rolled back and reported",
+   "id": "r14s-case-1",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "switch",
+     "bypassPermissions"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "bypassPermissions",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "bypassPermissions"
+   ],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "refused from plan",
+   "id": "r14s-case-2",
+   "start": "plan",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "switch",
+     "acceptEdits"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "plan",
+     "refused": {
+      "requested": "acceptEdits",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "plan"
+    }
+   ],
+   "mode": "plan",
+   "requests": [
+    "acceptEdits"
+   ],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "refused to the mode in use",
+   "id": "r14s-case-3",
+   "start": "acceptEdits",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "switch",
+     "acceptEdits"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "acceptEdits",
+     "refused": {
+      "requested": "acceptEdits",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "acceptEdits"
+   ],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "refused with an empty reason",
+   "id": "r14s-case-4",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"\"}}}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "plan",
+      "reason": ""
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "plan"
+   ],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "accepted out of auto: the exit reminder",
+   "id": "r14s-case-5",
+   "start": "auto",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{}",
+   "ops": [
+    [
+     "switch",
+     "default"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default"
+   ],
+   "prompts": [
+    "<system-reminder>\n## Exited Auto Mode\nYou have exited auto mode. The user may now want to interact more directly. You should ask clarifying questions when the approach is ambiguous rather than making assumptions.\n</system-reminder>\n\nscript:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "refused out of auto: no exit reminder",
+   "id": "r14s-case-6",
+   "start": "auto",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "switch",
+     "default"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto",
+     "refused": {
+      "requested": "default",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{}"
+  },
+  {
+   "name": "accepted into plan: the re-entry reminder",
+   "id": "r14s-case-7",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": "  1. Old plan\n2. Then this  ",
+   "script": "{}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "plan"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "plan"
+    }
+   ],
+   "mode": "plan",
+   "requests": [
+    "plan"
+   ],
+   "prompts": [
+    "<system-reminder>\n## Re-entering Plan Mode\nYou are returning to plan mode after having previously exited it. A plan from your previous planning session is reproduced below — treat this as a fresh planning round rather than assuming the prior plan still applies.\n\nPrevious plan:\n1. Old plan\n2. Then this\n</system-reminder>\n\nscript:[]"
+   ],
+   "row": "{\"priorPlan\":\"  1. Old plan\\n2. Then this  \",\"permissionMode\":\"plan\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "refused into plan: no re-entry reminder",
+   "id": "r14s-case-8",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": "1. Old plan",
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "plan",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "plan"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"priorPlan\":\"1. Old plan\"}"
+  },
+  {
+   "name": "refused, then accepted into plan: one re-entry reminder",
+   "id": "r14s-case-9",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": "1. Old plan",
+   "script": "{\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"},{\"$response\":{}}]}}}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ],
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "plan",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    },
+    {
+     "mode": "plan"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "plan"
+    }
+   ],
+   "mode": "plan",
+   "requests": [
+    "plan",
+    "plan"
+   ],
+   "prompts": [
+    "<system-reminder>\n## Re-entering Plan Mode\nYou are returning to plan mode after having previously exited it. A plan from your previous planning session is reproduced below — treat this as a fresh planning round rather than assuming the prior plan still applies.\n\nPrevious plan:\n1. Old plan\n</system-reminder>\n\nscript:[]"
+   ],
+   "row": "{\"priorPlan\":\"1. Old plan\",\"permissionMode\":\"plan\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a refused switch rolls back before the next applies",
+   "id": "r14s-case-10",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"},{\"$response\":{}}]}}}",
+   "ops": [
+    [
+     "switch",
+     "bypassPermissions"
+    ],
+    [
+     "switch",
+     "acceptEdits"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "bypassPermissions",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    },
+    {
+     "mode": "acceptEdits"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "bypassPermissions",
+    "acceptEdits"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "two quick refusals end on the mode in use",
+   "id": "r14s-case-11",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "switch",
+     "bypassPermissions"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "auto",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    },
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "bypassPermissions",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "auto",
+    "bypassPermissions"
+   ],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "accepted switches apply in call order",
+   "id": "r14s-case-12",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "switch",
+     "acceptEdits"
+    ],
+    [
+     "switch",
+     "default"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "plan"
+    },
+    {
+     "mode": "acceptEdits"
+    },
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "plan"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "plan",
+    "acceptEdits",
+    "default"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "refused, accepted, refused",
+   "id": "r14s-case-13",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"},{\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "switch",
+     "acceptEdits"
+    ],
+    [
+     "switch",
+     "bypassPermissions"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "plan",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    },
+    {
+     "mode": "acceptEdits"
+    },
+    {
+     "mode": "acceptEdits",
+     "refused": {
+      "requested": "bypassPermissions",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "plan",
+    "acceptEdits",
+    "bypassPermissions"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "accepted out of auto, then refused back: one exit reminder",
+   "id": "r14s-case-14",
+   "start": "auto",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "default"
+    ],
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    },
+    {
+     "mode": "default",
+     "refused": {
+      "requested": "auto",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default",
+    "auto"
+   ],
+   "prompts": [
+    "<system-reminder>\n## Exited Auto Mode\nYou have exited auto mode. The user may now want to interact more directly. You should ask clarifying questions when the approach is ambiguous rather than making assumptions.\n</system-reminder>\n\nscript:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a refusal overtaken by plan acceptance keeps acceptEdits",
+   "id": "r14s-case-15",
+   "start": "plan",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "plan"
+    ],
+    [
+     "switch",
+     "default"
+    ],
+    [
+     "sent",
+     1
+    ],
+    [
+     "acceptPlan"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "acceptEdits",
+     "refused": {
+      "requested": "default",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "default"
+   ],
+   "prompts": [
+    "plan:go"
+   ],
+   "row": "{\"priorPlan\":\"1. do it\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "an acceptance overtaken by plan acceptance",
+   "id": "r14s-case-16",
+   "start": "plan",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{}",
+   "ops": [
+    [
+     "plan"
+    ],
+    [
+     "switch",
+     "default"
+    ],
+    [
+     "sent",
+     1
+    ],
+    [
+     "acceptPlan"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "acceptEdits"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "default"
+   ],
+   "prompts": [
+    "plan:go"
+   ],
+   "row": "{\"priorPlan\":\"1. do it\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "the CLI exits during the switch: the pick is kept",
+   "id": "r14s-case-17",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$no_reply\":true,\"$emit\":[{\"$exit\":0}]}}}",
+   "ops": [
+    [
+     "switch",
+     "acceptEdits"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "acceptEdits"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "acceptEdits"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "an answered error that reads as a closed transport",
+   "id": "r14s-case-18",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"Query closed before response received\"}}}",
+   "ops": [
+    [
+     "switch",
+     "acceptEdits"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "acceptEdits"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "acceptEdits"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "an answered error naming a process exit",
+   "id": "r14s-case-19",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"Claude Code process exited with code 1\"}}}",
+   "ops": [
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "plan"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "plan"
+    }
+   ],
+   "mode": "plan",
+   "requests": [
+    "plan"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"plan\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "restricted: bypass applies as default",
+   "id": "r14s-case-20",
+   "start": "acceptEdits",
+   "options": {
+    "restrictedMode": true
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{}",
+   "ops": [
+    [
+     "switch",
+     "bypassPermissions"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "restricted: a refused bypass reports default",
+   "id": "r14s-case-21",
+   "start": "acceptEdits",
+   "options": {
+    "restrictedMode": true
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "switch",
+     "bypassPermissions"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "acceptEdits",
+     "refused": {
+      "requested": "default",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "acceptEdits"
+    }
+   ],
+   "mode": "acceptEdits",
+   "requests": [
+    "default"
+   ],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "auto disabled by settings applies as default",
+   "id": "r14s-case-22",
+   "start": "acceptEdits",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0,
+    "disableAutoMode": "disable"
+   },
+   "priorPlan": null,
+   "script": "{}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a model without auto: auto applies as default",
+   "id": "r14s-case-23",
+   "start": "acceptEdits",
+   "options": {
+    "model": "no-auto"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a model without auto takes the session out of auto",
+   "id": "r14s-case-24",
+   "start": "auto",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]}}",
+   "ops": [
+    [
+     "model",
+     "no-auto"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "model_changed",
+     "model": "no-auto",
+     "source": "picker",
+     "autoModeOffFor": "No Auto"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "the engine refuses to leave auto: no notice",
+   "id": "r14s-case-25",
+   "start": "auto",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "model",
+     "no-auto"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "model_changed",
+     "model": "no-auto",
+     "source": "picker"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{}"
+  }
+ ]
+}

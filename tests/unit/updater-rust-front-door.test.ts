@@ -9,14 +9,20 @@
  * `claudiusd build-rust`, after `bun run build` and before the restart, but
  * only when the daemon runs the Rust front door (`daemonRunsRustFrontDoor`).
  * A failed cargo build is a recoverable `build` failure like `bun run
- * build`'s: no restart, the old binary keeps serving.
+ * build`'s: no restart, the old binary keeps serving. So is a stale binary
+ * with no cargo to rebuild it (N12c): `build-rust` exits with its own status
+ * (RUST_FRONT_DOOR_STALE_EXIT) and the apply stops with an "install cargo or
+ * set CLAUDIUS_RS_BIN" message instead of restarting into an `up` that would
+ * stop on that binary and leave the app down.
  *
  * Covered here:
  *   - the gate, over claudiusd's state file and the env the restart inherits;
- *   - `claudiusd build-rust` itself (the real script, a fake cargo): the
- *     staleness inputs it shares with `up`, the cargo lookup, the failures;
+ *   - `claudiusd build-rust` itself (the real script, a fake cargo or none):
+ *     the staleness inputs it shares with `up`, the cargo lookup, the
+ *     failures, the stale-without-cargo status; `up`'s own no-cargo error;
  *   - the apply's order and failure handling, with git / settings / restart
- *     mocked and the build commands recorded.
+ *     mocked and the build commands recorded (or, for the no-cargo cases,
+ *     the real claudiusd run).
  *
  * The TS/Rust parity of the apply step is pinned by
  * `rust/scripts/updater-apply-golden.mjs` (the "front door" scenarios).
@@ -45,8 +51,12 @@ import { fileURLToPath } from "node:url";
 type Call = { cmd: string; args: string[]; env: Partial<NodeJS.ProcessEnv> };
 const calls: Call[] = [];
 const events: string[] = [];
-/** What a spawned command does: an exit code and lines, or a spawn error. */
-let behave: (cmd: string, args: string[]) => { code: number; err?: string[] } | Error = () => ({ code: 0 });
+/**
+ * What a spawned command does: an exit code and lines, a spawn error, or
+ * `run`: really run it (cwd as given, `env` plus the apply's overrides).
+ */
+type Behaviour = { code: number; err?: string[] } | Error | { run: Record<string, string> };
+let behave: (cmd: string, args: string[]) => Behaviour = () => ({ code: 0 });
 const patches: Array<Record<string, unknown>> = [];
 let updaterFile: { state: Record<string, unknown> } = { state: {} };
 
@@ -63,7 +73,7 @@ vi.mock("@/lib/server/updater/git", () => ({
   spawnStreamed: async (
     cmd: string,
     args: string[],
-    _cwd: string,
+    cwd: string,
     onLine: (line: string, stream: "out" | "err") => void,
     env: Partial<NodeJS.ProcessEnv> = {},
   ) => {
@@ -71,6 +81,17 @@ vi.mock("@/lib/server/updater/git", () => ({
     events.push(`spawn ${cmd.split("/").pop()} ${args.join(" ")}`);
     const b = behave(cmd, args);
     if (b instanceof Error) throw b;
+    if ("run" in b) {
+      const childEnv: Record<string, string> = { ...b.run };
+      for (const [k, v] of Object.entries(env)) {
+        if (v === undefined) delete childEnv[k];
+        else childEnv[k] = v;
+      }
+      const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: childEnv as NodeJS.ProcessEnv });
+      for (const l of r.stdout.split("\n").slice(0, -1)) onLine(l, "out");
+      for (const l of r.stderr.split("\n").slice(0, -1)) onLine(l, "err");
+      return r.status ?? 1;
+    }
     for (const l of b.err ?? []) onLine(l, "err");
     return b.code;
   },
@@ -93,7 +114,9 @@ vi.mock("@/lib/server/updater/restart", () => ({
   },
 }));
 
-const { applyUpdate, envForRustBuild } = await import("@/lib/server/updater/apply");
+const { applyUpdate, envForRustBuild, RUST_FRONT_DOOR_STALE, RUST_FRONT_DOOR_STALE_EXIT } = await import(
+  "@/lib/server/updater/apply"
+);
 const { daemonRunsRustFrontDoor } = await import("@/lib/server/updater/root");
 
 // ---------------------------------------------------------------- helpers
@@ -401,14 +424,60 @@ describe("claudiusd build-rust", () => {
     expect(r.err).toContain(`cargo build finished but ${c.root}/rust/target/release/claudius is missing`);
   });
 
-  test("no cargo anywhere: a warning, exit 0", () => {
+  test("no cargo and no binary: stale, the stale status and one stderr line", () => {
     const c = checkout();
     const r = buildRust(c);
-    expect(r.code).toBe(0);
-    expect(r.out).toContain(
-      "No release build of the Rust front door yet, but cargo isn't installed — not building it. `claudiusd up` will stop there",
+    expect(r.code).toBe(RUST_FRONT_DOOR_STALE_EXIT);
+    expect(r.out).toBe("");
+    expect(r.err).toBe(
+      "✗ No release build of the Rust front door yet, and cargo isn't installed to rebuild it — `claudiusd up` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\n",
     );
     expect(existsSync(bin(c.root))).toBe(false);
+  });
+
+  test("no cargo and a stale binary: the stale status, the binary untouched", () => {
+    const c = staleWithoutCargo();
+    const before = statSync(bin(c.root)).mtimeMs;
+    const r = buildRust(c);
+    expect(r.code).toBe(RUST_FRONT_DOOR_STALE_EXIT);
+    expect(r.out).toBe("");
+    expect(r.err).toBe(
+      `✗ ${STALE_WHY}, and cargo isn't installed to rebuild it — \`claudiusd up\` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\n`,
+    );
+    expect(statSync(bin(c.root)).mtimeMs).toBe(before);
+    expect(readFileSync(bin(c.root), "utf8")).toBe("bin");
+  });
+
+  test("no cargo and a current binary: nothing to build, exit 0", () => {
+    const c = currentWithoutCargo();
+    const r = buildRust(c);
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(r.out).toBe("✓ the Rust front door is up to date (rust/target/release/claudius)\n");
+  });
+
+  test("the stale status is build-rust's alone: `up` keeps its exit 1 and its own error", () => {
+    const c = staleWithoutCargo();
+    // A stub Next (no bun needed) on a port nothing listens on; `up` stops
+    // at the binary before either matters.
+    const env: Record<string, string> = {
+      PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+      HOME: c.home,
+      PORT: "1",
+      CLAUDIUS_NEXT_CMD: "exit 3",
+    };
+    const r = spawnSync(join(c.root, "bin", "claudiusd"), ["up"], {
+      cwd: c.root,
+      encoding: "utf8",
+      env: env as NodeJS.ProcessEnv,
+    });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe(
+      `✗ ${STALE_WHY}, and cargo isn't installed — get it from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts\n`,
+    );
+    // Nothing started, nothing recorded.
+    expect(existsSync(join(c.root, ".claudius", "claudiusd.state"))).toBe(false);
+    expect(existsSync(join(c.root, ".claudius", "logs"))).toBe(false);
   });
 
   test("cargo only in ~/.cargo/bin (a daemon's PATH has none): found", () => {
@@ -436,6 +505,30 @@ describe("claudiusd build-rust", () => {
     expect(buildRust(c, { CLAUDIUS_BACKEND: "", CLAUDIUS_RS_BIN: "" }).cargo.length).toBe(1);
   });
 });
+
+const STALE_WHY = "Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs)";
+
+/** A checkout whose binary got built, then cargo went away. */
+function builtWithoutCargo(): { root: string; home: string; fakebin: string } {
+  const c = checkout();
+  fakeCargo(c.fakebin, MAKE_BIN);
+  expect(buildRust(c).code).toBe(0);
+  rmSync(join(c.fakebin, "cargo"));
+  age(c.root, INPUTS);
+  return c;
+}
+/** ... and a source changed since. */
+function staleWithoutCargo(): { root: string; home: string; fakebin: string } {
+  const c = builtWithoutCargo();
+  age(c.root, ["rust/target/release/claudius"]);
+  const newer = new Date(Date.now() - 1800_000);
+  utimesSync(join(c.root, "rust/crates/claudius-server/src/main.rs"), newer, newer);
+  return c;
+}
+/** ... or nothing changed. */
+function currentWithoutCargo(): { root: string; home: string; fakebin: string } {
+  return builtWithoutCargo();
+}
 
 function realRoot(p: string): string {
   return spawnSync("/bin/sh", ["-c", 'cd "$1" && pwd -P', "x", p], { encoding: "utf8" }).stdout.trim();
@@ -514,11 +607,91 @@ describe("apply: the Rust front door in the build phase", () => {
     expect(events).not.toContain("restart");
   });
 
+  const STALE_ERR = `✗ ${STALE_WHY}, and cargo isn't installed to rebuild it — \`claudiusd up\` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts`;
+
+  test("the stale-without-cargo message says what to do", () => {
+    expect(RUST_FRONT_DOOR_STALE_EXIT).toBe(75);
+    expect(RUST_FRONT_DOOR_STALE).toBe(
+      "the Rust front door is out of date and cargo isn't installed to rebuild it — not restarting into a server that can't start (the running one keeps serving). Install cargo (https://rustup.rs) and retry the update, or set CLAUDIUS_RS_BIN to a built claudius and run `bin/claudiusd restart`",
+    );
+  });
+
+  test("stale without cargo: a recoverable build failure with its own message, no restart", async () => {
+    behave = (cmd) => (cmd === claudiusd() ? { code: RUST_FRONT_DOOR_STALE_EXIT, err: [STALE_ERR] } : { code: 0 });
+    const out = await applyUpdate();
+    const message = `${RUST_FRONT_DOOR_STALE}\n${STALE_ERR}`;
+    expect(out).toEqual({ kind: "error", phase: "build", message });
+    expect(events.at(-1)).toBe("spawn claudiusd build-rust");
+    expect(events).not.toContain("restart");
+    expect(patches.at(-1)).toStrictEqual({
+      lastError: `build: ${message}`,
+      recovery: { phase: "build", fromSha: "b".repeat(40), toSha: "a".repeat(40), detail: message, detectedAt: expect.any(Number) },
+      status: { kind: "idle" },
+    });
+    expect(patches.some((p) => (p.status as { kind?: string } | undefined)?.kind === "restarting")).toBe(false);
+    expect(log()).toContain(`apply failed in build: ${RUST_FRONT_DOOR_STALE}\n${STALE_ERR}\n`);
+    expect(log()).toContain(`build failed — recoverable, tree left at aaaaaaa\n`);
+  });
+
+  test.each([
+    ["build-rust, another status", (cmd: string) => cmd.endsWith("/claudiusd"), 74],
+    ["build-rust, 1", (cmd: string) => cmd.endsWith("/claudiusd"), 1],
+    ["bun run build, the stale status", (cmd: string) => cmd === "bun", RUST_FRONT_DOOR_STALE_EXIT],
+  ])("%s: the plain `exited with code` message", async (_label, which, code) => {
+    behave = (cmd, args) => (which(cmd) && args[0] !== "install" ? { code, err: ["boom"] } : { code: 0 });
+    const out = await applyUpdate();
+    const cmd = which("bun") ? "bun run build" : `${claudiusd()} build-rust`;
+    expect(out).toEqual({ kind: "error", phase: "build", message: `${cmd} exited with code ${code}\nboom` });
+    expect(events).not.toContain("restart");
+  });
+
   test("a failed bun build stops before cargo", async () => {
     behave = (cmd, args) => (cmd === "bun" && args[0] === "run" ? { code: 2 } : { code: 0 });
     const out = await applyUpdate();
     expect(out).toMatchObject({ kind: "error", phase: "build", message: "bun run build exited with code 2" });
     expect(calls.some((c) => c.cmd === claudiusd())).toBe(false);
+  });
+
+  /** The apply's root as a checkout (the real claudiusd) the daemon runs from. */
+  function useCheckout(c: { root: string; home: string; fakebin: string }) {
+    mkdirSync(join(c.root, ".claudius"), { recursive: true });
+    writeFileSync(join(c.root, ".claudius", "claudiusd.state"), STATE);
+    process.env.CLAUDIUS_INSTALL_ROOT = c.root;
+    root = c.root;
+    const env = { PATH: `${c.fakebin}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: c.home, FAKE_CARGO_LOG: join(c.root, "cargo.log") };
+    behave = (cmd) => (cmd === claudiusd() ? { run: env } : { code: 0 });
+  }
+
+  test("the real claudiusd, stale without cargo: no restart; with cargo, the resume builds and restarts", async () => {
+    const c = staleWithoutCargo();
+    useCheckout(c);
+    const first = await applyUpdate();
+    const message = `${RUST_FRONT_DOOR_STALE}\n${STALE_ERR}`;
+    expect(first).toEqual({ kind: "error", phase: "build", message });
+    expect(events).not.toContain("restart");
+    expect(patches.at(-1)).toMatchObject({ recovery: { phase: "build", detail: message }, status: { kind: "idle" } });
+    expect(readFileSync(bin(c.root), "utf8")).toBe("bin");
+    // cargo installed (where a daemon's PATH finds it): the resume runs
+    // build-rust again, builds, then restarts.
+    fakeCargo(join(c.home, ".cargo", "bin"), 'printf new > "$CARGO_TARGET_DIR/release/claudius"');
+    events.length = 0;
+    const second = await applyUpdate();
+    expect(second.kind).toBe("applied");
+    expect(events.slice(-2)).toEqual(["spawn claudiusd build-rust", "restart"]);
+    expect(readFileSync(bin(c.root), "utf8")).toBe("new");
+    expect(readFileSync(join(c.root, "cargo.log"), "utf8")).toBe(
+      `${realRoot(c.root)}/rust|build --release -p claudius-server|${c.root}/rust/target\n`,
+    );
+  });
+
+  test("the real claudiusd, a current binary without cargo: the restart", async () => {
+    const c = currentWithoutCargo();
+    useCheckout(c);
+    const out = await applyUpdate();
+    expect(out.kind).toBe("applied");
+    expect(events.slice(-2)).toEqual(["spawn claudiusd build-rust", "restart"]);
+    expect(log()).toContain("[build/out] ✓ the Rust front door is up to date (rust/target/release/claudius)\n");
+    expect(existsSync(join(c.root, "cargo.log"))).toBe(false);
   });
 
   test.each([

@@ -24,7 +24,11 @@
 # `cargo build --release -p claudius-server` when rust/target/release/claudius
 # is missing or older than its sources (`CLAUDIUS_RS_BIN=/path/to/claudius`
 # uses a prebuilt binary instead). `build-rust` runs that cargo build alone;
-# the self-updater calls it before it restarts the daemon.
+# the self-updater calls it before it restarts the daemon. It exits 0 when
+# the binary is current (with or without cargo) or got built, 1 when the
+# build fails, and 75 (EX_TEMPFAIL) when the binary is stale and there is no
+# cargo to rebuild it: the self-updater then doesn't restart into an `up`
+# that would stop on that binary, and retries the build on its next run.
 #
 # No external deps beyond bun + bash (+ cargo for the Rust build, curl for the
 # health check). State lives in the repo, in ./.claudius/ (gitignored):
@@ -79,6 +83,10 @@ STATE_FILE="$STATE_DIR/claudiusd.state"
 LAST_FILE="$STATE_DIR/claudiusd.last"
 RS_DIR="$ROOT/rust"
 RS_RELEASE_BIN="$RS_DIR/target/release/claudius"
+# `build-rust`'s exit status for "stale, and no cargo to rebuild it". The
+# self-updaters (lib/server/updater/apply.ts, claudius_core::updater::apply)
+# match on it; no other path in this script exits with it.
+RS_STALE_EXIT=75
 
 # Seconds of SIGTERM before SIGKILL, per process.
 STOP_GRACE=10
@@ -217,9 +225,11 @@ ensure_rs_bin() {
 # is missing or older than its inputs (rs_newer_source). The one definition
 # of "the release binary is stale": `up` runs it before it starts the front
 # door, and `build-rust` (the self-updaters' build phase) runs it ahead of
-# the restart. $1 is `up`, where no cargo is fatal, or `prebuild`, where it
-# is a warning (an update must not fail over it; the restart's `up` then
-# stops with its own error) and a current binary is said so.
+# the restart. $1 is `up`, where no cargo is fatal (exit 1), or `prebuild`,
+# where it exits RS_STALE_EXIT (the self-updaters then skip their restart:
+# the restart's `up` would stop right here and leave the app down) and a
+# current binary is said so. Without cargo, a current binary is no error in
+# either mode: there is nothing to build.
 build_rs_release() {
   local mode="$1" why="" newer=""
   if [ ! -x "$RS_RELEASE_BIN" ]; then
@@ -234,8 +244,8 @@ build_rs_release() {
   fi
   if ! find_cargo; then
     if [ "$mode" = prebuild ]; then
-      warn "$why, but cargo isn't installed — not building it. \`claudiusd up\` will stop there: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts"
-      return 0
+      printf '%s✗%s %s\n' "$C_ERR" "$C_RST" "$why, and cargo isn't installed to rebuild it — \`claudiusd up\` can't start the Rust front door until it is: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts" >&2
+      exit "$RS_STALE_EXIT"
     fi
     fail "$why, and cargo isn't installed — get it from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts"
   fi
@@ -790,8 +800,10 @@ cmd_restart() {
 # and before the restart, so the restart's `up` finds a current binary
 # instead of building for minutes while the app is down. A failed build
 # exits 1 (the update stops there, recoverable, and the old binary keeps
-# serving); no cargo is only a warning. Nothing to build with
-# CLAUDIUS_BACKEND=ts or a CLAUDIUS_RS_BIN.
+# serving); a stale binary with no cargo exits RS_STALE_EXIT (75), which the
+# updaters treat the same way, with an "install cargo or set
+# CLAUDIUS_RS_BIN" message. A current binary is fine without cargo. Nothing
+# to build with CLAUDIUS_BACKEND=ts or a CLAUDIUS_RS_BIN.
 cmd_build_rust() {
   check_backend
   sanitize_env
@@ -905,7 +917,9 @@ Commands:
   status     pids, ports, the Rust health check, last log lines
   logs       tail -F both logs (\`logs rust\` / \`logs next\` for one)
   build-rust build the Rust front door now if \`up\` would (the self-updater
-             runs it before it restarts)
+             runs it before it restarts); exits 1 when the build fails
+             and $RS_STALE_EXIT when the binary is stale and cargo isn't
+             installed
   help       this message
 
 By default the Rust \`claudius\` binary is the front door on HOST:PORT and

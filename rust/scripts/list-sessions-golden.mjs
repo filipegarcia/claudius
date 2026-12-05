@@ -4,6 +4,10 @@
 // `includeWorktrees ?? true`) returns, over synthetic config dirs.
 //
 //   node rust/scripts/list-sessions-golden.mjs      (node@22, git, python3)
+//     [--sdk DIR]          record another SDK copy
+//     [--out FILE]         write the fixture there instead
+//     [--predicates-only]  record only `predicates` (with --sdk, to check the
+//                          extraction against an older SDK)
 //
 // Re-runs itself under `--experimental-transform-types` (for the .ts wrapper)
 // with a temp HOME, twice; both recordings must agree byte for byte. Each case
@@ -20,13 +24,17 @@
 // random ids and times are normalized and kept as plain `write`s.
 //
 // Then it records each call's `JSON.stringify` result with the root as
-// $ROOT: `sdk` is `listSessions(opts)`, `ts` is the wrapper. Options keep
+// $ROOT: `sdk` is `listSessions(opts)`, `ts` is the wrapper, `info` is
+// `getSessionInfo(sessionId, opts)` (`undefined` as the string "undefined").
+// `archive` ops run the SDK's own `archiveSession` / `unarchiveSession` and
+// come back as plain `write`s of the mark it wrote, with `at` fixed. Options keep
 // JS numbers as JSON, or as the strings "NaN" / "Infinity" / "-Infinity".
 // Cases tagged `os` only replay there (macOS NFC and case folding).
 //
-// It also evaluates the SDK's private path predicates (sliced out of
-// sdk.mjs by name): `xc` (a path it won't examine) and the lexical half of
-// `nP` (`Da || Oc || go || is`), and records `Date.parse` on timestamp forms
+// It also evaluates the SDK's private path predicates (lifted out of
+// sdk.mjs by the shape of its syntax tree, see `predicates`): `xc` (a path it
+// won't examine) and the lexical half of `nP` (`Da || Oc || go || is`), and
+// records `Date.parse` on timestamp forms
 // (`dates`; the ones only V8's legacy parser reads are `legacyDates`).
 //
 // Written to rust/crates/claudius-core/tests/fixtures/list_sessions_golden.json
@@ -53,8 +61,15 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
 const repo = resolve(rustDir, "..");
-const out = join(rustDir, "crates/claudius-core/tests/fixtures/list_sessions_golden.json");
-const sdkPath = join(repo, "node_modules/@anthropic-ai/claude-agent-sdk");
+const argv = process.argv.slice(2);
+const flag = (name) => {
+  const i = argv.indexOf(name);
+  return i === -1 ? undefined : argv[i + 1];
+};
+const out = flag("--out") ?? join(rustDir, "crates/claudius-core/tests/fixtures/list_sessions_golden.json");
+const sdkPath =
+  process.env.LIST_SESSIONS_GOLDEN_SDK ?? resolve(flag("--sdk") ?? join(repo, "node_modules/@anthropic-ai/claude-agent-sdk"));
+const predicatesOnly = process.env.LIST_SESSIONS_GOLDEN_PREDICATES_ONLY === "1" || argv.includes("--predicates-only");
 const ROOT_LEN = 100;
 
 if (!process.env.LIST_SESSIONS_GOLDEN_CHILD) {
@@ -74,6 +89,8 @@ if (!process.env.LIST_SESSIONS_GOLDEN_CHILD) {
             HOME: join(tmp, "home"),
             TZ: "UTC",
             LIST_SESSIONS_GOLDEN_CHILD: join(tmp, "out.json"),
+            LIST_SESSIONS_GOLDEN_SDK: sdkPath,
+            LIST_SESSIONS_GOLDEN_PREDICATES_ONLY: predicatesOnly ? "1" : "0",
           },
         },
       );
@@ -92,10 +109,12 @@ if (!process.env.LIST_SESSIONS_GOLDEN_CHILD) {
     throw new Error(`the two recordings differ (see ${tmpdir()}/lsg-run{0,1}.json)`);
   }
   const fixture = JSON.parse(runs[0]);
-  writeFileSync(out, `${JSON.stringify(fixture, null, 1)}\n`);
+  // ASCII only: every other character as its \uXXXX escape.
+  const text = JSON.stringify(fixture, null, 1).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  writeFileSync(out, `${text}\n`);
   const calls = fixture.cases.reduce((n, c) => n + c.calls.length, 0);
   console.log(
-    `wrote ${out.slice(repo.length + 1)}: ${fixture.cases.length} cases, ${calls} calls, ` +
+    `wrote ${out}: ${fixture.cases.length} cases, ${calls} calls, ` +
       `${fixture.predicates.length} predicates, ${fixture.dates.length} dates (stable)`,
   );
   process.exit(0);
@@ -106,7 +125,7 @@ if (!process.env.LIST_SESSIONS_GOLDEN_CHILD) {
 const sdkVersion = JSON.parse(readFileSync(join(sdkPath, "package.json"), "utf8")).version;
 // TypeScript's parser (a devDependency) walks the lifted bundle slice.
 const tsc = createRequire(join(repo, "package.json"))("typescript");
-const { listSessions, forkSession } = await import(join(sdkPath, "sdk.mjs"));
+const { listSessions, forkSession, getSessionInfo, archiveSession, unarchiveSession } = await import(join(sdkPath, "sdk.mjs"));
 // sessions-store.ts imports `./compacted-history` without its extension.
 const hook = `
 import { existsSync } from "node:fs";
@@ -121,61 +140,191 @@ export async function resolve(spec, ctx, next) {
 register(`data:text/javascript,${encodeURIComponent(hook)}`);
 const { list: tsList } = await import(join(repo, "lib/server/sessions-store.ts"));
 
-// The SDK's private path predicates. They sit in one contiguous run in the
-// bundle, so this lifts that whole run and derives the handful of entry
-// names from the shape of their bodies: minification renames every one of
-// them on an SDK bump, and the run also carries the `??`-prefix regex, the
-// path-length limits and the realpath caches they read.
+// The SDK's private path predicates, lifted out of sdk.mjs by the shape of
+// its syntax tree: minification renames every one of them on an SDK bump, and
+// 0.3.327 moved their constants into lazy-init blocks. Anchors:
+// - the per-session reader is the one function holding the string literals
+//   "relocated" and "relocatedCwd" and an `.ownWorktrees` read; it calls the
+//   relocated-cwd check as `check(cwd, x.projectPath, ci(), nP, store)`;
+// - that check's `if (xc(a) || xc(b)) return false` names `xc`;
+// - `nP` returns `A(e) || B(e) || C(e) || D(e) || (await walk(...)) !== void 0`,
+//   and its four calls are the lexical half this recorder replays.
+// Their closure over the bundle's top-level declarations (functions,
+// constants, the assignments in lazy-init blocks, `path` imports) is
+// evaluated on its own.
 function predicates() {
   const bundle = readFileSync(join(sdkPath, "sdk.mjs"), "utf8");
-  const shape = (re, what) => {
-    const m = re.exec(bundle);
-    if (!m) throw new Error(`${what} moved in sdk.mjs ${sdkVersion}: re-derive the extraction`);
-    return m;
+  const file = tsc.createSourceFile("sdk.mjs", bundle, tsc.ScriptTarget.Latest, true, tsc.ScriptKind.JS);
+  const moved = (what) => new Error(`${what} moved in sdk.mjs ${sdkVersion}: re-derive the extraction`);
+  const K = tsc.SyntaxKind;
+  const decls = topLevel(file);
+  const fnOf = (name) => {
+    const d = (decls.get(name) ?? []).find((x) => x.kind === "fn");
+    if (!d) throw moved(`the function ${name}`);
+    return d.node;
   };
-  // `(p) => /^[\\/]{2}/.test(p) || <isQQPrefixed>(p)` opens the run; the
-  // win32 normalize closes it (and names the `path` module it needs).
-  const first = shape(/function (\w+)\(e\)\{return\/\^\[\\\\\/\]\{2\}\/\.test\(e\)\|\|(\w+)\(e\)\}/, "the UNC-prefix predicate");
-  const normalize = shape(/function (\w+)\(e\)\{return (\w+)\.win32\?\2\.win32\.normalize\(e\):e\}/, "the win32 normalize helper");
-  const run = bundle.slice(first.index, normalize.index + normalize[0].length);
-  if (run.length > 16000) throw new Error(`the predicate run is ${run.length} bytes in sdk.mjs ${sdkVersion}; re-derive the extraction`);
-  // `<hasDotDot>(p) => /(^|[\\/])\.\.([\\/]|$)/.test(p)`.
-  const hasDotDot = shape(/function (\w+)\(e\)\{return\/\(\^\|\[\\\\\/\]\)\\\.\\\.\(\[\\\\\/\]\|\$\)\/\.test\(e\)\}/, "the ..-segment predicate")[1];
-  // `<suspicious>(p) => <any>(p) || <isVolfs>(p)`, then the seven-way `<any>`
-  // whose first three members are the lexical checks this recorder replays.
-  const chain = shape(/function (\w+)\(e\)\{return (\w+)\(e\)\|\|(\w+)\(e\)\}function \2\(e\)\{return (\w+)\(e\)\|\|(\w+)\(e\)\|\|(\w+)\(e\)\|\|(\w+)\(e\)\|\|(\w+)\(e\)\|\|(\w+)\(e\)\|\|(\w+)\(e\)\}/, "the suspicious-path chain");
-  const [, suspicious, , , unsafeUnc, hasTraversal, hasNullish] = chain;
-  const entries = [suspicious, hasDotDot, unsafeUnc, hasTraversal, hasNullish];
-  // Only what those five reach: the run also holds predicates whose own
-  // module-level state is built by calling a helper from outside it, which
-  // would throw as soon as the whole run is evaluated.
-  const src = closure(run, entries);
-  for (const [what, needle] of [["the ??-prefix regex", "/^[\\\\/]\\?\\?[\\\\/]/"], ["the short path limit", "=1024"], ["the long path limit", "=4096"], ["the realpath caches", "new Map"]]) {
+  const visit = (node, fn) => {
+    (function go(n) {
+      fn(n);
+      tsc.forEachChild(n, go);
+    })(node);
+  };
+  const isCall1 = (x, arg) =>
+    tsc.isCallExpression(x) && tsc.isIdentifier(x.expression) && x.arguments.length === 1 && (arg === undefined || x.arguments[0].getText(file) === arg);
+  const terms = (x, op) => (tsc.isBinaryExpression(x) && x.operatorToken.kind === op ? [...terms(x.left, op), ...terms(x.right, op)] : [x]);
+
+  const readers = [];
+  for (const items of decls.values()) {
+    for (const it of items) {
+      if (it.kind !== "fn") continue;
+      const strings = new Set();
+      let ownWorktrees = false;
+      visit(it.node, (n) => {
+        if (tsc.isStringLiteral(n)) strings.add(n.text);
+        if (tsc.isPropertyAccessExpression(n) && n.name.text === "ownWorktrees") ownWorktrees = true;
+      });
+      if (strings.has("relocated") && strings.has("relocatedCwd") && ownWorktrees) readers.push(it.node);
+    }
+  }
+  if (readers.length !== 1) throw moved(`the per-session reader (${readers.length} candidates)`);
+  const calls = [];
+  visit(readers[0], (n) => {
+    if (
+      tsc.isCallExpression(n) &&
+      tsc.isIdentifier(n.expression) &&
+      n.arguments.length === 5 &&
+      tsc.isPropertyAccessExpression(n.arguments[1]) &&
+      n.arguments[1].name.text === "projectPath" &&
+      tsc.isIdentifier(n.arguments[3])
+    ) {
+      calls.push([n.expression.text, n.arguments[3].text]);
+    }
+  });
+  if (calls.length !== 1) throw moved("the relocated-cwd check's call");
+  const [checkName, nPName] = calls[0];
+
+  const check = fnOf(checkName);
+  const [p0, p1] = check.parameters.map((p) => p.name.getText(file));
+  const xcs = [];
+  for (const st of check.body.statements) {
+    if (!tsc.isIfStatement(st)) continue;
+    const t = terms(st.expression, K.BarBarToken);
+    if (t.length === 2 && isCall1(t[0], p0) && isCall1(t[1], p1) && t[0].expression.text === t[1].expression.text) {
+      xcs.push(t[0].expression.text);
+    }
+  }
+  if (xcs.length !== 1) throw moved("the xc check");
+  const xc = xcs[0];
+
+  const nP = fnOf(nPName);
+  const arg = nP.parameters[0]?.name.getText(file);
+  const body = nP.body.statements;
+  const ret = body.length === 1 && tsc.isReturnStatement(body[0]) ? body[0].expression : undefined;
+  const parts = ret ? terms(ret, K.BarBarToken) : [];
+  const walkTerm = parts.at(-1);
+  const lexical = parts.slice(0, -1);
+  if (
+    parts.length !== 5 ||
+    !lexical.every((x) => isCall1(x, arg)) ||
+    !(tsc.isBinaryExpression(walkTerm) && walkTerm.operatorToken.kind === K.ExclamationEqualsEqualsToken)
+  ) {
+    throw moved("nP's lexical half");
+  }
+  const lexicalNames = lexical.map((x) => x.expression.text);
+
+  const src = closure(decls, [xc, ...lexicalNames]);
+  for (const [what, needle] of [["the ??-prefix regex", "/^[\\\\/]\\?\\?[\\\\/]/"], ["the short path limit", "= 1024;"], ["the long path limit", "= 4096;"], ["the realpath caches", "new Map"]]) {
     if (!src.includes(needle)) throw new Error(`${what} is not reachable from the predicates in sdk.mjs ${sdkVersion}`);
   }
   return new Function(
-    normalize[2],
-    `${src}\nreturn { xc: ${suspicious}, lexical: (e) => ${hasDotDot}(e) || ${unsafeUnc}(e) || ${hasTraversal}(e) || ${hasNullish}(e) };`,
-  )(nodePath);
+    "__module",
+    `${src}\nreturn { xc: ${xc}, lexical: (e) => ${lexicalNames.map((n) => `${n}(e)`).join(" || ")} };`,
+  )((name) => {
+    if (name === "path" || name === "node:path") return nodePath;
+    throw new Error(`the predicates import ${name}`);
+  });
 }
 
 /**
- * The declarations of `run` that `entries` reach, in source order. Keeps the
- * lift to pure functions and constants: a `var` whose initializer calls out
- * of the run is only pulled in if something needed references it (and then
- * the recorder fails loudly rather than silently stubbing it).
+ * The bundle's top-level declarations by name: functions, classes, `var`
+ * initializers, imports, and the assignments to top-level names that a
+ * lazy-init block (`var init = H(() => { a = ...; b = ...; })`) or a
+ * top-level statement makes. Each keeps its source position.
  */
-function closure(run, entries) {
-  const file = tsc.createSourceFile("run.js", run, tsc.ScriptTarget.Latest, true, tsc.ScriptKind.JS);
+function topLevel(file) {
   const decls = new Map();
+  const add = (name, item) => {
+    if (!decls.has(name)) decls.set(name, []);
+    decls.get(name).push(item);
+  };
+  const assignments = (statements) => {
+    for (const st of statements) {
+      if (!tsc.isExpressionStatement(st)) continue;
+      (function each(x) {
+        if (tsc.isParenthesizedExpression(x)) return each(x.expression);
+        if (!tsc.isBinaryExpression(x)) return;
+        if (x.operatorToken.kind === tsc.SyntaxKind.CommaToken) {
+          each(x.left);
+          each(x.right);
+        } else if (x.operatorToken.kind === tsc.SyntaxKind.EqualsToken && tsc.isIdentifier(x.left)) {
+          add(x.left.text, { kind: "assign", node: x.right, pos: x.pos, text: `${x.left.text} = ${x.right.getText(file)};` });
+        }
+      })(st.expression);
+    }
+  };
   for (const st of file.statements) {
-    if (tsc.isFunctionDeclaration(st) && st.name) decls.set(st.name.text, { st, text: st.getText(file) });
-    else if (tsc.isVariableStatement(st)) {
-      for (const d of st.declarationList.declarations) {
-        if (tsc.isIdentifier(d.name)) decls.set(d.name.text, { st, text: `var ${d.getText(file)};` });
+    if (tsc.isFunctionDeclaration(st) && st.name) {
+      add(st.name.text, { kind: "fn", node: st, pos: st.pos, text: st.getText(file) });
+    } else if (tsc.isClassDeclaration(st) && st.name) {
+      add(st.name.text, { kind: "class", node: st, pos: st.pos });
+    } else if (tsc.isImportDeclaration(st)) {
+      const from = JSON.stringify(st.moduleSpecifier.text);
+      const clause = st.importClause;
+      const named = clause?.namedBindings;
+      if (clause?.name) add(clause.name.text, { kind: "import", pos: st.pos, text: `${clause.name.text} = __module(${from}).default;` });
+      if (named && tsc.isNamespaceImport(named)) add(named.name.text, { kind: "import", pos: st.pos, text: `${named.name.text} = __module(${from});` });
+      if (named && tsc.isNamedImports(named)) {
+        for (const el of named.elements) {
+          const key = JSON.stringify((el.propertyName ?? el.name).text);
+          add(el.name.text, { kind: "import", pos: st.pos, text: `${el.name.text} = __module(${from})[${key}];` });
+        }
       }
+    } else if (tsc.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) {
+        if (!tsc.isIdentifier(d.name)) continue;
+        const init = d.initializer;
+        const block =
+          init &&
+          tsc.isCallExpression(init) &&
+          init.arguments.length === 1 &&
+          tsc.isArrowFunction(init.arguments[0]) &&
+          init.arguments[0].parameters.length === 0 &&
+          tsc.isBlock(init.arguments[0].body)
+            ? init.arguments[0].body
+            : undefined;
+        if (block) {
+          add(d.name.text, { kind: "init", pos: d.pos });
+          assignments(block.statements);
+        } else if (init) {
+          add(d.name.text, { kind: "var", node: init, pos: d.pos, text: `${d.name.text} = ${init.getText(file)};` });
+        } else {
+          add(d.name.text, { kind: "decl", pos: d.pos });
+        }
+      }
+    } else if (tsc.isExpressionStatement(st)) {
+      assignments([st]);
     }
   }
+  return decls;
+}
+
+/**
+ * The source of what `entries` reach in `decls`: `var` for every value
+ * name, then the functions and the assignments in source order. Only pure
+ * declarations: reaching a lazy-init block, a class or an import other than
+ * `path` fails rather than stubbing it.
+ */
+function closure(decls, entries) {
   const refs = (node) => {
     const names = new Set();
     (function walk(n) {
@@ -197,15 +346,21 @@ function closure(run, entries) {
     const name = queue.pop();
     if (needed.has(name) || !decls.has(name)) continue;
     needed.add(name);
-    for (const r of refs(decls.get(name).st)) if (decls.has(r) && !needed.has(r)) queue.push(r);
+    for (const it of decls.get(name)) {
+      if (it.kind === "init" || it.kind === "class") throw new Error(`the predicates reach ${name}, a ${it.kind}, in sdk.mjs ${sdkVersion}`);
+      if (it.node) for (const r of refs(it.node)) if (decls.has(r) && !needed.has(r)) queue.push(r);
+    }
   }
-  for (const e of entries) if (!needed.has(e)) throw new Error(`predicate ${e} is not a declaration of the run`);
+  for (const e of entries) if (!needed.has(e)) throw new Error(`predicate ${e} is not a top-level declaration`);
+  const items = [...needed].flatMap((name) => decls.get(name).map((it) => ({ name, ...it })));
+  items.sort((a, b) => a.pos - b.pos);
+  const values = [...needed].filter((n) => decls.get(n).some((it) => it.kind !== "fn"));
   const seen = new Set();
-  const out = [];
-  for (const [name, { text }] of decls) {
-    if (!needed.has(name) || seen.has(text)) continue;
-    seen.add(text);
-    out.push(text);
+  const out = values.length > 0 ? [`var ${values.join(", ")};`] : [];
+  for (const it of items) {
+    if (it.text === undefined || seen.has(it.text)) continue;
+    seen.add(it.text);
+    out.push(it.text);
   }
   return out.join("\n");
 }
@@ -432,7 +587,8 @@ async function build(root, ops) {
         break;
       case "symlink":
         mkdirSync(dirname(at), { recursive: true });
-        symlinkSync(op.target.replaceAll("$ROOT", root), at);
+        // `targetB64`: link text that isn't UTF-8.
+        symlinkSync(op.targetB64 !== undefined ? Buffer.from(op.targetB64, "base64") : op.target.replaceAll("$ROOT", root), at);
         break;
       case "fifo": {
         mkdirSync(dirname(at), { recursive: true });
@@ -452,6 +608,23 @@ async function build(root, ops) {
         const r = spawnSync("git", op.args.map((a) => a.replaceAll("$ROOT", root)), { cwd, env: GIT_ENV, encoding: "utf8" });
         if (r.status !== 0) throw new Error(`git ${op.args.join(" ")}: ${r.stderr}`);
         break;
+      }
+      case "archive": {
+        // The SDK's own `archiveSession` / `unarchiveSession`: the mark it
+        // wrote comes back as a plain write, with `at` fixed.
+        await (op.archived ? archiveSession : unarchiveSession)(op.sessionId, { dir: join(root, op.dir) });
+        const spec = proj(op.dir, `${op.sessionId}/archived.json`);
+        const file = resolvePath(root, spec);
+        const text = readFileSync(file, "utf8");
+        const mark = JSON.parse(text);
+        if (Object.keys(mark).join() !== "archived,at,by" || mark.archived !== op.archived || mark.by !== "sdk" || Number.isNaN(Date.parse(mark.at))) {
+          throw new Error(`archiveSession wrote ${text}`);
+        }
+        const w = write(spec, text.replace(JSON.stringify(mark.at), JSON.stringify(op.at)), op.mtime);
+        writeFileSync(file, bytesOf(root, w.parts));
+        times.push([file, w.mtime]);
+        recorded.push(w);
+        continue;
       }
       case "fork": {
         // The real SDK's fork, normalized: its id becomes `op.as`, the other
@@ -1063,10 +1236,271 @@ add(
   [sdk({ dir: C("w/ab-q") }), sdk({ dir: C("w/cd-q") })],
 );
 
+// 20. SDK 0.3.327: the `archived` mark (`<project dir>/<id>/archived.json`)
+// and a prompt sent after its `at` unarchiving the session.
+{
+  const cwd = C("w/ar");
+  const AT = "2026-01-01T00:00:50.000Z";
+  const markOf = (archived, at, extra = {}) => JSON.stringify({ archived, at, ...extra });
+  const markAt = (n) => proj("w/ar", `${sid(n)}/archived.json`);
+  const mark = (n, text) => write(markAt(n), text, ns(T));
+  // A conversation, then `tail` lines; prompts at :01, replies at :02.
+  const s = (n, tail = [], prompts = ["first"]) => session("w/ar", sid(n), convo(sid(n), cwd, prompts, { tail }), ns(T + 1000 + n));
+  const later = (n, extra = {}, content = "a later prompt", at = iso(60)) => userLine(sid(n), 10, cwd, content, { timestamp: at, ...extra });
+  const queued = (n, attachment, at = iso(60)) => ({
+    parentUuid: mid(sid(n), 2),
+    isSidechain: false,
+    type: "attachment",
+    attachment: { type: "queued_command", prompt: "a queued prompt", ...attachment },
+    uuid: mid(sid(n), 11),
+    timestamp: at,
+    sessionId: sid(n),
+  });
+  const filler = big(80);
+  const pad4096 = (() => {
+    const base = markOf(true, AT, { pad: "" });
+    return markOf(true, AT, { pad: "x".repeat(4096 - base.length) });
+  })();
+  const ops = [
+    mkdir("w/ar"),
+    s(1),
+    s(2),
+    mark(2, markOf(true, AT, { by: "sdk" })),
+    s(3, [later(3)]),
+    mark(3, markOf(false, AT)),
+    s(4, [later(4)]),
+    mark(4, markOf(true, AT)),
+    s(5),
+    mark(5, markOf(true, "2026-01-01T00:00:01Z")),
+    s(6, [later(6, {}, [{ type: "tool_result", tool_use_id: "t", content: "done" }])]),
+    mark(6, markOf(true, AT)),
+    s(7, [later(7, { isMeta: true })]),
+    mark(7, markOf(true, AT)),
+    s(8, [queued(8, {})]),
+    mark(8, markOf(true, AT)),
+    s(9, [queued(9, { origin: { kind: "task-notification" } })]),
+    mark(9, markOf(true, AT)),
+    s(10, [later(10, { origin: { kind: "human" } }, "<local-command-stdout>x</local-command-stdout>")]),
+    mark(10, markOf(true, AT)),
+    s(11, [later(11, {}, "<command-name>/clear</command-name>")]),
+    mark(11, markOf(true, AT)),
+    s(12, [later(12, {}, "<command-message>review</command-message>")]),
+    mark(12, markOf(true, AT)),
+    s(13, [later(13, {}, [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }])]),
+    mark(13, markOf(true, AT)),
+    s(14, [later(14, { wakeupSource: "cron" })]),
+    mark(14, markOf(true, AT)),
+    s(15, [later(15, { persist: null })]),
+    mark(15, markOf(true, AT)),
+    s(16, [later(16)]),
+    mark(16, markOf(true, "2026-01-01T00:00Z")),
+    s(17),
+    mark(17, markOf(true, "2026-02-29T00:00:00Z")),
+    s(18, [later(18, {}, "before the mark", iso(40))]),
+    mark(18, markOf(true, "2026-01-01T05:30:50+05:30")),
+    s(19),
+    mark(19, markOf(true, AT, { pad: "x".repeat(4100) })),
+    s(20),
+    mark(20, pad4096),
+    s(21),
+    { op: "symlink", path: markAt(21), target: `../${sid(2)}/archived.json` },
+    s(22),
+    mkdir(markAt(22)),
+    s(23),
+    mark(23, `\ufeff${markOf(true, AT)}`),
+    s(24),
+    mark(24, '{"archived":1,"at":"2026-01-01T00:00:50Z"}'),
+    s(25),
+    mark(25, `[true,"${AT}"]`),
+    s(26, [later(26, {}, "a prompt", "2026-01-01T00:00:50.123456Z")]),
+    mark(26, markOf(true, "2026-01-01T00:00:50.123456789Z")),
+    // Over 64 KiB: the prompt after the mark is only in the head, or only in
+    // the middle (neither head nor tail).
+    {
+      op: "write",
+      path: proj("w/ar", `${sid(27)}.jsonl`),
+      parts: [{ text: jsonl([userLine(sid(27), 1, cwd, "head prompt", { timestamp: iso(600) })]) }, filler, { text: jsonl([asstLine(sid(27), 2, cwd, "reply")]) }],
+      mtime: ns(T + 1027),
+    },
+    mark(27, markOf(true, AT)),
+    {
+      op: "write",
+      path: proj("w/ar", `${sid(28)}.jsonl`),
+      parts: [{ text: jsonl([userLine(sid(28), 1, cwd, "head prompt")]) }, filler, { text: jsonl([later(28, {}, "middle prompt", iso(600))]) }, filler, { text: jsonl([asstLine(sid(28), 2, cwd, "reply")]) }],
+      mtime: ns(T + 1028),
+    },
+    mark(28, markOf(true, AT)),
+    s(29),
+    mark(29, markOf(true, AT, { by: "user", note: 5 })),
+    s(30),
+    { op: "write", path: markAt(30), parts: [{ text: `{"archived":true,"at":"${AT}","note":"bad ` }, { b64: "/w==" }, { text: '"}' }], mtime: ns(T) },
+    s(31),
+    mark(31, markOf(true, "2024-02-29T00:00:00Z")),
+    s(32),
+    mark(32, markOf(true, "2100-02-29T00:00:00Z")),
+    s(33, [later(33, {}, "a prompt", "garbage")]),
+    mark(33, markOf(true, AT)),
+    s(34, [later(34, { turnOrigin: "agent" })]),
+    mark(34, markOf(true, AT)),
+    s(35, [later(35, { isSidechain: true })]),
+    mark(35, markOf(true, AT)),
+    s(36, [later(36, { origin: { kind: "human" } }, "  <command-name>/x</command-name>")]),
+    mark(36, markOf(true, AT)),
+    s(37, [later(37, { promptSource: "voice" })]),
+    mark(37, markOf(true, AT)),
+    s(38, [queued(38, { commandMode: "bash", prompt: "ls" })]),
+    mark(38, markOf(true, AT)),
+    s(39, [queued(39, { commandMode: "task" })]),
+    mark(39, markOf(true, AT)),
+    // The SDK's own writes.
+    s(40),
+    { op: "archive", dir: "w/ar", sessionId: sid(40), archived: true, at: AT, mtime: ns(T) },
+    s(41),
+    { op: "archive", dir: "w/ar", sessionId: sid(41), archived: true, at: AT, mtime: ns(T) },
+    { op: "archive", dir: "w/ar", sessionId: sid(41), archived: false, at: AT, mtime: ns(T) },
+    s(42, [later(42)]),
+    { op: "archive", dir: "w/ar", sessionId: sid(42), archived: true, at: AT, mtime: ns(T) },
+    // A line holding the text "tool_result" (quotes included), or spelling
+    // "user" with an escape, is skipped before it is parsed.
+    s(43, [later(43, { note: "tool_result" })]),
+    mark(43, markOf(true, AT)),
+    s(44, [JSON.stringify(later(44)).replaceAll('"user"', `"${String.fromCharCode(92)}u0075ser"`)]),
+    mark(44, markOf(true, AT)),
+    s(45, [{ ...queued(45, {}), isSidechain: true }]),
+    mark(45, markOf(true, AT)),
+    s(46, [queued(46, { isMeta: true })]),
+    mark(46, markOf(true, AT)),
+    s(47, [later(47, { origin: { kind: "human" } }, " \t ")]),
+    mark(47, markOf(true, AT)),
+    s(48, [later(48, {}, [{ type: "document", source: { type: "text", media_type: "text/plain", data: "x" } }])]),
+    mark(48, markOf(true, AT)),
+    // The user entry's schema, one field at a time.
+    ...[
+      { isCompactSummary: true },
+      { isVirtual: true },
+      { isVisibleInTranscriptOnly: true },
+      { textNotTyped: true },
+      { handedOff: true },
+      { queueSkipAttachments: true },
+      { scheduledTaskId: "x" },
+      { toolUseResult: "x" },
+      { toolUseResult: null },
+      { promptSource: 5 },
+      { turnOrigin: "sdk" },
+      { isMeta: false },
+      { timestamp: 5 },
+      { message: "a prompt" },
+      { origin: { kind: 5 } },
+      { origin: { kind: "human", extra: 1 } },
+    ].flatMap((extra, i) => [s(49 + i, [later(49 + i, extra)]), mark(49 + i, markOf(true, AT))]),
+    // A tool result whose `"tool_result"` is spelled with an escape passes the
+    // line check; the entry still isn't a prompt.
+    s(65, [
+      JSON.stringify(later(65, { origin: { kind: "human" } }, [{ type: "tool_result", tool_use_id: "t", content: "x" }, { type: "text", text: "and a prompt" }])).replace(
+        '"tool_result"',
+        `"tool${String.fromCharCode(92)}u005fresult"`,
+      ),
+    ]),
+    mark(65, markOf(true, AT)),
+  ];
+  const info = (n, opts = { dir: cwd }) => ({ fn: "info", sessionId: sid(n), opts });
+  add("archived", ops, [
+    sdk({ dir: cwd }),
+    sdk({ dir: cwd, limit: 50 }),
+    sdk({ limit: 3, offset: 1 }),
+    ts({ dir: cwd }),
+    info(1),
+    info(2),
+    info(3),
+    info(4),
+    info(16),
+    info(27),
+    info(40, {}),
+    info(41),
+    info(99),
+  ]);
+}
+
+// 21. SDK 0.3.327: title, tag, `lastPrompt` and `summary` come from whole
+// entries, not the last `"<key>":"..."` text in the tail.
+{
+  const cwd = C("w/tt");
+  const s = (n, tail, head = []) => session("w/tt", sid(n), convo(sid(n), cwd, [`prompt ${n}`], { tail, head }), ns(T + n));
+  const nested = (key, value) => ({ type: "attachment", attachment: { type: "x", [key]: value } });
+  const toolUse = (n, input) => ({ ...asstLine(sid(n), 9, cwd, "x"), message: { role: "assistant", content: [{ type: "tool_use", id: "t", name: "Write", input }], stop_reason: "tool_use" } });
+  add(
+    "typed_titles",
+    [
+      s(1, [nested("customTitle", "nested")]),
+      s(2, [{ type: "custom-title", customTitle: "Typed" }, nested("customTitle", "nested later")]),
+      write(proj("w/tt", `${sid(3)}.jsonl`), jsonl(convo(sid(3), cwd, ["prompt 3"])) + '{"type": "custom-title", "customTitle": "Spaced type"}\n', ns(T + 3)),
+      s(4, [{ type: "summary", summary: "From a summary", leafUuid: "x" }, toolUse(4, { summary: "nested summary" })]),
+      s(5, [{ type: "last-prompt", lastPrompt: "the real last prompt" }, nested("lastPrompt", "nested last prompt")]),
+      write(proj("w/tt", `${sid(6)}.jsonl`), jsonl(convo(sid(6), cwd, ["prompt 6"])) + '{"type": "tag", "tag": "spaced-tag"}\n', ns(T + 6)),
+      s(7, [{ type: "tag", tag: "outer" }, { x: { type: "tag", tag: "inside" } }]),
+      s(8, [{ type: "tag", tag: "first" }, 'garbage{"type":"tag","tag":"torn"}', '[{"type":"tag","tag":"in an array"}]']),
+      s(9, [nested("customTitle", "nested")]),
+      write(proj("w/tt", `${sid(9)}/custom-title.json`), JSON.stringify({ customTitle: "From the sidecar" }), ns(T)),
+      s(10, [{ type: "ai-title", aiTitle: "AI typed" }, nested("aiTitle", "AI nested")]),
+      s(11, [{ type: "custom-title", customTitle: "Earlier" }, { type: "custom-title", customTitle: 5 }]),
+      s(12, [{ type: "custom-title", customTitle: "" }], [{ type: "custom-title", customTitle: "Head title" }]),
+      write(proj("w/tt", `${sid(12)}/custom-title.json`), JSON.stringify({ customTitle: "unread sidecar" }), ns(T)),
+      s(13, [{ type: "tag", tag: "kept" }, 'x:{"type":"tag","tag":"after a colon"}']),
+      // Over 64 KiB: entries only in the head.
+      {
+        op: "write",
+        path: proj("w/tt", `${sid(14)}.jsonl`),
+        parts: [{ text: jsonl(convo(sid(14), cwd, ["prompt 14"], { tail: [nested("customTitle", "head nested"), nested("aiTitle", "head nested AI")] })) }, big(80)],
+        mtime: ns(T + 14),
+      },
+      {
+        op: "write",
+        path: proj("w/tt", `${sid(15)}.jsonl`),
+        parts: [{ text: jsonl(convo(sid(15), cwd, ["prompt 15"], { tail: [{ type: "ai-title", aiTitle: "Head AI" }, nested("customTitle", "head nested")] })) }, big(80)],
+        mtime: ns(T + 15),
+      },
+      mkdir("w/tt"),
+    ],
+    [sdk({ dir: cwd }), { fn: "info", sessionId: sid(1), opts: {} }, { fn: "info", sessionId: sid(9), opts: { dir: cwd } }],
+  );
+}
+
+// 22. SDK 0.3.327's ancestry walk: a link whose text holds U+FFFD (or
+// isn't UTF-8) is flagged, so a colliding cwd behind it is kept; a link
+// target with `..` segments isn't read as a `/Network` path any more, so
+// the walk follows it and the cwd that resolves elsewhere is hidden.
+{
+  const deep = Array.from({ length: 24 }, (_, i) => `l${i + 1}`).join("/");
+  const s = (dir, n, cwdRel, sec) => session(dir, sid(n), convo(sid(n), C(cwdRel), [`in ${cwdRel}`]), ns(T + sec));
+  add(
+    "link_text",
+    [
+      mkdir("w/a-b"),
+      mkdir("w/\ufffd"),
+      mkdir("w.a/b"),
+      { op: "symlink", path: "w/a", target: "\ufffd/../../w.a" },
+      s("w/a-b", 1, "w/a/b", 1),
+      s("w/a-b", 2, "w/a-b", 2),
+      mkdir("w/c-d"),
+      { op: "symlink", path: "w/c", targetB64: Buffer.from("w.c\xff", "latin1").toString("base64") },
+      s("w/c-d", 3, "w/c/d", 3),
+      mkdir("w/nn-q"),
+      mkdir("w_nn/q"),
+      mkdir("w/Network"),
+      mkdir(`w/${deep}`),
+      { op: "symlink", path: "w/deep", target: deep },
+      { op: "symlink", path: "w/nn", target: `$ROOT/w/deep/${"../".repeat(24)}Network/../../w_nn` },
+      s("w/nn-q", 4, "w/nn/q", 4),
+      s("w/nn-q", 5, "w/nn-q", 5),
+    ],
+    [sdk({ dir: C("w/a-b") }), sdk({ dir: C("w/c-d") }), sdk({ dir: C("w/nn-q") }), sdk({ dir: C("w/nn-q"), limit: 5 })],
+  );
+}
+
 // ---- record -------------------------------------------------------------------
 
 const results = [];
-for (const c of cases) {
+for (const c of predicatesOnly ? [] : cases) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "lsg-")));
   const pad = ROOT_LEN - base.length - 1;
   if (pad < 1) throw new Error(`temp dir ${base} is too long for ROOT_LEN ${ROOT_LEN}`);
@@ -1082,8 +1516,13 @@ for (const c of cases) {
       const opts = callOpts(root, call.opts);
       let result;
       try {
-        const got = call.fn === "sdk" ? await listSessions(opts) : await tsList(opts);
-        result = JSON.stringify(got).replaceAll(root, "$ROOT");
+        const got =
+          call.fn === "sdk"
+            ? await listSessions(opts)
+            : call.fn === "info"
+              ? await getSessionInfo(call.sessionId, opts)
+              : await tsList(opts);
+        result = got === undefined ? "undefined" : JSON.stringify(got).replaceAll(root, "$ROOT");
       } catch (err) {
         result = JSON.stringify({ throws: String(err?.message ?? err) });
       }

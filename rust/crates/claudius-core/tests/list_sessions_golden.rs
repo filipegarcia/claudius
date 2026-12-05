@@ -3,8 +3,9 @@
 //! `rust/scripts/list-sessions-golden.mjs`: each case's tree is rebuilt under
 //! a root of the recorded length (file contents, symlinks, FIFOs, real git
 //! worktrees, exact mtimes, modes), then every call must give the recorded
-//! `JSON.stringify` text through `sessions_list::list_sessions_in` (`sdk`)
-//! or `sessions_store::list_with` (`ts`).
+//! `JSON.stringify` text through `sessions_list::list_sessions_in` (`sdk`),
+//! `sessions_store::list_with` (`ts`) or `sessions_store::info_in`
+//! (`info`, the SDK's `getSessionInfo`; `None` is `"undefined"`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -145,8 +146,15 @@ fn build(root: &str, ops: &[Value]) {
             "symlink" => {
                 parent();
                 #[cfg(unix)]
-                std::os::unix::fs::symlink(sub(root, op["target"].as_str().unwrap()), at.unwrap())
-                    .unwrap();
+                {
+                    use std::os::unix::ffi::OsStrExt;
+                    // `targetB64`: link text that isn't UTF-8.
+                    let target = match op["targetB64"].as_str() {
+                        Some(b) => std::ffi::OsStr::from_bytes(&b64(b)).to_owned(),
+                        None => sub(root, op["target"].as_str().unwrap()).into(),
+                    };
+                    std::os::unix::fs::symlink(target, at.unwrap()).unwrap();
+                }
             }
             "fifo" => {
                 parent();
@@ -202,6 +210,14 @@ fn call(root: &str, env: &ListEnv, call: &Value) -> String {
     let o = &call["opts"];
     let dir = o["dir"].as_str().map(|d| sub(root, d));
     let got = match call["fn"].as_str().unwrap() {
+        "info" => {
+            let id = call["sessionId"].as_str().unwrap();
+            return match sessions_store::info_in(id, dir.as_deref(), env) {
+                Some(info) => claudius_agent::js::stringify(&serde_json::to_value(&info).unwrap())
+                    .replace(root, "$ROOT"),
+                None => "undefined".into(),
+            };
+        }
         "sdk" => sessions_list::list_sessions_in(
             &ListOptions {
                 dir,

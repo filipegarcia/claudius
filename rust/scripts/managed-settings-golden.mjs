@@ -6,6 +6,7 @@
 //   node rust/scripts/managed-settings-golden.mjs     (macOS: needs plutil)
 //     [--sdk DIR]    record another SDK copy instead of node_modules
 //     [--out FILE]   write the fixture there instead
+//     [--sequences-only]  record only the re-read sequences (with --out)
 //
 // The SDK's paths can't be redirected. The managed dir asks a hook that is
 // compiled out (`function B9e(){return}` in 0.3.327), and the plist paths
@@ -52,9 +53,22 @@
 // `wslInheritsWindowsSettings` walk, HKLM/HKCU, and the file tier choice.
 //
 // Each case also records `resolveSettings()`'s `machinePolicy` (0.3.323:
-// which machine-policy sources may exist but didn't load). The top-level
+// which machine-policy sources may exist but didn't load), and for registry
+// cases `regReads`, how often that one call queried both hives (0.3.327
+// reads again at once after an unanswered first read). The top-level
 // `systemRoot` table is the SDK's win32 SYSTEMROOT check (0.3.327) over a list
 // of values, evaluated from the bundle's own two functions.
+//
+// `sequences` record 0.3.327's OS-policy re-read: several resolveSettings()
+// calls in one process, on a fake clock (`Date.now()` reads each step's
+// `at`; the re-read reads time only through it). Between steps the fake
+// reg.exe's answers (a `once` answer serves one query), the plists and the
+// managed / Windows folders change as the step says. One more patch (found
+// by the log line of a re-read that wasn't taken) exposes the re-read's
+// state object, so after each call the worker waits for a re-read the call
+// left running, then records what the call returned, `regReads`, the state
+// (`unansweredReadsInARow`, whether an answered reading was ever in force,
+// `lastReadAt`, `lossSeen`) and the reading in force.
 //
 // CLAUDE_CODE_ENTRYPOINT "remote_cowork" / "remote_cowork_trigger" (a cowork
 // cloud session) also makes the SDK ask the organization (`kS()` in 0.3.327): a managed
@@ -107,6 +121,50 @@ function stageTree(dir, tree) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     symlinkSync(target, join(dir, rel));
   }
+}
+
+const HIVES = ["hklm", "hkcu"];
+const ANSWER_FILES = ["out", "code", "err", "sleep", "signal"];
+
+/** Write `reg query` answers for the fake reg.exe into `dir`: per hive, its
+ * stdout (padded with `pad` spaces), its exit code (0 unless given), and
+ * `err` / `sleep` / `signal` when given. A hive with no answer exits 1
+ * with nothing on stderr. */
+function stageRegistry(dir, registry) {
+  for (const [hive, spec] of Object.entries(registry)) {
+    writeFileSync(join(dir, `${hive}.out`), (spec.out ?? "") + " ".repeat(spec.pad ?? 0));
+    writeFileSync(join(dir, `${hive}.code`), String(spec.code ?? 0));
+    for (const k of ["err", "sleep", "signal"]) if (spec[k] !== undefined) writeFileSync(join(dir, `${hive}.${k}`), String(spec[k]));
+  }
+}
+
+/** The fake reg.exe in `reg`: it logs its argv, then answers from the hive's
+ * files there. A `<hive>.once/` folder (sequences) answers one call only:
+ * the call moves it aside and answers from it, and later calls get the
+ * standing answer again. */
+function writeFakeReg(reg) {
+  const fake = join(reg, "reg.sh");
+  writeFileSync(
+    fake,
+    [
+      "#!/bin/sh",
+      `d='${reg}'`,
+      // One write per call: HKLM and HKCU are queried in parallel.
+      `line="$(printf '%s\\037' "$@")"; printf '%s\\n' "$line" >> "$d/calls"`,
+      'case "$2" in HKLM*) f=hklm;; *) f=hkcu;; esac',
+      's="$d/$f"',
+      'if [ -d "$d/$f.once" ] && mv "$d/$f.once" "$d/$f.used.$$"; then s="$d/$f.used.$$/$f"; fi',
+      '[ -f "$s.out" ] && cat "$s.out"',
+      '[ -f "$s.err" ] && cat "$s.err" >&2',
+      // Past the SDK's 5 s timeout; `exec` so its kill reaches the sleep.
+      '[ -f "$s.sleep" ] && exec sleep "$(cat "$s.sleep")"',
+      '[ -f "$s.signal" ] && kill -"$(cat "$s.signal")" $$',
+      'if [ -f "$s.code" ]; then exit "$(cat "$s.code")"; else exit 1; fi',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(fake, 0o755);
+  return fake;
 }
 
 /** Stage one case under `root`, run resolveSettings, print the managed source. */
@@ -162,30 +220,8 @@ async function worker(sdkFile, caseJson) {
     const reg = join(root, "reg");
     if (c.registry) {
       mkdirSync(reg);
-      for (const [hive, spec] of Object.entries(c.registry)) {
-        writeFileSync(join(reg, `${hive}.out`), (spec.out ?? "") + " ".repeat(spec.pad ?? 0));
-        writeFileSync(join(reg, `${hive}.code`), String(spec.code ?? 0));
-        for (const k of ["err", "sleep", "signal"]) if (spec[k] !== undefined) writeFileSync(join(reg, `${hive}.${k}`), String(spec[k]));
-      }
-      const fake = join(reg, "reg.sh");
-      writeFileSync(
-        fake,
-        [
-          "#!/bin/sh",
-          `d='${reg}'`,
-          // One write per call: HKLM and HKCU are queried in parallel.
-          `line="$(printf '%s\\037' "$@")"; printf '%s\\n' "$line" >> "$d/calls"`,
-          'case "$2" in HKLM*) f=hklm;; *) f=hkcu;; esac',
-          '[ -f "$d/$f.out" ] && cat "$d/$f.out"',
-          '[ -f "$d/$f.err" ] && cat "$d/$f.err" >&2',
-          // Past the SDK's 5 s timeout; `exec` so its kill reaches the sleep.
-          '[ -f "$d/$f.sleep" ] && exec sleep "$(cat "$d/$f.sleep")"',
-          '[ -f "$d/$f.signal" ] && kill -"$(cat "$d/$f.signal")" $$',
-          'if [ -f "$d/$f.code" ]; then exit "$(cat "$d/$f.code")"; else exit 1; fi',
-          "",
-        ].join("\n"),
-      );
-      chmodSync(fake, 0o755);
+      stageRegistry(reg, c.registry);
+      const fake = writeFakeReg(reg);
       // `regMissing`: there's no reg.exe at all (the spawn fails).
       process.env.CLAUDIUS_GOLDEN_REG = c.regMissing ? join(reg, "missing", "reg.exe") : fake;
     }
@@ -219,8 +255,122 @@ async function worker(sdkFile, caseJson) {
   }
 }
 
+/** The three keys of a settings object, or null when it holds none. */
+function projectKeys(settings) {
+  const out = Object.fromEntries(KEYS.filter((k) => Object.hasOwn(settings ?? {}, k)).map((k) => [k, settings[k]]));
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** Run one sequence (0.3.327's OS-policy re-read) in one process: before each
+ * step, the step's changes are staged (`registry` replaces both hives'
+ * standing answers, `once` gives a hive a one-shot answer, `regMissing`
+ * takes reg.exe away for that step, `plists` replaces both plists,
+ * `managedDir` / `win` replace the managed / Windows folder) and `Date.now()`
+ * reads the step's `at` (the clock seam: the SDK reads time only through
+ * it). Then one `resolveSettings()` call, and a wait for any re-read it left
+ * running. Prints per step what the call returned, how often both hives
+ * were queried, and the re-read state and the reading in force after it. */
+async function sequenceWorker(sdkFile, caseJson) {
+  const c = JSON.parse(caseJson);
+  const root = mkdtempSync(join(tmpdir(), "claudius-managed-golden-"));
+  const plistPaths = {
+    user: join(root, "mdm", userInfo().username, "com.anthropic.claudecode.plist"),
+    device: join(root, "mdm", "com.anthropic.claudecode.plist"),
+  };
+  const unlockPlists = () => {
+    for (const p of Object.values(plistPaths)) {
+      try {
+        chmodSync(p, 0o644);
+      } catch {
+        // not there
+      }
+    }
+  };
+  try {
+    const [managed, mdm, cfg, cwd, win, reg] = ["managed", "mdm", "cfg", "proj", "win", "reg"].map((d) => join(root, d));
+    for (const d of [mdm, cfg, cwd, reg]) mkdirSync(d);
+    mkdirSync(dirname(plistPaths.user));
+    stageTree(managed);
+    stageTree(win);
+    const fake = writeFakeReg(reg);
+    const registryCase = c.steps.some((s) => s.registry || s.once || s.regMissing);
+    if (c.linux) {
+      process.env.CLAUDIUS_GOLDEN_LINUX = "1";
+      process.env.CLAUDIUS_GOLDEN_WIN_DIR = win;
+      process.env.CLAUDIUS_GOLDEN_PROC_VERSION = join(root, "proc-version");
+      for (const [k, v] of Object.entries(c.linux.env ?? {})) process.env[k] = v;
+    }
+    process.env.CLAUDIUS_GOLDEN_MANAGED_DIR = managed;
+    process.env.CLAUDIUS_GOLDEN_MDM_DIR = mdm;
+    process.env.CLAUDE_CONFIG_DIR = cfg;
+    const realNow = Date.now;
+    Date.now = () => globalThis.__claudiusGoldenNow ?? realNow.call(Date);
+    const callLog = join(reg, "calls");
+    const callCount = () => (existsSync(callLog) ? readFileSync(callLog, "utf8").split("\n").filter(Boolean).length : 0);
+    let resolveSettings;
+    const out = [];
+    for (const step of c.steps) {
+      if (step.registry) {
+        for (const hive of HIVES) for (const k of ANSWER_FILES) rmSync(join(reg, `${hive}.${k}`), { force: true });
+        stageRegistry(reg, step.registry);
+      }
+      for (const [hive, spec] of Object.entries(step.once ?? {})) {
+        mkdirSync(join(reg, `${hive}.once`));
+        stageRegistry(join(reg, `${hive}.once`), { [hive]: spec });
+      }
+      if (registryCase) process.env.CLAUDIUS_GOLDEN_REG = step.regMissing ? join(reg, "missing", "reg.exe") : fake;
+      if (step.plists) {
+        unlockPlists();
+        for (const p of Object.values(plistPaths)) rmSync(p, { force: true });
+        for (const [role, p] of Object.entries(step.plists)) {
+          writeFileSync(plistPaths[role], p.base64 !== undefined ? Buffer.from(p.base64, "base64") : p.xml);
+          if (p.mode !== undefined) chmodSync(plistPaths[role], p.mode);
+        }
+      }
+      for (const [key, dir] of [["managedDir", managed], ["win", win]]) {
+        if (step[key] === undefined) continue;
+        rmSync(dir, { recursive: true, force: true });
+        stageTree(dir, step[key]);
+      }
+      globalThis.__claudiusGoldenNow = step.at;
+      resolveSettings ??= (await import(pathToFileURL(sdkFile).href)).resolveSettings;
+      const before = callCount();
+      const r = await resolveSettings({ cwd, settingSources: [] });
+      const st = globalThis.__claudiusGoldenOsState;
+      if (typeof st?.unansweredReadsInARow !== "number" || typeof st.sdkReread?.lastReadAt !== "number" || !("lastAnswered" in st)) {
+        throw new Error("the re-read state changed shape; re-derive the sequence records");
+      }
+      while (st.sdkReread.inFlight !== undefined) await new Promise((res) => setTimeout(res, 5));
+      const calls = callCount() - before;
+      if (calls % 2 !== 0) throw new Error(`step at ${step.at}: an odd number of reg.exe calls (${calls})`);
+      const src = r.sources.find((s) => s.source === "managed");
+      out.push({
+        managed: projectKeys(src?.settings),
+        origin: src?.policyOrigin ?? null,
+        machinePolicy: r.machinePolicy ?? null,
+        ...(registryCase && { regReads: calls / 2 }),
+        state: {
+          unansweredReadsInARow: st.unansweredReadsInARow,
+          answered: st.lastAnswered !== null,
+          lastReadAt: st.sdkReread.lastReadAt,
+          lossSeen: st.sdkReread.lossSeen,
+        },
+        inForce: { mdm: projectKeys(st.mdm?.settings), hkcu: projectKeys(st.hkcu?.settings), wslInherits: st.wslInherits },
+      });
+    }
+    process.stdout.write(JSON.stringify(out));
+  } finally {
+    unlockPlists();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 if (process.argv[2] === "--worker") {
   await worker(process.argv[3], process.argv[4]);
+  process.exit(0);
+}
+if (process.argv[2] === "--sequence-worker") {
+  await sequenceWorker(process.argv[3], process.argv[4]);
   process.exit(0);
 }
 
@@ -400,6 +550,23 @@ const eligibilityGate = one(
   }),
   "the remote-cache eligibility gate",
 );
+
+// The OS-policy re-read (0.3.327), anchored on the log line of a re-read
+// that wasn't taken: right after it destructures its state object
+// (`sdkReread`, the counters and the reading in force), the state is
+// exposed for the sequence worker to read after each call.
+const rereadFn = up(one(nodes.filter((n) => isStr(n, "MDM re-read for resolveSettings was not taken: the reading in force stays")), "the re-read's not-taken log"), ts.isFunctionDeclaration);
+const rereadState = one(
+  within(rereadFn).filter(
+    (n) =>
+      ts.isVariableStatement(n) &&
+      n.declarationList.declarations.some((d) => ts.isObjectBindingPattern(d.name) && d.name.elements.some((e) => (e.propertyName ?? e.name).getText(sf) === "sdkReread")),
+  ),
+  "the re-read state",
+);
+const rereadStateName = idName(rereadState.declarationList.declarations[0].name);
+if (!rereadStateName || bundle[rereadState.end - 1] !== ";") throw new Error(`the re-read state changed shape in sdk.mjs ${sdkVersion}`);
+edits.push({ start: rereadState.end, end: rereadState.end, text: `globalThis.__claudiusGoldenOsState=${rereadStateName};`, what: "the re-read state" });
 
 const work = mkdtempSync(join(tmpdir(), "claudius-managed-sdk-"));
 const sdkFile = join(work, "sdk.mjs");
@@ -828,12 +995,229 @@ function wslDetectionCases() {
   ];
 }
 
+// 0.3.327's OS-policy re-read: sequences of resolveSettings() calls in one
+// process, on a fake clock (`at`, in ms). Re-reads come every 30 min, at
+// once after an unanswered read (then every 60 s while 2-4 in a row went
+// unanswered), every 30 s while a loss is pending. A reading is taken only
+// if the hives answered and it loaded cleanly (unless nothing is in force,
+// off WSL), and a loss of policy only when seen twice in a row.
+function sequenceCases() {
+  const { value, v, missing, big } = regHelpers();
+  const MIN = 60000;
+  const HALF = 30 * MIN;
+  const LOSS = 30000;
+  const deny = (...names) => v({ deniedModels: names });
+  const arm = { wslInheritsWindowsSettings: true };
+  const reg = (hklm, hkcu = missing) => ({ hklm, hkcu });
+  const W = (steps) => ({ linux: { env: { WSL_DISTRO_NAME: "Ubuntu" } }, steps });
+  const local = { files: { [M]: J({ deniedModels: ["l"] }) } };
+  const plist = (o) => ({ json: o });
+  const dateXml =
+    '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>deniedModels</key><array><string>d</string></array><key>when</key><date>2026-01-01T00:00:00Z</date></dict></plist>\n';
+  return [
+    // Registry (the SDK's win32 branch on the fake reg.exe).
+    ["seq_steady_rereads_every_30_min", {
+      steps: [
+        { at: 0, registry: reg(deny("a")) },
+        { at: MIN, registry: reg(deny("b")) },
+        { at: HALF - 1 },
+        { at: HALF },
+        { at: HALF + 1 },
+        { at: 2 * HALF },
+      ],
+    }],
+    ["seq_unanswered_first_read_recovers_at_once", {
+      steps: [{ at: 0, once: { hklm: { code: 2 } }, registry: reg(deny("h")) }, { at: 1 }],
+    }],
+    ["seq_unanswered_burst_then_every_30_min", {
+      steps: [
+        { at: 0, registry: reg({ code: 2 }, deny("u")) },
+        { at: MIN - 1 },
+        { at: MIN, registry: reg({ signal: "KILL" }, deny("u")) },
+        { at: 2 * MIN },
+        { at: 3 * MIN },
+        { at: 4 * MIN },
+        { at: 3 * MIN + HALF - 1 },
+        { at: 3 * MIN + HALF, registry: reg(deny("h"), deny("u")) },
+        { at: 3 * MIN + HALF + 1 },
+      ],
+    }],
+    ["seq_loss_must_be_seen_twice", {
+      steps: [
+        { at: 0, registry: reg(deny("h")) },
+        { at: HALF, registry: reg(missing) },
+        { at: HALF + LOSS - 1 },
+        { at: HALF + LOSS },
+        { at: HALF + LOSS + 1 },
+      ],
+    }],
+    ["seq_loss_seen_once_then_policy_back", {
+      steps: [
+        { at: 0, registry: reg(deny("h")) },
+        { at: HALF, registry: reg(missing) },
+        { at: HALF + LOSS, registry: reg(deny("h2")) },
+        { at: HALF + 2 * LOSS },
+      ],
+    }],
+    ["seq_hkcu_loss_must_be_seen_twice", {
+      steps: [{ at: 0, registry: reg(missing, deny("u")) }, { at: HALF, registry: reg(missing) }, { at: HALF + LOSS }, { at: HALF + LOSS + 1 }],
+    }],
+    ["seq_hkcu_unanswered_not_taken", {
+      steps: [
+        { at: 0, registry: reg(missing, deny("u")) },
+        { at: HALF, registry: reg(missing, { code: 2 }) },
+        { at: HALF },
+        { at: HALF + MIN, registry: reg(missing, deny("u2")) },
+        { at: HALF + MIN + 1 },
+      ],
+    }],
+    ["seq_hkcu_unanswered_taken_when_it_cannot_matter", {
+      steps: [
+        { at: 0, registry: reg(deny("h")) },
+        { at: HALF, registry: reg(deny("h2"), { code: 2 }) },
+        { at: 2 * HALF, registry: reg(missing) },
+        { at: 2 * HALF + LOSS, registry: reg(missing, { code: 2 }) },
+      ],
+    }],
+    ["seq_exit_1_without_message_taken_until_answered", {
+      steps: [
+        { at: 0, registry: reg({ code: 1 }, deny("u")) },
+        { at: MIN },
+        { at: 2 * MIN },
+        { at: 3 * MIN },
+        { at: 4 * MIN },
+        { at: 3 * MIN + HALF, registry: reg(missing, deny("u2")) },
+        { at: 3 * MIN + HALF + 1 },
+        { at: 3 * MIN + 2 * HALF, registry: reg({ code: 1 }, deny("u3")) },
+        { at: 3 * MIN + 2 * HALF },
+      ],
+    }],
+    ["seq_spawn_failure", {
+      steps: [
+        { at: 0, regMissing: true },
+        { at: MIN, regMissing: true },
+        { at: 2 * MIN, registry: reg(deny("h")) },
+        { at: 2 * MIN + 1 },
+        { at: 2 * MIN + HALF, regMissing: true },
+        { at: 2 * MIN + HALF, regMissing: true },
+        { at: 3 * MIN + HALF, regMissing: true },
+      ],
+    }],
+    ["seq_errors_block_warnings_do_not", {
+      steps: [
+        { at: 0, registry: reg(deny("h")) },
+        { at: HALF, registry: reg(value("{bad")) },
+        { at: HALF },
+        { at: HALF + MIN, registry: reg(v({ deniedModels: "x", availableModelsMatch: "exact" })) },
+        { at: HALF + MIN + 1 },
+      ],
+    }],
+    ["seq_errors_taken_when_nothing_in_force", {
+      steps: [{ at: 0, registry: reg(missing) }, { at: HALF, registry: reg(value("{bad")) }, { at: HALF + 1 }],
+    }],
+    // Something in force: a binding MDM tier (even one that didn't load),
+    // or HKCU's settings. Then a reading with errors isn't taken.
+    ["seq_errors_not_taken_over_a_failed_load", {
+      steps: [{ at: 0, registry: reg(value("{bad")) }, { at: HALF }, { at: HALF }, { at: HALF + MIN, registry: reg(deny("h")) }, { at: HALF + MIN + 1 }],
+    }],
+    ["seq_errors_not_taken_over_hkcu", {
+      steps: [
+        { at: 0, registry: reg(missing, deny("u")) },
+        { at: HALF, registry: reg(value("{bad"), deny("u")) },
+        { at: HALF },
+        { at: HALF + MIN, registry: reg(missing, deny("u2")) },
+        { at: HALF + MIN + 1 },
+      ],
+    }],
+    // A pending loss ends when a re-read isn't taken; a loss seen inside an
+    // unanswered burst counts as one more unanswered read, and is pending
+    // only once the burst is over.
+    ["seq_loss_pending_then_unanswered", {
+      steps: [
+        { at: 0, registry: reg(deny("h")) },
+        { at: HALF, registry: reg(missing) },
+        { at: HALF + LOSS, registry: reg({ code: 2 }) },
+        { at: HALF + LOSS, registry: reg(missing) },
+        { at: HALF + LOSS + MIN },
+        { at: HALF + LOSS + 2 * MIN },
+        { at: HALF + LOSS + 3 * MIN },
+        { at: HALF + LOSS + 3 * MIN + HALF },
+        { at: HALF + 2 * LOSS + 3 * MIN + HALF },
+      ],
+    }],
+    ["seq_overflow_rereads", {
+      steps: [{ at: 0, registry: reg({ ...deny("h"), pad: big }, deny("u")) }, { at: MIN, registry: reg(deny("h2"), deny("u")) }, { at: MIN + 1 }],
+    }],
+    // WSL (emulated Linux): the inheriting loss, and no shortcut for errors.
+    ["seq_wsl_loses_inheriting", W([
+      { at: 0, registry: reg(v({ ...arm, deniedModels: ["h"] })), managedDir: local },
+      { at: HALF, registry: reg(missing) },
+      { at: HALF + LOSS, registry: reg(v(arm)) },
+      { at: HALF + 2 * LOSS },
+      { at: HALF + 2 * LOSS + 1 },
+    ])],
+    ["seq_wsl_inheriting_loss_alone", W([
+      { at: 0, registry: reg(missing), win: { files: { [M]: J(arm) } }, managedDir: local },
+      { at: HALF, win: {} },
+      { at: HALF + LOSS },
+      { at: HALF + LOSS + 1 },
+    ])],
+    ["seq_wsl_errors_not_taken_with_nothing_in_force", W([
+      { at: 0, registry: reg(missing) },
+      { at: HALF, win: { files: { [M]: "{bad" } } },
+      { at: HALF },
+      { at: HALF + MIN, win: {} },
+    ])],
+    ["seq_wsl_unreadable_flag_record", W([
+      { at: 0, registry: reg(v({ ...arm, deniedModels: ["h"] })) },
+      { at: HALF, registry: reg(v({ wslInheritsWindowsSettings: 5 })) },
+      { at: HALF, win: { files: { [M]: J({ deniedModels: ["w"] }) } } },
+      { at: HALF + 1 },
+    ])],
+    // macOS plists (real plutil).
+    ["seq_plist_per_user_loss", {
+      steps: [
+        { at: 0, plists: { user: plist({ deniedModels: ["u"] }), device: plist({ deniedModels: ["d"] }) } },
+        { at: HALF, plists: { device: plist({ deniedModels: ["d"] }) } },
+        { at: HALF + LOSS },
+        { at: HALF + LOSS + 1 },
+      ],
+    }],
+    ["seq_plist_unconvertible_rereads", {
+      steps: [
+        { at: 0, plists: { device: plist({ deniedModels: ["d"] }) } },
+        { at: HALF, plists: { device: { xml: dateXml } } },
+        { at: HALF },
+        { at: HALF + MIN, plists: { device: plist({ deniedModels: ["d2"] }) } },
+        { at: HALF + MIN + 1 },
+      ],
+    }],
+    ["seq_plist_unconvertible_first_read", {
+      steps: [{ at: 0, plists: { device: { xml: dateXml } } }, { at: MIN }, { at: 2 * MIN, plists: { device: plist({ deniedModels: ["d"] }) } }, { at: 2 * MIN + 1 }],
+    }],
+    ["seq_plist_unreadable_with_errno_is_answered", {
+      steps: [
+        { at: 0, plists: { user: { json: { deniedModels: ["u"] }, mode: 0o000 } } },
+        { at: 1 },
+        { at: HALF, plists: { user: plist({ deniedModels: ["u"] }) } },
+        { at: HALF + 1 },
+      ],
+    }],
+  ];
+}
+const sequences = sequenceCases();
+
 for (const [, spec] of cases) {
   if (spec.plists) {
     spec.plists = Object.fromEntries(Object.entries(spec.plists).map(([role, p]) => [role, plistFile(p)]));
   }
 }
-if (process.platform !== "darwin" && cases.some(([, spec]) => spec.plists)) {
+for (const [, spec] of sequences) {
+  for (const step of spec.steps) {
+    if (step.plists) step.plists = Object.fromEntries(Object.entries(step.plists).map(([role, p]) => [role, plistFile(p)]));
+  }
+}
+if (process.platform !== "darwin" && [...cases, ...sequences].some(([, spec]) => spec.plists || spec.steps?.some((s) => s.plists))) {
   throw new Error("the MDM plist cases need macOS (plutil, and the SDK only reads plists on darwin)");
 }
 
@@ -858,8 +1242,24 @@ const runWorkerFull = (sdk, spec) =>
   );
 
 const out = [];
+const sequenceOut = [];
 let regCalls = null;
+// `--sequences-only` records just the sequences (for checking the recorder).
+const sequencesOnly = argv.includes("--sequences-only");
 try {
+  for (const [name, spec] of sequences) {
+    const steps = JSON.parse(
+      execFileSync(process.execPath, [self, "--sequence-worker", sdkFile, J(spec)], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR },
+      }),
+    );
+    for (const step of steps) {
+      if (step.origin !== null && !["file", "plist", "hklm", "hkcu"].includes(step.origin)) throw new Error(`${name}: policyOrigin ${step.origin}`);
+    }
+    sequenceOut.push({ name, ...spec, steps: spec.steps.map((s, i) => ({ ...s, ...steps[i] })) });
+  }
+  if (sequencesOnly) cases.length = 0;
   const control = runWorker(sdkEligibleFile, { remote: J({ deniedModels: ["r"] }), files: { [M]: J({ deniedModels: ["f"] }) } });
   if (control?.policyOrigin !== "remote" || J(control.settings.deniedModels) !== J(["r"])) {
     throw new Error(`remote control case didn't read the seeded cache: ${J(control)}`);
@@ -880,7 +1280,7 @@ try {
     const { src, calls, wsl, machinePolicy } = runWorkerFull(sdkFile, spec);
     if (spec.linux && typeof wsl !== "boolean") throw new Error(`${name}: the WSL check never ran`);
     // How many times the SDK queried both hives: an unanswered first read
-    // makes it read again at once (its OS-policy re-read, not ported).
+    // makes it read again at once (its OS-policy re-read).
     let regReads;
     if (calls) {
       const both = J([["query", "HKCU\\SOFTWARE\\Policies\\ClaudeCode", "/v", "Settings"], ["query", "HKLM\\SOFTWARE\\Policies\\ClaudeCode", "/v", "Settings"]]);
@@ -918,5 +1318,5 @@ try {
 }
 
 const file = flag("--out") ?? join(rustDir, "crates/claudius-core/tests/fixtures/managed_settings_golden.json");
-writeFileSync(file, JSON.stringify({ sdkVersion, regCalls, coworkEntrypoints, systemRoot, cases: out }, null, 2) + "\n");
-console.log(`wrote ${out.length} cases to ${file}`);
+writeFileSync(file, JSON.stringify({ sdkVersion, regCalls, coworkEntrypoints, systemRoot, cases: out, sequences: sequenceOut }, null, 2) + "\n");
+console.log(`wrote ${out.length} cases and ${sequenceOut.length} sequences to ${file}`);

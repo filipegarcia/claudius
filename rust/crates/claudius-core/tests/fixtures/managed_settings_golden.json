@@ -7031,5 +7031,3781 @@
         "didNotLoad": false
       }
     }
+  ],
+  "sequences": [
+    {
+      "name": "seq_steady_rereads_every_30_min",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"a\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "a"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "a"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"b\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "a"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "a"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1799999,
+          "managed": {
+            "deniedModels": [
+              "a"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "a"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": {
+            "deniedModels": [
+              "b"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "b"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800001,
+          "managed": {
+            "deniedModels": [
+              "b"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "b"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 3600000,
+          "managed": {
+            "deniedModels": [
+              "b"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 3600000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "b"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_unanswered_first_read_recovers_at_once",
+      "steps": [
+        {
+          "at": 0,
+          "once": {
+            "hklm": {
+              "code": 2
+            }
+          },
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 2,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_unanswered_burst_then_every_30_min",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "code": 2
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 2,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": false,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 59999,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": false,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60000,
+          "registry": {
+            "hklm": {
+              "signal": "KILL"
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 3,
+            "answered": false,
+            "lastReadAt": 60000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 120000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 4,
+            "answered": false,
+            "lastReadAt": 120000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 180000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 240000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1979999,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1980000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1980000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1980001,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1980000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_loss_must_be_seen_twice",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1829999,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830001,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_loss_seen_once_then_policy_back",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h2\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h2"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860000,
+          "managed": {
+            "deniedModels": [
+              "h2"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_hkcu_loss_must_be_seen_twice",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830001,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_hkcu_unanswered_not_taken",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "code": 2
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u2\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860001,
+          "managed": {
+            "deniedModels": [
+              "u2"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_hkcu_unanswered_taken_when_it_cannot_matter",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h2\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "code": 2
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h2"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 3600000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h2"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 3600000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 3630000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "code": 2
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 3630000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_exit_1_without_message_taken_until_answered",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 2,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": false,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 3,
+            "answered": false,
+            "lastReadAt": 60000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 120000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 4,
+            "answered": false,
+            "lastReadAt": 120000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 180000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 240000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": false,
+            "lastReadAt": 180000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1980000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u2\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1980000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1980001,
+          "managed": {
+            "deniedModels": [
+              "u2"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1980000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 3780000,
+          "registry": {
+            "hklm": {
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u3\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u2"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 3780000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 3780000,
+          "managed": {
+            "deniedModels": [
+              "u2"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 3780000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_spawn_failure",
+      "steps": [
+        {
+          "at": 0,
+          "regMissing": true,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": false,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60000,
+          "regMissing": true,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 3,
+            "answered": false,
+            "lastReadAt": 60000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 120000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 120000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 120001,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 120000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1920000,
+          "regMissing": true,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1920000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1920000,
+          "regMissing": true,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1920000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1980000,
+          "regMissing": true,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 3,
+            "answered": true,
+            "lastReadAt": 1980000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_errors_block_warnings_do_not",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {bad\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":\"x\",\"availableModelsMatch\":\"exact\"}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "availableModelsMatch": "exact"
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860001,
+          "managed": {
+            "availableModelsMatch": "exact"
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "availableModelsMatch": "exact"
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_errors_taken_when_nothing_in_force",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {bad\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800001,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_errors_not_taken_over_a_failed_load",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {bad\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860001,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_errors_not_taken_over_hkcu",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {bad\r\n\r\n"
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u2\"]}\r\n\r\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860001,
+          "managed": {
+            "deniedModels": [
+              "u2"
+            ]
+          },
+          "origin": "hkcu",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": {
+              "deniedModels": [
+                "u2"
+              ]
+            },
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_loss_pending_then_unanswered",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830000,
+          "registry": {
+            "hklm": {
+              "code": 2
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1890000,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 3,
+            "answered": true,
+            "lastReadAt": 1890000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1950000,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 4,
+            "answered": true,
+            "lastReadAt": 1950000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 2010000,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": true,
+            "lastReadAt": 2010000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 3810000,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 5,
+            "answered": true,
+            "lastReadAt": 3810000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 3840000,
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 3840000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_overflow_rereads",
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h\"]}\r\n\r\n",
+              "pad": 2097152
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 2,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": false,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"h2\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "registry"
+            ]
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 60000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60001,
+          "managed": {
+            "deniedModels": [
+              "h2"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 60000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_wsl_loses_inheriting",
+      "linux": {
+        "env": {
+          "WSL_DISTRO_NAME": "Ubuntu"
+        }
+      },
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"wslInheritsWindowsSettings\":true,\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managedDir": {
+            "files": {
+              "managed-settings.json": "{\"deniedModels\":[\"l\"]}"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "all policy,WSL's inheriting"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1830000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"wslInheritsWindowsSettings\":true}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": "all policy"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1860000,
+          "managed": {
+            "deniedModels": [
+              "l"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1860001,
+          "managed": {
+            "deniedModels": [
+              "l"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_wsl_inheriting_loss_alone",
+      "linux": {
+        "env": {
+          "WSL_DISTRO_NAME": "Ubuntu"
+        }
+      },
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "win": {
+            "files": {
+              "managed-settings.json": "{\"wslInheritsWindowsSettings\":true}"
+            }
+          },
+          "managedDir": {
+            "files": {
+              "managed-settings.json": "{\"deniedModels\":[\"l\"]}"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "l"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1800000,
+          "win": {},
+          "managed": {
+            "deniedModels": [
+              "l"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "WSL's inheriting"
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1830000,
+          "managed": {
+            "deniedModels": [
+              "l"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830001,
+          "managed": {
+            "deniedModels": [
+              "l"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_wsl_errors_not_taken_with_nothing_in_force",
+      "linux": {
+        "env": {
+          "WSL_DISTRO_NAME": "Ubuntu"
+        }
+      },
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "win": {
+            "files": {
+              "managed-settings.json": "{bad"
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860000,
+          "win": {},
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_wsl_unreadable_flag_record",
+      "linux": {
+        "env": {
+          "WSL_DISTRO_NAME": "Ubuntu"
+        }
+      },
+      "steps": [
+        {
+          "at": 0,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"wslInheritsWindowsSettings\":true,\"deniedModels\":[\"h\"]}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1800000,
+          "registry": {
+            "hklm": {
+              "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"wslInheritsWindowsSettings\":5}\r\n\r\n"
+            },
+            "hkcu": {
+              "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+              "code": 1
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "h"
+            ]
+          },
+          "origin": "hklm",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "h"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1800000,
+          "win": {
+            "files": {
+              "managed-settings.json": "{\"deniedModels\":[\"w\"]}"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "w"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 1,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": true
+          }
+        },
+        {
+          "at": 1800001,
+          "managed": {
+            "deniedModels": [
+              "w"
+            ]
+          },
+          "origin": "file",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "regReads": 0,
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_plist_per_user_loss",
+      "steps": [
+        {
+          "at": 0,
+          "plists": {
+            "user": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>u</string>\n\t</array>\n</dict>\n</plist>\n"
+            },
+            "device": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>d</string>\n\t</array>\n</dict>\n</plist>\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "plists": {
+            "device": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>d</string>\n\t</array>\n</dict>\n</plist>\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": "the per-user plist"
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830000,
+          "managed": {
+            "deniedModels": [
+              "d"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1830001,
+          "managed": {
+            "deniedModels": [
+              "d"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1830000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_plist_unconvertible_rereads",
+      "steps": [
+        {
+          "at": 0,
+          "plists": {
+            "device": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>d</string>\n\t</array>\n</dict>\n</plist>\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "d"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "plists": {
+            "device": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>deniedModels</key><array><string>d</string></array><key>when</key><date>2026-01-01T00:00:00Z</date></dict></plist>\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "d"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 1,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "managed": {
+            "deniedModels": [
+              "d"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860000,
+          "plists": {
+            "device": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>d2</string>\n\t</array>\n</dict>\n</plist>\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "d"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1860001,
+          "managed": {
+            "deniedModels": [
+              "d2"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1860000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d2"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_plist_unconvertible_first_read",
+      "steps": [
+        {
+          "at": 0,
+          "plists": {
+            "device": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>deniedModels</key><array><string>d</string></array><key>when</key><date>2026-01-01T00:00:00Z</date></dict></plist>\n"
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "profile"
+            ]
+          },
+          "state": {
+            "unansweredReadsInARow": 2,
+            "answered": false,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 60000,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "profile"
+            ]
+          },
+          "state": {
+            "unansweredReadsInARow": 3,
+            "answered": false,
+            "lastReadAt": 60000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 120000,
+          "plists": {
+            "device": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>d</string>\n\t</array>\n</dict>\n</plist>\n"
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "profile"
+            ]
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 120000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 120001,
+          "managed": {
+            "deniedModels": [
+              "d"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 120000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "d"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "seq_plist_unreadable_with_errno_is_answered",
+      "steps": [
+        {
+          "at": 0,
+          "plists": {
+            "user": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>u</string>\n\t</array>\n</dict>\n</plist>\n",
+              "mode": 0
+            }
+          },
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "profile"
+            ]
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1,
+          "managed": null,
+          "origin": null,
+          "machinePolicy": {
+            "didNotLoad": [
+              "profile"
+            ]
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 0,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": null,
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800000,
+          "plists": {
+            "user": {
+              "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>deniedModels</key>\n\t<array>\n\t\t<string>u</string>\n\t</array>\n</dict>\n</plist>\n"
+            }
+          },
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        },
+        {
+          "at": 1800001,
+          "managed": {
+            "deniedModels": [
+              "u"
+            ]
+          },
+          "origin": "plist",
+          "machinePolicy": {
+            "didNotLoad": false
+          },
+          "state": {
+            "unansweredReadsInARow": 0,
+            "answered": true,
+            "lastReadAt": 1800000,
+            "lossSeen": ""
+          },
+          "inForce": {
+            "mdm": {
+              "deniedModels": [
+                "u"
+              ]
+            },
+            "hkcu": null,
+            "wslInherits": false
+          }
+        }
+      ]
+    }
   ]
 }

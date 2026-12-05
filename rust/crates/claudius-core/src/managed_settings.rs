@@ -14,9 +14,8 @@
 //! - The macOS **MDM tier** (A05b, `lv` + `uv`): the per-user, then the
 //!   device managed-preferences plist, converted by `/usr/bin/plutil`. Only
 //!   plists up to the first readable one count, so an empty or garbage
-//!   per-user plist hides the device plist. The plists are read once per
-//!   process (0.3.327 re-reads them: not ported, see below); the files are
-//!   re-read on every call.
+//!   per-user plist hides the device plist. The plists are the OS policy,
+//!   re-read now and then (see below); the files are re-read on every call.
 //! - The Windows **registry** (A05d, `uv`'s win32 branch): `reg query` of
 //!   `HKLM\SOFTWARE\Policies\ClaudeCode` and `HKCU\…` value `Settings`
 //!   (`REG_SZ` or `REG_EXPAND_SZ`), with the `reg.exe` under `SYSTEMROOT`
@@ -85,20 +84,26 @@
 //!
 //! On plain Linux the OS policy is empty and only `/etc/claude-code` is read.
 //!
-//! **Not ported: the OS-policy re-read** (0.3.327 `E7`). Each
-//! `resolveSettings()` call may read the plists or the registry again: every
-//! 30 minutes, at once after an unanswered HKLM read (then every 60 s, up to
-//! four in a row), every 30 s while a loss is pending. A new reading replaces
-//! the one in force only when the hives answered and it loaded cleanly
-//! (`Ynt`), and one that loses policy must be seen twice (`Znt`). Here the
-//! OS policy is read once per process, as 0.3.312 did.
+//! **The OS-policy re-read** (0.3.327 `S7` + `E7`, [`OsPolicyState`]). The
+//! plists or the registry (the OS policy, [`OsPolicy`]) are read on the first
+//! call, and each later call may start a re-read: 30 min after the last one,
+//! at once after an unanswered read (then every 60 s while 2 to 4 reads in a
+//! row went unanswered), every 30 s while a loss is pending. A new reading
+//! replaces the one in force only if the hives answered and it loaded
+//! cleanly (`Ynt`), or, off WSL, nothing is in force; one that loses policy
+//! must be seen twice in a row (`Znt`). [`OsPolicySource`] runs the re-read
+//! on a thread of its own, one at a time, so a call never waits on `plutil`
+//! or `reg.exe` past the first reading. The SDK's call waits up to 1 s for a
+//! re-read it starts while at most one read in a row went unanswered, so it
+//! can see the new reading one call sooner.
 
 use std::ffi::OsStr;
 use std::io::Read;
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
@@ -343,6 +348,19 @@ pub struct Tier {
     /// record), though the tier may have loaded from a later one: an
     /// unreadable per-user plist before a readable device plist.
     unread: bool,
+    /// Some plist in it went unread with no errno (0.3.327: an `unreadable`
+    /// record without `errno`): `plutil` timed out, was killed, couldn't
+    /// run, overflowed or couldn't convert it. A reading with one counts as
+    /// unanswered (`replace`). HKLM's overflow record has no errno either,
+    /// but its read never counts as answered anyway.
+    no_answer: bool,
+    /// Its document is the per-user plist's (`plist` is "per-user managed
+    /// preferences"): losing that is a loss of policy (`Znt`).
+    per_user: bool,
+    /// It loaded, but with a fatal record: WSL's unreadable
+    /// `wslInheritsWindowsSettings` while the Windows folder doesn't bind
+    /// (`F8`). Such a reading doesn't replace the one in force (`Ynt`).
+    fatal_record: bool,
 }
 
 impl Tier {
@@ -354,10 +372,22 @@ impl Tier {
         }
     }
 
+    /// The tier's settings, `None` when absent.
+    pub fn settings(&self) -> Option<&Map<String, Value>> {
+        self.settings.as_ref()
+    }
+
     /// `Ta`: the tier binds (has policy content or failed to load), which
     /// shuts out the user-writable sources beneath it.
     pub fn binds(&self) -> bool {
         self.policy_content || self.did_not_load
+    }
+
+    /// `Ynt`'s clean load: not `didNotLoad`, and no record but warnings (an
+    /// unreadable document, one that doesn't parse, `F8`). Validation of the
+    /// other keys, whose records may be fatal too, isn't modelled.
+    fn loaded_cleanly(&self) -> bool {
+        !self.did_not_load && !self.unread && !self.fatal_record
     }
 
     /// `E_`: the tier has authored (non-substitute, non-void) content.
@@ -447,7 +477,7 @@ pub fn read_file_tier(dir: &Path) -> Tier {
         only_substitutes,
         policy_content,
         did_not_load,
-        unread: false,
+        ..Tier::default()
     }
 }
 
@@ -498,8 +528,8 @@ pub fn file_tier_blocks_hkcu(dir: &Path) -> bool {
 /// How an `execFile` run ended (`av` + `F9`; 0.3.327 `uk` + `ZVe`).
 enum Run {
     Ok(String),
-    /// Exited with a non-zero code.
-    Exited(i32),
+    /// Exited with a non-zero code, with its stderr.
+    Exited(i32, String),
     /// Output over the buffer limit (`ERR_CHILD_PROCESS_STDIO_MAXBUFFER`).
     Overflow,
     /// Couldn't spawn. `true` when the system was only busy (0.3.327 `xY`:
@@ -581,7 +611,7 @@ fn run(program: &str, args: &[&OsStr], max_buffer: usize) -> Run {
         Some(_) if stdout.len() > max_buffer || stderr.len() > max_buffer => Run::Overflow,
         Some(s) if s.success() => Run::Ok(String::from_utf8_lossy(&stdout).into_owned()),
         Some(s) => match s.code() {
-            Some(code) => Run::Exited(code),
+            Some(code) => Run::Exited(code, String::from_utf8_lossy(&stderr).into_owned()),
             None => Run::NotFinished,
         },
         None => Run::NotFinished,
@@ -646,12 +676,28 @@ fn probe_read(path: &Path) -> std::io::Result<()> {
     f.read(&mut byte).map(|_| ())
 }
 
-/// `lv()` for one plist: `None` = missing (skipped), `Some(None)` =
-/// unreadable, `Some(Some(json))` = readable (`""` when `plutil` can neither
-/// convert nor lint it).
-fn read_plist(path: &Path) -> Option<Option<String>> {
+/// One plist as `lv()` (0.3.327 `Yy`) reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PlistRead {
+    /// Missing (ENOENT, ENOTDIR): skipped.
+    Missing,
+    /// Unreadable. `errno` when the failure carries one (`unreadErrno`: the
+    /// `access` check or the one-byte probe failed), not when `plutil` did.
+    Unread { errno: bool },
+    /// Readable: `plutil`'s JSON, or `""` when it can neither convert nor
+    /// lint it.
+    Read(String),
+}
+
+/// `lv()` for one plist.
+fn read_plist(path: &Path) -> PlistRead {
+    let unread = |errno| PlistRead::Unread { errno };
     if let Err(e) = access_readable(path) {
-        return if is_missing(&e) { None } else { Some(None) };
+        return if is_missing(&e) {
+            PlistRead::Missing
+        } else {
+            unread(true)
+        };
     }
     let p = path.as_os_str();
     match run(
@@ -666,9 +712,9 @@ fn read_plist(path: &Path) -> Option<Option<String>> {
         ],
         PLUTIL_MAX_BUFFER,
     ) {
-        Run::Ok(json) => return Some(Some(json)),
-        Run::NotFinished | Run::NoSpawn(_) | Run::Overflow => return Some(None),
-        Run::Exited(_) => {}
+        Run::Ok(json) => return PlistRead::Read(json),
+        Run::NotFinished | Run::NoSpawn(_) | Run::Overflow => return unread(false),
+        Run::Exited(..) => {}
     }
     match run(
         PLUTIL,
@@ -677,11 +723,11 @@ fn read_plist(path: &Path) -> Option<Option<String>> {
     ) {
         // A valid plist plutil can't convert (a date or data value), or an
         // unfinished lint: unreadable.
-        Run::Ok(_) | Run::NotFinished | Run::NoSpawn(_) | Run::Overflow => Some(None),
-        Run::Exited(_) => match probe_read(path) {
-            Err(e) if is_missing(&e) => None,
-            Err(_) => Some(None),
-            Ok(()) => Some(Some(String::new())),
+        Run::Ok(_) | Run::NotFinished | Run::NoSpawn(_) | Run::Overflow => unread(false),
+        Run::Exited(..) => match probe_read(path) {
+            Err(e) if is_missing(&e) => PlistRead::Missing,
+            Err(_) => unread(true),
+            Ok(()) => PlistRead::Read(String::new()),
         },
     }
 }
@@ -695,25 +741,30 @@ fn read_plist(path: &Path) -> Option<Option<String>> {
 /// For `machinePolicy` (0.3.327 `ob`): an unreadable plist before it marks
 /// the tier `unread`. With no policy content taken, the tier didn't load if
 /// any plist was unreadable or the readable one isn't a JSON object (`Pm`).
+/// For the re-read: a plist `plutil` couldn't read marks it `no_answer`, and
+/// policy content from the per-user plist marks it `per_user`.
 pub fn read_mdm_tier(root: &Path, user: Option<&str>) -> Tier {
     if !cfg!(target_os = "macos") {
         return Tier::default();
     }
-    let mut unread = false;
+    let user_known = user.is_some_and(|u| !u.is_empty());
+    let (mut unread, mut no_answer) = (false, false);
     let mut readable = None;
-    for stdout in mdm_plist_paths(root, user)
-        .iter()
-        .filter_map(|p| read_plist(p))
-    {
-        match stdout {
-            Some(json) => {
-                readable = Some(json);
+    for (i, path) in mdm_plist_paths(root, user).iter().enumerate() {
+        match read_plist(path) {
+            PlistRead::Missing => {}
+            PlistRead::Unread { errno } => {
+                unread = true;
+                no_answer |= !errno;
+            }
+            PlistRead::Read(json) => {
+                readable = Some((json, user_known && i == 0));
                 break;
             }
-            None => unread = true,
         }
     }
-    let raw = readable.as_deref().map(parse_document);
+    let per_user = readable.as_ref().is_some_and(|(_, per_user)| *per_user);
+    let raw = readable.as_ref().map(|(json, _)| parse_document(json));
     let unparsed = matches!(raw, Some(None));
     let Some(doc) = raw
         .flatten()
@@ -723,6 +774,7 @@ pub fn read_mdm_tier(root: &Path, user: Option<&str>) -> Tier {
         return Tier {
             did_not_load: unread || unparsed,
             unread,
+            no_answer,
             ..Tier::default()
         };
     };
@@ -731,8 +783,10 @@ pub fn read_mdm_tier(root: &Path, user: Option<&str>) -> Tier {
         settings: (!doc.settings.is_empty()).then_some(doc.settings),
         only_substitutes: doc.only_substitutes,
         policy_content: true,
-        did_not_load: false,
         unread,
+        no_answer,
+        per_user,
+        ..Tier::default()
     }
 }
 
@@ -747,22 +801,47 @@ pub enum RegRead {
     /// (`qy`): an exit code other than 1, a timeout, a signal, or a spawn
     /// failure because the system was busy.
     Unanswered,
-    /// Any other failure: exit 1 (no such key or value), or a spawn failure
+    /// Exit 1 with `reg.exe`'s "unable to find the specified registry key or
+    /// value" ([`REG_NOT_FOUND`]): there's no such key or value, an answer.
+    NotFound,
+    /// Any other failure: exit 1 without that message, or a spawn failure
     /// such as a missing `reg.exe`.
     Failed,
 }
 
+/// `AY`: the stderr text that makes `reg.exe`'s exit 1 an answer.
+pub const REG_NOT_FOUND: &str = "unable to find the specified registry key or value";
+
 /// 0.3.327 `qy`: a read that didn't answer is unread unless it exited 1 or
 /// failed to spawn for a reason other than a busy system. Exit 1 counts
-/// with or without `reg.exe`'s "unable to find the specified registry key
-/// or value" (that message only marks the read answered, which feeds the
-/// unported re-read).
+/// with or without [`REG_NOT_FOUND`]; the message only marks the read
+/// answered (`OY`).
 fn reg_read_of(run: Run) -> RegRead {
     match run {
         Run::Ok(stdout) => RegRead::Ok(stdout),
         Run::Overflow => RegRead::Overflow,
-        Run::Exited(1) | Run::NoSpawn(false) => RegRead::Failed,
-        Run::Exited(_) | Run::NoSpawn(true) | Run::NotFinished => RegRead::Unanswered,
+        Run::Exited(1, stderr) if stderr.contains(REG_NOT_FOUND) => RegRead::NotFound,
+        Run::Exited(1, _) | Run::NoSpawn(false) => RegRead::Failed,
+        Run::Exited(..) | Run::NoSpawn(true) | Run::NotFinished => RegRead::Unanswered,
+    }
+}
+
+/// How one `reg query` ended, as 0.3.327's `readOutcomes` keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RegOutcome {
+    /// `answered` (`OY`): exit 0, or exit 1 with [`REG_NOT_FOUND`].
+    pub answered: bool,
+    /// `qy`: the read may have missed a value ([`RegRead::Unanswered`]).
+    pub unread: bool,
+}
+
+impl RegRead {
+    /// The read's [`RegOutcome`].
+    pub fn outcome(&self) -> RegOutcome {
+        RegOutcome {
+            answered: matches!(self, Self::Ok(_) | Self::NotFound),
+            unread: *self == Self::Unanswered,
+        }
     }
 }
 
@@ -845,7 +924,8 @@ fn strip_user_writable(raw: &mut Map<String, Value>) {
     }
 }
 
-/// The OS policy sources (`uv`), read once per process.
+/// One reading of the OS policy sources (`uv`; 0.3.327 `ob` over `Yy`'s
+/// reads), the unit [`OsPolicyState`] keeps in force or replaces.
 #[derive(Debug, Clone, Default)]
 pub struct OsPolicy {
     /// The MDM tier: the macOS plist, or the Windows HKLM value.
@@ -859,10 +939,10 @@ pub struct OsPolicy {
     /// `wslInheritsWindowsSettings`, or holds a value for it that can't be
     /// read (fail closed).
     pub wsl_inherits: bool,
-    /// HKLM's read as 0.3.327's `machinePolicy` sees it (`readOutcomes.hklm`
-    /// through `qy`): `None` where no registry is asked (macOS, plain Linux),
-    /// `Some(true)` when the read went [`RegRead::Unanswered`].
-    pub hklm_unanswered: Option<bool>,
+    /// How HKLM's and HKCU's reads ended (0.3.327 `readOutcomes`): `None`
+    /// where no registry is asked (macOS, plain Linux).
+    pub hklm_read: Option<RegOutcome>,
+    pub hkcu_read: Option<RegOutcome>,
 }
 
 impl OsPolicy {
@@ -871,10 +951,18 @@ impl OsPolicy {
         Self {
             mdm,
             mdm_origin: "plist",
-            hkcu: None,
-            wsl_inherits: false,
-            hklm_unanswered: None,
+            ..Self::default()
         }
+    }
+
+    /// HKCU's settings hold something (`Object.keys(hkcu.settings)`).
+    fn hkcu_has_settings(&self) -> bool {
+        self.hkcu.as_ref().is_some_and(|h| !h.is_empty())
+    }
+
+    /// The MDM tier's or HKCU's settings hold something.
+    fn has_settings(&self) -> bool {
+        self.mdm.settings.as_ref().is_some_and(|s| !s.is_empty()) || self.hkcu_has_settings()
     }
 }
 
@@ -972,7 +1060,8 @@ pub fn registry_policy(
 ) -> OsPolicy {
     let mut out = OsPolicy {
         mdm_origin: "hklm",
-        hklm_unanswered: Some(*hklm == RegRead::Unanswered),
+        hklm_read: Some(hklm.outcome()),
+        hkcu_read: Some(hkcu.outcome()),
         ..OsPolicy::default()
     };
     // `a` (HKLM's document) and `l` (its flag).
@@ -994,7 +1083,7 @@ pub fn registry_policy(
             },
         ),
         RegRead::Overflow => Some(Tier::failed()),
-        RegRead::Unanswered | RegRead::Failed => None,
+        RegRead::Unanswered | RegRead::NotFound | RegRead::Failed => None,
     };
     let mut unreadable = false;
     if let Some(windows) = windows_dir {
@@ -1020,8 +1109,10 @@ pub fn registry_policy(
         out.mdm = tier;
         return out;
     }
-    if unreadable {
+    if let Some(windows) = windows_dir.filter(|_| unreadable) {
+        // `F8` stays a fatal record unless the Windows folder binds (`QP`).
         out.mdm.policy_content = true;
+        out.mdm.fatal_record = !file_tier_blocks_hkcu(windows);
         return out;
     }
     let RegRead::Ok(stdout) = hkcu else {
@@ -1149,29 +1240,333 @@ fn wsl_windows_dir() -> Option<&'static Path> {
     wsl.then(|| Path::new(WSL_WINDOWS_MANAGED_DIR))
 }
 
-/// The real OS policy, read once per process like the SDK's `W9()`: the
-/// plists on macOS, the registry on Windows, and the Windows registry
-/// through `/mnt/c` under WSL.
-fn os_policy() -> &'static OsPolicy {
-    static OS: OnceLock<OsPolicy> = OnceLock::new();
-    OS.get_or_init(|| {
-        if cfg!(target_os = "macos") {
-            OsPolicy::plist(read_mdm_tier(
-                Path::new(MANAGED_PREFERENCES_DIR),
-                current_username().as_deref(),
-            ))
-        } else if cfg!(windows) {
-            let root = std::env::var("SYSTEMROOT").ok();
-            let root = windows_system_root(root.as_deref());
-            let (hklm, hkcu) = read_registry(&format!(r"{root}\System32\reg.exe"));
-            registry_policy(&hklm, &hkcu, &managed_dir(), None)
-        } else if let Some(windows) = wsl_windows_dir() {
-            let (hklm, hkcu) = read_registry(WSL_REG_EXE);
-            registry_policy(&hklm, &hkcu, &managed_dir(), Some(windows))
+/// One reading of the real OS policy (0.3.327 `Yy` + `ob`): the plists on
+/// macOS, the registry on Windows, the Windows registry through `/mnt/c`
+/// under WSL, nothing on plain Linux.
+fn read_os_policy() -> OsPolicy {
+    if cfg!(target_os = "macos") {
+        OsPolicy::plist(read_mdm_tier(
+            Path::new(MANAGED_PREFERENCES_DIR),
+            current_username().as_deref(),
+        ))
+    } else if cfg!(windows) {
+        let root = std::env::var("SYSTEMROOT").ok();
+        let root = windows_system_root(root.as_deref());
+        let (hklm, hkcu) = read_registry(&format!(r"{root}\System32\reg.exe"));
+        registry_policy(&hklm, &hkcu, &managed_dir(), None)
+    } else if let Some(windows) = wsl_windows_dir() {
+        let (hklm, hkcu) = read_registry(WSL_REG_EXE);
+        registry_policy(&hklm, &hkcu, &managed_dir(), Some(windows))
+    } else {
+        OsPolicy::default()
+    }
+}
+
+/// `Wnt`: the steady re-read interval (30 min).
+pub const REREAD_EVERY_MS: i64 = 30 * 60 * 1000;
+/// `CY`: the interval while 2 to 4 reads in a row went unanswered (60 s).
+pub const REREAD_UNANSWERED_MS: i64 = 60 * 1000;
+/// `qnt`: the interval while a loss is pending (30 s).
+pub const REREAD_LOSS_MS: i64 = 30 * 1000;
+
+/// A re-read [`OsPolicyState::begin`] started: hand it back to
+/// [`OsPolicyState::finish`] with the reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reread {
+    /// `unansweredReadsInARow` when it started. The SDK's call waits (up to
+    /// 1 s) for the reading when this is at most 1.
+    pub unanswered: u32,
+}
+
+/// 0.3.327's OS-policy state (`S7`) and its re-read (`E7`), on a clock in
+/// milliseconds (`Date.now()`). Pure: [`OsPolicySource`] runs it.
+/// - `begin`: a call starts a re-read when none is running and the interval
+///   since the last read ended is over (or the clock went back): 30 s while
+///   a loss is pending, else 0 after one unanswered read in a row, 60 s
+///   after 2 to 4, and 30 min otherwise.
+/// - `finish`: a reading that may be taken ([`Self::acceptable`]) replaces
+///   the one in force unless it loses policy ([`losses`]). A loss is taken
+///   when the last re-read saw the same loss; else it becomes pending,
+///   except within 1 to 4 unanswered reads in a row, where it counts as
+///   unanswered. A reading not taken (or no reading: the re-read failed)
+///   counts as unanswered too. Every re-read ends with the pending loss
+///   cleared or set, and the clock noted.
+/// - `replace`: the reading in force counts as answered when HKLM answered
+///   (or wasn't asked) and no document went unread without an errno; that
+///   resets the count, else it grows.
+#[derive(Debug, Clone)]
+pub struct OsPolicyState {
+    in_force: Arc<OsPolicy>,
+    /// `unansweredReadsInARow`.
+    unanswered: u32,
+    /// `lastAnswered !== null`: some answered reading was in force.
+    answered_once: bool,
+    /// `sdkReread.lastReadAt`.
+    last_read_at: i64,
+    /// `sdkReread.lossSeen`: the pending loss, `""` when none.
+    loss_seen: String,
+    /// `sdkReread.inFlight !== undefined`.
+    in_flight: bool,
+    /// `ru()`: under WSL, a reading that didn't load cleanly isn't taken
+    /// even when nothing is in force.
+    wsl: bool,
+}
+
+impl OsPolicyState {
+    /// The first reading (`startLoad`), made at `now`.
+    pub fn loaded(reading: OsPolicy, now: i64, wsl: bool) -> Self {
+        let mut state = Self {
+            in_force: Arc::default(),
+            unanswered: 0,
+            answered_once: false,
+            last_read_at: 0,
+            loss_seen: String::new(),
+            in_flight: false,
+            wsl,
+        };
+        state.replace(reading, now);
+        state
+    }
+
+    /// The reading in force.
+    pub fn in_force(&self) -> Arc<OsPolicy> {
+        Arc::clone(&self.in_force)
+    }
+
+    pub fn unanswered(&self) -> u32 {
+        self.unanswered
+    }
+
+    pub fn answered_once(&self) -> bool {
+        self.answered_once
+    }
+
+    pub fn last_read_at(&self) -> i64 {
+        self.last_read_at
+    }
+
+    pub fn loss_seen(&self) -> &str {
+        &self.loss_seen
+    }
+
+    pub fn in_flight(&self) -> bool {
+        self.in_flight
+    }
+
+    /// Within 1 to 4 unanswered reads in a row (`r` in `E7`).
+    fn in_burst(unanswered: u32) -> bool {
+        (1..=4).contains(&unanswered)
+    }
+
+    /// How long after the last read the next may start.
+    fn interval(&self) -> i64 {
+        if !self.loss_seen.is_empty() {
+            REREAD_LOSS_MS
+        } else if !Self::in_burst(self.unanswered) {
+            REREAD_EVERY_MS
+        } else if self.unanswered == 1 {
+            0
         } else {
-            OsPolicy::default()
+            REREAD_UNANSWERED_MS
         }
-    })
+    }
+
+    /// `E7`'s check on a call at `now`: start a re-read if it's due.
+    pub fn begin(&mut self, now: i64) -> Option<Reread> {
+        if self.in_flight {
+            return None;
+        }
+        let since = now.saturating_sub(self.last_read_at);
+        if (0..self.interval()).contains(&since) {
+            return None;
+        }
+        self.in_flight = true;
+        Some(Reread {
+            unanswered: self.unanswered,
+        })
+    }
+
+    /// The end of a re-read, at `now`: `reading` is `None` when it failed.
+    pub fn finish(&mut self, started: Reread, reading: Option<OsPolicy>, now: i64) {
+        let mut pending = String::new();
+        let settled = match reading {
+            Some(reading) if self.acceptable(&reading) => {
+                let loss = losses(&reading, &self.in_force);
+                if loss.is_empty() || loss == self.loss_seen {
+                    self.replace(reading, now);
+                    true
+                } else if !Self::in_burst(started.unanswered) {
+                    pending = loss;
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        };
+        if !settled {
+            self.unanswered = self.unanswered.saturating_add(1);
+        }
+        self.loss_seen = pending;
+        self.last_read_at = now;
+        self.in_flight = false;
+    }
+
+    /// `Ynt`: may `new` replace the reading in force? HKLM must have answered
+    /// (or, while no answered reading was ever in force, not gone unread),
+    /// and HKCU too unless it can't matter (the new MDM tier binds, or HKCU
+    /// holds nothing in force). Then the new MDM tier must have loaded
+    /// cleanly, unless (off WSL) nothing is in force: no binding MDM tier and
+    /// no settings.
+    fn acceptable(&self, new: &OsPolicy) -> bool {
+        let in_force = &self.in_force;
+        let hklm = new
+            .hklm_read
+            .is_none_or(|o| o.answered || (!self.answered_once && !o.unread));
+        let hkcu = new.hkcu_read.is_none_or(|o| o.answered)
+            || new.mdm.binds()
+            || !in_force.hkcu_has_settings();
+        let nothing_in_force = !self.wsl && !in_force.mdm.binds() && !in_force.has_settings();
+        hklm && hkcu && (nothing_in_force || new.mdm.loaded_cleanly())
+    }
+
+    /// `replace`: put `reading` in force at `now`.
+    fn replace(&mut self, reading: OsPolicy, now: i64) {
+        let answered = reading.hklm_read.is_none_or(|o| o.answered) && !reading.mdm.no_answer;
+        self.in_force = Arc::new(reading);
+        self.loss_seen.clear();
+        self.last_read_at = now;
+        if answered {
+            self.unanswered = 0;
+            self.answered_once = true;
+        } else {
+            self.unanswered = self.unanswered.saturating_add(1);
+        }
+    }
+}
+
+/// `Znt`: what `new` loses against the reading in force, comma-joined (`""`
+/// when nothing): "all policy" when its MDM tier doesn't bind while the one
+/// in force did, or while settings were in force and it has none; "the
+/// per-user plist" when the per-user plist was in force and isn't now;
+/// "WSL's inheriting" when WSL inherited and doesn't now.
+fn losses(new: &OsPolicy, in_force: &OsPolicy) -> String {
+    let all = !new.mdm.binds()
+        && (in_force.mdm.binds() || (in_force.has_settings() && !new.has_settings()));
+    [
+        (all, "all policy"),
+        (
+            in_force.mdm.per_user && !new.mdm.per_user,
+            "the per-user plist",
+        ),
+        (
+            in_force.wsl_inherits && !new.wsl_inherits,
+            "WSL's inheriting",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(lost, what)| lost.then_some(what))
+    .collect::<Vec<_>>()
+    .join(",")
+}
+
+/// A job for the re-read's own thread.
+pub type Job = Box<dyn FnOnce() + Send>;
+
+/// The OS policy for a process: the first reading on creation, then
+/// [`OsPolicyState`]'s re-reads, each run as a [`Job`] handed to `spawn`
+/// (one at a time). [`Self::current`] costs a lock and an `Arc` clone and
+/// never waits on a reading; a re-read it starts is seen from the next call
+/// on.
+pub struct OsPolicySource {
+    state: Mutex<OsPolicyState>,
+    read: Box<dyn Fn() -> OsPolicy + Send + Sync>,
+    clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    spawn: Box<dyn Fn(Job) -> std::io::Result<()> + Send + Sync>,
+}
+
+impl OsPolicySource {
+    /// Make the first reading with `read` now, on `clock` (ms). `wsl` is
+    /// `ru()`.
+    pub fn new(
+        read: impl Fn() -> OsPolicy + Send + Sync + 'static,
+        clock: impl Fn() -> i64 + Send + Sync + 'static,
+        wsl: bool,
+        spawn: impl Fn(Job) -> std::io::Result<()> + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        let first = read();
+        let state = OsPolicyState::loaded(first, clock(), wsl);
+        Arc::new(Self {
+            state: Mutex::new(state),
+            read: Box::new(read),
+            clock: Box::new(clock),
+            spawn: Box::new(spawn),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, OsPolicyState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A copy of the state (for tests and diagnostics).
+    pub fn state(&self) -> OsPolicyState {
+        self.lock().clone()
+    }
+
+    /// The reading in force, after starting a re-read if one is due (`E7`).
+    pub fn current(self: &Arc<Self>) -> Arc<OsPolicy> {
+        let now = (self.clock)();
+        let (policy, started) = {
+            let mut state = self.lock();
+            (state.in_force(), state.begin(now))
+        };
+        if let Some(started) = started {
+            let source = Arc::clone(self);
+            let job: Job = Box::new(move || {
+                // A reader that panics is a re-read that failed.
+                let reading = std::panic::catch_unwind(AssertUnwindSafe(|| (source.read)())).ok();
+                let now = (source.clock)();
+                source.lock().finish(started, reading, now);
+            });
+            if (self.spawn)(job).is_err() {
+                let now = (self.clock)();
+                self.lock().finish(started, None, now);
+            }
+        }
+        policy
+    }
+}
+
+/// `Date.now()`.
+fn wall_clock_ms() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_millis()).unwrap_or(i64::MAX),
+        Err(e) => -i64::try_from(e.duration().as_millis()).unwrap_or(i64::MAX),
+    }
+}
+
+/// Run a re-read on a thread of its own.
+fn spawn_thread(job: Job) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("managed-os-policy".into())
+        .spawn(job)
+        .map(drop)
+}
+
+/// The real OS policy in force ([`OsPolicySource`] over [`read_os_policy`]):
+/// read on the first call, re-read as 0.3.327 does.
+fn os_policy() -> Arc<OsPolicy> {
+    static SOURCE: OnceLock<Arc<OsPolicySource>> = OnceLock::new();
+    SOURCE
+        .get_or_init(|| {
+            OsPolicySource::new(
+                read_os_policy,
+                wall_clock_ms,
+                wsl_windows_dir().is_some(),
+                spawn_thread,
+            )
+        })
+        .current()
 }
 
 /// The resolved managed source, projected to [`MANAGED_KEYS`].
@@ -1324,11 +1719,11 @@ fn clamp_overflowing_numbers(text: &str) -> String {
     out
 }
 
-/// The managed source Claudius sees: the real OS policy (cached) over the
+/// The managed source Claudius sees: the real OS policy in force over the
 /// file tier in [`managed_dir`].
 fn resolve_managed() -> Option<ManagedSource> {
     let os = os_policy();
-    resolve(os, &file_tier(os, &managed_dir(), wsl_windows_dir()))
+    resolve(&os, &file_tier(&os, &managed_dir(), wsl_windows_dir()))
 }
 
 /// 0.3.327 `resolveSettings().machinePolicy.didNotLoad` (`O7`): the kinds of
@@ -1344,12 +1739,12 @@ fn resolve_managed() -> Option<ManagedSource> {
 pub fn machine_policy(os: &OsPolicy, file: &Tier) -> Vec<&'static str> {
     let mut out = Vec::new();
     if os.mdm.did_not_load || os.mdm.unread {
-        out.push(if os.hklm_unanswered.is_some() {
+        out.push(if os.hklm_read.is_some() {
             "registry"
         } else {
             "profile"
         });
-    } else if os.hklm_unanswered == Some(true) {
+    } else if os.hklm_read.is_some_and(|o| o.unread) {
         out.push("registry");
     }
     if file.did_not_load {
@@ -1358,12 +1753,12 @@ pub fn machine_policy(os: &OsPolicy, file: &Tier) -> Vec<&'static str> {
     out
 }
 
-/// [`machine_policy`] for the real OS policy (cached, as for the managed
+/// [`machine_policy`] for the real OS policy in force (as for the managed
 /// source) and the file tier in [`managed_dir`]: what
 /// `resolveManagedModelPolicy`'s `didNotLoad` reads (R14j).
 pub fn resolve_machine_policy(_cwd: &str) -> Vec<&'static str> {
     let os = os_policy();
-    machine_policy(os, &file_tier(os, &managed_dir(), wsl_windows_dir()))
+    machine_policy(&os, &file_tier(&os, &managed_dir(), wsl_windows_dir()))
 }
 
 /// `ManagedModelPolicy` (managed-model-policy.ts).
@@ -1421,12 +1816,12 @@ pub fn model_policy(os: &OsPolicy, file: &Tier) -> ManagedModelPolicy {
 }
 
 /// `resolveManagedModelPolicy(cwd)`: [`model_policy`] for the real OS policy
-/// (cached) and the file tier in [`managed_dir`], with the `didNotLoad`
+/// in force and the file tier in [`managed_dir`], with the `didNotLoad`
 /// warning logged. The managed tiers don't depend on `cwd`; it's kept for
 /// signature parity.
 pub fn resolve_managed_model_policy(_cwd: &str) -> ManagedModelPolicy {
     let os = os_policy();
-    let policy = model_policy(os, &file_tier(os, &managed_dir(), wsl_windows_dir()));
+    let policy = model_policy(&os, &file_tier(&os, &managed_dir(), wsl_windows_dir()));
     if let Some(warning) = policy.did_not_load_warning() {
         tracing::warn!(target: crate::log::API, "{warning}");
     }
@@ -1746,8 +2141,7 @@ mod tests {
             mdm,
             mdm_origin: "hklm",
             hkcu: Some(hkcu.clone()),
-            wsl_inherits: false,
-            hklm_unanswered: Some(false),
+            ..OsPolicy::default()
         };
         assert!(resolve(&os(bare.clone()), &Tier::default()).is_none());
         assert!(resolve(&os(Tier::default()), &bare).is_none());
@@ -1789,20 +2183,36 @@ mod tests {
 
     /// 0.3.327 `qy` over how a `reg query` ended: exit 1 and a spawn
     /// failure (unless the system was busy) aren't unread; any other exit,
-    /// a timeout or a signal is.
+    /// a timeout or a signal is. Exit 1 with reg.exe's "unable to find"
+    /// message is an answer (`OY`).
     #[test]
     fn reg_read_classification() {
+        let exited = |code, stderr: &str| Run::Exited(code, stderr.into());
+        let not_found =
+            "ERROR: The system was unable to find the specified registry key or value.\r\n";
         assert_eq!(reg_read_of(Run::Ok("x".into())), RegRead::Ok("x".into()));
         assert_eq!(reg_read_of(Run::Overflow), RegRead::Overflow);
-        assert_eq!(reg_read_of(Run::Exited(1)), RegRead::Failed);
+        assert_eq!(reg_read_of(exited(1, not_found)), RegRead::NotFound);
+        assert_eq!(reg_read_of(exited(1, "")), RegRead::Failed);
+        assert_eq!(reg_read_of(exited(1, "unable to find")), RegRead::Failed);
         assert_eq!(reg_read_of(Run::NoSpawn(false)), RegRead::Failed);
         for run in [
-            Run::Exited(2),
-            Run::Exited(-1),
+            exited(2, not_found),
+            exited(-1, ""),
             Run::NoSpawn(true),
             Run::NotFinished,
         ] {
             assert_eq!(reg_read_of(run), RegRead::Unanswered);
+        }
+        let outcome = |answered, unread| RegOutcome { answered, unread };
+        for (read, want) in [
+            (RegRead::Ok(String::new()), outcome(true, false)),
+            (RegRead::NotFound, outcome(true, false)),
+            (RegRead::Overflow, outcome(false, false)),
+            (RegRead::Failed, outcome(false, false)),
+            (RegRead::Unanswered, outcome(false, true)),
+        ] {
+            assert_eq!(read.outcome(), want, "{read:?}");
         }
         #[cfg(unix)]
         {
@@ -1817,13 +2227,16 @@ mod tests {
         }
         // An unread HKLM is an OS policy fact even when nothing else changed.
         let dir = tempfile::tempdir().unwrap();
-        for (hklm, want) in [
-            (RegRead::Unanswered, Some(true)),
-            (RegRead::Failed, Some(false)),
-            (RegRead::Overflow, Some(false)),
+        for (hklm, unread) in [
+            (RegRead::Unanswered, true),
+            (RegRead::Failed, false),
+            (RegRead::NotFound, false),
+            (RegRead::Overflow, false),
         ] {
-            let policy = registry_policy(&hklm, &RegRead::Failed, dir.path(), None);
-            assert_eq!(policy.hklm_unanswered, want, "{hklm:?}");
+            let policy = registry_policy(&hklm, &RegRead::NotFound, dir.path(), None);
+            assert_eq!(policy.hklm_read, Some(hklm.outcome()), "{hklm:?}");
+            assert_eq!(policy.hklm_read.map(|o| o.unread), Some(unread));
+            assert_eq!(policy.hkcu_read, Some(RegRead::NotFound.outcome()));
             assert!(policy.hkcu.is_none() && !policy.mdm.policy_content);
         }
     }
@@ -1831,9 +2244,12 @@ mod tests {
     /// `machinePolicy.didNotLoad` (0.3.327 `O7`) from the tiers.
     #[test]
     fn machine_policy_kinds() {
-        let os = |mdm: Tier, hklm_unanswered: Option<bool>| OsPolicy {
+        let os = |mdm: Tier, unread: Option<bool>| OsPolicy {
             mdm,
-            hklm_unanswered,
+            hklm_read: unread.map(|unread| RegOutcome {
+                answered: false,
+                unread,
+            }),
             ..OsPolicy::default()
         };
         let failed = Tier::failed();
@@ -1859,5 +2275,439 @@ mod tests {
         for (os, file, want) in cases {
             assert_eq!(machine_policy(&os, file), want, "{os:?} / {file:?}");
         }
+    }
+
+    const OK: RegOutcome = RegOutcome {
+        answered: true,
+        unread: false,
+    };
+    /// Exit 1 without the message, or a missing `reg.exe`.
+    const FAILED: RegOutcome = RegOutcome {
+        answered: false,
+        unread: false,
+    };
+    /// A timeout, a signal, an exit code other than 1.
+    const UNREAD: RegOutcome = RegOutcome {
+        answered: false,
+        unread: true,
+    };
+
+    /// A registry reading: HKLM denies `hklm` (when given), HKCU holds
+    /// `hkcu` (when given).
+    fn reg(hklm: Option<&str>, hkcu: Option<&str>, reads: (RegOutcome, RegOutcome)) -> OsPolicy {
+        OsPolicy {
+            mdm: hklm.map_or_else(Tier::default, |d| tier(json!({"deniedModels": [d]}), false)),
+            mdm_origin: "hklm",
+            hkcu: hkcu.map(|d| json!({"deniedModels": [d]}).as_object().unwrap().clone()),
+            hklm_read: Some(reads.0),
+            hkcu_read: Some(reads.1),
+            ..OsPolicy::default()
+        }
+    }
+
+    /// What the reading denies: its MDM tier's entry, else HKCU's.
+    fn tag(os: &OsPolicy) -> Option<String> {
+        let first = |m: &Map<String, Value>| m["deniedModels"][0].as_str().map(str::to_owned);
+        os.mdm
+            .settings
+            .as_ref()
+            .and_then(first)
+            .or_else(|| os.hkcu.as_ref().and_then(first))
+    }
+
+    /// Start a re-read at `now` (it must be due) and finish it with `next`.
+    fn reread(st: &mut OsPolicyState, now: i64, next: Option<OsPolicy>) {
+        let started = st.begin(now).expect("a re-read is due");
+        assert!(st.in_flight() && st.begin(now + REREAD_EVERY_MS).is_none());
+        st.finish(started, next, now);
+        assert!(!st.in_flight());
+    }
+
+    /// `E7`'s intervals: 30 min steady, at once after one unanswered read,
+    /// 60 s after 2 to 4, 30 min after more, 30 s while a loss is pending;
+    /// a clock that went back re-reads at once.
+    #[test]
+    fn reread_intervals() {
+        let h = || reg(Some("h"), None, (OK, OK));
+        let mut st = OsPolicyState::loaded(h(), 1000, false);
+        assert_eq!(
+            (st.unanswered(), st.answered_once(), st.last_read_at()),
+            (0, true, 1000)
+        );
+        assert!(st.begin(1000 + REREAD_EVERY_MS - 1).is_none());
+        assert!(st.begin(999).is_some(), "the clock went back");
+        st.finish(Reread { unanswered: 0 }, Some(h()), 2000);
+        assert_eq!(st.last_read_at(), 2000);
+        reread(&mut st, 2000 + REREAD_EVERY_MS, Some(h()));
+        let t = st.last_read_at();
+        // Unanswered: at once, then 60 s three times, then 30 min.
+        let unread = || reg(None, None, (UNREAD, OK));
+        reread(&mut st, t + REREAD_EVERY_MS, Some(unread()));
+        let t = st.last_read_at();
+        assert_eq!(st.unanswered(), 1);
+        reread(&mut st, t, Some(unread()));
+        for n in 2..=4 {
+            assert_eq!(st.unanswered(), n);
+            let t = st.last_read_at();
+            assert!(st.begin(t + REREAD_UNANSWERED_MS - 1).is_none(), "{n}");
+            reread(&mut st, t + REREAD_UNANSWERED_MS, Some(unread()));
+        }
+        assert_eq!(st.unanswered(), 5);
+        let t = st.last_read_at();
+        assert!(st.begin(t + REREAD_UNANSWERED_MS).is_none());
+        assert!(st.begin(t + REREAD_EVERY_MS - 1).is_none());
+        reread(&mut st, t + REREAD_EVERY_MS, Some(unread()));
+        assert_eq!(st.unanswered(), 6, "past the burst every 30 min");
+        let t = st.last_read_at();
+        reread(&mut st, t + REREAD_EVERY_MS, Some(h()));
+        assert_eq!(st.unanswered(), 0);
+        // A pending loss: 30 s.
+        let t = st.last_read_at();
+        let none = || reg(None, None, (OK, OK));
+        reread(&mut st, t + REREAD_EVERY_MS, Some(none()));
+        assert_eq!(st.loss_seen(), "all policy");
+        let t = st.last_read_at();
+        assert!(st.begin(t + REREAD_LOSS_MS - 1).is_none());
+        reread(&mut st, t + REREAD_LOSS_MS, Some(none()));
+        assert_eq!((st.loss_seen(), tag(&st.in_force())), ("", None));
+    }
+
+    /// `Ynt`: HKLM must answer (before any answered reading, a read that
+    /// only failed will do), HKCU too unless it can't matter, and the MDM
+    /// tier must load cleanly unless nothing is in force (off WSL).
+    #[test]
+    fn rereads_take_only_answered_clean_readings() {
+        let mut st = OsPolicyState::loaded(reg(None, Some("u"), (FAILED, OK)), 0, false);
+        assert_eq!((st.unanswered(), st.answered_once()), (1, false));
+        // Never answered: a failed HKLM read is taken, still unanswered.
+        reread(&mut st, 0, Some(reg(None, Some("u2"), (FAILED, OK))));
+        assert_eq!(
+            (tag(&st.in_force()), st.unanswered()),
+            (Some("u2".into()), 2)
+        );
+        // An unread one isn't.
+        reread(
+            &mut st,
+            REREAD_UNANSWERED_MS,
+            Some(reg(None, Some("u3"), (UNREAD, OK))),
+        );
+        assert_eq!(
+            (tag(&st.in_force()), st.unanswered()),
+            (Some("u2".into()), 3)
+        );
+        reread(
+            &mut st,
+            2 * REREAD_UNANSWERED_MS,
+            Some(reg(None, Some("u4"), (OK, OK))),
+        );
+        assert_eq!(
+            (tag(&st.in_force()), st.unanswered(), st.answered_once()),
+            (Some("u4".into()), 0, true)
+        );
+        // Once answered, a failed HKLM read isn't taken.
+        let t = st.last_read_at() + REREAD_EVERY_MS;
+        reread(&mut st, t, Some(reg(None, Some("u5"), (FAILED, OK))));
+        assert_eq!(
+            (tag(&st.in_force()), st.unanswered()),
+            (Some("u4".into()), 1)
+        );
+        // HKCU unanswered while HKCU holds settings in force: not taken.
+        reread(&mut st, t, Some(reg(None, Some("u5"), (OK, UNREAD))));
+        assert_eq!(
+            (tag(&st.in_force()), st.unanswered()),
+            (Some("u4".into()), 2)
+        );
+        // ... unless the new MDM tier binds.
+        reread(
+            &mut st,
+            t + REREAD_UNANSWERED_MS,
+            Some(reg(Some("h"), None, (OK, UNREAD))),
+        );
+        assert_eq!(
+            (tag(&st.in_force()), st.unanswered()),
+            (Some("h".into()), 0)
+        );
+        // A reading that didn't load cleanly isn't taken over policy...
+        let t = st.last_read_at() + REREAD_EVERY_MS;
+        let failed = |fatal_record| OsPolicy {
+            mdm: Tier {
+                fatal_record,
+                did_not_load: !fatal_record,
+                policy_content: fatal_record,
+                ..Tier::default()
+            },
+            ..reg(None, None, (OK, OK))
+        };
+        for (i, bad) in [failed(false), failed(true)].into_iter().enumerate() {
+            let mut st = st.clone();
+            reread(&mut st, t, Some(bad));
+            assert_eq!(
+                (tag(&st.in_force()), st.unanswered()),
+                (Some("h".into()), 1),
+                "{i}"
+            );
+        }
+        let unread_doc = OsPolicy {
+            mdm: Tier {
+                unread: true,
+                ..tier(json!({"deniedModels": ["p"]}), false)
+            },
+            ..OsPolicy::default()
+        };
+        let mut plist = st.clone();
+        reread(&mut plist, t, Some(unread_doc.clone()));
+        assert_eq!(tag(&plist.in_force()), Some("h".into()));
+        // ... but is over nothing, off WSL only.
+        for wsl in [false, true] {
+            let mut st = OsPolicyState::loaded(reg(None, None, (OK, OK)), 0, wsl);
+            reread(&mut st, REREAD_EVERY_MS, Some(failed(false)));
+            assert_eq!(st.in_force().mdm.did_not_load, !wsl, "wsl {wsl}");
+            assert_eq!(st.unanswered(), u32::from(wsl), "wsl {wsl}");
+        }
+        // Something is in force when its MDM tier binds, or HKCU holds
+        // settings: then a reading that didn't load cleanly isn't taken.
+        let in_force = [
+            OsPolicy {
+                mdm: Tier::failed(),
+                ..reg(None, None, (OK, OK))
+            },
+            reg(None, Some("u"), (OK, OK)),
+        ];
+        for (i, in_force) in in_force.into_iter().enumerate() {
+            let mut st = OsPolicyState::loaded(in_force, 0, false);
+            reread(&mut st, REREAD_EVERY_MS, Some(failed(false)));
+            assert_eq!(st.unanswered(), 1, "{i}");
+        }
+        // A re-read that failed counts as unanswered.
+        let mut st = OsPolicyState::loaded(reg(Some("h"), None, (OK, OK)), 0, false);
+        reread(&mut st, REREAD_EVERY_MS, None);
+        assert_eq!(
+            (tag(&st.in_force()), st.unanswered()),
+            (Some("h".into()), 1)
+        );
+    }
+
+    /// `replace`: a reading in force is answered when HKLM answered (or
+    /// wasn't asked) and no document went unread without an errno.
+    #[test]
+    fn readings_in_force_count_as_answered() {
+        let plist = |no_answer| {
+            OsPolicy::plist(Tier {
+                no_answer,
+                unread: no_answer,
+                ..Tier::default()
+            })
+        };
+        assert_eq!(
+            OsPolicyState::loaded(plist(false), 0, false).unanswered(),
+            0
+        );
+        assert_eq!(OsPolicyState::loaded(plist(true), 0, false).unanswered(), 1);
+        assert_eq!(
+            OsPolicyState::loaded(OsPolicy::default(), 0, false).unanswered(),
+            0
+        );
+        for (hklm, want) in [(OK, 0), (FAILED, 1), (UNREAD, 1)] {
+            let st = OsPolicyState::loaded(reg(None, None, (hklm, FAILED)), 0, false);
+            assert_eq!(st.unanswered(), want, "{hklm:?}");
+            assert_eq!(st.answered_once(), want == 0);
+        }
+    }
+
+    /// `Znt`'s losses, and a loss taken only when seen twice in a row (and
+    /// never inside an unanswered burst).
+    #[test]
+    fn losses_must_be_seen_twice() {
+        let user = |per_user| {
+            OsPolicy::plist(Tier {
+                per_user,
+                ..tier(json!({"deniedModels": ["p"]}), false)
+            })
+        };
+        let wsl = |wsl_inherits| OsPolicy {
+            wsl_inherits,
+            ..reg(None, None, (OK, OK))
+        };
+        let none = reg(None, None, (OK, OK));
+        let h = reg(Some("h"), None, (OK, OK));
+        let u = reg(None, Some("u"), (OK, OK));
+        let failed = OsPolicy {
+            mdm: Tier::failed(),
+            ..reg(None, None, (OK, OK))
+        };
+        for (new, in_force, want) in [
+            (&none, &h, "all policy"),
+            (&none, &u, "all policy"),
+            (&none, &failed, "all policy"),
+            (&u, &h, "all policy"),
+            (&failed, &h, ""),
+            (&h, &u, ""),
+            (&u, &u, ""),
+            (&none, &none, ""),
+            (&user(false), &user(true), "the per-user plist"),
+            (&user(true), &user(false), ""),
+            (&wsl(false), &wsl(true), "WSL's inheriting"),
+            (&wsl(true), &wsl(false), ""),
+        ] {
+            assert_eq!(losses(new, in_force), want, "{new:?} / {in_force:?}");
+        }
+        let both = OsPolicy {
+            wsl_inherits: false,
+            ..none.clone()
+        };
+        let armed_h = OsPolicy {
+            wsl_inherits: true,
+            ..h.clone()
+        };
+        assert_eq!(losses(&both, &armed_h), "all policy,WSL's inheriting");
+        let mut st = OsPolicyState::loaded(armed_h, 0, true);
+        reread(&mut st, REREAD_EVERY_MS, Some(both.clone()));
+        assert_eq!(
+            (st.loss_seen(), st.unanswered()),
+            ("all policy,WSL's inheriting", 0)
+        );
+        // Another loss replaces the pending one.
+        let t = st.last_read_at() + REREAD_LOSS_MS;
+        reread(&mut st, t, Some(wsl(true)));
+        assert_eq!(
+            (st.loss_seen(), tag(&st.in_force())),
+            ("all policy", Some("h".into()))
+        );
+        reread(&mut st, t + REREAD_LOSS_MS, Some(wsl(true)));
+        assert_eq!((st.loss_seen(), tag(&st.in_force())), ("", None));
+        // Inside an unanswered burst a loss isn't even pending.
+        let mut st = OsPolicyState::loaded(reg(Some("h"), None, (UNREAD, OK)), 0, false);
+        assert_eq!(st.unanswered(), 1);
+        reread(&mut st, 0, Some(none.clone()));
+        assert_eq!(
+            (st.loss_seen(), st.unanswered(), tag(&st.in_force())),
+            ("", 2, Some("h".into()))
+        );
+        // A pending loss ends with a reading that isn't taken.
+        let mut st = OsPolicyState::loaded(h.clone(), 0, false);
+        reread(&mut st, REREAD_EVERY_MS, Some(none.clone()));
+        assert_eq!(st.loss_seen(), "all policy");
+        reread(
+            &mut st,
+            REREAD_EVERY_MS + REREAD_LOSS_MS,
+            Some(reg(None, None, (UNREAD, OK))),
+        );
+        assert_eq!((st.loss_seen(), st.unanswered()), ("", 1));
+        assert!(st.begin(st.last_read_at()).is_some(), "re-read at once");
+    }
+
+    /// The source never runs a reading on the calling thread: a due re-read
+    /// is handed to `spawn`, one at a time, and seen from the next call on.
+    #[test]
+    fn source_rereads_off_the_calling_thread() {
+        use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+        let clock = Arc::new(AtomicI64::new(0));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let jobs: Arc<Mutex<Vec<Job>>> = Arc::default();
+        let refuse = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let source = OsPolicySource::new(
+            {
+                let reads = Arc::clone(&reads);
+                move || {
+                    let n = reads.fetch_add(1, Ordering::SeqCst);
+                    assert_ne!(n, 3, "a reader that panics");
+                    reg(Some(&format!("h{n}")), None, (OK, OK))
+                }
+            },
+            {
+                let clock = Arc::clone(&clock);
+                move || clock.load(Ordering::SeqCst)
+            },
+            false,
+            {
+                let jobs = Arc::clone(&jobs);
+                let refuse = Arc::clone(&refuse);
+                move |job| {
+                    if refuse.load(Ordering::SeqCst) {
+                        return Err(std::io::Error::other("no thread"));
+                    }
+                    jobs.lock().unwrap().push(job);
+                    Ok(())
+                }
+            },
+        );
+        let take = || std::mem::take(&mut *jobs.lock().unwrap());
+        assert_eq!(tag(&source.current()), Some("h0".into()));
+        assert_eq!((reads.load(Ordering::SeqCst), take().len()), (1, 0));
+        clock.store(REREAD_EVERY_MS, Ordering::SeqCst);
+        assert_eq!(tag(&source.current()), Some("h0".into()));
+        assert_eq!(tag(&source.current()), Some("h0".into()));
+        let pending = take();
+        assert_eq!((pending.len(), reads.load(Ordering::SeqCst)), (1, 1));
+        assert!(source.state().in_flight());
+        pending.into_iter().for_each(|job| job());
+        assert_eq!(tag(&source.current()), Some("h1".into()));
+        assert!(!source.state().in_flight() && take().is_empty());
+        // No thread to run it on: the re-read failed.
+        refuse.store(true, Ordering::SeqCst);
+        clock.store(2 * REREAD_EVERY_MS, Ordering::SeqCst);
+        assert_eq!(tag(&source.current()), Some("h1".into()));
+        assert_eq!(
+            (source.state().unanswered(), reads.load(Ordering::SeqCst)),
+            (1, 2)
+        );
+        refuse.store(false, Ordering::SeqCst);
+        source.current();
+        take().into_iter().for_each(|job| job());
+        assert_eq!(
+            (tag(&source.current()), source.state().unanswered()),
+            (Some("h2".into()), 0)
+        );
+        // A reader that panics: failed too.
+        clock.store(3 * REREAD_EVERY_MS, Ordering::SeqCst);
+        source.current();
+        take().into_iter().for_each(|job| job());
+        let state = source.state();
+        assert_eq!(
+            (
+                tag(&state.in_force()),
+                state.unanswered(),
+                state.in_flight()
+            ),
+            (Some("h2".into()), 1, false)
+        );
+    }
+
+    /// With real threads: a call returns while the re-read it started is
+    /// still blocked in its reader.
+    #[test]
+    fn source_calls_dont_wait_for_a_reread() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        let clock = Arc::new(AtomicI64::new(0));
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = Mutex::new(Some(gate));
+        let first = std::sync::atomic::AtomicBool::new(true);
+        let source = OsPolicySource::new(
+            move || {
+                if !first.swap(false, Ordering::SeqCst) {
+                    let gate = gate.lock().unwrap().take().unwrap();
+                    gate.recv().unwrap();
+                    return reg(Some("new"), None, (OK, OK));
+                }
+                reg(Some("old"), None, (OK, OK))
+            },
+            {
+                let clock = Arc::clone(&clock);
+                move || clock.load(Ordering::SeqCst)
+            },
+            false,
+            spawn_thread,
+        );
+        clock.store(REREAD_EVERY_MS, Ordering::SeqCst);
+        assert_eq!(tag(&source.current()), Some("old".into()));
+        assert!(source.state().in_flight());
+        assert_eq!(tag(&source.current()), Some("old".into()));
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while source.state().in_flight() {
+            assert!(Instant::now() < deadline, "the re-read never finished");
+            std::thread::yield_now();
+        }
+        assert_eq!(tag(&source.current()), Some("new".into()));
     }
 }

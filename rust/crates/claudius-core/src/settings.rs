@@ -23,7 +23,7 @@ use serde_json::{Map, Value};
 
 use crate::db_agents;
 use crate::node_fs::{self, NodeError};
-use crate::settings_load_error::sanitize_json_parse_reason_utf16;
+use crate::settings_load_error::{sanitize_json_parse_reason_utf16, settings_save_failed_message};
 use crate::{paths, safe_path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,6 +423,46 @@ impl UpdateError {
     }
 }
 
+/// What a settings route answers for a save that didn't reach disk:
+/// `NextResponse.json({ error }, { status })`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveFailure {
+    pub status: u16,
+    pub error: String,
+}
+
+/// `settingsSaveFailure(scope, projectCwd, err)` (CC 2.1.326, main's
+/// `1267537b`): a failed read or write of a permissions / `/add-dir` save,
+/// as the JSON error that names the file
+/// ([`settings_save_failed_message`]). A file that doesn't load is the
+/// user's to fix: 422 with its path and reason. Anything else is a 500
+/// naming `pathFor(scope, projectCwd)`: an fs error with its errno code (a
+/// read or write; a read-only file or folder is `EACCES`), and the
+/// `TypeError` of a `null` file (or a non-iterable `remove`) with none.
+/// `Err` is `pathFor`'s own refusal, which the TS throws out of its `catch`
+/// (Next's empty 500).
+pub fn settings_save_failure(
+    scope: Scope,
+    project_cwd: &str,
+    err: &UpdateError,
+) -> Result<SaveFailure, SettingsError> {
+    if let UpdateError::Settings(SettingsError::Parse { path, reason }) = err {
+        return Ok(SaveFailure {
+            status: 422,
+            error: settings_save_failed_message(path, Some(reason), None),
+        });
+    }
+    let code = match err {
+        UpdateError::Settings(SettingsError::Io(e)) => Some(e.code.as_str()),
+        _ => None,
+    };
+    let path = settings_path(scope, project_cwd)?;
+    Ok(SaveFailure {
+        status: 500,
+        error: settings_save_failed_message(&path.to_string_lossy(), None, code),
+    })
+}
+
 /// `{ ...current, [key]: { ...(current[key] ?? {}), ...patch } }`, written
 /// to `scope` and returned (a twin).
 fn patch_key(
@@ -562,6 +602,68 @@ mod tests {
             assert!(!is_skill_override_value(Some(&v)));
         }
         assert!(!is_skill_override_value(None));
+    }
+
+    /// `settingsSaveFailure` (settings.ts:611): 422 for a file that doesn't
+    /// load (its own path), else a 500 naming `pathFor` with the errno code
+    /// if there is one; `pathFor`'s refusal is thrown on.
+    #[test]
+    fn save_failures_pick_the_status_and_name_the_file() {
+        let io = |code: &str| {
+            UpdateError::Settings(SettingsError::Io(NodeError {
+                code: code.into(),
+                errno: -13,
+                syscall: "open",
+                path: Some("/w/.claude/.settings.json.tmp-1-0".into()),
+                dest: None,
+                message: format!("{code}: x, open '/w/.claude/.settings.json.tmp-1-0'"),
+            }))
+        };
+        let parse = UpdateError::Settings(SettingsError::Parse {
+            path: "/elsewhere/settings.json".into(),
+            reason: "Unexpected end of JSON input".into(),
+        });
+        let fail = |scope, cwd: &str, e: &UpdateError| settings_save_failure(scope, cwd, e);
+        assert_eq!(
+            fail(Scope::Project, "/w", &parse),
+            Ok(SaveFailure {
+                status: 422,
+                error: "Not saved: /elsewhere/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.".into(),
+            })
+        );
+        assert_eq!(
+            fail(Scope::Local, "/w", &io("EACCES")),
+            Ok(SaveFailure {
+                status: 500,
+                error: "Not saved: couldn't write /w/.claude/settings.local.json \u{2014} permission denied (EACCES).".into(),
+            })
+        );
+        assert_eq!(
+            fail(Scope::Project, "/w/", &io("ELOOP")).map(|f| f.error),
+            Ok("Not saved: couldn't write /w/.claude/settings.json \u{2014} ELOOP.".into())
+        );
+        let typed = UpdateError::Type(null_property_error("permissions"));
+        assert_eq!(
+            fail(Scope::Project, "/w", &typed),
+            Ok(SaveFailure {
+                status: 500,
+                error: "Not saved: couldn't update /w/.claude/settings.json.".into(),
+            })
+        );
+        // A refused cwd: the read threw `PathInjectionError`, and so does the
+        // `pathFor` in the `catch`.
+        let refused =
+            UpdateError::Settings(SettingsError::PathInjection("path escapes base directory"));
+        assert_eq!(
+            fail(Scope::Project, "/", &refused),
+            Err(SettingsError::PathInjection("path escapes base directory"))
+        );
+        assert_eq!(
+            fail(Scope::Local, "", &io("EACCES")),
+            Err(SettingsError::PathInjection("invalid base path"))
+        );
+        // The parse case never looks at the cwd.
+        assert_eq!(fail(Scope::Project, "", &parse).map(|f| f.status), Ok(422));
     }
 
     #[test]

@@ -311,32 +311,46 @@ async fn a_switch_overtaken_by_plan_acceptance_records_accept_edits() {
 }
 
 #[tokio::test]
-async fn an_older_switch_settling_last_keeps_the_newer_record() {
-    // TS chains switches, so one never settles after a later one; Rust
-    // doesn't, so the seq keeps a switch still waiting on the CLI from
-    // recording over a later one when it settles (here as the CLI exits
-    // under it: a closed transport, which isn't a refusal).
-    let f = fixture(Some(
-        json!({"control": {"set_permission_mode": {"$sequence": [
-            {"$no_reply": true},
-            {"$emit": [{"$wait_file": "gate"}, {"$exit": 0}]},
-        ]}}}),
-    ));
+async fn a_later_switch_waits_for_the_earlier_one_and_its_record_wins() {
+    // CC 2.1.314 chains switches (`permissionModeChain`): a later switch
+    // starts once the earlier one settled, so it records last. Here the
+    // earlier one waits on a CLI that never answers it, then settles as the
+    // CLI exits under it (a closed transport, which isn't a refusal, so it
+    // records its pick); the later one then finds the session dead and
+    // keeps (and records) its own.
+    let f = fixture(Some(json!({"control": {"set_permission_mode": {
+        "$no_reply": true, "$emit": [{"$wait_file": "gate"}, {"$exit": 0}],
+    }}})));
     let (s, _sub) = f.started("rev-older", "default").await;
-    let older = {
-        let s = s.clone();
-        tokio::spawn(async move { s.set_permission_mode("plan", false).await })
-    };
+    let older = s.try_set_permission_mode("plan", false);
     eventually(|| f.switch_sent()).await;
     let t0 = now_ms();
-    s.set_permission_mode("acceptEdits", false).await;
-    assert_recorded(f.record("rev-older"), "acceptEdits", t0, now_ms());
+    let later = tokio::spawn(s.try_set_permission_mode("acceptEdits", false));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!later.is_finished(), "the later switch didn't wait");
+    assert_eq!(s.permission_mode(), "plan");
+    assert_eq!(f.record("rev-older"), None);
     std::fs::write(f.cwd.path().join("gate"), "").unwrap();
-    tokio::time::timeout(DEADLINE, older)
+    let older = tokio::time::timeout(DEADLINE, older)
         .await
         .expect("older switch timeout")
         .unwrap();
-    assert_eq!(f.record("rev-older").unwrap().mode, "acceptEdits");
+    assert_eq!(older.mode, "plan");
+    assert_eq!(older.refused, None);
+    let later = tokio::time::timeout(DEADLINE, later)
+        .await
+        .expect("later switch timeout")
+        .unwrap()
+        .unwrap();
+    assert_eq!(later.mode, "acceptEdits");
+    assert_eq!(later.refused, None);
+    assert_recorded(f.record("rev-older"), "acceptEdits", t0, now_ms());
+    // The CLI was gone before the later switch's turn came.
+    let sent = std::fs::read_to_string(&f.log).unwrap_or_default();
+    assert_eq!(
+        sent.matches("\"subtype\":\"set_permission_mode\"").count(),
+        1
+    );
     f.mgr.remove(&s.id).await;
 }
 

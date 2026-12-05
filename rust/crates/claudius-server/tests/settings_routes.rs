@@ -14,7 +14,10 @@
 //! (`threw` is Next's empty 500, and the error must be the
 //! `<name>: <message>` the server logs) and every watched path the request
 //! changed (kind, mode, bytes, symlink target). Each group's watched paths
-//! must end as the TS left them.
+//! must end as the TS left them. The `save-failures` group is CC 2.1.326's
+//! `settingsSaveFailure` (422 / 500 `{error}` naming the file); the
+//! fixture's `module` holds `errnoHint` and `settingsSaveFailedMessage` on
+//! their own.
 #![cfg(unix)]
 
 mod common;
@@ -27,6 +30,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use claudius_core::errno_hint::errno_hint;
+use claudius_core::settings_load_error::settings_save_failed_message;
 use common::{Server, free_port, wait_until};
 use serde_json::{Value, json};
 
@@ -71,17 +76,17 @@ const GAPS: &[(&str, &str, &str)] = &[
     (
         "gaps",
         "nested past 128 levels / user",
-        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError, the empty 500) where V8 reads and rewrites it",
+        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
     ),
     (
         "gaps",
         "nested past 128 levels / project",
-        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError, the empty 500) where V8 reads and rewrites it",
+        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
     ),
     (
         "gaps",
         "nested past 128 levels / local",
-        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError, the empty 500) where V8 reads and rewrites it",
+        "serde_json refuses nesting past 128 levels, so the file doesn't load (SettingsParseError: the empty 500, or the permissions / add-dir saves' 422) where V8 reads and rewrites it",
     ),
 ];
 
@@ -499,4 +504,27 @@ fn the_routes_replay_the_ts_handlers() {
     }
     assert!(requests >= 1800, "{requests} requests");
     println!("{matched} of {requests} recorded requests match");
+}
+
+/// `errnoHint(code)` and `settingsSaveFailedMessage(path, detail)` as the
+/// recorder called them.
+#[test]
+fn the_save_failure_messages_match_the_ts() {
+    let fx = fixture();
+    let hints = fx["module"]["errnoHint"].as_array().unwrap();
+    for case in hints {
+        let code = case[0].as_str().unwrap();
+        assert_eq!(errno_hint(code), case[1].as_str(), "errnoHint({code:?})");
+    }
+    let messages = fx["module"]["saveFailedMessage"].as_array().unwrap();
+    for case in messages {
+        let (path, detail) = (case[0].as_str().unwrap(), &case[1]);
+        let got = settings_save_failed_message(
+            path,
+            detail.get("parseReason").and_then(Value::as_str),
+            detail.get("code").and_then(Value::as_str),
+        );
+        assert_eq!(got, case[2].as_str().unwrap(), "{path:?} {detail}");
+    }
+    assert!(hints.len() >= 20 && messages.len() >= 140);
 }
