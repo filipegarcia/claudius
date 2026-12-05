@@ -230,11 +230,14 @@ fn enter_mid_prompt_sends_and_tab_inserts() {
 }
 
 #[test]
-fn escape_closes_the_slash_picker_and_passes_the_key_on() {
+fn escape_closes_the_slash_picker_and_stops_the_key() {
     let mut c = ready();
     typed(&mut c, "/co");
+    // `stopPropagation()` (SlashCommandPicker.tsx:213): no listener after
+    // the window's capture phase sees it (U07h; the permission card's
+    // window Escape among them).
     let o = press(&mut c, "Escape");
-    assert!(!o.handled && o.out.is_empty());
+    assert!(o.handled && o.out.is_empty());
     assert!(c.menu().is_none() && !c.picker().open);
     assert_eq!(c.value(), "/co");
     // `onKeyDown` never saw it: the next Escape is a first one.

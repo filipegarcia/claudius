@@ -465,6 +465,20 @@ impl Composer {
 
     // ------------------------------------------------------------ keys
 
+    /// Whether the mounted picker has rows, so its window `keydown`
+    /// listener acts on its keys (each returns at once on
+    /// `visible.length === 0`; the `@`, emoji and slash precedence of
+    /// [`Self::menu_key`]).
+    pub fn picker_has_rows(&self) -> bool {
+        if let Some(m) = &self.at_menu {
+            return !self.at_visible(m).is_empty();
+        }
+        if self.emoji_menu.is_some() {
+            return !self.emoji_visible().is_empty();
+        }
+        self.slash_menu.is_some() && !self.slash_visible().0.is_empty()
+    }
+
     /// The mounted picker's `keydown` listener (window, capture phase):
     /// `Some` when it took the key, so `onKeyDown` never sees it.
     pub(super) fn menu_key(&mut self, k: &Key, sel: Selection) -> Option<KeyOutcome> {
@@ -538,13 +552,16 @@ impl Composer {
                     }
                 }
                 // `stopPropagation()` without `preventDefault()`: the
-                // editor still sees it, `onKeyDown` doesn't.
+                // textarea's default (nothing, for Escape) still runs, but
+                // no listener after the window's capture phase does:
+                // neither `onKeyDown` nor the permission card's window
+                // Escape (PermissionPrompt.tsx:113). The editor's own
+                // Escape binding is a listener here, so the key stops.
                 "Escape" => {
                     self.picker.open = false;
                     self.picker.slash_query = None;
                     self.picker.slash_at_start = false;
                     self.sync_menus();
-                    o.handled = false;
                 }
                 _ => return None,
             }
@@ -566,6 +583,8 @@ impl Composer {
         self.picker.slash_at_start = false;
         self.picker.open = false;
         self.sync_menus();
+        // PromptInput.tsx:1628.
+        self.focus_request = true;
     }
 
     /// `insertAtMention(rel)`.
@@ -574,6 +593,8 @@ impl Composer {
         self.set_value(next, at);
         self.picker.at_query = None;
         self.sync_menus();
+        // PromptInput.tsx:1602.
+        self.focus_request = true;
     }
 
     /// `insertEmojiShortcode(name)`: nothing for a name with no emoji.
@@ -584,6 +605,8 @@ impl Composer {
         self.set_value(next, at);
         self.picker.emoji_query = None;
         self.sync_menus();
+        // PromptInput.tsx:1648.
+        self.focus_request = true;
     }
 
     /// A row's `onMouseEnter`: it becomes the highlight.

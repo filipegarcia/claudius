@@ -1728,11 +1728,30 @@ pub(crate) fn intercept_shift_tab(
         let chord = !m.platform && !m.control && !m.alt;
         let in_field = ev.context_stack.iter().any(|c| c.contains("Input"));
         let Some(shell) = shell.upgrade() else { return };
+        // An open picker's window capture listener takes Tab, Shift or not,
+        // and stops it before this bubble-phase one (U07h): the composer's
+        // interceptor picks, wherever the focus is.
+        if picker_first(&shell, window, cx) {
+            return;
+        }
         let took = shell.update(cx, |s, cx| s.shift_tab(chord, in_field, window, cx));
         if took {
             cx.stop_propagation();
         }
     })
+}
+
+/// Whether the composer's open picker hears Tab first (its listener is the
+/// window's, capture phase: SlashCommandPicker.tsx:217).
+fn picker_first(
+    shell: &gpui_kit::Entity<crate::shell::Shell>,
+    window: &gpui_kit::Window,
+    cx: &gpui_kit::App,
+) -> bool {
+    shell
+        .read(cx)
+        .composer()
+        .is_some_and(|c| c.read(cx).picker_listens(window, cx))
 }
 
 #[cfg(test)]

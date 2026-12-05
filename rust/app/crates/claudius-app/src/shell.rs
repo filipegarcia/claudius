@@ -704,7 +704,12 @@ impl Shell {
             let view = cx.new(|cx| ComposerView::new(target, theme, window, cx));
             // `/clear`'s `cleared:<id>` keys in the window's storage (U07k).
             let storage = Arc::new(self.tab_store().clone());
-            view.update(cx, |v, _| v.set_session_storage(storage));
+            let probe = crate::composer_host::focus_probe(cx);
+            view.update(cx, |v, _| {
+                v.set_session_storage(storage);
+                // What its focus frame asks the page (U07f).
+                v.set_focus_probe(probe);
+            });
             // A slash command's host half (U07d).
             self.slash.sub = Some(cx.subscribe_in(
                 &view,

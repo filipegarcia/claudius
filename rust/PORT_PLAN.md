@@ -1209,6 +1209,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Deliberate differences: an image's type comes from its file extension (standing in for Chromium's `File.type`); a clipboard image is named `image.<ext>`; a paste with `\r` or invisible characters is taken over and inserted with LF line breaks as one undoable replace; only the composer is a drop target; files are read off the UI thread (the value and caret are read when the read finishes); Escape in the lightbox doesn't reach the box; a paste range ending inside a surrogate pair reads U+FFFD; a non-integer ordinal is matched literally in `stripImageToken`.
 - Mirrored TS quirks: large pastes stay inline (no token collapse); server drafts drop the paste ranges; a replace-mode injection diffs against the old ranges; `stripImageToken`'s fallback never fires; an empty image file is skipped silently; tokens go at the caret but mentions are appended at the end; an image-only send skips slash routing; pasted files ignore the clipboard's text; `isLargePaste` measures before LF normalization; the `#N` label overlaps the thumbnail's bottom edge (`-bottom-1`).
 
+**Native composer focus (U07f, U07h)**
+- How browser focus maps: `requestAnimationFrame` → the view's next render; `document.body` → the shell root; `INPUT` / `TEXTAREA` / `isContentEditable` → an element under an `Input` key context; a window capture-phase `keydown` listener → `cx.intercept_keystrokes`, gated on a marker action seen in the window's last frame ("mounted"); `stopPropagation()` there → `cx.stop_propagation()`.
+- Gaps: the prompt overlays' field probe and paste routing (U08e); the double-Escape clock starts at the view's creation (U07m); a picker survives a route change (U07n).
+- Deliberate differences: no refocus while the ⌘K palette or help overlay is open; a queued focus survives while the composer is bound but not drawn; no refocus after a `!` bash send (a disabled box in the browser).
+- Mirrored TS quirks: window focus doesn't check the permission card; an open picker takes arrows / Enter / Tab / Escape from any focused field; Shift+Tab picks from an open picker; handler focuses take focus from another field; after `/goal` the goal editor loses focus to the box.
+
 **Native status line (U09a, U09c, U09d, U09e, U09g, U09h, U09j)**
 - Gaps:
   - The transcript doesn't follow the verbosity level, and focus doesn't switch it to ultra-compact (U09k).

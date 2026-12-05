@@ -10,6 +10,16 @@
 //! [`Composer::key`] while the editor has focus, and stops it when the rule
 //! takes it (`preventDefault`). Every other key, and a key the rule passes
 //! on (Shift+Enter's newline, a lone Escape), reaches the editor as usual.
+//! With the focus elsewhere in the window, an open picker still takes its
+//! keys, as its window capture listener does (U07h, [`crate::focus`]).
+//!
+//! Focus (U07f, [`crate::focus`]): the box takes focus on the next frame
+//! when the bound session becomes ready (or another ready one is bound)
+//! and when the window regains focus, unless another text field holds
+//! focus (or, for the first, a permission card is up) or a window overlay
+//! holds the keys (the host's [`ComposerView::set_focus_probe`]); after a
+//! send, a pick or an injection; and the sudo field takes it when its card
+//! shows.
 //!
 //! The view runs the model's [`Out`]s against its [`ComposerTarget`]: calls
 //! and fetches on tasks whose results come back into the model, timers on
@@ -44,6 +54,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -68,6 +79,7 @@ use gpui_kit::{
 use serde_json::json;
 
 use crate::dispatch::{Host, PickerClaim, SendFacts};
+use crate::focus::{FocusAt, HostFocus, KeyPath, Pending, ReadyDeps};
 use crate::intake;
 use crate::model::{
     AtMenuView, Composer, EmojiMenu, Incoming, Key, Menu, Out, SessionView, SlashMenu,
@@ -77,6 +89,38 @@ use crate::target::{ComposerTarget, SessionCall};
 
 /// The editor's rows: one when empty, growing to the TS's 320 px cap.
 const MAX_ROWS: usize = 12;
+
+gpui_kit::actions!(
+    claudius_composer,
+    [
+        /// Never dispatched: the composer's root listens for it, so
+        /// [`ComposerView::mounted_in`] can ask the window's last frame
+        /// whether the composer was drawn in it.
+        Mounted
+    ]
+);
+
+/// The host's answers for the focus frame's checks (U07f): a permission
+/// card up over the chat (`[data-permission-modal]` in the document,
+/// PromptInput.tsx:504), a window overlay holding the keys.
+pub type FocusProbe = Rc<dyn Fn(&Window, &App) -> HostFocus>;
+
+/// Where `window`'s focus is, for the focus rules: the box (`editor`), a
+/// text field (any element under an `Input` key context: gpui-component's
+/// inputs, textareas and code editors), or elsewhere.
+pub fn focus_at(window: &Window, cx: &App, editor: &FocusHandle) -> FocusAt {
+    let Some(focused) = window.focused(cx) else {
+        return FocusAt::Elsewhere;
+    };
+    if focused == *editor {
+        return FocusAt::Box;
+    }
+    if window.context_stack().iter().any(|c| c.contains("Input")) {
+        FocusAt::Field
+    } else {
+        FocusAt::Elsewhere
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Colors {
@@ -197,7 +241,13 @@ pub struct ComposerView {
     toast: Option<String>,
     started: Instant,
     timers: HashMap<TimerId, Task<()>>,
-    focus_on_bind: bool,
+    /// The become-ready effect's deps as last seen, and the focus frames
+    /// queued (U07f).
+    focus_deps: ReadyDeps,
+    pending_focus: Pending,
+    focus_probe: Option<FocusProbe>,
+    /// The sudo card was drawn last frame (its field takes focus on mount).
+    sudo_shown: bool,
     /// The open picker's scroll, and the row it last scrolled to.
     menu_scroll: ScrollHandle,
     scrolled_to: Option<(&'static str, usize)>,
@@ -254,12 +304,24 @@ impl ComposerView {
                 cx.stop_propagation();
                 return;
             }
-            if !focus.is_focused(window) {
-                return;
-            }
-            let handled = view.update(cx, |v, cx| v.on_keystroke(&ev.keystroke, window, cx));
+            let mounted = view.read(cx).mounted_in(window, cx);
+            let handled = match crate::focus::key_path(focus.is_focused(window), mounted) {
+                KeyPath::Box => view.update(cx, |v, cx| v.on_keystroke(&ev.keystroke, window, cx)),
+                KeyPath::Picker => {
+                    view.update(cx, |v, cx| v.on_picker_keystroke(&ev.keystroke, window, cx))
+                }
+                KeyPath::None => false,
+            };
             if handled {
                 cx.stop_propagation();
+            }
+        });
+        // PromptInput's window `focus` listener (U07f).
+        let on_activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                let mounted = this.mounted_in(window, cx);
+                this.pending_focus.on_activation(mounted);
+                cx.notify();
             }
         });
         // The draft still waiting on the debounce goes out when the view
@@ -303,14 +365,24 @@ impl ComposerView {
             toast: None,
             started: Instant::now(),
             timers: HashMap::new(),
-            focus_on_bind: true,
+            focus_deps: ReadyDeps::default(),
+            pending_focus: Pending::default(),
+            focus_probe: None,
+            sudo_shown: false,
             menu_scroll: ScrollHandle::new(),
             scrolled_to: None,
             host: HostFacts::default(),
             send_paused: false,
             thumbs: HashMap::new(),
             lightbox: None,
-            _subs: vec![on_edit, on_sudo, intercept, on_release, on_quit],
+            _subs: vec![
+                on_edit,
+                on_sudo,
+                intercept,
+                on_activation,
+                on_release,
+                on_quit,
+            ],
             _listen: listen,
         }
     }
@@ -366,17 +438,35 @@ impl ComposerView {
         let outs = self.model.bind(id);
         self.reread(window, cx);
         self.run(outs, window, cx);
-        if self.focus_on_bind && id.is_some() {
-            let focus = self.focus_handle(cx);
-            window.focus(&focus, cx);
+        // Off the chat page the shell binds none: the composer unmounts.
+        if id.is_none() {
+            self.pending_focus.cancel();
         }
+        self.follow_ready(window, cx);
     }
 
-    /// Whether binding a session moves focus into the box (on, as
-    /// PromptInput's auto-focus; the shell turns it off while another
-    /// editor is open).
-    pub fn set_focus_on_bind(&mut self, on: bool) {
-        self.focus_on_bind = on;
+    /// How the host answers the focus frame's checks (U07f; none: no
+    /// card, no overlay).
+    pub fn set_focus_probe(&mut self, probe: FocusProbe) {
+        self.focus_probe = Some(probe);
+    }
+
+    /// The focus frames queued (U07f), for tests.
+    pub fn pending_focus(&self) -> Pending {
+        self.pending_focus
+    }
+
+    /// Whether the composer was drawn in `window`'s last frame (its
+    /// pickers' window listeners are mounted there).
+    pub fn mounted_in(&self, window: &Window, cx: &App) -> bool {
+        window.is_action_available_in(&Mounted, &self.focus_handle(cx))
+    }
+
+    /// Whether an open picker has rows (its window listener takes Tab,
+    /// Shift or not, ahead of ChatSurface's Shift+Tab) while the composer
+    /// is mounted in `window` (U07h).
+    pub fn picker_listens(&self, window: &Window, cx: &App) -> bool {
+        self.model.picker_has_rows() && self.mounted_in(window, cx)
     }
 
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
@@ -668,6 +758,42 @@ impl ComposerView {
             self.view = view;
             let outs = self.model.observe(&self.view);
             self.run(outs, window, cx);
+            self.follow_ready(window, cx);
+        }
+    }
+
+    /// The become-ready effect (PromptInput.tsx:484): re-run when the
+    /// bound session or its `ready` changed.
+    fn follow_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = ReadyDeps {
+            session_id: self.model.session_id().map(str::to_owned),
+            ready: self.view.ready,
+        };
+        let before = std::mem::replace(&mut self.focus_deps, now);
+        let at = focus_at(window, cx, &self.focus_handle(cx));
+        self.pending_focus
+            .on_ready_deps(&before, &self.focus_deps, at);
+        if self.pending_focus.any() {
+            cx.notify();
+        }
+    }
+
+    /// The queued focus frames, at the frame (the view's render): the box
+    /// takes focus when one of them still holds.
+    fn land_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pending = std::mem::take(&mut self.pending_focus);
+        if !pending.any() {
+            return;
+        }
+        let editor = self.focus_handle(cx);
+        let at = focus_at(window, cx, &editor);
+        let host = self
+            .focus_probe
+            .as_ref()
+            .map_or_else(HostFocus::default, |p| p(window, cx));
+        let disabled = self.model.input_disabled(&self.view);
+        if pending.lands(at, host, disabled) {
+            window.focus(&editor, cx);
         }
     }
 
@@ -675,12 +801,9 @@ impl ComposerView {
         self.started.elapsed().as_secs_f64() * 1000.0
     }
 
-    fn on_keystroke(
-        &mut self,
-        ks: &Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    /// The keystroke as the TS's `KeyboardEvent` reads it, for the keys a
+    /// composer rule looks at.
+    fn key_of(ks: &Keystroke) -> Option<Key> {
         let m = &ks.modifiers;
         let key = match ks.key.as_str() {
             "enter" => "Enter",
@@ -689,9 +812,9 @@ impl ComposerView {
             "escape" => "Escape",
             "tab" => "Tab",
             "c" if m.control => "c",
-            _ => return false,
+            _ => return None,
         };
-        let k = Key {
+        Some(Key {
             key: key.into(),
             code: if key == "c" {
                 "KeyC".into()
@@ -702,7 +825,43 @@ impl ComposerView {
             meta: m.platform,
             alt: m.alt,
             shift: m.shift,
+        })
+    }
+
+    /// A key while the focus is elsewhere in the composer's window (U07h):
+    /// the open picker's window listener ([`Composer::picker_key`]).
+    /// `true` when it took the key.
+    fn on_picker_keystroke(
+        &mut self,
+        ks: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(k) = Self::key_of(ks) else {
+            return false;
         };
+        let sel = self.editor.update(cx, |s, _| s.selected_range());
+        let sel = crate::model::Selection {
+            start: sel.start,
+            end: sel.end,
+        };
+        let Some(outcome) = self.model.picker_key(&k, sel) else {
+            return false;
+        };
+        self.run(outcome.out, window, cx);
+        outcome.handled
+    }
+
+    fn on_keystroke(
+        &mut self,
+        ks: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(k) = Self::key_of(ks) else {
+            return false;
+        };
+        let key = k.key.as_str();
         let (sel, composing) = self.editor.update(cx, |s, cx| {
             let r = s.selected_range();
             let composing = s.marked_text_range(window, cx).is_some();
@@ -860,6 +1019,9 @@ impl ComposerView {
                 Out::Notice(msg) => self.toast = Some(msg),
                 Out::Host(h) => cx.emit(ComposerEvent::Host(h)),
             }
+        }
+        if self.model.take_focus_request() {
+            self.pending_focus.on_action();
         }
         self.sync_editor(window, cx);
         cx.notify();
@@ -1758,6 +1920,15 @@ impl ComposerView {
 
 impl Render for ComposerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The sudo card's field takes focus on mount (PromptInput.tsx:2507,
+        // an effect: this frame), then the queued focus frames land.
+        let sudo_up = self.model.sudo_prompt().is_some();
+        if sudo_up && !self.sudo_shown {
+            let f = self.sudo.read(cx).focus_handle(cx);
+            window.focus(&f, cx);
+        }
+        self.sudo_shown = sudo_up;
+        self.land_focus(window, cx);
         let c = self.colors();
         let (col, text) = density::chat_column(window.viewport_size().width, ChatSize::default());
         let text = f32::from(text);
@@ -1786,6 +1957,7 @@ impl Render for ComposerView {
         div()
             .id("composer")
             .debug_selector(|| "composer".into())
+            .on_action(|_: &Mounted, _, _| {})
             .flex_none()
             .w_full()
             .flex()

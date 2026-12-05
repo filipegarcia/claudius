@@ -358,6 +358,9 @@ pub struct Composer {
     injection_applied: bool,
     // ---- the rest ----
     last_escape: f64,
+    /// A handler's `requestAnimationFrame(() => taRef.current?.focus())`
+    /// waiting for the view ([`Composer::take_focus_request`], U07f).
+    focus_request: bool,
     sudo_prompt: Option<String>,
     bash_running: bool,
     invisible_notice: Option<String>,
@@ -546,6 +549,7 @@ impl Composer {
             save_timer: None,
             injection_applied: false,
             last_escape: 0.0,
+            focus_request: false,
             sudo_prompt: None,
             bash_running: false,
             invisible_notice: None,
@@ -1130,6 +1134,26 @@ impl Composer {
 
     // ------------------------------------------------------------- keys
 
+    /// A key while the box doesn't have focus (U07h): only the open
+    /// picker's `keydown` listener hears it, on the window in the capture
+    /// phase (SlashCommandPicker.tsx:217, AtMentionPicker.tsx:182,
+    /// EmojiShortcodePicker.tsx:66), wherever the focus is. `Some` when
+    /// it took the key (`stopPropagation()`: no other listener and not the
+    /// focused element sees it); the picks insert at the box's caret
+    /// (`el.selectionStart` survives the blur) and focus the box.
+    pub fn picker_key(&mut self, k: &Key, sel: Selection) -> Option<KeyOutcome> {
+        self.menu_key(k, sel)
+    }
+
+    /// Whether a handler asked for the box's focus since the last call
+    /// (its `requestAnimationFrame(() => taRef.current?.focus())`: a send
+    /// :1160, the hidden-characters hold :1076, a failed send put back
+    /// :1242, an injection :615, a picker's insert :1602 / :1628 /
+    /// :1648). The view focuses the box on its next frame.
+    pub fn take_focus_request(&mut self) -> bool {
+        std::mem::take(&mut self.focus_request)
+    }
+
     /// `onKeyDown` (PromptInput.tsx:1406). `sel` is the editor's selection,
     /// `now_ms` the clock (`performance.now()`), `composing` an IME
     /// composition in progress.
@@ -1355,6 +1379,8 @@ impl Composer {
                 true,
                 true,
             )));
+            // :1076.
+            self.focus_request = true;
             self.commit_into(&mut out);
             return out;
         }
@@ -1408,6 +1434,8 @@ impl Composer {
         self.user_typed = false;
         self.pending_draft = None;
         self.delete_draft(&mut out);
+        // :1160.
+        self.focus_request = true;
         self.commit_into(&mut out);
         out
     }
@@ -1543,6 +1571,8 @@ impl Composer {
                     self.session_id.clone(),
                     rules::send_failed_notice(error, NoticePlacement::Restore).to_owned(),
                 ));
+                // :1242 (the caret is already at the end).
+                self.focus_request = true;
             }
         }
     }
@@ -1805,6 +1835,8 @@ impl Composer {
         } else {
             self.set_images(Vec::new());
         }
+        // The injection effect's frame (:615).
+        self.focus_request = true;
         self.commit_into(&mut out);
         out
     }

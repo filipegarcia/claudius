@@ -12,14 +12,21 @@
 //!
 //! `/export`'s page is a download, saved natively (U07i, `download.rs`).
 //!
+//! The composer's focus (U07f) asks the shell whether the shown chat has a
+//! permission card up and whether a window overlay holds the keys
+//! ([`focus_probe`]).
+//!
 //! Named seams (nothing visible yet, the request is kept for tests):
 //! the overlays U10b hasn't built (`skills`, `cost`, `status`, `rename`,
 //! `context`, `worktrees`, `diff`, `output-style`, `mobile`) and a page
 //! that isn't a download (none today; `/export` with nothing to fetch it
 //! over).
 
+use std::rc::Rc;
+
 use claudius_composer::dispatch::{Host, PickerClaim};
-use claudius_composer::{ComposerEvent, HostFacts};
+use claudius_composer::focus::HostFocus;
+use claudius_composer::{ComposerEvent, FocusProbe, HostFacts};
 use claudius_gpui_theme::ThemeName;
 use claudius_status::view::Popup;
 use gpui_kit::{ClipboardItem, Context, Subscription, Window};
@@ -44,7 +51,32 @@ pub(crate) struct SlashHost {
     seams: Vec<Seam>,
 }
 
+/// The composer's focus frame asks the page (U07f): is a permission card
+/// up (PromptInput's become-ready focus looks for `[data-permission-modal]`
+/// in the document, PromptInput.tsx:504; ChatSurface mounts the bound
+/// session's card, ChatSurface.tsx:3091: here the shown tab's prompt
+/// overlays), and does a window overlay (U10a) hold the keys.
+pub(crate) fn focus_probe(cx: &mut Context<Shell>) -> FocusProbe {
+    let shell = cx.entity().downgrade();
+    Rc::new(move |_, cx| {
+        shell.upgrade().map_or_else(HostFocus::default, |s| {
+            let s = s.read(cx);
+            HostFocus {
+                permission_up: s.permission_up(cx),
+                overlay_open: s.overlay_kind().is_some(),
+            }
+        })
+    })
+}
+
 impl Shell {
+    /// Whether the shown chat has a permission card up.
+    pub fn permission_up(&self, cx: &gpui_kit::App) -> bool {
+        self.chat_tab()
+            .and_then(|t| self.chat_prompts(&t))
+            .is_some_and(|p| p.overlays.read(cx).permission().is_some())
+    }
+
     /// The seams the composer's slash commands reached, oldest first.
     pub fn slash_seams(&self) -> &[Seam] {
         &self.slash.seams

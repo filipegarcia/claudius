@@ -29,10 +29,16 @@
 //!   file paste, a file drop and the paperclip's open dialog attach through
 //!   [`model::Composer::ingest`]; voice dictation is a seam (no mic button,
 //!   as the TS without `getUserMedia`).
+//!
+//! - [`focus`] (U07f, U07h): PromptInput's focus rules (the box takes focus
+//!   when the session becomes ready and when the window regains focus,
+//!   not from another text field or under a permission card) and the
+//!   pickers' window keys, pure; the view applies them.
 pub mod cleared;
 pub mod dispatch;
 pub mod emoji;
 pub mod fixture;
+pub mod focus;
 pub mod intake;
 pub mod mention;
 pub mod model;
@@ -44,4 +50,4 @@ pub mod view;
 pub use cleared::{MemSessionStorage, SessionStorage};
 pub use model::{Composer, Out, SessionView};
 pub use target::{ComposerTarget, Resolutions, SessionCall};
-pub use view::{ComposerEvent, ComposerView, HostFacts};
+pub use view::{ComposerEvent, ComposerView, FocusProbe, HostFacts};

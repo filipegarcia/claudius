@@ -3,7 +3,8 @@
 //! temporary HOME, the fake CLI): a typed prompt goes out through the chat
 //! and its promise settles, a draft reaches the server, a prompt typed
 //! while a turn runs queues and goes out after it, a tool call's
-//! permission card is answered from the card, and Stop interrupts a turn.
+//! permission card is answered from the card, and Stop interrupts a turn;
+//! the box took focus as the session became ready (U07f).
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -22,7 +23,9 @@ use claudius_app::store::LocalStore;
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::ThemeName;
 use claudius_transport::Request;
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 use gpui_apple::AppleTextSystem;
 use world::{gated_turn, open_gate, world};
 
@@ -108,6 +111,17 @@ fn the_composer_drives_the_live_chat() {
     });
     assert!(cx.debug_bounds("composer-frame").is_some());
     assert!(cx.debug_bounds("transcript").is_some());
+    // The box took focus as the session became ready (U07f,
+    // PromptInput.tsx:484): typing needs no click.
+    let focused = cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        c.read(cx)
+            .editor()
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+    });
+    assert!(focused, "the box has focus");
 
     // ── a typed prompt goes out through the chat; the box clears and the
     // send's promise settles (nothing left waiting)
