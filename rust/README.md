@@ -18,6 +18,22 @@ cd rust
 cargo run -p claudius-server -- --port 3100 --next http://127.0.0.1:3000
 ```
 
+The pages can also come from Next's static export (N05; the export itself is
+N04), with no Next server for them:
+
+```sh
+# serve the export from disk; relative paths are the cwd's
+cargo run -p claudius-server -- --port 3100 --ui-dir ../out
+
+# or build it into the binary: the folder is CLAUDIUS_UI_EMBED_DIR (absolute,
+# or from crates/claudius-server), else the repo's out/, and the build fails
+# if it holds no export. --ui-dir still wins; --no-ui proxies pages again.
+cargo build --release -p claudius-server --features embed-ui
+```
+
+With a UI, `/api/**` that no Rust route takes still goes to `--next`
+(`--no-next` makes it a 404). Without one, nothing changes.
+
 ```sh
 cargo test --workspace                          # fake-CLI + HTTP end-to-end tests
 cargo clippy --workspace --all-targets
@@ -27,7 +43,7 @@ cargo clippy --workspace --all-targets
 |---|---|
 | `crates/claudius-agent` | Agent SDK host: CLI transport, control protocol, hooks, SDK MCP servers, fake CLI for tests |
 | `crates/claudius-core` | Session engine, session manager, SQLite stores (schema shared with the TS app), settings, workspaces |
-| `crates/claudius-server` | axum server (`claudius` binary): ported `/api/sessions/**` routes, SSE, reverse proxy to Next |
+| `crates/claudius-server` | axum server (`claudius` binary): ported `/api/sessions/**` routes, SSE, reverse proxy to Next, the static UI (`--ui-dir`) |
 
 Requires a Rust toolchain ≥ 1.85 (edition 2024). The `claude` binary is
 resolved like the SDK resolves it: `--claude-bin` / `CLAUDIUS_CLAUDE_BIN`,

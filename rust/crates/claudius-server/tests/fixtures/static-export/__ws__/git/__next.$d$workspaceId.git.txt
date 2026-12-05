@@ -1,0 +1,2 @@
+1:"$Sreact.fragment"
+0:{"b":"fixture-build","route":"/[workspaceId]/git","payload":"segment /$d$workspaceId/git"}

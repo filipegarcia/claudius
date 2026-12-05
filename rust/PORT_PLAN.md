@@ -442,6 +442,8 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - **F02 (2026-12-05)**: `search ×3` adds +0 MiB held (was +1.3 GB); search p50 139–157 ms under load (was 450–548).
 - **F03 (2026-12-05)**: on the 107 MB transcript a full load takes 94 ms (was 932), a warm page of 50 1.0 ms (was 790), one load's peak +147 MiB (was +858), four at once +152 MiB (was +3,329).
 - **F05 (2026-12-05)**: warm cost overview 5–6 ms (was 141–147; TS 17.5), first call with no cache file 0.74 s (was 3.34; TS 1.22).
+- **F04 (2026-12-05)**: the binary runs on jemalloc with a purge when quiet: held after the phase probe 117 MiB (was 3,025), footprint 107 (was 1,340), peak 2,794 (was 4,560).
+- **Static UI (N05, `claudius_server::static_ui`)**: with `--ui-dir` or an `embed-ui` build, the pages N02's rules let through are served from Next's export (N04) instead of the proxy; ids map onto N04's placeholder files (`__ws__`, `__sid__`, `__cust__`) and the router's `.txt` payloads go through N02's rules too. `_next/static/**` is immutable, HTML/`.txt` `no-cache`, a missing page gets `404.html` with a 404; `/api/**` no Rust route takes still goes to Next.
   - **Rust wins:**
     - start-up: 49 ms against 0.99 s;
     - idle memory: 12 MB against 164 MB;
@@ -630,6 +632,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - **2026-10-26, after S25:** re-ran the 7 affected spec files on Rust, 20 of 21 pass. The one left is `notifications` › "Session.broadcast still calls the bus", which needs the notification bus (S31). I11 (2026-10-26) fixed rate-limit-options in the shared client: 5/5 on Rust.
 
 ## Known gaps (parity debt)
+
+**Static UI (N05)**
+- Tested only against a hand-made fixture of N04's planned export (N05a). The embedded bundle answers Range with a full 200; the disk backend sends no ETag (Last-Modified only). In static mode there is no HMR: use `--no-ui` with `next dev` (N06).
+
+**Allocator (F04)**
+- `rust/app` compiles jemalloc's C because it depends on `claudius-server` (cargo has no bin-only dependencies); it doesn't link it.
 
 **`bin/claudiusd` (N12)**
 - Bash-mode shells (`shell.rs`, `bash_mode.rs`) run in their own sessions (`setsid`), so claudiusd's group sweep can't reach them: only the binary's own shutdown stops them, and a SIGKILLed binary leaves them behind. The CLI children share the binary's group and are swept.

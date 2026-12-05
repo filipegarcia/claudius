@@ -38,6 +38,17 @@
 //! request that passes through, so the answer carries two identical
 //! `claudius.workspace` headers. `proxy.ts` stays while Next alone must keep
 //! working (N03b, until T03); deleting it (N04) removes the duplicate.
+//!
+//! **With a static UI** ([`crate::AppState::ui`], N05) what the rules let
+//! through is served from Next's export ([`crate::static_ui`]) instead of
+//! the proxy, and three of Next's own jobs move here:
+//! - `/x/` → 308 `/x` (`trailingSlash: false`), for every path and method,
+//!   before the rules, as Next's built-in redirect runs before its proxy;
+//! - the router's payload URLs (`<p>.txt`, `/index.txt`,
+//!   `<p>/__next.<key>.txt`) go through the rules as `<p>`, R3's cookie
+//!   included, and a redirect keeps the suffix
+//!   ([`crate::static_ui::split_payload`]). The matcher drops them otherwise;
+//! - `/api/**` that no route took still goes to the proxy (a 404 without one).
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
@@ -45,6 +56,7 @@ use axum::response::{IntoResponse, Response};
 use claudius_core::{customizations, workspaces as store};
 
 use crate::AppState;
+use crate::static_ui::{StaticUi, reattach, split_payload};
 use crate::workspaces::{COOKIE, MAX_AGE, read_active_cookie, utc_string};
 
 /// The top-level segments that live under `app/[workspaceId]/`. A bare one
@@ -80,7 +92,7 @@ const CATCH_ALL: [&str; 2] = ["sessions", "dev"];
 
 /// `wks_<12 hex>`, the shape `workspaces-store.ts` mints and `proxy.ts`
 /// matches, so a page named e.g. `wkstest` can't be taken for an id.
-fn is_workspace_id(s: &str) -> bool {
+pub(crate) fn is_workspace_id(s: &str) -> bool {
     s.len() == 16
         && s.starts_with("wks_")
         && s[4..]
@@ -265,6 +277,9 @@ pub(crate) fn decide(
 }
 
 pub async fn handler(State(app): State<AppState>, req: Request) -> Response {
+    if let Some(ui) = app.ui.clone() {
+        return static_handler(app, &ui, req).await;
+    }
     let path = req.uri().path().to_owned();
     let query = req.uri().query().unwrap_or("").to_owned();
     let cookie = read_active_cookie(req.headers());
@@ -279,13 +294,69 @@ pub async fn handler(State(app): State<AppState>, req: Request) -> Response {
     };
     let mut res = match decision.action {
         Action::Pass => crate::proxy::handler(State(app), req).await,
-        Action::Redirect(location) => {
-            let mut headers = HeaderMap::new();
-            if let Ok(v) = location.parse() {
-                headers.insert(header::LOCATION, v);
+        Action::Redirect(location) => redirect(&location),
+    };
+    if let Some(set) = decision.set_cookie
+        && let Ok(v) = set.parse()
+    {
+        res.headers_mut().append(header::SET_COOKIE, v);
+    }
+    res
+}
+
+/// A rule's 307.
+fn redirect(location: &str) -> Response {
+    let mut headers = HeaderMap::new();
+    if let Ok(v) = location.parse() {
+        headers.insert(header::LOCATION, v);
+    }
+    (StatusCode::TEMPORARY_REDIRECT, headers).into_response()
+}
+
+/// Next's `trailingSlash: false` redirect, `/:path+/` → `/:path+`, with
+/// the query. Its destination collapses repeated slashes
+/// (`normalizeRepeatedSlashes`), which also keeps `//host/` from becoming a
+/// protocol-relative `Location`.
+pub(crate) fn trailing_slash(path: &str, query: &str) -> Option<String> {
+    if path == "/" || !path.ends_with('/') {
+        return None;
+    }
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    Some(format!("/{}{}", parts.join("/"), whole_query(query)))
+}
+
+/// The fallback with a static UI (see the module doc).
+async fn static_handler(app: AppState, ui: &StaticUi, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let query = req.uri().query().unwrap_or("").to_owned();
+    if let Some(location) = trailing_slash(&path, &query) {
+        // Next's answer: the target as the body, and a `Refresh` for old
+        // browsers that don't follow a 308.
+        let refresh = format!("0;url={location}");
+        let mut headers = HeaderMap::new();
+        for (name, value) in [(header::LOCATION, &location), (header::REFRESH, &refresh)] {
+            if let Ok(v) = value.parse() {
+                headers.insert(name, v);
             }
-            (StatusCode::TEMPORARY_REDIRECT, headers).into_response()
         }
+        return (StatusCode::PERMANENT_REDIRECT, headers, location).into_response();
+    }
+    if path.starts_with("/api/") {
+        return crate::proxy::handler(State(app), req).await;
+    }
+    let (page, payload) = split_payload(&path);
+    let cookie = read_active_cookie(req.headers());
+    let is_page = matches!(*req.method(), Method::GET | Method::HEAD);
+    let decision = match decide(&Stores, page, &query, cookie.as_deref(), is_page) {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::error!("[pages] {path}: {e}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let mut res = match decision.action {
+        Action::Pass => ui.serve(req, page, &payload).await,
+        Action::Redirect(location) => redirect(&reattach(&location, &payload)),
     };
     if let Some(set) = decision.set_cookie
         && let Ok(v) = set.parse()

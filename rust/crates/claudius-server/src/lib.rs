@@ -50,6 +50,7 @@ pub mod settings_bundle;
 pub mod settings_routes;
 pub mod skills_hooks;
 pub mod splash_examples;
+pub mod static_ui;
 pub mod updater;
 pub mod voice;
 pub mod workspace_files;
@@ -81,6 +82,9 @@ pub struct AppState {
     /// [`request_guard`]'s token mode: `Some` makes every request carry it.
     /// `None` (the default, and always in-process) is local mode.
     pub access_token: Option<Arc<str>>,
+    /// The static UI (N05): pages and assets come from it instead of the
+    /// Next proxy ([`pages`], [`static_ui`]). `None` (the default) proxies.
+    pub ui: Option<Arc<static_ui::StaticUi>>,
 }
 
 impl AppState {
@@ -98,12 +102,19 @@ impl AppState {
             https,
             profile_info,
             access_token: None,
+            ui: None,
         }
     }
 
     /// Turn on [`request_guard`]'s token mode (`None` leaves local mode).
     pub fn with_access_token(mut self, token: Option<String>) -> AppState {
         self.access_token = token.map(Arc::from);
+        self
+    }
+
+    /// Serve pages from a static UI ([`static_ui`]); `None` keeps the proxy.
+    pub fn with_ui(mut self, ui: Option<static_ui::StaticUi>) -> AppState {
+        self.ui = ui.map(Arc::new);
         self
     }
 }
@@ -166,7 +177,8 @@ pub fn app(state: AppState) -> Router {
         .merge(cost::router())
         .merge(customization_preview::router())
         // The one fallback: page rules (N02), which pass everything else on to
-        // the Next proxy. A second `.fallback` would replace this one.
+        // the static UI when there is one (N05), else the Next proxy. A second
+        // `.fallback` would replace this one.
         .fallback(pages::handler)
         .layer(axum::middleware::map_request(drain::unread_bodies))
         .layer(DefaultBodyLimit::max(256 * 1024 * 1024))

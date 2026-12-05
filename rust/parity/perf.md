@@ -380,3 +380,107 @@ TS (baseline A): 509 ms full, 468 ms for the last 50. The bench's `same` phase c
   - Each project dir's cache is kept in memory, as a read of the file gives it, with the file's stamp (device, inode, size, mtime and ctime). A call answers from it when the stamp is unchanged and every transcript matches its entry's `mtimeMs` and `size`, with none new or gone; otherwise it takes the TS path and remembers what it read or wrote. TS itself keeps no parsed cache: it re-reads the file on every call, and keeps only the in-flight promise, `cwdMemo` and the LiteLLM table.
   - Cold: a line is parsed only if it can hold an API call (`"assistant"` and `"usage"` spelled out, or any `\u` escape): 80.8 of the 245.5 MB. Files of 512 KB and up are cut at line ends and parsed on up to 8 threads.
   - The row loop prices each model once per call, hashes with FxHash, and copies a key only when it is new.
+
+## F04: the allocator (5 Dec 2026)
+
+**Choice:** the `claudius` binary now runs on jemalloc (`tikv-jemallocator` 0.7, jemalloc 5.3.1) with `dirty_decay_ms:10000,muzzy_decay_ms:0`, plus a purge of every arena once requests go quiet (`crates/claudius-server/src/allocator.rs`). After the phase probe it holds 117 MiB instead of 3,025 MiB, and its peak falls from 4,560 MiB to 2,794 MiB. Request medians are unchanged, apart from search (+14%; see below). The binary grows by 0.65 MB.
+
+- **Machine and build:** the same Mac, release builds of the root workspace at `1e3ff977` (`lto = "thin"`, Rust 1.99.1). Each variant was built separately; the arm64 binaries were measured, and x64 was cross-built to check that it compiles and for its size.
+- **Load:** other agents kept the machine busy, with a load average of 15 to 185 on 18 cores across the runs. A load spike at about 11:15 and a two-hour pause in the session also stretched the sequential bench. Memory decided first, as it barely depends on load. Times come from a paired run instead of the bench: both binaries run side by side on the same world, each timed call goes to each in turn (order rotating), and the figure is the median of the per-call ratios. A load swing then hits both alike.
+- **World:** `setup-world.sh` defaults (seed `perf-1`, scale 1), as in baseline B.
+- **Probes:** two probes in the F04 clone's scratch, not in the harness. `phase30.mjs` is `phase-probe.mjs` plus macOS's `phys_footprint` (`footprint <pid>`) after each step, and RSS and footprint 5 s and 30 s after the last step. `ab.mjs` is the paired timer, with the requests and *n* of `bench.mjs`. Three phase probes per variant, round-robin; three paired runs (two for the final build).
+
+### Why `phys_footprint` too
+
+On macOS RSS counts pages an allocator has handed back with `MADV_FREE_REUSABLE` until the kernel takes them, so it can stay high after the memory was given back. `phys_footprint` is what Activity Monitor's "Memory" column and the kernel's memory limits count. The two disagree for the system allocator and mimalloc:
+
+- **The system allocator** gave memory back only in the first round, when the machine was short of free memory. That round's footprint 30 s after the probe was 35 MiB, with RSS still at 2.5 GiB. In the other two rounds memory was free, and it held 1.34 GiB of footprint and 3.0 GiB of RSS 30 s later. What a user sees therefore depends on the rest of the machine. Calling `malloc_zone_pressure_relief` ourselves didn't give back what that memory shortage did (the second row below).
+- **mimalloc** marks its freed pages the same way, so RSS stays at 2.9 GiB.
+- **jemalloc's purge** unmaps the pages, so both figures fall.
+
+### Memory, phase probe (MiB, median of 3)
+
+| variant | RSS after the probe | RSS 30 s later | footprint after | footprint 30 s later | peak RSS | peak footprint |
+| --- | --- | --- | --- | --- | --- | --- |
+| system allocator (today) | 3025 | 3025 | 1340 | 1339 | 4560 | 3978 |
+| system + `malloc_zone_pressure_relief` when quiet | 3013 | 3013 | 1329 | 1328 | 4557 | 3977 |
+| mimalloc 0.1.52 (v3) | 2944 | 2944 | 435 | 126 | 2944 | 2885 |
+| mimalloc + `mi_collect(true)` when quiet | 2929 | 2929 | 215 | 89 | 2929 | 2867 |
+| jemalloc, 1 s decay, no purge | 1325 | 91 | 1314 | 80 | 2793 | 2788 |
+| jemalloc, 1 s decay + purge when quiet | 266 | 88 | 255 | 76 | 2792 | 2783 |
+| **jemalloc, 10 s decay + purge when quiet (shipped)** | **117** | **90** | **107** | **79** | **2794** | **2784** |
+
+"When quiet" is the same hook in every measured variant: once no request had started or ended for 1 s (or every 30 s of a stretch that never goes quiet), a blocking task called the allocator's release function. The shipped build's hook also waits for handlers still running. A purge took up to 119 ms under load, and `malloc_zone_pressure_relief` under 2 ms.
+
+Per step, RSS after / RSS peak / footprint after (MiB, median of 3):
+
+| step | system (today) | jemalloc + purge (shipped) | 23 Nov rust after / peak |
+| --- | --- | --- | --- |
+| idle | 17 / 17 / 7 | 21 / 21 / 10 | 16 / 16 |
+| session list ×10 | 17 / 17 / 7 | 21 / 22 / 11 | 17 / 17 |
+| every transcript once (32) | 753 / 941 / 332 | 60 / 750 / 50 | 710 / 840 |
+| 107 MB transcript ×3 | 862 / 862 / 277 | 68 / 731 / 58 | 817 / 817 |
+| 107 MB page of 50 ×3 | 862 / 862 / 278 | 79 / 720 / 69 | 819 / 819 |
+| search ×3 | 2324 / 2324 / 1740 | 76 / 462 / 63 | 2262 / 2262 |
+| session list, 8 at once for 3 s | 2325 / 2325 / 1741 | 57 / 88 / 47 | 2263 / 2263 |
+| 107 MB transcript, 4 at once | 2891 / 4560 / 1208 | 116 / 2794 / 106 | 2385 / 3097 |
+| cost overview ×3 | 3025 / 3025 / 1340 | 117 / 315 / 107 | 2464 / 2464 |
+
+- **Idle:** jemalloc's idle RSS is 21 MiB against 17. That is 1 MiB over F07's 20 MB idle budget, which F07 has to settle: a smaller arena count, or a budget that allows jemalloc's own few MB.
+- **Against F07's budgets:**
+  - RSS after the sequence: 117 MiB, against a budget of 760 MB.
+  - Peak: 2,794 MiB, against a budget of TS's 1.56 GB. The four parallel 107 MB loads are F03's to bring down: the peak is live data, not held memory.
+- **Search:** the search step's peak fell from 2.3 GiB to 462 MiB without F02, because the purge returns each file's buffers as soon as the request finishes.
+
+### Request medians, paired (final build against the system allocator)
+
+Two paired runs, ms, with *n* as in `bench.mjs`. The load average was 29–63.
+
+| request | system p50 | jemalloc p50 | jemalloc / system | per run |
+| --- | --- | --- | --- | --- |
+| workspaces | 1.0 | 1.0 | −1.5% | −1.9%, −1.1% |
+| session list (32) | 54.5 | 54.0 | +0.8% | 0%, +1.5% |
+| transcript, median (1.7 MB) | 30.9 | 29.7 | −0.2% | −11.8%, +11.5% |
+| transcript page of 50, median | 29.1 | 22.5 | −20.3% | −19.7%, −20.8% |
+| transcript page of 50, largest (107 MB) | 2937 | 2825 | +3.5% | 0%, +7.1% |
+| transcript, largest (107 MB) | 2306 | 2461 | −0.2% | +5.3%, −5.6% |
+| search all sessions | 956 | 1169 | **+13.8%** | +10.3%, +17.3% |
+| git status | 120.3 | 119.5 | +0.5% | +1.1%, −0.1% |
+| files, repo root | 1.1 | 1.1 | −4.6% | −3.3%, −5.9% |
+| files, name search | 79.5 | 65.9 | −15.3% | −7.7%, −22.9% |
+| cost overview | 285 | 262 | −2.2% | +6.9%, −11.2% |
+
+- **Concurrent throughput** (req/s, 8 alternations of 2 s windows, two runs): workspaces ×32 at 1.00 and 1.19 of the system's, the session list ×8 at 1.00 and 1.02, files ×16 at 0.85 and 1.27. Within noise.
+- **Search, +10% to +18% in every paired run:**
+  - **Cause:** `Limits::read_utf8` reads each file into a `Vec::new()` that doubles as it grows, and `encode_utf16().collect()` grows its `Vec<u16>` the same way. For the 107 MB file that's about 25 reallocations of tens to hundreds of MB. macOS's allocator grows large blocks by remapping pages; jemalloc copies them.
+  - **Check:** with both buffers sized up front (two lines), jemalloc's search was −1.1% against the system's (two paired runs, n = 20; system 409 ms, jemalloc 476 ms, jemalloc with the pre-sized buffers 399 ms).
+  - **Fix:** F02 replaces both buffers with bounded chunks, which removes the cause. If F04 lands first, the two-line pre-size is the stopgap.
+- **Decay:** jemalloc's default 10 s decay, rather than the 1 s the TODO suggested.
+  - In three 3-way paired runs, a 1 s decay made the 107 MB loads 4–14% slower: freed pages went back to the OS between back-to-back loads and were faulted in again.
+  - The 10 s decay ran at −6% to +12% (median −1% / −2%) on the same loads.
+  - The purge when quiet does the giving back either way. The shipped build also held less right after the probe (117 against 266 MiB, both down to about 90 MiB 30 s later). Its quiet test also differs (the measured build ignored handlers still running), so the two effects aren't separated.
+
+### Binary size (bytes)
+
+| variant | arm64 | arm64 stripped (`strip -x`) | x64 | x64 stripped |
+| --- | --- | --- | --- | --- |
+| system (today) | 28,347,584 | 22,498,288 | 29,137,848 | 23,485,072 |
+| system + pressure-relief hook | 28,460,512 | 22,548,480 | 29,249,576 | 23,534,832 |
+| mimalloc | 28,548,480 | 22,669,888 | 29,325,504 | 23,639,192 |
+| jemalloc (measured build) | 28,999,344 | 23,066,064 | 29,794,112 | 24,056,152 |
+| **jemalloc (shipped)** | **28,998,384** | 23,066,040 | 29,769,488 | 24,031,408 |
+
+jemalloc adds 630–650 KB per architecture (+2.2–2.3%), or 550–570 KB stripped. The `lipo` universal binary of the shipped build is 58,784,496 bytes, against 57,494,720 for today's (+1.29 MB).
+
+### The other options
+
+- **`background_thread` doesn't exist on macOS.** jemalloc's `configure.ac` defines `JEMALLOC_BACKGROUND_THREAD` only when the ABI isn't Mach-O. Asking for `background_thread:true` prints `<jemalloc>: option background_thread currently supports pthread only` at start-up and changes nothing. jemalloc's decay advances only on allocator calls, so an idle server keeps what it freed until something allocates again. In the "no purge" row it held 1.3 GiB after the probe, and the server's own background work let it decay within 30 s. Hence the purge when quiet.
+- **`malloc_zone_pressure_relief`** freed almost nothing: the same RSS and footprint as without it, and each call took under 2 ms.
+- **mimalloc** returns pages with `MADV_FREE_REUSABLE`, so its footprint falls but RSS stays at 2.9 GiB. Its heaps are per thread, so `mi_collect` on one thread can't release what the tokio workers' heaps hold.
+
+### Build and licence
+
+- **Cross-compiling:** `tikv-jemalloc-sys` runs jemalloc's own `configure` and `make` with the system clang. Both `aarch64-apple-darwin` and `x86_64-apple-darwin` built from this arm64 Mac (`rustup target add x86_64-apple-darwin`). The x64 binary served `/api/rust/health` under Rosetta, and `lipo -create` made a universal binary.
+- **Linking:** jemalloc is linked statically, with no new dylib in `otool -L`. Electron never loads this binary, so the re2 / Electron ABI trap doesn't apply.
+- **Licences:** jemalloc is BSD-2-Clause and `tikv-jemallocator` is MIT / Apache-2.0. N09's packaging should carry jemalloc's copyright notice with the other third-party notices.
+- **MSVC:** the jemalloc dependencies are `cfg(not(target_env = "msvc"))`. A Windows build keeps the system allocator, and the purge does nothing there.

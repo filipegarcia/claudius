@@ -16,6 +16,13 @@
 //! the Next behind this front door must be started with
 //! `CLAUDIUS_RUST_SCHEDULER=1`, which makes `lib/server/scheduler.ts` skip
 //! its own boot and arm no timers.
+//!
+//! The pages can come from Next's static export instead (N05,
+//! `claudius_server::static_ui`): `--ui-dir <out>` (or `CLAUDIUS_UI_DIR`)
+//! serves a directory, and a build with the `embed-ui` feature serves the
+//! export built into the binary unless `--ui-dir` names another or
+//! `--no-ui` turns it off. Either way `/api/**` that no route takes still
+//! goes to `--next`.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -24,7 +31,11 @@ use std::sync::Arc;
 use claudius_core::scheduler::{self, RunnerOptions};
 use claudius_core::session::RuntimeOptions;
 use claudius_core::session_manager::session_manager;
+use claudius_server::static_ui::{self, StaticUi};
 use claudius_server::{AppState, app, proxy};
+
+/// jemalloc, and the purge after requests (F04).
+mod allocator;
 
 struct Args {
     host: String,
@@ -35,6 +46,10 @@ struct Args {
     boot_tasks: bool,
     /// `--token` / `CLAUDIUS_ACCESS_TOKEN`: the request guard's token mode.
     token: Option<String>,
+    /// `--ui-dir` / `CLAUDIUS_UI_DIR`: serve the static UI from here.
+    ui_dir: Option<PathBuf>,
+    /// `--no-ui`: proxy pages to Next even with an embedded UI.
+    no_ui: bool,
 }
 
 /// `CLAUDIUS_BOOT_TASKS`: `1` / `true` / `yes` / `on` (trimmed, any case)
@@ -59,6 +74,10 @@ fn parse_args() -> anyhow::Result<Args> {
         scheduler: scheduler::enabled_by_env(std::env::var("CLAUDIUS_SCHEDULER").ok().as_deref()),
         boot_tasks: boot_tasks_by_env(std::env::var("CLAUDIUS_BOOT_TASKS").ok().as_deref()),
         token: std::env::var(claudius_server::request_guard::TOKEN_ENV).ok(),
+        ui_dir: std::env::var_os("CLAUDIUS_UI_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from),
+        no_ui: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -77,9 +96,11 @@ fn parse_args() -> anyhow::Result<Args> {
             "--token" => a.token = Some(val("--token")?),
             "--boot-tasks" => a.boot_tasks = true,
             "--no-boot-tasks" => a.boot_tasks = false,
+            "--ui-dir" => a.ui_dir = Some(PathBuf::from(val("--ui-dir")?)),
+            "--no-ui" => a.no_ui = true,
             "-h" | "--help" => {
                 println!(
-                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--claude-bin PATH] [--no-scheduler] [--boot-tasks]"
+                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--no-scheduler] [--boot-tasks]"
                 );
                 std::process::exit(0);
             }
@@ -87,6 +108,18 @@ fn parse_args() -> anyhow::Result<Args> {
         }
     }
     Ok(a)
+}
+
+/// The static UI to serve pages from: `--ui-dir`, else the embedded one
+/// (the `embed-ui` feature), else none (pages go to `--next`).
+fn static_ui_for(args: &Args) -> anyhow::Result<Option<StaticUi>> {
+    if args.no_ui {
+        return Ok(None);
+    }
+    match &args.ui_dir {
+        Some(dir) => StaticUi::from_dir(dir).map(Some),
+        None => Ok(static_ui::embedded()),
+    }
 }
 
 /// The request guard's token for a server bound to `addr`. A non-loopback
@@ -185,6 +218,7 @@ async fn main() -> anyhow::Result<()> {
         .map(proxy::Proxy::new)
         .transpose()?
         .map(Arc::new);
+    let ui = static_ui_for(&args)?;
     let addr: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
     let token = access_token_for(&addr, args.token.as_deref())?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -196,6 +230,9 @@ async fn main() -> anyhow::Result<()> {
             .map(|p| format!(" — proxying unported routes to {}", p.base()))
             .unwrap_or_default()
     );
+    if let Some(ui) = &ui {
+        tracing::info!("serving the UI from {}", ui.describe());
+    }
     let dev_routes = claudius_server::dev::dev_routes_from_env();
     if dev_routes {
         tracing::info!("dev-only test routes (dev-*) enabled");
@@ -204,12 +241,20 @@ async fn main() -> anyhow::Result<()> {
         .as_ref()
         .filter(|_| !addr.ip().is_loopback())
         .map(|t| format!("http://<this-machine>:{}/?token={t}", addr.port()));
-    let state = AppState::new(mgr.clone(), proxy, dev_routes).with_access_token(token);
+    let state = AppState::new(mgr.clone(), proxy, dev_routes)
+        .with_access_token(token)
+        .with_ui(ui);
     if let Some(link) = lan_login {
         tracing::warn!("token mode: requests need the access token; open once per device: {link}");
     }
     let (stop_http, http_stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = axum::serve(listener, app(state)).with_graceful_shutdown(async {
+    // Freed memory back to the OS once requests go quiet (F04).
+    tokio::spawn(allocator::purge_when_quiet(
+        &allocator::ACTIVITY,
+        allocator::purge,
+    ));
+    let router = app(state).layer(axum::middleware::from_fn(allocator::track));
+    let server = axum::serve(listener, router).with_graceful_shutdown(async {
         let _ = http_stopped.await;
     });
     let mut server = tokio::spawn(server.into_future());
@@ -263,7 +308,30 @@ async fn shutdown_signal() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{access_token_for, boot_tasks_by_env};
+    use super::{Args, access_token_for, boot_tasks_by_env, static_ui_for};
+
+    #[test]
+    fn the_ui_comes_from_ui_dir_unless_no_ui() {
+        let args = |ui_dir: Option<&str>, no_ui: bool| Args {
+            host: "127.0.0.1".into(),
+            port: 3100,
+            next: None,
+            claude_bin: None,
+            scheduler: false,
+            boot_tasks: false,
+            token: None,
+            ui_dir: ui_dir.map(Into::into),
+            no_ui,
+        };
+        let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/static-export");
+        let ui = static_ui_for(&args(Some(fixture), false)).unwrap().unwrap();
+        assert_eq!(ui.describe(), fixture);
+        assert!(static_ui_for(&args(Some(fixture), true)).unwrap().is_none());
+        assert!(static_ui_for(&args(Some("/definitely/not/here"), false)).is_err());
+        // Neither: the embedded UI, which only the `embed-ui` build has.
+        let embedded = static_ui_for(&args(None, false)).unwrap();
+        assert_eq!(embedded.is_some(), cfg!(feature = "embed-ui"));
+    }
 
     #[test]
     fn non_loopback_bind_needs_a_token() {

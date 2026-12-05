@@ -10,6 +10,12 @@ rust-version.workspace = true
 name = "claudius"
 path = "src/main.rs"
 
+[features]
+# Build the static UI (Next's export, N04) into the binary (N05): the folder is
+# `CLAUDIUS_UI_EMBED_DIR`, else the repo's `out/` (see build.rs). Off by
+# default, so the default, debug and CI builds don't need a built UI.
+embed-ui = ["dep:rust-embed"]
+
 [dependencies]
 claudius-agent.workspace = true
 claudius-core.workspace = true
@@ -18,17 +24,30 @@ axum.workspace = true
 bytes.workspace = true
 futures.workspace = true
 http-body-util.workspace = true
+httpdate.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+percent-encoding.workspace = true
+rust-embed = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+
+# The `claudius` binary's allocator (src/allocator.rs, F04): jemalloc gives
+# freed memory back to the OS, which macOS's system allocator mostly keeps.
+# Its C builds with the system's cc and make, for arm64 and x86_64 alike. Not
+# on MSVC, where it doesn't build. The library never uses it.
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+tikv-jemallocator = "0.7"
+# `mallctl`, for the purge.
+tikv-jemalloc-sys = "0.7"
 
 [dev-dependencies]
 chrono.workspace = true
