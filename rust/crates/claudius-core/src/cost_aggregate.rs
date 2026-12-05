@@ -17,6 +17,13 @@
 //!   string length) is an empty summary (`firstSeenMs` 0, no rows), cached
 //!   by its `mtimeMs` and `size` like any other, and such a cache file is
 //!   a fresh cache.
+//!
+//!   Two things the TS doesn't do, with the same answers (F05): each dir's
+//!   cache is also kept in memory with the cache file's stamp, and a call
+//!   that would neither parse a transcript nor change the file answers
+//!   from it without reading the file (see "the memo" below); and a
+//!   transcript's lines are parsed only when they may hold an API call,
+//!   a large one on several threads.
 //! - [`row_usd`]: the record's `costUSD`, else the LiteLLM list price
 //!   ([`litellm_pricing::cost_from_usage`]: the 200k / 100k tiers, 1-hour
 //!   cache writes at twice the tiered input rate) times the 1.1x US
@@ -46,7 +53,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use claudius_agent::js;
 use indexmap::IndexMap;
@@ -56,7 +63,7 @@ use serde_json::{Map, Value, json};
 use crate::accounts::AccountsStore;
 use crate::asset_list::v8_sort;
 use crate::cost_pricing::inference_geo_multiplier;
-use crate::litellm_pricing::{self, OBJECT_PROTOTYPE_KEYS, PricingTable, Usage};
+use crate::litellm_pricing::{self, LiteLlmPricing, OBJECT_PROTOTYPE_KEYS, PricingTable, Usage};
 use crate::model_pricing_override::{self as mpo, OverrideTokens};
 use crate::session_search::Limits;
 use crate::settings::{self, Scope};
@@ -226,9 +233,18 @@ fn get<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     v?.as_object()?.get(key)
 }
 
+/// Whether `line` may hold an API call. A row needs `type` to be
+/// `"assistant"` and a `usage` key, and without a `\u` escape both can only
+/// be spelled out in the text. Nothing in a line without them can throw
+/// either, so it isn't parsed: two thirds of a transcript's bytes are other
+/// lines (tool results, user turns).
+fn may_be_turn(line: &str) -> bool {
+    (line.contains("\"assistant\"") && line.contains("\"usage\"")) || line.contains("\\u")
+}
+
 /// One transcript line as a row, `Ok(None)` when it isn't an API call.
 fn parse_line(line: &str, tz: &TimeZone) -> Result<Option<(Row, f64)>, Thrown> {
-    if !line.starts_with('{') {
+    if !line.starts_with('{') || !may_be_turn(line) {
         return Ok(None);
     }
     let Ok(r) = db_agents::json_parse_js(line) else {
@@ -319,6 +335,68 @@ fn row_json(r: &Row) -> Value {
     })
 }
 
+/// A transcript of at least this many bytes per worker is parsed in
+/// parallel.
+const CHUNK_MIN: usize = 256 * 1024;
+/// The most threads one transcript is parsed on.
+const MAX_WORKERS: usize = 8;
+
+/// `text.split("\n")`'s API calls, in line order, or the first line's throw.
+/// A large text is cut at line ends into a chunk per worker, parsed at once;
+/// the chunks' rows are joined in order and the first chunk that throws
+/// answers, as the sequential loop would.
+fn parse_lines(text: &str, tz: &TimeZone) -> Result<Vec<(Row, f64)>, Thrown> {
+    let chunk = |part: &str| -> Result<Vec<(Row, f64)>, Thrown> {
+        let mut rows = Vec::new();
+        for line in part.split('\n') {
+            if let Some(r) = parse_line(line, tz)? {
+                rows.push(r);
+            }
+        }
+        Ok(rows)
+    };
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_WORKERS)
+        .min(text.len() / CHUNK_MIN);
+    if workers < 2 {
+        return chunk(text);
+    }
+    // Each cut is just past a newline, so every line lands whole in one part
+    // (a part's trailing empty line is no row, as an empty line never is).
+    let mut parts = Vec::with_capacity(workers);
+    let mut start = 0;
+    for w in 1..workers {
+        let target = (text.len() * w / workers).max(start);
+        let Some(nl) = text.as_bytes()[target..].iter().position(|&b| b == b'\n') else {
+            break;
+        };
+        let end = target + nl + 1;
+        parts.push(&text[start..end]);
+        start = end;
+    }
+    parts.push(&text[start..]);
+    let results: Vec<Result<Vec<(Row, f64)>, Thrown>> = std::thread::scope(|s| {
+        let handles: Vec<_> = parts[1..]
+            .iter()
+            .map(|part| s.spawn(move || chunk(part)))
+            .collect();
+        let first = chunk(parts[0]);
+        std::iter::once(first)
+            .chain(
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))),
+            )
+            .collect()
+    });
+    let mut rows = Vec::new();
+    for r in results {
+        rows.extend(r?);
+    }
+    Ok(rows)
+}
+
 /// `summarizeFile(path, mtimeMs, size)`: the summary and its cache entry.
 /// The file is read as node's `readFile(path, "utf8")` reads it under
 /// `limits`; any rejection (`catch`) is `firstSeenMs` 0 and no rows.
@@ -341,10 +419,7 @@ fn summarize_file(
     };
     match text {
         Some(text) => {
-            for line in text.split('\n') {
-                let Some((row, ts)) = parse_line(line, tz)? else {
-                    continue;
-                };
+            for (row, ts) in parse_lines(&text, tz)? {
                 s.rows.push(row);
                 if ts < s.first_seen_ms {
                     s.first_seen_ms = ts;
@@ -439,13 +514,12 @@ fn is_hit(cached: Option<&Value>, mtime_ms: f64, size: f64) -> bool {
         && o.get("size").and_then(db_agents::number) == Some(size)
 }
 
-/// `readCache(dir)`: the parsed file when its `version` is 3 and its
-/// `files` truthy, else a fresh `{version: 3, files: {}}`. The file is read
-/// as node's `readFile(path, "utf8")` reads it under `limits`, inside the
-/// same `try`.
-fn read_cache(dir: &str, limits: Limits) -> Map<String, Value> {
-    let path = node_path::join(&[dir, CACHE_FILE]);
-    if let Ok(file) = std::fs::File::open(&path)
+/// `readCache(dir)`: the parsed file at `path` (the dir's [`CACHE_FILE`])
+/// when its `version` is 3 and its `files` truthy, else a fresh
+/// `{version: 3, files: {}}`. The file is read as node's
+/// `readFile(path, "utf8")` reads it under `limits`, inside the same `try`.
+fn read_cache(path: &str, limits: Limits) -> Map<String, Value> {
+    if let Ok(file) = std::fs::File::open(path)
         && let Ok(text) = limits.read_utf8(file)
         && let Ok(Value::Object(m)) = db_agents::json_parse_js(&text)
         && m.get("version").and_then(Value::as_f64) == Some(CACHE_VERSION)
@@ -459,14 +533,14 @@ fn read_cache(dir: &str, limits: Limits) -> Map<String, Value> {
     m
 }
 
-/// `writeCache(dir, cache)`, best effort.
-fn write_cache(dir: &str, cache: &Value) {
-    let path = node_path::join(&[dir, CACHE_FILE]);
-    if node_fs::mkdir_recursive(&node_path::dirname(&path), 0o777).is_err() {
-        return;
+/// `writeCache(dir, cache)` to the dir's cache file at `path`, best effort:
+/// whether it was written.
+fn write_cache(path: &str, cache: &Value) -> bool {
+    if node_fs::mkdir_recursive(&node_path::dirname(path), 0o777).is_err() {
+        return false;
     }
     let text = js_string::stringify(&settings::plain(cache));
-    let _ = node_fs::write_file(&path, &text, 0o666);
+    node_fs::write_file(path, &text, 0o666).is_ok()
 }
 
 /// `String(v)` of a primitive, for V8's `Cannot create property` message.
@@ -488,33 +562,162 @@ fn primitive_text(v: &Value) -> (&'static str, String) {
     }
 }
 
+// ───────────────────────────── the memo ─────────────────────────────
+//
+// The TS reads and parses each dir's cache file on every call (6 MB for a
+// 245 MB project). This keeps each dir's `files` in memory, as a read of
+// the file would give them, with the file's stamp. A call whose cache file
+// still has that stamp, and whose transcripts are exactly the remembered
+// entries with the same `mtimeMs` and `size` (so the TS would neither parse
+// a transcript nor drop an entry, and wouldn't write), answers from memory
+// without reading the file. Any other call (a transcript appended, added or
+// removed; the cache file edited, replaced or removed, even with its mtime
+// and size put back) takes the TS's path, and remembers what it read or
+// wrote. Prices aren't kept: they're applied per call.
+
+/// A file as `stat` sees it. A write, a replace, a `touch` or a `utimes`
+/// changes one of these; the ctime can't be set from user space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    dev: u64,
+    ino: u64,
+    size: u64,
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+}
+
+impl Stamp {
+    /// The stamp of the regular file at `path` (through links, as
+    /// `readFile` opens it); `None` for anything else.
+    #[cfg(unix)]
+    fn of(path: &str) -> Option<Stamp> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path)
+            .ok()
+            .filter(std::fs::Metadata::is_file)?;
+        Some(Stamp {
+            dev: m.dev(),
+            ino: m.ino(),
+            size: m.size(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+            ctime: (m.ctime(), m.ctime_nsec()),
+        })
+    }
+
+    /// No memo off unix.
+    #[cfg(not(unix))]
+    fn of(_path: &str) -> Option<Stamp> {
+        None
+    }
+}
+
+/// One cache entry: its transcript's `mtimeMs` and `size`, and its summary.
+struct MemoFile {
+    mtime_ms: f64,
+    size: f64,
+    summary: Arc<FileSummary>,
+}
+
+/// A dir's cache file as last read or written: its stamp, and its `files`
+/// in `Object.values` order.
+struct DirMemo {
+    stamp: Stamp,
+    files: IndexMap<String, MemoFile>,
+}
+
+impl DirMemo {
+    /// The summaries, when `stats` (each transcript's path, `mtimeMs` and
+    /// `size`; the paths are distinct) are exactly the remembered entries.
+    fn hit(&self, stats: &[(String, f64, f64)]) -> Option<Vec<Arc<FileSummary>>> {
+        if stats.len() != self.files.len() {
+            return None;
+        }
+        for (path, mtime, size) in stats {
+            let f = self.files.get(path)?;
+            if f.mtime_ms != *mtime || f.size != *size {
+                return None;
+            }
+        }
+        Some(self.files.values().map(|f| f.summary.clone()).collect())
+    }
+}
+
+/// Every dir's memo, by the dir as given.
+static MEMOS: LazyLock<Mutex<HashMap<String, Arc<DirMemo>>>> = LazyLock::new(Default::default);
+
+fn memos() -> std::sync::MutexGuard<'static, HashMap<String, Arc<DirMemo>>> {
+    MEMOS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether a summary reads back from `JSON.stringify` as it is: a
+/// non-finite number is written as `null` (read back as 0, or as no cost)
+/// and -0 as 0; everything else a summary holds survives.
+fn round_trips(s: &FileSummary) -> bool {
+    let plain = |x: f64| x.is_finite() && !(x == 0.0 && x.is_sign_negative());
+    plain(s.first_seen_ms)
+        && plain(s.last_seen_ms)
+        && s.rows
+            .iter()
+            .all(|r| [r.i, r.o, r.cr, r.cw, r.cw1h].into_iter().all(plain) && r.u.is_none_or(plain))
+}
+
+/// A cache entry as a read of the file just written gives it back.
+fn reread(v: &Value) -> Option<FileSummary> {
+    let text = js_string::stringify(&settings::plain(v));
+    cached_summary(&db_agents::json_parse_js(&text).ok()?)
+}
+
 /// `summarizeProjectDir(dir)`: the summaries of every transcript in `dir`
 /// (`Object.values(cache.files)`), `None` when `dir` is missing or not a
-/// directory. Any other `readdir` failure throws.
-pub fn summarize_project_dir(dir: &str, tz: &TimeZone) -> Result<Option<Vec<FileSummary>>, Thrown> {
-    summarize_dir_with(dir, tz, Limits::NODE)
+/// directory. Any other `readdir` failure throws. Answered from the dir's
+/// memo when nothing changed (see above).
+pub fn summarize_project_dir(
+    dir: &str,
+    tz: &TimeZone,
+) -> Result<Option<Vec<Arc<FileSummary>>>, Thrown> {
+    summarize_dir(dir, tz, Limits::NODE, true)
 }
 
 /// [`summarize_project_dir`] with every file (the cache and each
-/// transcript) read under `limits`.
+/// transcript) read under `limits`, without the memo.
+#[cfg(test)]
 fn summarize_dir_with(
     dir: &str,
     tz: &TimeZone,
     limits: Limits,
 ) -> Result<Option<Vec<FileSummary>>, Thrown> {
+    Ok(summarize_dir(dir, tz, limits, false)?.map(|out| {
+        out.into_iter()
+            .map(|s| Arc::try_unwrap(s).unwrap_or_else(|s| (*s).clone()))
+            .collect()
+    }))
+}
+
+/// [`summarize_dir_with`], through the dir's memo when `memo`.
+fn summarize_dir(
+    dir: &str,
+    tz: &TimeZone,
+    limits: Limits,
+    memo: bool,
+) -> Result<Option<Vec<Arc<FileSummary>>>, Thrown> {
     let entries = match node_fs::readdir(dir) {
         Ok(e) => e,
         Err(e) => {
             let fe = node_fs::FsError::new(&e, "scandir", Some(dir), None);
             if matches!(fe.code.as_deref(), Some("ENOENT" | "ENOTDIR")) {
+                if memo {
+                    memos().remove(dir);
+                }
                 return Ok(None);
             }
             return Err(fe.message);
         }
     };
-    let mut cache = read_cache(dir, limits);
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut dirty = false;
+    let cache_path = node_path::join(&[dir, CACHE_FILE]);
+    // Stamped before the read: a write after it is a new stamp next time.
+    let stamp = if memo { Stamp::of(&cache_path) } else { None };
 
     let mut transcripts = Vec::new();
     for name in &entries {
@@ -524,6 +727,33 @@ fn summarize_dir_with(
         transcripts.push(node_path::join(&[dir, name]));
         transcripts.extend(usage_seed::subagent_transcripts(Path::new(dir), id));
     }
+    // Each transcript's `fs.stat`: its `mtimeMs` and `size`. One that fails
+    // isn't seen.
+    let stats: Vec<(String, f64, f64)> = transcripts
+        .into_iter()
+        .filter_map(|path| {
+            let meta = std::fs::metadata(&path).ok()?;
+            let mtime = meta.modified().map_or(0.0, node_fs::mtime_ms);
+            Some((path, mtime, meta.len() as f64))
+        })
+        .collect();
+
+    if let Some(stamp) = stamp {
+        let remembered = memos().get(dir).cloned();
+        if let Some(m) = remembered
+            && m.stamp == stamp
+            && let Some(out) = m.hit(&stats)
+        {
+            return Ok(Some(out));
+        }
+    }
+
+    let mut cache = read_cache(&cache_path, limits);
+    let seen: HashMap<&str, (f64, f64)> = stats
+        .iter()
+        .map(|(p, mtime, size)| (p.as_str(), (*mtime, *size)))
+        .collect();
+    let mut dirty = false;
 
     // Taken out and put back in place: `JSON.stringify` keeps the parsed
     // key order.
@@ -532,33 +762,33 @@ fn summarize_dir_with(
         .map(std::mem::take)
         .unwrap_or_default();
     let text_files = db_agents::as_str(&files).is_some_and(|s| !s.is_empty());
-    // The summaries parsed now (an array cache keeps them as its own
-    // properties, which `JSON.stringify` doesn't write).
+    // The summaries parsed now, and the hits' (an array cache keeps the
+    // parsed ones as its own properties, which `JSON.stringify` doesn't
+    // write).
     let mut fresh: HashMap<String, FileSummary> = HashMap::new();
+    let mut kept: HashMap<&str, FileSummary> = HashMap::new();
     let mut array_props: Vec<FileSummary> = Vec::new();
-    for path in transcripts {
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        seen.insert(path.clone());
-        let mtime = meta.modified().map_or(0.0, node_fs::mtime_ms);
-        let size = meta.len() as f64;
+    for (path, mtime, size) in &stats {
+        let (mtime, size) = (*mtime, *size);
         match &mut files {
             Value::Object(m) => {
-                let cached = m.get(&path);
-                if is_hit(cached, mtime, size) && cached.and_then(cached_summary).is_some() {
+                let cached = m.get(path);
+                if is_hit(cached, mtime, size)
+                    && let Some(s) = cached.and_then(cached_summary)
+                {
+                    kept.insert(path, s);
                     continue;
                 }
-                let (summary, value) = summarize_file(&path, mtime, size, tz, limits)?;
+                let (summary, value) = summarize_file(path, mtime, size, tz, limits)?;
                 m.insert(path.clone(), value);
-                fresh.insert(path, summary);
+                fresh.insert(path.clone(), summary);
             }
             Value::Array(_) => {
-                let (summary, _) = summarize_file(&path, mtime, size, tz, limits)?;
+                let (summary, _) = summarize_file(path, mtime, size, tz, limits)?;
                 array_props.push(summary);
             }
             other => {
-                summarize_file(&path, mtime, size, tz, limits)?;
+                summarize_file(path, mtime, size, tz, limits)?;
                 let (kind, text) = primitive_text(other);
                 return Err(format!(
                     "Cannot create property '{path}' on {kind} '{text}'"
@@ -568,21 +798,57 @@ fn summarize_dir_with(
         dirty = true;
     }
 
-    let out = match &mut files {
+    // What to remember: every entry, as the next read of the file gives it.
+    let mut remember: Option<IndexMap<String, MemoFile>> = None;
+    let out: Vec<Arc<FileSummary>> = match &mut files {
         Value::Object(m) => {
             let gone: Vec<String> = js::own_keys_order(m)
                 .into_iter()
                 .map(|(k, _)| k.clone())
-                .filter(|k| !seen.contains(k))
+                .filter(|k| !seen.contains_key(k.as_str()))
                 .collect();
             for k in gone {
                 m.shift_remove(&k);
                 dirty = true;
             }
-            js::own_keys_order(m)
-                .into_iter()
-                .filter_map(|(k, v)| fresh.remove(k).or_else(|| cached_summary(v)))
-                .collect()
+            let order = js::own_keys_order(m);
+            let mut out = Vec::with_capacity(order.len());
+            let mut keep = memo.then(|| IndexMap::with_capacity(order.len()));
+            for (k, v) in order {
+                let Some(summary) = fresh
+                    .remove(k)
+                    .or_else(|| kept.remove(k.as_str()))
+                    .or_else(|| cached_summary(v))
+                    .map(Arc::new)
+                else {
+                    continue;
+                };
+                if let Some(files) = &mut keep {
+                    // Unchanged, the file reads back as it was read; written,
+                    // as `JSON.stringify` left it.
+                    let back = if dirty && !round_trips(&summary) {
+                        reread(v).map(Arc::new)
+                    } else {
+                        Some(summary.clone())
+                    };
+                    match (back, seen.get(k.as_str())) {
+                        (Some(summary), Some(&(mtime_ms, size))) => {
+                            files.insert(
+                                k.clone(),
+                                MemoFile {
+                                    mtime_ms,
+                                    size,
+                                    summary,
+                                },
+                            );
+                        }
+                        _ => keep = None,
+                    }
+                }
+                out.push(summary);
+            }
+            remember = keep;
+            out
         }
         Value::Array(items) => {
             // Every index is deleted (none is a transcript path); the array
@@ -591,7 +857,7 @@ fn summarize_dir_with(
                 dirty = true;
                 items.iter_mut().for_each(|v| *v = Value::Null);
             }
-            array_props
+            array_props.into_iter().map(Arc::new).collect()
         }
         _ if text_files => {
             return Err("Cannot delete property '0' of [object String]".into());
@@ -602,8 +868,23 @@ fn summarize_dir_with(
         *slot = files;
     }
 
-    if dirty {
-        write_cache(dir, &Value::Object(cache));
+    let wrote = dirty && write_cache(&cache_path, &Value::Object(cache));
+    if memo {
+        // Unchanged, the file is as stamped before the read; written, as
+        // stamped now. A failed write leaves nothing to remember.
+        let stamp = match (dirty, wrote) {
+            (false, _) => stamp,
+            (true, true) => Stamp::of(&cache_path),
+            (true, false) => None,
+        };
+        match (remember, stamp) {
+            (Some(files), Some(stamp)) => {
+                memos().insert(dir.to_owned(), Arc::new(DirMemo { stamp, files }));
+            }
+            _ => {
+                memos().remove(dir);
+            }
+        }
     }
     Ok(Some(out))
 }
@@ -648,22 +929,58 @@ pub(crate) fn message(e: mpo::Thrown) -> Thrown {
 
 /// `rowUsd(row, table, pricing)`.
 pub fn row_usd(row: &Row, table: &PricingTable, pricing: Option<&Value>) -> Result<f64, Thrown> {
-    let base = match row.u {
-        Some(u) => u,
-        None => {
-            let price = litellm_pricing::price_for_model(Some(&row.m), table);
-            litellm_pricing::cost_from_usage(
-                price.as_ref(),
-                &Usage {
-                    input: row.i,
-                    output: row.o,
-                    cache_read: row.cr,
-                    cache_creation: row.cw,
-                    cache_creation_1h: Some(row.cw1h),
-                },
-            ) * inference_geo_multiplier(row.geo.as_deref())
+    Pricer::new(table).row_usd(row, pricing)
+}
+
+/// [`row_usd`] over one call's rows, with one table: each model's list
+/// price (`priceForModel`, which may scan the whole table) looked up once.
+pub(crate) struct Pricer<'t> {
+    table: &'t PricingTable,
+    prices: HashMap<String, Option<LiteLlmPricing>>,
+}
+
+impl<'t> Pricer<'t> {
+    pub(crate) fn new(table: &'t PricingTable) -> Pricer<'t> {
+        Pricer {
+            table,
+            prices: HashMap::new(),
         }
-    };
+    }
+
+    /// `priceForModel(model, table)`.
+    fn price(&mut self, model: &str) -> Option<LiteLlmPricing> {
+        if let Some(p) = self.prices.get(model) {
+            return *p;
+        }
+        let p = litellm_pricing::price_for_model(Some(model), self.table);
+        self.prices.insert(model.to_owned(), p);
+        p
+    }
+
+    /// `rowUsd(row, table, pricing)`.
+    pub(crate) fn row_usd(&mut self, row: &Row, pricing: Option<&Value>) -> Result<f64, Thrown> {
+        let base = match row.u {
+            Some(u) => u,
+            None => {
+                let price = self.price(&row.m);
+                litellm_pricing::cost_from_usage(
+                    price.as_ref(),
+                    &Usage {
+                        input: row.i,
+                        output: row.o,
+                        cache_read: row.cr,
+                        cache_creation: row.cw,
+                        cache_creation_1h: Some(row.cw1h),
+                    },
+                ) * inference_geo_multiplier(row.geo.as_deref())
+            }
+        };
+        with_override(base, row, pricing)
+    }
+}
+
+/// `rowUsd`'s last step: the `modelPricing` override over `base`.
+fn with_override(base: f64, row: &Row, pricing: Option<&Value>) -> Result<f64, Thrown> {
     let Some(pricing) = pricing.filter(|p| js::truthy(p)) else {
         return Ok(base);
     };
@@ -739,9 +1056,66 @@ pub(crate) fn windows<'a>(
     (t, w, m)
 }
 
+/// rustc's FxHash, for the sets and maps one call builds over its rows
+/// (turn ids, days, models, projects): SipHash was half the warm overview's
+/// time. Their keys come from the user's own transcripts, which nobody
+/// crafts to collide.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FxHasher(u64);
+
+impl FxHasher {
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+impl std::hash::Hasher for FxHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            self.add(u64::from_le_bytes(c.try_into().unwrap_or_default()));
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut last = [0u8; 8];
+            last[..rest.len()].copy_from_slice(rest);
+            self.add(u64::from_le_bytes(last));
+        }
+    }
+
+    fn write_u8(&mut self, i: u8) {
+        self.add(u64::from(i));
+    }
+
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// [`FxHasher`]'s builder.
+pub(crate) type Fx = std::hash::BuildHasherDefault<FxHasher>;
+/// An insertion-ordered map keyed through [`Fx`].
+pub(crate) type FxIndexMap<K, V> = IndexMap<K, V, Fx>;
+
+/// `map[key]`, inserted as `V::default()` when new: the key is copied only
+/// then.
+pub(crate) fn slot<'m, V: Default, S: std::hash::BuildHasher>(
+    map: &'m mut IndexMap<String, V, S>,
+    key: &str,
+) -> &'m mut V {
+    match map.get_index_of(key) {
+        Some(i) => &mut map[i],
+        None => map.entry(key.to_owned()).or_default(),
+    }
+}
+
 /// A plain object's keys in JS order: array indices ascending, then the
 /// rest in insertion order.
-fn js_order(m: &IndexMap<String, f64>) -> Vec<(&String, f64)> {
+fn js_order<S>(m: &IndexMap<String, f64, S>) -> Vec<(&String, f64)> {
     let (mut indexed, named): (Vec<_>, Vec<_>) = m
         .iter()
         .map(|(k, v)| (k, *v))
@@ -755,7 +1129,7 @@ struct SessionAcc {
     last: f64,
     usd: f64,
     turns: f64,
-    hist: IndexMap<String, f64>,
+    hist: FxIndexMap<String, f64>,
 }
 
 /// `emptyReport()`.
@@ -788,32 +1162,37 @@ pub fn aggregate(
     let table = table();
     let pricing = resolve_pricing(cwd);
 
-    let mut files: Vec<&FileSummary> = summaries.iter().filter(|f| !f.rows.is_empty()).collect();
+    let mut files: Vec<&FileSummary> = summaries
+        .iter()
+        .map(|f| &**f)
+        .filter(|f| !f.rows.is_empty())
+        .collect();
     v8_sort(&mut files, |a, b| file_order(a, b));
 
-    let mut dedup: HashSet<&str> = HashSet::new();
-    let mut by_day: IndexMap<String, [f64; 3]> = IndexMap::new();
-    let mut by_model: IndexMap<String, [f64; 5]> = IndexMap::new();
+    let mut pricer = Pricer::new(&table);
+    let mut dedup: HashSet<&str, Fx> = HashSet::default();
+    let mut by_day: FxIndexMap<String, [f64; 3]> = IndexMap::default();
+    let mut by_model: FxIndexMap<String, [f64; 5]> = IndexMap::default();
     let mut sessions: IndexMap<String, SessionAcc> = IndexMap::new();
     let mut total = 0.0;
 
     for file in &files {
         let mut session_usd = 0.0;
         let mut session_turns = 0.0;
-        let mut hist: IndexMap<String, f64> = IndexMap::new();
+        let mut hist: FxIndexMap<String, f64> = IndexMap::default();
         for row in &file.rows {
             if let Some(k) = &row.k
                 && !dedup.insert(k)
             {
                 continue;
             }
-            let usd = row_usd(row, &table, pricing.as_ref())?;
+            let usd = pricer.row_usd(row, pricing.as_ref())?;
             total += usd;
-            let day = by_day.entry(row.d.clone()).or_insert([0.0; 3]);
+            let day = slot(&mut by_day, &row.d);
             day[0] += usd;
             day[1] += row.i;
             day[2] += row.o;
-            let mb = by_model.entry(row.m.clone()).or_insert([0.0; 5]);
+            let mb = slot(&mut by_model, &row.m);
             mb[0] += usd;
             mb[1] += row.i;
             mb[2] += row.o;
@@ -825,7 +1204,7 @@ pub fn aggregate(
             // object: an inherited property makes it a string (or, for
             // `__proto__`, nothing), which never wins the vote.
             if !OBJECT_PROTOTYPE_KEYS.contains(&row.m.as_str()) {
-                *hist.entry(row.m.clone()).or_insert(0.0) += 1.0;
+                *slot(&mut hist, &row.m) += 1.0;
             }
         }
         if session_turns == 0.0 {
@@ -1293,6 +1672,448 @@ mod tests {
         assert_eq!(
             session_id_for_transcript("/p", "/p/a.jsonl.jsonl"),
             "a.jsonl"
+        );
+    }
+
+    // ───── the memo ─────
+
+    /// One turn with `usage` (the fields inside its braces) and `rest`
+    /// (more fields, each with a leading comma).
+    fn turn_with(id: &str, model: &str, usage: &str, rest: &str) -> String {
+        format!(
+            r#"{{"type":"assistant","timestamp":"2001-02-03T04:05:06Z","requestId":"r"{rest},"message":{{"id":"{id}","model":"{model}","usage":{{{usage}}}}}}}"#
+        )
+    }
+
+    fn append(p: &Path, line: &str) {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).open(p).unwrap();
+        writeln!(f, "{line}").unwrap();
+    }
+
+    /// `summarizeProjectDir(dir)` through the memo.
+    fn through_memo(dir: &Path) -> Vec<Arc<FileSummary>> {
+        summarize_dir(&dir.to_string_lossy(), &TimeZone::UTC, Limits::NODE, true)
+            .unwrap()
+            .unwrap()
+    }
+
+    /// Whether `b` is `a` itself: the same allocations, an answer from
+    /// memory.
+    fn same(a: &[Arc<FileSummary>], b: &[Arc<FileSummary>]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Arc::ptr_eq(x, y))
+    }
+
+    /// The summaries in order as text, -0 told from 0 and NaN equal to
+    /// itself, the dir as `$D`.
+    fn text<S: std::borrow::Borrow<FileSummary>>(dir: &Path, out: &[S]) -> String {
+        let d = dir.to_string_lossy();
+        out.iter()
+            .map(|s| format!("{:?}\n", s.borrow()).replace(&*d, "$D"))
+            .collect()
+    }
+
+    /// Each summary's file name and its rows' models.
+    fn models(dir: &Path, out: &[Arc<FileSummary>]) -> Vec<(String, Vec<String>)> {
+        let d = format!("{}/", dir.to_string_lossy());
+        out.iter()
+            .map(|s| {
+                let name = s.path.strip_prefix(&d).unwrap().to_owned();
+                (name, s.rows.iter().map(|r| r.m.clone()).collect())
+            })
+            .collect()
+    }
+
+    fn cache_text(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join(CACHE_FILE)).unwrap()
+    }
+
+    /// The memo's answer, which must be the TS's on the same files: the
+    /// path without the memo, reading the cache file the call left (which
+    /// it then has no reason to rewrite).
+    fn check(dir: &Path) -> Vec<Arc<FileSummary>> {
+        let got = through_memo(dir);
+        let left = cache_text(dir);
+        let want = summarize_dir_with(&dir.to_string_lossy(), &TimeZone::UTC, Limits::NODE)
+            .unwrap()
+            .unwrap();
+        assert_eq!(text(dir, &got), text(dir, &want));
+        assert_eq!(cache_text(dir), left, "the file was up to date");
+        got
+    }
+
+    fn mtime(p: &Path) -> std::time::SystemTime {
+        std::fs::metadata(p).unwrap().modified().unwrap()
+    }
+
+    fn set_mtime(p: &Path, t: std::time::SystemTime) {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    }
+
+    fn pairs(list: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+        list.iter()
+            .map(|(n, ms)| {
+                (
+                    (*n).to_owned(),
+                    ms.iter().map(|m| (*m).to_owned()).collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// The memo answers while the cache file and every transcript are as
+    /// it saw them, and any change sends the call down the TS's path: the
+    /// answer is always the TS's.
+    #[test]
+    fn the_memo_answers_only_while_nothing_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let d = dir.to_string_lossy().into_owned();
+        let (a, b, c) = (
+            dir.join("a.jsonl"),
+            dir.join("b.jsonl"),
+            dir.join("c.jsonl"),
+        );
+        let cache = dir.join(CACHE_FILE);
+        std::fs::write(&a, "").unwrap();
+        append(&a, &turn_with("a1", "m1", "", ""));
+        std::fs::write(&b, "").unwrap();
+        append(&b, &turn_with("b1", "m1", "", ""));
+
+        let first = check(dir);
+        assert_eq!(
+            models(dir, &first),
+            pairs(&[("a.jsonl", &["m1"]), ("b.jsonl", &["m1"])])
+        );
+        // Nothing changed: from memory.
+        let mut last = check(dir);
+        assert!(same(&first, &last));
+
+        let mut step = |what: &str, change: &dyn Fn(), want: &[(&str, &[&str])], fresh: bool| {
+            change();
+            let got = check(dir);
+            assert_eq!(models(dir, &got), pairs(want), "{what}");
+            assert_eq!(!same(&last, &got), fresh, "{what}: answered anew");
+            let again = check(dir);
+            assert!(same(&got, &again), "{what}: then from memory");
+            last = again;
+        };
+        step(
+            "a transcript appended",
+            &|| append(&a, &turn_with("a2", "m2", "", "")),
+            &[("a.jsonl", &["m1", "m2"]), ("b.jsonl", &["m1"])],
+            true,
+        );
+        step(
+            "a new transcript",
+            &|| std::fs::write(&c, format!("{}\n", turn_with("c1", "m3", "", ""))).unwrap(),
+            &[
+                ("a.jsonl", &["m1", "m2"]),
+                ("b.jsonl", &["m1"]),
+                ("c.jsonl", &["m3"]),
+            ],
+            true,
+        );
+        step(
+            "a new subagent transcript",
+            &|| {
+                let sub = dir.join("c/subagents");
+                std::fs::create_dir_all(&sub).unwrap();
+                let line = turn_with("s1", "m4", "", "");
+                std::fs::write(sub.join("agent-1.jsonl"), format!("{line}\n")).unwrap();
+            },
+            &[
+                ("a.jsonl", &["m1", "m2"]),
+                ("b.jsonl", &["m1"]),
+                ("c.jsonl", &["m3"]),
+                ("c/subagents/agent-1.jsonl", &["m4"]),
+            ],
+            true,
+        );
+        step(
+            "a transcript deleted",
+            &|| std::fs::remove_file(&b).unwrap(),
+            &[
+                ("a.jsonl", &["m1", "m2"]),
+                ("c.jsonl", &["m3"]),
+                ("c/subagents/agent-1.jsonl", &["m4"]),
+            ],
+            true,
+        );
+        let now = &[
+            ("a.jsonl", &["m1", "m2"][..]),
+            ("c.jsonl", &["m3"][..]),
+            ("c/subagents/agent-1.jsonl", &["m4"][..]),
+        ];
+        step(
+            "a transcript touched",
+            &|| set_mtime(&a, mtime(&a) - std::time::Duration::from_secs(60)),
+            now,
+            true,
+        );
+        step(
+            "a transcript appended with its mtime put back",
+            &|| {
+                let t = mtime(&a);
+                append(&a, &turn_with("a3", "m3", "", ""));
+                set_mtime(&a, t);
+            },
+            &[
+                ("a.jsonl", &["m1", "m2", "m3"]),
+                ("c.jsonl", &["m3"]),
+                ("c/subagents/agent-1.jsonl", &["m4"]),
+            ],
+            true,
+        );
+        let now = &[
+            ("a.jsonl", &["m1", "m2", "m3"][..]),
+            ("c.jsonl", &["m3"][..]),
+            ("c/subagents/agent-1.jsonl", &["m4"][..]),
+        ];
+        // The TS sees the same mtime and size, keeps its entry and so
+        // doesn't see the edit; neither does the memo.
+        step(
+            "a transcript edited with its size and mtime put back",
+            &|| {
+                let t = mtime(&a);
+                let edited = std::fs::read_to_string(&a).unwrap().replace("m1", "m8");
+                std::fs::write(&a, edited).unwrap();
+                set_mtime(&a, t);
+            },
+            now,
+            false,
+        );
+        // The TS reads the edited file.
+        step(
+            "the cache file edited with its size and mtime put back",
+            &|| {
+                let t = mtime(&cache);
+                std::fs::write(&cache, cache_text(dir).replace("\"m2\"", "\"x2\"")).unwrap();
+                set_mtime(&cache, t);
+            },
+            &[
+                ("a.jsonl", &["m1", "x2", "m3"]),
+                ("c.jsonl", &["m3"]),
+                ("c/subagents/agent-1.jsonl", &["m4"]),
+            ],
+            true,
+        );
+        step(
+            "the cache file replaced by one of the same size and mtime",
+            &|| {
+                let next = dir.join("next.json");
+                std::fs::write(&next, cache_text(dir).replace("\"x2\"", "\"y2\"")).unwrap();
+                set_mtime(&next, mtime(&cache));
+                std::fs::rename(&next, &cache).unwrap();
+            },
+            &[
+                ("a.jsonl", &["m1", "y2", "m3"]),
+                ("c.jsonl", &["m3"]),
+                ("c/subagents/agent-1.jsonl", &["m4"]),
+            ],
+            true,
+        );
+        // Every transcript parsed again: now the edit shows.
+        step(
+            "the cache file removed",
+            &|| std::fs::remove_file(&cache).unwrap(),
+            &[
+                ("a.jsonl", &["m8", "m2", "m3"]),
+                ("c.jsonl", &["m3"]),
+                ("c/subagents/agent-1.jsonl", &["m4"]),
+            ],
+            true,
+        );
+
+        // A dir that's gone is `None`, and forgotten.
+        assert!(memos().contains_key(&d));
+        std::fs::remove_dir_all(dir).unwrap();
+        let gone = summarize_dir(&d, &TimeZone::UTC, Limits::NODE, true).unwrap();
+        assert!(gone.is_none());
+        assert!(!memos().contains_key(&d));
+    }
+
+    /// `JSON.stringify` writes NaN and the infinities as `null` and -0 as
+    /// 0. The call that parses a transcript answers its numbers as parsed;
+    /// the memo then holds them as the written file reads back, as the
+    /// TS's next call reads them. So does an entry kept through a rewrite.
+    #[test]
+    fn the_memo_holds_what_the_written_file_reads_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let (a, b) = (dir.join("a.jsonl"), dir.join("b.jsonl"));
+        let odd = turn_with(
+            "a1",
+            "m",
+            r#""input_tokens":"x","output_tokens":-0,"cache_read_input_tokens":1e400"#,
+            r#","costUSD":1e400"#,
+        );
+        std::fs::write(&a, format!("{odd}\n")).unwrap();
+        std::fs::write(
+            &b,
+            format!("{}\n", turn_with("b1", "m", "", r#","costUSD":2"#)),
+        )
+        .unwrap();
+        let first = through_memo(dir);
+        let row = &first[0].rows[0];
+        assert!(row.i.is_nan());
+        assert!(row.o == 0.0 && row.o.is_sign_negative());
+        assert_eq!((row.cr, row.u), (f64::INFINITY, Some(f64::INFINITY)));
+        let second = check(dir);
+        assert!(same(&second, &through_memo(dir)));
+        let row = &second[0].rows[0];
+        assert_eq!((row.i, row.cr, row.u), (0.0, 0.0, None));
+        assert!(row.o.is_sign_positive());
+        // -0 alone, in a new transcript.
+        let c = dir.join("c.jsonl");
+        let zero = turn_with("c1", "m", r#""output_tokens":-0"#, "");
+        std::fs::write(&c, format!("{zero}\n")).unwrap();
+        assert!(through_memo(dir)[2].rows[0].o.is_sign_negative());
+        let back = check(dir);
+        assert!(same(&back, &through_memo(dir)));
+        assert!(back[2].rows[0].o.is_sign_positive());
+        std::fs::remove_file(&c).unwrap();
+        check(dir);
+
+        // Another writer's entry for `b` with an infinite cost, read as a
+        // hit while `a` changed: the rewrite writes it as `null`.
+        let edited = cache_text(dir).replace(r#""u":2"#, r#""u":1e400"#);
+        assert_ne!(edited, cache_text(dir));
+        std::fs::write(dir.join(CACHE_FILE), edited).unwrap();
+        append(&a, &turn_with("a2", "m", "", ""));
+        let third = through_memo(dir);
+        assert_eq!(third[1].rows[0].u, Some(f64::INFINITY));
+        let fourth = check(dir);
+        assert!(same(&fourth, &through_memo(dir)));
+        assert_eq!(fourth[1].rows[0].u, None);
+
+        // An infinite `firstSeenMs` is written as `null`, which isn't a
+        // summary: the TS parses that transcript again on its next call, so
+        // nothing is remembered.
+        let d = dir.to_string_lossy().into_owned();
+        let seen = r#""firstSeenMs":981173106000"#;
+        let edited = cache_text(dir).replacen(seen, r#""firstSeenMs":1e400"#, 1);
+        std::fs::write(dir.join(CACHE_FILE), edited).unwrap();
+        append(&b, &turn_with("b2", "m", "", ""));
+        let fifth = through_memo(dir);
+        assert_eq!(fifth[0].first_seen_ms, f64::INFINITY);
+        assert!(!memos().contains_key(&d));
+        // That call parses `a` again (answering its odd numbers as parsed)
+        // and rewrites the file; the next one is from memory.
+        let sixth = through_memo(dir);
+        assert_eq!(sixth[0].first_seen_ms, TS);
+        assert!(sixth[0].rows[0].i.is_nan());
+        let seventh = check(dir);
+        assert!(same(&seventh, &through_memo(dir)));
+        assert_eq!(seventh[0].rows[0].i, 0.0);
+    }
+
+    /// A cache file that can't be written stays stale, so the TS parses the
+    /// changed transcript on every call and answers it as parsed: nothing
+    /// is remembered.
+    #[test]
+    fn a_cache_file_that_cannot_be_written_is_not_remembered() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let d = dir.to_string_lossy().into_owned();
+        let a = dir.join("a.jsonl");
+        std::fs::write(&a, format!("{}\n", turn_with("a1", "m", "", ""))).unwrap();
+        through_memo(dir);
+        assert!(memos().contains_key(&d));
+        let cache = dir.join(CACHE_FILE);
+        std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o444)).unwrap();
+        append(&a, &turn_with("a2", "m", r#""input_tokens":"x""#, ""));
+        for _ in 0..3 {
+            let got = through_memo(dir);
+            assert!(got[0].rows[1].i.is_nan());
+            assert!(!memos().contains_key(&d));
+        }
+        std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    /// Lines that may hold a turn are parsed, the rest skipped unparsed:
+    /// `"assistant"` and `"usage"` spelled with `\u` escapes still count.
+    #[test]
+    fn escaped_turns_are_still_turns() {
+        let utc = TimeZone::UTC;
+        let models = |line: &str| parse_line(line, &utc).unwrap().map(|(r, _)| r.m);
+        let plain = turn_with("a", "m", "", "");
+        assert_eq!(models(&plain).as_deref(), Some("m"));
+        let typed = plain.replace(r#""assistant""#, r#""\u0061ssistant""#);
+        assert_eq!(models(&typed).as_deref(), Some("m"));
+        let keyed = plain.replace(r#""usage""#, r#""\u0075sage""#);
+        assert_eq!(models(&keyed).as_deref(), Some("m"));
+        assert_eq!(models(&plain.replace("assistant", "user")), None);
+        assert_eq!(models(&plain.replace("usage", "usages")), None);
+        // Skipped, so not parsed: no throw.
+        let bad = turn_with("a", "m", "", "").replace(r#""model":"m""#, r#""model":1"#);
+        assert!(parse_line(&bad, &utc).is_err());
+        assert_eq!(models(&bad.replace("assistant", "user")), None);
+    }
+
+    /// A large transcript is parsed in parts on several threads, with the
+    /// same rows in the same order as one loop over its lines, and the
+    /// first line that throws answers.
+    #[test]
+    fn a_large_transcript_parses_in_parts_as_one() {
+        let utc = TimeZone::UTC;
+        let mut lines = Vec::new();
+        let mut len = 0;
+        let mut n = 0;
+        while len < 3 << 20 {
+            let t = turn_with(
+                &format!("t{n}"),
+                &format!("m{}", n % 7),
+                r#""input_tokens":1"#,
+                "",
+            );
+            let filler = "x".repeat(n * 37 % 5000);
+            len += t.len() + filler.len() + 2;
+            lines.push(t);
+            lines.push(filler);
+            n += 1;
+        }
+        let one_loop = |text: &str| -> Result<Vec<(Row, f64)>, Thrown> {
+            let mut out = Vec::new();
+            for line in text.split('\n') {
+                if let Some(r) = parse_line(line, &utc)? {
+                    out.push(r);
+                }
+            }
+            Ok(out)
+        };
+        let text = lines.join("\n");
+        assert!(text.len() / CHUNK_MIN >= 8);
+        let got = parse_lines(&text, &utc).unwrap();
+        assert_eq!(got.len(), n);
+        assert_eq!(got, one_loop(&text).unwrap());
+        // With a trailing newline too.
+        let text = format!("{text}\n");
+        assert_eq!(parse_lines(&text, &utc).unwrap(), got);
+
+        let model = turn_with("bad", "m", "", "").replace(r#""model":"m""#, r#""model":1"#);
+        let object = turn_with("bad", "m", r#""input_tokens":{"toString":1}"#, "");
+        let with = |early: &str, late: &str| {
+            let mut l = lines.clone();
+            let at = l.len();
+            l[at * 2 / 5] = early.to_owned();
+            l[at * 4 / 5] = late.to_owned();
+            l.join("\n")
+        };
+        for (early, late) in [(&model, &object), (&object, &model)] {
+            let text = with(early, late);
+            let want = one_loop(&text).unwrap_err();
+            assert_eq!(parse_lines(&text, &utc).unwrap_err(), want);
+        }
+        assert_ne!(
+            one_loop(&with(&model, &object)).unwrap_err(),
+            one_loop(&with(&object, &model)).unwrap_err()
         );
     }
 }

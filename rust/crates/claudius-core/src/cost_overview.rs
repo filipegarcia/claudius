@@ -36,8 +36,8 @@ use serde_json::{Map, Value, json};
 use crate::accounts::{self, AccountsStore};
 use crate::asset_list::v8_sort;
 use crate::cost_aggregate::{
-    self as agg, Clock, FileSummary, Thrown, file_order, locale_order, row_usd,
-    session_id_for_transcript, summarize_project_dir,
+    self as agg, Clock, FileSummary, Fx, FxIndexMap, Pricer, Thrown, file_order, locale_order,
+    session_id_for_transcript, slot, summarize_project_dir,
 };
 use crate::litellm_pricing::PricingTable;
 use crate::{db_agents, js_num, js_string, node_fs, node_path, paths, session_accounts, settings};
@@ -171,21 +171,21 @@ struct Meta {
 }
 
 struct Tagged {
-    file: FileSummary,
+    file: Arc<FileSummary>,
     project: String,
     account: String,
     session_key: String,
     pricing: Option<Value>,
 }
 
-type DaySums = (f64, IndexMap<String, f64>, IndexMap<String, f64>);
+type DaySums = (f64, FxIndexMap<String, f64>, FxIndexMap<String, f64>);
 
 /// `Math.max(a, b)` on the non-NaN `lastSeenMs`s.
 fn max(a: f64, b: f64) -> f64 {
     if b > a { b } else { a }
 }
 
-fn object(m: &IndexMap<String, f64>) -> Value {
+fn object(m: &FxIndexMap<String, f64>) -> Value {
     Value::Object(m.iter().map(|(k, v)| (k.clone(), js_num(*v))).collect())
 }
 
@@ -226,9 +226,9 @@ pub fn aggregate_overview(table: Arc<PricingTable>, clock: &Clock) -> Result<Val
     let mut tagged: Vec<Tagged> = Vec::new();
     let mut pricing_override_active = false;
     for (key, srcs) in &sources {
-        let mut found: Vec<(&Source, Vec<FileSummary>)> = Vec::new();
+        let mut found: Vec<(&Source, Vec<Arc<FileSummary>>)> = Vec::new();
         for src in srcs {
-            let files: Vec<FileSummary> = summarize_project_dir(&src.dir, &clock.tz)?
+            let files: Vec<Arc<FileSummary>> = summarize_project_dir(&src.dir, &clock.tz)?
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|f| !f.rows.is_empty())
@@ -316,8 +316,9 @@ pub fn aggregate_overview(table: Arc<PricingTable>, clock: &Clock) -> Result<Val
         file_order(&tagged[*a].file, &tagged[*b].file)
     });
 
-    let mut dedup: HashSet<&str> = HashSet::new();
-    let mut days: IndexMap<String, DaySums> = IndexMap::new();
+    let mut pricer = Pricer::new(&table);
+    let mut dedup: HashSet<&str, Fx> = HashSet::default();
+    let mut days: FxIndexMap<String, DaySums> = IndexMap::default();
     let mut by_project: IndexMap<String, Acc> = IndexMap::new();
     let mut by_account: IndexMap<String, Acc> = IndexMap::new();
     let mut total = 0.0;
@@ -330,13 +331,13 @@ pub fn aggregate_overview(table: Arc<PricingTable>, clock: &Clock) -> Result<Val
             {
                 continue;
             }
-            let usd = row_usd(row, &table, t.pricing.as_ref())?;
+            let usd = pricer.row_usd(row, t.pricing.as_ref())?;
             total += usd;
             file_usd += usd;
-            let day = days.entry(row.d.clone()).or_default();
+            let day = slot(&mut days, &row.d);
             day.0 += usd;
-            *day.1.entry(t.project.clone()).or_insert(0.0) += usd;
-            *day.2.entry(t.account.clone()).or_insert(0.0) += usd;
+            *slot(&mut day.1, &t.project) += usd;
+            *slot(&mut day.2, &t.account) += usd;
         }
         if file_usd == 0.0 {
             continue; // fully duplicated elsewhere (or free)

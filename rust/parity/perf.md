@@ -356,3 +356,27 @@ Release build, the claudius-core bench (`tests/transcript_perf.rs`, ignored; a f
 | four cold loads at once (time, peak) | 1441 ms, +2300 → 82 ms, +129 | 1258, +2829 → 319, +492 | 1952, +3329 → 106, +152 | 333, +646 → 51, +84 |
 
 TS (baseline A): 509 ms full, 468 ms for the last 50. The bench's `same` phase checks the full body and the `before=` pages against the old pipeline on every world.
+
+## F05: the cost overview, warm and cold (5 Dec 2026, Rust only)
+
+- **Machine and build:** the same Mac. Both binaries are release builds of the root workspace at W's `1e3ff977`: "before" without F05's changes, "after" with them. The load average was 53–62 (1 min) on 18 cores, from other agents' builds.
+- **World:** `setup-world.sh` with the defaults (seed `perf-1`, scale 1). The project's `.claudius-cost-cache.json` is 5,944,555 bytes; the transcripts hold 32,573 API calls.
+- **Method:** each run starts a fresh server on the world, then times `GET /api/cost/overview` over keep-alive HTTP from Node (as `bench.mjs` does): the first call, 1 warm-up, then 10 timed calls (the p50). "No cache file" deletes the file before the server starts; "cache file on disk" leaves the one the previous run wrote. 3 rounds, the two binaries alternating in each; the figures are the medians of the 3 rounds, all runs in brackets. With the harness, the same runs are `run-backend.sh rust <world> <port> bench`, after `rm <world>/home/.claude/projects/*/.claudius-cost-cache.json` for the cold one.
+- **Note on fresh worlds:** a world starts without `home/.claude/.claudius-litellm-prices.json`, so the first server prices with the bundled table and fetches LiteLLM's in the background (from the network); later answers are priced with the fetched one. Every run below came after that file existed.
+
+| figure | before | after |
+| --- | --- | --- |
+| warm p50, cache file on disk at start | 146.7 ms (150.4, 146.7, 142.9) | **5.1 ms** (4.6, 6.4, 5.1) |
+| warm p50, after a start with no cache file | 141.0 ms (141.0, 150.6, 132.1) | **6.0 ms** (6.4, 6.0, 5.8) |
+| first call, no cache file (parses all 245 MB, writes the file) | 3,336 ms (3417, 3184, 3336) | **741 ms** (748, 741, 735) |
+| first call, cache file on disk (parses the 6 MB file) | 224 ms (228, 224, 197) | **158 ms** (158, 195, 156) |
+| RSS after the run, no cache file at start | 528.5 MiB (528.5, 528.0, 548.3) | 174.2 MiB (174.2, 175.9, 173.9) |
+| RSS after the run, cache file at start | 390.2 MiB (388.9, 391.2, 390.2) | 94.5 MiB (94.5, 94.6, 94.0) |
+
+- **Targets:** warm ≤ 17 ms is met (TS answered in 17.5 ms in baseline A, on a quieter machine). The cold path is 4.5× faster than before, and under this load already below TS's 1,223 ms first call in baseline A (TS wasn't re-run here).
+- **Same output:** the response (7,403 bytes) is byte-identical between the two binaries, cold and warm, with `generatedAt` masked; so is the cache file each writes from scratch.
+- **Before, warm:** about 70% of the time went to reading and parsing the 6 MB cache file on every call (the V8-faithful parse's UTF-16 validation pass, the infinity rewrite, the `serde_json::Value` tree), then building each summary twice; most of the rest was SipHash in the per-row dedup set and day maps. Each call also left 100+ MiB of freed parse memory with the allocator.
+- **What changed:**
+  - Each project dir's cache is kept in memory, as a read of the file gives it, with the file's stamp (device, inode, size, mtime and ctime). A call answers from it when the stamp is unchanged and every transcript matches its entry's `mtimeMs` and `size`, with none new or gone; otherwise it takes the TS path and remembers what it read or wrote. TS itself keeps no parsed cache: it re-reads the file on every call, and keeps only the in-flight promise, `cwdMemo` and the LiteLLM table.
+  - Cold: a line is parsed only if it can hold an API call (`"assistant"` and `"usage"` spelled out, or any `\u` escape): 80.8 of the 245.5 MB. Files of 512 KB and up are cut at line ends and parsed on up to 8 threads.
+  - The row loop prices each model once per call, hashes with FxHash, and copies a key only when it is new.
