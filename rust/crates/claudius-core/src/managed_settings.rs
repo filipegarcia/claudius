@@ -1,8 +1,10 @@
 //! The managed (policy) settings source, as far as Claudius reads it: SDK
-//! 0.3.312 `resolveSettings()`'s `managed` source (`M9` → `iv` → `Bc`),
-//! consumed by `lib/server/managed-model-policy.ts` (`deniedModels`,
+//! 0.3.327 `resolveSettings()`'s `managed` source, consumed by
+//! `lib/server/managed-model-policy.ts` (`deniedModels`,
 //! `availableModelsMatch`) and `lib/server/model-pricing-override.ts`
-//! (`modelPricing`).
+//! (`modelPricing`), and its `machinePolicy.didNotLoad` ([`machine_policy`]).
+//! Minified names are 0.3.312's (`M9` → `iv` → `Bc`) unless marked 0.3.327;
+//! for these tiers 0.3.327 changed only what's marked.
 //!
 //! **Tiers ported:**
 //! - The managed-settings **file tier** (A05a, `Bp`):
@@ -13,10 +15,13 @@
 //!   device managed-preferences plist, converted by `/usr/bin/plutil`. Only
 //!   plists up to the first readable one count, so an empty or garbage
 //!   per-user plist hides the device plist. The plists are read once per
-//!   process, like the SDK; the files are re-read on every call.
+//!   process (0.3.327 re-reads them: not ported, see below); the files are
+//!   re-read on every call.
 //! - The Windows **registry** (A05d, `uv`'s win32 branch): `reg query` of
 //!   `HKLM\SOFTWARE\Policies\ClaudeCode` and `HKCU\…` value `Settings`
-//!   (`REG_SZ` or `REG_EXPAND_SZ`). HKLM is the MDM tier (`policyOrigin`
+//!   (`REG_SZ` or `REG_EXPAND_SZ`), with the `reg.exe` under `SYSTEMROOT`
+//!   when that's a drive path (0.3.327 `yY`, [`windows_system_root`]), else
+//!   `C:\Windows`. HKLM is the MDM tier (`policyOrigin`
 //!   `"hklm"`) when its document has policy content. If it overflows or
 //!   doesn't parse, the registry stops there. HKCU, being user-writable, is
 //!   the last resort: it loses the admin-only keys (`Oy` + `V4e`) and the
@@ -79,6 +84,14 @@
 //! cowork cloud session. The recorder's control pair pins the gate.
 //!
 //! On plain Linux the OS policy is empty and only `/etc/claude-code` is read.
+//!
+//! **Not ported: the OS-policy re-read** (0.3.327 `E7`). Each
+//! `resolveSettings()` call may read the plists or the registry again: every
+//! 30 minutes, at once after an unanswered HKLM read (then every 60 s, up to
+//! four in a row), every 30 s while a loss is pending. A new reading replaces
+//! the one in force only when the hives answered and it loaded cleanly
+//! (`Ynt`), and one that loses policy must be seen twice (`Znt`). Here the
+//! OS policy is read once per process, as 0.3.312 did.
 
 use std::ffi::OsStr;
 use std::io::Read;
@@ -326,6 +339,10 @@ pub struct Tier {
     /// `loadState: "didNotLoad"`: a document in it couldn't be read or
     /// parsed.
     did_not_load: bool,
+    /// Some document in it couldn't be read (an `errorClass: "unreadable"`
+    /// record), though the tier may have loaded from a later one: an
+    /// unreadable per-user plist before a readable device plist.
+    unread: bool,
 }
 
 impl Tier {
@@ -430,6 +447,7 @@ pub fn read_file_tier(dir: &Path) -> Tier {
         only_substitutes,
         policy_content,
         did_not_load,
+        unread: false,
     }
 }
 
@@ -477,27 +495,48 @@ pub fn file_tier_blocks_hkcu(dir: &Path) -> bool {
     read_file_tier(dir).binds()
 }
 
-/// How an `execFile` run ended (`av` + `F9`).
+/// How an `execFile` run ended (`av` + `F9`; 0.3.327 `uk` + `ZVe`).
 enum Run {
     Ok(String),
     /// Exited with a non-zero code.
-    Exited,
+    Exited(i32),
     /// Output over the buffer limit (`ERR_CHILD_PROCESS_STDIO_MAXBUFFER`).
     Overflow,
-    /// Spawn failure, timeout or signal.
+    /// Couldn't spawn. `true` when the system was only busy (0.3.327 `xY`:
+    /// `EAGAIN`, `EMFILE`, `ENFILE`, `ENOMEM`).
+    NoSpawn(bool),
+    /// Timed out or killed by a signal.
     NotFinished,
+}
+
+/// 0.3.327 `xY`: spawn errors that only mean the system was busy.
+fn busy_spawn_error(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        matches!(
+            e.raw_os_error(),
+            Some(libc::EAGAIN | libc::EMFILE | libc::ENFILE | libc::ENOMEM)
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows: ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY,
+        // ERROR_TOO_MANY_OPEN_FILES, which libuv maps to ENOMEM / EMFILE.
+        matches!(e.raw_os_error(), Some(8 | 14 | 4))
+    }
 }
 
 /// `execFile(program, args, {timeout: 5000, maxBuffer})`.
 fn run(program: &str, args: &[&OsStr], max_buffer: usize) -> Run {
-    let Ok(mut child) = Command::new(program)
+    let mut child = match Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-    else {
-        return Run::NotFinished;
+    {
+        Ok(child) => child,
+        Err(e) => return Run::NoSpawn(busy_spawn_error(&e)),
     };
     // Read up to the limit, then drain the rest so the child can exit.
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
@@ -541,8 +580,11 @@ fn run(program: &str, args: &[&OsStr], max_buffer: usize) -> Run {
     match status {
         Some(_) if stdout.len() > max_buffer || stderr.len() > max_buffer => Run::Overflow,
         Some(s) if s.success() => Run::Ok(String::from_utf8_lossy(&stdout).into_owned()),
-        Some(s) if s.code().is_some() => Run::Exited,
-        _ => Run::NotFinished,
+        Some(s) => match s.code() {
+            Some(code) => Run::Exited(code),
+            None => Run::NotFinished,
+        },
+        None => Run::NotFinished,
     }
 }
 
@@ -625,8 +667,8 @@ fn read_plist(path: &Path) -> Option<Option<String>> {
         PLUTIL_MAX_BUFFER,
     ) {
         Run::Ok(json) => return Some(Some(json)),
-        Run::NotFinished | Run::Overflow => return Some(None),
-        Run::Exited => {}
+        Run::NotFinished | Run::NoSpawn(_) | Run::Overflow => return Some(None),
+        Run::Exited(_) => {}
     }
     match run(
         PLUTIL,
@@ -635,8 +677,8 @@ fn read_plist(path: &Path) -> Option<Option<String>> {
     ) {
         // A valid plist plutil can't convert (a date or data value), or an
         // unfinished lint: unreadable.
-        Run::Ok(_) | Run::NotFinished | Run::Overflow => Some(None),
-        Run::Exited => match probe_read(path) {
+        Run::Ok(_) | Run::NotFinished | Run::NoSpawn(_) | Run::Overflow => Some(None),
+        Run::Exited(_) => match probe_read(path) {
             Err(e) if is_missing(&e) => None,
             Err(_) => Some(None),
             Ok(()) => Some(Some(String::new())),
@@ -649,21 +691,40 @@ fn read_plist(path: &Path) -> Option<Option<String>> {
 /// readable one, and `uv` takes that one if it has policy content (the
 /// unreadable ones before it carry none). Other platforms have no plist
 /// tier.
+///
+/// For `machinePolicy` (0.3.327 `ob`): an unreadable plist before it marks
+/// the tier `unread`. With no policy content taken, the tier didn't load if
+/// any plist was unreadable or the readable one isn't a JSON object (`Pm`).
 pub fn read_mdm_tier(root: &Path, user: Option<&str>) -> Tier {
     if !cfg!(target_os = "macos") {
         return Tier::default();
     }
-    let readable = mdm_plist_paths(root, user)
+    let mut unread = false;
+    let mut readable = None;
+    for stdout in mdm_plist_paths(root, user)
         .iter()
         .filter_map(|p| read_plist(p))
-        .find_map(|stdout| stdout);
-    let Some(doc) = readable
-        .as_deref()
-        .and_then(parse_document)
+    {
+        match stdout {
+            Some(json) => {
+                readable = Some(json);
+                break;
+            }
+            None => unread = true,
+        }
+    }
+    let raw = readable.as_deref().map(parse_document);
+    let unparsed = matches!(raw, Some(None));
+    let Some(doc) = raw
+        .flatten()
         .map(|raw| validate_document(&raw))
         .filter(|d| d.has_policy_content)
     else {
-        return Tier::default();
+        return Tier {
+            did_not_load: unread || unparsed,
+            unread,
+            ..Tier::default()
+        };
     };
     // `tv`: empty settings are no settings.
     Tier {
@@ -671,18 +732,38 @@ pub fn read_mdm_tier(root: &Path, user: Option<&str>) -> Tier {
         only_substitutes: doc.only_substitutes,
         policy_content: true,
         did_not_load: false,
+        unread,
     }
 }
 
-/// One `reg query` result (`av` in `$9`).
+/// One `reg query` result (`av` in `$9`; 0.3.327 `uk` in `vY`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegRead {
     /// Exit 0, with its stdout.
     Ok(String),
     /// Output over the 2 MiB buffer.
     Overflow,
-    /// A non-zero exit (e.g. no such key or value), timeout, or spawn failure.
+    /// No answer, of the kind 0.3.327 reports as policy that didn't load
+    /// (`qy`): an exit code other than 1, a timeout, a signal, or a spawn
+    /// failure because the system was busy.
+    Unanswered,
+    /// Any other failure: exit 1 (no such key or value), or a spawn failure
+    /// such as a missing `reg.exe`.
     Failed,
+}
+
+/// 0.3.327 `qy`: a read that didn't answer is unread unless it exited 1 or
+/// failed to spawn for a reason other than a busy system. Exit 1 counts
+/// with or without `reg.exe`'s "unable to find the specified registry key
+/// or value" (that message only marks the read answered, which feeds the
+/// unported re-read).
+fn reg_read_of(run: Run) -> RegRead {
+    match run {
+        Run::Ok(stdout) => RegRead::Ok(stdout),
+        Run::Overflow => RegRead::Overflow,
+        Run::Exited(1) | Run::NoSpawn(false) => RegRead::Failed,
+        Run::Exited(_) | Run::NoSpawn(true) | Run::NotFinished => RegRead::Unanswered,
+    }
 }
 
 /// The policy keys `$9` queries (`hy` / `_y`) and the value name (`Fp`).
@@ -778,6 +859,10 @@ pub struct OsPolicy {
     /// `wslInheritsWindowsSettings`, or holds a value for it that can't be
     /// read (fail closed).
     pub wsl_inherits: bool,
+    /// HKLM's read as 0.3.327's `machinePolicy` sees it (`readOutcomes.hklm`
+    /// through `qy`): `None` where no registry is asked (macOS, plain Linux),
+    /// `Some(true)` when the read went [`RegRead::Unanswered`].
+    pub hklm_unanswered: Option<bool>,
 }
 
 impl OsPolicy {
@@ -788,6 +873,7 @@ impl OsPolicy {
             mdm_origin: "plist",
             hkcu: None,
             wsl_inherits: false,
+            hklm_unanswered: None,
         }
     }
 }
@@ -886,6 +972,7 @@ pub fn registry_policy(
 ) -> OsPolicy {
     let mut out = OsPolicy {
         mdm_origin: "hklm",
+        hklm_unanswered: Some(*hklm == RegRead::Unanswered),
         ..OsPolicy::default()
     };
     // `a` (HKLM's document) and `l` (its flag).
@@ -900,14 +987,14 @@ pub fn registry_policy(
                         settings: (!doc.settings.is_empty()).then_some(doc.settings),
                         only_substitutes: doc.only_substitutes,
                         policy_content: doc.has_policy_content,
-                        did_not_load: false,
+                        ..Tier::default()
                     }
                 }
                 None => Tier::failed(),
             },
         ),
         RegRead::Overflow => Some(Tier::failed()),
-        RegRead::Failed => None,
+        RegRead::Unanswered | RegRead::Failed => None,
     };
     let mut unreadable = false;
     if let Some(windows) = windows_dir {
@@ -980,18 +1067,34 @@ pub fn file_tier(os: &OsPolicy, managed: &Path, windows_dir: Option<&Path>) -> T
     read_file_tier(managed)
 }
 
-/// `$9(reg)`: query both keys.
-fn read_registry(reg: &str) -> (RegRead, RegRead) {
+/// `$9(reg)`: query both keys with the `reg.exe` at `reg`, as (HKLM, HKCU).
+/// The SDK runs both at once; here they run one after the other.
+pub fn read_registry(reg: &str) -> (RegRead, RegRead) {
     let query = |key: &str| {
         let argv = reg_query_args(key);
         let args: Vec<&OsStr> = argv.iter().map(OsStr::new).collect();
-        match run(reg, &args, REG_MAX_BUFFER) {
-            Run::Ok(stdout) => RegRead::Ok(stdout),
-            Run::Overflow => RegRead::Overflow,
-            Run::Exited | Run::NotFinished => RegRead::Failed,
-        }
+        reg_read_of(run(reg, &args, REG_MAX_BUFFER))
     };
     (query(HKLM_POLICY_KEY), query(HKCU_POLICY_KEY))
+}
+
+/// 0.3.327 `yY`: the Windows folder whose `System32\reg.exe` is queried.
+/// `SYSTEMROOT` counts only as a drive path (`/^[A-Za-z]:[\\/](?![\\/])/`:
+/// a letter, a colon, then one slash or backslash not doubled), else it's
+/// `C:\Windows`. 0.3.312 took any non-empty value.
+pub fn windows_system_root(value: Option<&str>) -> &str {
+    let drive_path = value.is_some_and(|v| {
+        let b = v.as_bytes();
+        b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'\\' | b'/')
+            && !matches!(b.get(3), Some(b'\\' | b'/'))
+    });
+    match value {
+        Some(v) if drive_path => v,
+        _ => r"C:\Windows",
+    }
 }
 
 /// `reg.exe` as WSL sees it (`Ti`).
@@ -1058,10 +1161,8 @@ fn os_policy() -> &'static OsPolicy {
                 current_username().as_deref(),
             ))
         } else if cfg!(windows) {
-            let root = std::env::var("SYSTEMROOT")
-                .ok()
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| r"C:\Windows".into());
+            let root = std::env::var("SYSTEMROOT").ok();
+            let root = windows_system_root(root.as_deref());
             let (hklm, hkcu) = read_registry(&format!(r"{root}\System32\reg.exe"));
             registry_policy(&hklm, &hkcu, &managed_dir(), None)
         } else if let Some(windows) = wsl_windows_dir() {
@@ -1228,6 +1329,41 @@ fn clamp_overflowing_numbers(text: &str) -> String {
 fn resolve_managed() -> Option<ManagedSource> {
     let os = os_policy();
     resolve(os, &file_tier(os, &managed_dir(), wsl_windows_dir()))
+}
+
+/// 0.3.327 `resolveSettings().machinePolicy.didNotLoad` (`O7`): the kinds of
+/// machine-policy source that may exist but didn't load, in this order.
+/// Empty is the SDK's `false`, which proves nothing either way.
+/// - `"profile"` / `"registry"`: the MDM tier didn't load, or a document in
+///   it was unreadable (`r7`). It's `"registry"` where the registry was asked
+///   (Windows, WSL), else `"profile"` (macOS). Under WSL that includes a
+///   Windows-folder document that didn't load while nothing armed
+///   inheriting. Failing that, `"registry"` when HKLM's read went
+///   unanswered (`qy`).
+/// - `"file"`: the file tier ([`file_tier`]) didn't load (`o7`).
+pub fn machine_policy(os: &OsPolicy, file: &Tier) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if os.mdm.did_not_load || os.mdm.unread {
+        out.push(if os.hklm_unanswered.is_some() {
+            "registry"
+        } else {
+            "profile"
+        });
+    } else if os.hklm_unanswered == Some(true) {
+        out.push("registry");
+    }
+    if file.did_not_load {
+        out.push("file");
+    }
+    out
+}
+
+/// [`machine_policy`] for the real OS policy (cached, as for the managed
+/// source) and the file tier in [`managed_dir`]: what
+/// `resolveManagedModelPolicy`'s `didNotLoad` reads (R14j).
+pub fn resolve_machine_policy(_cwd: &str) -> Vec<&'static str> {
+    let os = os_policy();
+    machine_policy(os, &file_tier(os, &managed_dir(), wsl_windows_dir()))
 }
 
 /// `ManagedModelPolicy` (managed-model-policy.ts).
@@ -1398,7 +1534,7 @@ mod tests {
             settings: Some(serde_json::from_value(v).unwrap()),
             only_substitutes,
             policy_content: true,
-            did_not_load: false,
+            ..Tier::default()
         }
     }
 
@@ -1565,16 +1701,15 @@ mod tests {
     fn policy_content_without_settings_shuts_out_hkcu() {
         let hkcu: Map<String, Value> = json!({"deniedModels": ["x"]}).as_object().unwrap().clone();
         let bare = Tier {
-            settings: None,
-            only_substitutes: false,
             policy_content: true,
-            did_not_load: false,
+            ..Tier::default()
         };
         let os = |mdm: Tier| OsPolicy {
             mdm,
             mdm_origin: "hklm",
             hkcu: Some(hkcu.clone()),
             wsl_inherits: false,
+            hklm_unanswered: Some(false),
         };
         assert!(resolve(&os(bare.clone()), &Tier::default()).is_none());
         assert!(resolve(&os(Tier::default()), &bare).is_none());
@@ -1612,5 +1747,79 @@ mod tests {
             policy.hkcu.map(Value::Object),
             Some(json!({"enabledPlugins": {"b@m": false}, "deniedModels": ["x"]}))
         );
+    }
+
+    /// 0.3.327 `qy` over how a `reg query` ended: exit 1 and a spawn
+    /// failure (unless the system was busy) aren't unread; any other exit,
+    /// a timeout or a signal is.
+    #[test]
+    fn reg_read_classification() {
+        assert_eq!(reg_read_of(Run::Ok("x".into())), RegRead::Ok("x".into()));
+        assert_eq!(reg_read_of(Run::Overflow), RegRead::Overflow);
+        assert_eq!(reg_read_of(Run::Exited(1)), RegRead::Failed);
+        assert_eq!(reg_read_of(Run::NoSpawn(false)), RegRead::Failed);
+        for run in [
+            Run::Exited(2),
+            Run::Exited(-1),
+            Run::NoSpawn(true),
+            Run::NotFinished,
+        ] {
+            assert_eq!(reg_read_of(run), RegRead::Unanswered);
+        }
+        #[cfg(unix)]
+        {
+            let err = std::io::Error::from_raw_os_error;
+            for busy in [libc::EAGAIN, libc::EMFILE, libc::ENFILE, libc::ENOMEM] {
+                assert!(busy_spawn_error(&err(busy)), "{busy}");
+            }
+            for other in [libc::ENOENT, libc::EACCES, libc::ENOEXEC, libc::E2BIG] {
+                assert!(!busy_spawn_error(&err(other)), "{other}");
+            }
+            assert!(!busy_spawn_error(&std::io::Error::other("x")));
+        }
+        // An unread HKLM is an OS policy fact even when nothing else changed.
+        let dir = tempfile::tempdir().unwrap();
+        for (hklm, want) in [
+            (RegRead::Unanswered, Some(true)),
+            (RegRead::Failed, Some(false)),
+            (RegRead::Overflow, Some(false)),
+        ] {
+            let policy = registry_policy(&hklm, &RegRead::Failed, dir.path(), None);
+            assert_eq!(policy.hklm_unanswered, want, "{hklm:?}");
+            assert!(policy.hkcu.is_none() && !policy.mdm.policy_content);
+        }
+    }
+
+    /// `machinePolicy.didNotLoad` (0.3.327 `O7`) from the tiers.
+    #[test]
+    fn machine_policy_kinds() {
+        let os = |mdm: Tier, hklm_unanswered: Option<bool>| OsPolicy {
+            mdm,
+            hklm_unanswered,
+            ..OsPolicy::default()
+        };
+        let failed = Tier::failed();
+        let unread = Tier {
+            unread: true,
+            ..tier(json!({"deniedModels": ["d"]}), false)
+        };
+        let fine = Tier::default();
+        let cases: [(OsPolicy, &Tier, &[&str]); 11] = [
+            (os(fine.clone(), None), &fine, &[]),
+            (os(fine.clone(), Some(false)), &fine, &[]),
+            (os(fine.clone(), Some(true)), &fine, &["registry"]),
+            (os(failed.clone(), None), &fine, &["profile"]),
+            (os(unread.clone(), None), &fine, &["profile"]),
+            (os(failed.clone(), Some(false)), &fine, &["registry"]),
+            (os(unread.clone(), Some(false)), &fine, &["registry"]),
+            // Unread and unanswered: one entry.
+            (os(failed.clone(), Some(true)), &fine, &["registry"]),
+            (os(fine.clone(), None), &failed, &["file"]),
+            (os(fine.clone(), Some(true)), &failed, &["registry", "file"]),
+            (os(unread.clone(), None), &failed, &["profile", "file"]),
+        ];
+        for (os, file, want) in cases {
+            assert_eq!(machine_policy(&os, file), want, "{os:?} / {file:?}");
+        }
     }
 }

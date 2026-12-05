@@ -23,7 +23,8 @@
 # Builds on demand: `bun run build` when `.next` has no production build, and
 # `cargo build --release -p claudius-server` when rust/target/release/claudius
 # is missing or older than its sources (`CLAUDIUS_RS_BIN=/path/to/claudius`
-# uses a prebuilt binary instead).
+# uses a prebuilt binary instead). `build-rust` runs that cargo build alone;
+# the self-updater calls it before it restarts the daemon.
 #
 # No external deps beyond bun + bash (+ cargo for the Rust build, curl for the
 # health check). State lives in the repo, in ./.claudius/ (gitignored):
@@ -107,6 +108,10 @@ BACKEND="${CLAUDIUS_BACKEND:-rust}"
 
 check_config() {
   case "$PORT" in ''|*[!0-9]*) fail "PORT must be a number (got '$PORT')" ;; esac
+  check_backend
+}
+
+check_backend() {
   case "$BACKEND" in
     rust|ts) ;;
     *) fail "CLAUDIUS_BACKEND must be rust or ts (got '$BACKEND')" ;;
@@ -205,24 +210,44 @@ ensure_rs_bin() {
     return
   fi
   RS_BIN="$RS_RELEASE_BIN"
-  local why="" newer=""
-  if [ ! -x "$RS_BIN" ]; then
+  build_rs_release up
+}
+
+# `cargo build --release -p claudius-server` when rust/target/release/claudius
+# is missing or older than its inputs (rs_newer_source). The one definition
+# of "the release binary is stale": `up` runs it before it starts the front
+# door, and `build-rust` (the self-updaters' build phase) runs it ahead of
+# the restart. $1 is `up`, where no cargo is fatal, or `prebuild`, where it
+# is a warning (an update must not fail over it; the restart's `up` then
+# stops with its own error) and a current binary is said so.
+build_rs_release() {
+  local mode="$1" why="" newer=""
+  if [ ! -x "$RS_RELEASE_BIN" ]; then
     why="No release build of the Rust front door yet"
   else
-    newer="$(rs_newer_source "$RS_BIN")"
+    newer="$(rs_newer_source "$RS_RELEASE_BIN")"
     if [ -n "$newer" ]; then why="Rust sources changed since the last build (${newer#"$ROOT"/})"; fi
   fi
-  [ -n "$why" ] || return 0
-  find_cargo || fail "$why, and cargo isn't installed — get it from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts"
+  if [ -z "$why" ]; then
+    if [ "$mode" = prebuild ]; then ok "the Rust front door is up to date (${RS_RELEASE_BIN#"$ROOT"/})"; fi
+    return 0
+  fi
+  if ! find_cargo; then
+    if [ "$mode" = prebuild ]; then
+      warn "$why, but cargo isn't installed — not building it. \`claudiusd up\` will stop there: get cargo from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts"
+      return 0
+    fi
+    fail "$why, and cargo isn't installed — get it from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts"
+  fi
   local first=""
   if [ -z "$newer" ]; then first=" (the first build takes a few minutes)"; fi
   log "$why — running \`cargo build --release -p claudius-server\`$first"
   ( cd "$RS_DIR" && CARGO_TARGET_DIR="$RS_DIR/target" "$CARGO" build --release -p claudius-server ) \
     || fail "cargo build failed — fix the errors above and re-run (or CLAUDIUS_BACKEND=ts for Next alone)"
-  [ -x "$RS_BIN" ] || fail "cargo build finished but $RS_BIN is missing"
+  [ -x "$RS_RELEASE_BIN" ] || fail "cargo build finished but $RS_RELEASE_BIN is missing"
   # A build with nothing to do leaves the old mtime; mark the binary current
   # so the next start doesn't run cargo again.
-  touch "$RS_BIN"
+  touch "$RS_RELEASE_BIN"
   ok "rust build complete"
 }
 
@@ -760,6 +785,27 @@ cmd_restart() {
   cmd_up
 }
 
+# `build-rust`: the Rust front door's build that `up` would run, ahead of
+# time. The self-updaters run it in their build phase, after `bun run build`
+# and before the restart, so the restart's `up` finds a current binary
+# instead of building for minutes while the app is down. A failed build
+# exits 1 (the update stops there, recoverable, and the old binary keeps
+# serving); no cargo is only a warning. Nothing to build with
+# CLAUDIUS_BACKEND=ts or a CLAUDIUS_RS_BIN.
+cmd_build_rust() {
+  check_backend
+  sanitize_env
+  if [ "$BACKEND" = ts ]; then
+    log "CLAUDIUS_BACKEND=ts — no Rust front door to build"
+    return 0
+  fi
+  if [ -n "${CLAUDIUS_RS_BIN:-}" ]; then
+    log "CLAUDIUS_RS_BIN is set — \`up\` runs that binary, nothing to build"
+    return 0
+  fi
+  build_rs_release prebuild
+}
+
 status_row() {
   # label pid up detail
   if [ -n "$3" ]; then
@@ -858,6 +904,8 @@ Commands:
   restart    down + up
   status     pids, ports, the Rust health check, last log lines
   logs       tail -F both logs (\`logs rust\` / \`logs next\` for one)
+  build-rust build the Rust front door now if \`up\` would (the self-updater
+             runs it before it restarts)
   help       this message
 
 By default the Rust \`claudius\` binary is the front door on HOST:PORT and
@@ -893,6 +941,7 @@ case "${1:-help}" in
   restart) cmd_restart ;;
   status)  cmd_status ;;
   logs)    cmd_logs "${2:-all}" ;;
+  build-rust) cmd_build_rust ;;
   _supervise)
     shift
     [ "$#" -eq 7 ] || fail "_supervise needs 7 arguments"

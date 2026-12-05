@@ -868,7 +868,7 @@ const BASE = [
   ["fetch --quiet --no-tags origin main", "exit 0"],
   ["status --porcelain", "exit 0"],
   ["ls-files -u", "exit 0"],
-  ["diff --check HEAD", "exit 0"],
+  ["diff --check HEAD --", "exit 0"],
   ["rev-list --left-right --count HEAD...origin/main", "printf '0\\t2\\n'; exit 0"],
   ["log --pretty=%s -n 8 HEAD..origin/main", "printf 'two\\none\\n'; exit 0"],
   ["merge-base --is-ancestor *", "exit 1"],
@@ -899,7 +899,7 @@ scenario([
   ["rev-list --left-right --count HEAD...origin/main", "printf '  3\\t\\t5  extra\\n'; exit 0"],
   ["log --pretty=%s -n 8 HEAD..origin/main", "printf ' first \\r\\n\\n  \\nsecond\\n\\377 end\\n\\342\\200\\250\\n'; exit 0"],
   ["status --porcelain", "printf ' \\n \\n'; exit 0"],
-  ["diff --check HEAD", "printf 'a b.txt:3: leftover conflict marker\\n'; exit 2"],
+  ["diff --check HEAD --", "printf 'a b.txt:3: leftover conflict marker\\n'; exit 2"],
 ]);
 settingsFile(CONFLICTED);
 await check("fake: odd counts, odd subjects, whitespace status, markers on stdout");
@@ -963,7 +963,7 @@ settingsFile(CONFLICTED);
 await check("fake: ls-files fails (conflicts kept)");
 scenario([
   [
-    "diff --check HEAD",
+    "diff --check HEAD --",
     "printf '  a b.txt:12: leftover conflict marker  \\nx:y:3: leftover conflict marker\\n:4: leftover conflict marker\\nc.txt:12: trailing whitespace.\\n'; exit 1",
   ],
 ]);
@@ -971,16 +971,16 @@ settingsFile(CONFLICTED);
 await check("fake: diff --check lists markers (conflicts kept)");
 scenario([
   [
-    "diff --check HEAD",
+    "diff --check HEAD --",
     "printf ':4: leftover conflict marker\\nc.txt:12: trailing whitespace.\\nd.txt:1a: leftover conflict marker\\ne.txt:3: leftover conflict marker extra\\n'; exit 2",
   ],
 ]);
 settingsFile(CONFLICTED);
 await check("fake: diff --check lists no marker (conflicts cleared)");
-scenario([["diff --check HEAD", "printf 'z.txt:1: leftover conflict marker\\n'; exit 0"]]);
+scenario([["diff --check HEAD --", "printf 'z.txt:1: leftover conflict marker\\n'; exit 0"]]);
 settingsFile(CONFLICTED);
 await check("fake: diff --check exits 0 with a marker (conflicts kept)");
-scenario([["diff --check HEAD", "echo boom >&2; kill -9 $$"]]);
+scenario([["diff --check HEAD --", "echo boom >&2; kill -9 $$"]]);
 settingsFile(CONFLICTED);
 await check("fake: diff --check killed (conflicts kept)");
 calls();

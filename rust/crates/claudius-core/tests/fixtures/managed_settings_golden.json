@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.312",
+  "sdkVersion": "0.3.327",
   "regCalls": [
     [
       "query",
@@ -18,6 +18,96 @@
     "remote_cowork",
     "remote_cowork_trigger"
   ],
+  "systemRoot": [
+    [
+      null,
+      "C:\\Windows"
+    ],
+    [
+      "",
+      "C:\\Windows"
+    ],
+    [
+      "C:\\Windows",
+      "C:\\Windows"
+    ],
+    [
+      "c:\\windows",
+      "c:\\windows"
+    ],
+    [
+      "D:/Win",
+      "D:/Win"
+    ],
+    [
+      "z:\\",
+      "z:\\"
+    ],
+    [
+      "C:",
+      "C:\\Windows"
+    ],
+    [
+      "C:Windows",
+      "C:\\Windows"
+    ],
+    [
+      "C:\\\\server",
+      "C:\\Windows"
+    ],
+    [
+      "C://server",
+      "C:\\Windows"
+    ],
+    [
+      "C:\\/x",
+      "C:\\Windows"
+    ],
+    [
+      "C:/\\x",
+      "C:\\Windows"
+    ],
+    [
+      "\\\\server\\share",
+      "C:\\Windows"
+    ],
+    [
+      "//server/share",
+      "C:\\Windows"
+    ],
+    [
+      "/usr/lib",
+      "C:\\Windows"
+    ],
+    [
+      "1:\\x",
+      "C:\\Windows"
+    ],
+    [
+      " C:\\x",
+      "C:\\Windows"
+    ],
+    [
+      "CC:\\x",
+      "C:\\Windows"
+    ],
+    [
+      "é:\\x",
+      "C:\\Windows"
+    ],
+    [
+      ":\\x",
+      "C:\\Windows"
+    ],
+    [
+      "C:\\Windows\\..\\x",
+      "C:\\Windows\\..\\x"
+    ],
+    [
+      "C:\\Program Files",
+      "C:\\Program Files"
+    ]
+  ],
   "cases": [
     {
       "name": "no_files",
@@ -27,7 +117,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "empty_object",
@@ -40,7 +133,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "unrelated_keys_only",
@@ -53,7 +149,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_basic",
@@ -74,7 +173,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_filters_non_strings_keeps_dupes",
@@ -97,7 +199,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_all_invalid_is_empty",
@@ -112,7 +217,10 @@
         "deniedModels": [],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_empty_array",
@@ -127,7 +235,10 @@
         "deniedModels": [],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_string_dropped",
@@ -140,7 +251,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_null_dropped",
@@ -153,7 +267,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_object_dropped",
@@ -166,7 +283,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_union_across_docs",
@@ -190,7 +310,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_later_invalid_keeps_earlier",
@@ -211,7 +334,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_only_in_drop_in",
@@ -232,7 +358,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "denied_dedupe_is_exact_string",
@@ -256,7 +385,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_prefix",
@@ -271,7 +403,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_exact",
@@ -286,7 +421,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_bogus_fails_closed",
@@ -301,7 +439,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_uppercase_fails_closed",
@@ -316,7 +457,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_number_fails_closed",
@@ -331,7 +475,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_false_fails_closed",
@@ -346,7 +493,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_array_fails_closed",
@@ -361,7 +511,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_null_dropped",
@@ -374,7 +527,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_later_doc_wins",
@@ -390,7 +546,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_later_bogus_wins",
@@ -406,7 +565,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "match_later_null_keeps_earlier",
@@ -422,7 +584,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_empty_object_kept",
@@ -437,7 +602,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_string_dropped",
@@ -450,7 +618,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_null_dropped",
@@ -463,7 +634,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_array_dropped",
@@ -476,7 +650,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_multiplier_bounds",
@@ -496,6 +673,9 @@
       },
       "pricing": {
         "multiplier": 10
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -511,7 +691,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_multiplier_negative_dropped",
@@ -526,7 +709,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_multiplier_string_dropped",
@@ -541,7 +727,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_multiplier_tiny_kept",
@@ -560,6 +749,9 @@
       },
       "pricing": {
         "multiplier": 1e-9
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -580,6 +772,9 @@
       },
       "pricing": {
         "multiplier": 0.5
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -639,6 +834,9 @@
             "cacheWrite": 10000
           }
         }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -658,6 +856,9 @@
       },
       "pricing": {
         "multiplier": 1
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -673,7 +874,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "pricing_overrides_empty_object",
@@ -692,6 +896,9 @@
       },
       "pricing": {
         "overrides": {}
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -753,6 +960,9 @@
           }
         },
         "multiplier": 3
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -773,6 +983,9 @@
       },
       "pricing": {
         "multiplier": 2
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -798,6 +1011,9 @@
       },
       "pricing": {
         "multiplier": 1.5
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -817,7 +1033,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "drop_in_sort_order",
@@ -848,7 +1067,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "drop_in_ignores_dotfiles_and_other_ext",
@@ -870,7 +1092,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "drop_in_directory_named_json_skipped",
@@ -892,7 +1117,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "drop_in_symlink_followed",
@@ -914,7 +1142,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "drop_in_dangling_symlink_skipped",
@@ -936,7 +1167,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "drop_in_dir_is_a_file",
@@ -956,7 +1190,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "main_file_is_a_directory",
@@ -978,7 +1215,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      }
     },
     {
       "name": "bad_json_skipped",
@@ -998,7 +1240,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      }
     },
     {
       "name": "comments_not_allowed",
@@ -1011,7 +1258,12 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      }
     },
     {
       "name": "trailing_comma_not_allowed",
@@ -1024,7 +1276,12 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      }
     },
     {
       "name": "non_object_roots_skipped",
@@ -1047,7 +1304,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      }
     },
     {
       "name": "empty_and_blank_files",
@@ -1069,7 +1331,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "bom_stripped",
@@ -1088,7 +1353,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "leading_whitespace_ok",
@@ -1107,7 +1375,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "duplicate_keys_last_wins",
@@ -1126,7 +1397,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "huge_number_is_infinity",
@@ -1151,6 +1425,9 @@
       },
       "pricing": {
         "overrides": {}
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -1170,7 +1447,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "tiny_number_underflows_to_zero",
@@ -1203,6 +1483,9 @@
             "cacheWrite": 0
           }
         }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -1262,6 +1545,9 @@
             "cacheWrite": 1
           }
         }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -1285,7 +1571,97 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "deep_nesting_cut_value_stays_authored",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>modelPricing</key>\n\t<dict/>\n</dict>\n</plist>\n"
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"other\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+      },
+      "managed": null,
+      "origin": "file",
+      "policy": {
+        "deniedModels": null,
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "deep_nesting_void_stays_void",
+      "plists": {
+        "device": {
+          "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>modelPricing</key>\n\t<dict/>\n</dict>\n</plist>\n"
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"other\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+      },
+      "managed": {
+        "modelPricing": {}
+      },
+      "origin": "plist",
+      "policy": {
+        "deniedModels": null,
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
+    },
+    {
+      "name": "deep_nesting_in_denied_models",
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"a\",{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":[\"b\"]}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"c\"],\"modelPricing\":{\"overrides\":{\"r\":{\"input\":1,\"output\":1,\"cacheRead\":1,\"cacheWrite\":1,\"deep\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+      },
+      "managed": {
+        "deniedModels": [
+          "a",
+          "c"
+        ],
+        "modelPricing": {
+          "overrides": {
+            "r": {
+              "input": 1,
+              "output": 1,
+              "cacheRead": 1,
+              "cacheWrite": 1
+            }
+          }
+        }
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "a",
+          "c"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": {
+        "overrides": {
+          "r": {
+            "input": 1,
+            "output": 1,
+            "cacheRead": 1,
+            "cacheWrite": 1
+          }
+        }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_device_only",
@@ -1307,7 +1683,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_binary_plist",
@@ -1333,6 +1712,9 @@
       },
       "pricing": {
         "multiplier": 2.5
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -1357,7 +1739,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_user_empty_dict_hides_device",
@@ -1375,7 +1760,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_user_only_behavior_hides_device",
@@ -1393,7 +1781,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_user_invalid_value_hides_device_file_used",
@@ -1420,7 +1811,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_user_garbage_hides_device_file_used",
@@ -1447,7 +1841,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "profile"
+        ]
+      }
     },
     {
       "name": "mdm_user_date_unreadable_device_used",
@@ -1471,7 +1870,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "profile"
+        ]
+      }
     },
     {
       "name": "mdm_user_no_permission_device_used",
@@ -1496,7 +1900,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "profile"
+        ]
+      }
     },
     {
       "name": "mdm_user_path_is_directory_device_used",
@@ -1520,7 +1929,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "profile"
+        ]
+      }
     },
     {
       "name": "mdm_device_data_value_file_used",
@@ -1544,7 +1958,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "profile"
+        ]
+      }
     },
     {
       "name": "mdm_numbers_and_nesting",
@@ -1594,6 +2013,9 @@
             "cacheWrite": 3
           }
         }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -1618,7 +2040,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_substitute_loses_but_binds_exact",
@@ -1643,7 +2068,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_substitute_binds_when_file_lacks_key",
@@ -1673,6 +2101,9 @@
       },
       "pricing": {
         "multiplier": 2
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -1697,7 +2128,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_authored_beats_file_substitute",
@@ -1721,7 +2155,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_substitute_ties_file_substitute",
@@ -1741,7 +2178,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_void_ties_file_void",
@@ -1761,7 +2201,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_void_loses_to_file_substitute_only",
@@ -1781,7 +2224,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_substitute_plus_void_is_substitute_only",
@@ -1806,7 +2252,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_substitute_plus_filtered_array_is_authored",
@@ -1827,7 +2276,10 @@
         "deniedModels": [],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_substitute_plus_other_key_is_authored",
@@ -1847,7 +2299,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_other_key_only_wins_with_no_consumer_keys",
@@ -1865,7 +2320,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_other_key_beats_void_mdm",
@@ -1883,7 +2341,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_substitute_docs_tie_mdm_substitute",
@@ -1904,7 +2365,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_authored_doc_beats_mdm_substitute",
@@ -1930,7 +2394,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_merge",
@@ -1992,6 +2459,9 @@
             "cacheWrite": 8
           }
         }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -2012,7 +2482,10 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_merge_drops_prefix_only_lower_tiers_set",
@@ -2038,7 +2511,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_merge_with_drop_ins",
@@ -2067,7 +2543,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_merge_without_file_tier",
@@ -2088,7 +2567,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_merge_ignored_when_mdm_primary",
@@ -2112,7 +2594,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_first_wins_explicit",
@@ -2136,7 +2621,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "mdm_invalid_behavior_is_first_wins",
@@ -2160,7 +2648,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "losing_mdm_declares_merge",
@@ -2186,7 +2677,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "losing_mdm_invalid_behavior_file_merge",
@@ -2212,7 +2706,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "losing_mdm_invalid_string_behavior_file_merge",
@@ -2238,7 +2735,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": {}
+      "pricing": {},
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "losing_mdm_first_wins_overrides_file_merge",
@@ -2263,7 +2763,10 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_merge_with_losing_mdm",
@@ -2293,6 +2796,9 @@
       },
       "pricing": {
         "multiplier": 3
+      },
+      "machinePolicy": {
+        "didNotLoad": false
       }
     },
     {
@@ -2316,7 +2822,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_utf16le_odd_trailing_byte_dropped",
@@ -2337,7 +2846,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_utf16be_bom_not_decoded",
@@ -2359,7 +2871,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      }
     },
     {
       "name": "file_invalid_utf8_read_lossily",
@@ -2382,7 +2899,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_exactly_2mib_read",
@@ -2404,7 +2924,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "file_over_2mib_skipped",
@@ -2427,7 +2950,12 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      }
     },
     {
       "name": "reg_hklm_only",
@@ -2449,13 +2977,17 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_only",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -2479,7 +3011,11 @@
       },
       "pricing": {
         "multiplier": 3
-      }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_over_hkcu",
@@ -2503,7 +3039,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_beats_file",
@@ -2527,7 +3067,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_substitute_loses_to_file_but_binds",
@@ -2552,7 +3096,11 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_merge_with_file",
@@ -2583,13 +3131,17 @@
       },
       "pricing": {
         "multiplier": 2
-      }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_beats_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -2611,7 +3163,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_empty_object_hkcu_used",
@@ -2635,7 +3191,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_behavior_only_hkcu_used",
@@ -2659,7 +3219,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_invalid_value_shuts_hkcu",
@@ -2677,7 +3241,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_bad_json_shuts_hkcu",
@@ -2695,7 +3263,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_bad_json_file_still_used",
@@ -2719,7 +3293,13 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_non_object_shuts_hkcu",
@@ -2737,7 +3317,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_overflow_shuts_hkcu",
@@ -2756,7 +3342,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "reg_hklm_overflow_file_still_used",
@@ -2781,7 +3373,13 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "reg_hklm_just_under_buffer_read",
@@ -2803,13 +3401,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_missing_hkcu_used",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -2824,7 +3426,11 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_dword_shuts_hkcu",
@@ -2842,7 +3448,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_multi_sz_shuts_hkcu",
@@ -2860,7 +3472,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_expand_sz_case_insensitive",
@@ -2881,7 +3499,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_value_runs_to_end_of_output",
@@ -2899,7 +3521,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_value_after_other_values",
@@ -2920,7 +3548,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_long_s_not_case_folded",
@@ -2938,13 +3570,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_overflow_ignored",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -2958,13 +3596,17 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_bad_json_ignored",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -2978,13 +3620,17 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_drops_composition_keys",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3003,13 +3649,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_substitute",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3024,13 +3674,17 @@
         "deniedModels": null,
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_admin_only_keys_dropped",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3043,13 +3697,17 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_disabling_plugin_kept",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3068,13 +3726,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_attribution_project_policy_dropped",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3087,13 +3749,17 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hkcu_admin_only_keys_only_dropped",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3106,7 +3772,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_hklm_attribution_project_policy_kept",
@@ -3124,13 +3794,17 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_bad_json_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3146,13 +3820,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_blank_keeps_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3174,13 +3854,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_invalid_value_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3196,13 +3880,17 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_behavior_only_keeps_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3224,13 +3912,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_drop_in_bad_json_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3246,13 +3938,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_dot_drop_in_ignored",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3275,13 +3973,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_main_is_directory_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3297,13 +3999,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_dangling_drop_in_keeps_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3325,13 +4033,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_enotdir_main_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3350,13 +4062,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_enotdir_drop_in_dir_keeps_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3381,13 +4099,17 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_enotdir_drop_in_entry_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3406,13 +4128,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_drop_in_dir_loop_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3431,13 +4159,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_too_big_shuts_hkcu",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3456,13 +4190,19 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "reg_file_utf16_counts",
       "registry": {
         "hklm": {
-          "out": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
           "code": 1
         },
         "hkcu": {
@@ -3486,7 +4226,212 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
+    },
+    {
+      "name": "reg_hklm_exit_2_unanswered",
+      "registry": {
+        "hklm": {
+          "err": "ERROR: Access is denied.\r\n",
+          "code": 2
+        },
+        "hkcu": {
+          "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+        }
+      },
+      "managed": {
+        "deniedModels": [
+          "u"
+        ]
+      },
+      "origin": "hkcu",
+      "policy": {
+        "deniedModels": [
+          "u"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
+    },
+    {
+      "name": "reg_hklm_exit_1_without_message",
+      "registry": {
+        "hklm": {
+          "code": 1
+        },
+        "hkcu": {
+          "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+        }
+      },
+      "managed": {
+        "deniedModels": [
+          "u"
+        ]
+      },
+      "origin": "hkcu",
+      "policy": {
+        "deniedModels": [
+          "u"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
+    },
+    {
+      "name": "reg_hklm_killed_unanswered",
+      "registry": {
+        "hklm": {
+          "signal": "KILL"
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"f\"]}"
+      },
+      "managed": {
+        "deniedModels": [
+          "f"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "f"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
+    },
+    {
+      "name": "reg_hklm_timeout_unanswered",
+      "registry": {
+        "hklm": {
+          "sleep": 6
+        },
+        "hkcu": {
+          "out": "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"deniedModels\":[\"u\"]}\r\n\r\n"
+        }
+      },
+      "managed": {
+        "deniedModels": [
+          "u"
+        ]
+      },
+      "origin": "hkcu",
+      "policy": {
+        "deniedModels": [
+          "u"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
+    },
+    {
+      "name": "reg_hkcu_exit_2_ignored",
+      "registry": {
+        "hklm": {
+          "err": "ERROR: The system was unable to find the specified registry key or value.\r\n",
+          "code": 1
+        },
+        "hkcu": {
+          "code": 2
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"f\"]}"
+      },
+      "managed": {
+        "deniedModels": [
+          "f"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "f"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
+    },
+    {
+      "name": "reg_hklm_unanswered_and_file_bad_json",
+      "registry": {
+        "hklm": {
+          "code": 5
+        }
+      },
+      "files": {
+        "managed-settings.json": "{bad"
+      },
+      "managed": null,
+      "origin": null,
+      "policy": {
+        "deniedModels": null,
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry",
+          "file"
+        ]
+      },
+      "regReads": 2
+    },
+    {
+      "name": "reg_tool_missing",
+      "registry": {},
+      "regMissing": true,
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"f\"]}"
+      },
+      "managed": {
+        "deniedModels": [
+          "f"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "f"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "wsl_nothing",
@@ -3503,7 +4448,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_local_file_alone",
@@ -3529,7 +4478,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_unarmed_hklm_ignored",
@@ -3550,7 +4503,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_unarmed_hklm_keeps_local_file",
@@ -3580,7 +4537,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_unarmed_windows_file_ignored",
@@ -3611,7 +4572,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_unarmed_hkcu_ignored",
@@ -3632,7 +4597,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_hklm_armed",
@@ -3662,7 +4631,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_armed_by_string_true",
@@ -3689,7 +4662,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_flag_false",
@@ -3719,7 +4696,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_flag_string_false",
@@ -3749,7 +4730,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_flag_null",
@@ -3779,7 +4764,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_flag_uppercase_unreadable_with_content",
@@ -3809,7 +4798,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_flag_unreadable_only_binds_empty",
@@ -3833,7 +4826,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_flag_only_reads_local_file",
@@ -3863,7 +4860,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_flag_only_windows_file_wins",
@@ -3898,7 +4899,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_armed_ties_windows_file",
@@ -3930,7 +4935,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_armed_merges_windows_file",
@@ -3964,7 +4973,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_armed_substitute_binds_beside_windows_file",
@@ -3997,7 +5010,11 @@
         ],
         "availableModelsMatch": "exact"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_unreadable_windows_armed",
@@ -4029,7 +5046,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_false_windows_armed",
@@ -4061,7 +5082,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_windows_file_arms",
@@ -4092,7 +5117,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_file_flag_only_reads_local",
@@ -4123,7 +5152,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_drop_in_arms",
@@ -4152,7 +5185,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_unreadable_then_armed_drop_in",
@@ -4181,7 +5218,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_unreadable_flag_with_content",
@@ -4212,7 +5253,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_unreadable_flag_only",
@@ -4237,7 +5282,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_dot_and_txt_drop_ins_skipped",
@@ -4269,7 +5318,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_utf16_flag_arms",
@@ -4299,7 +5352,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_bad_json_shuts_local",
@@ -4324,7 +5381,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_blank_file_keeps_local",
@@ -4355,7 +5418,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_dangling_drop_in_keeps_local",
@@ -4386,7 +5453,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_enotdir_main_keeps_local",
@@ -4420,7 +5491,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_drop_in_symlink_to_dir_shuts_local",
@@ -4448,7 +5523,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_main_is_directory_shuts_local",
@@ -4473,7 +5554,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_hklm_overflow_shuts_local",
@@ -4498,7 +5585,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_hklm_bad_json_shuts_local",
@@ -4522,7 +5615,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_overflow_windows_armed",
@@ -4558,7 +5657,13 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_hklm_armed_windows_bad_json",
@@ -4587,7 +5692,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hkcu_needs_its_own_flag",
@@ -4611,7 +5722,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hkcu_armed_used",
@@ -4641,7 +5756,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hkcu_string_true_used",
@@ -4671,7 +5790,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hkcu_with_windows_flag_file",
@@ -4703,7 +5826,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_hkcu_shut_out_by_windows_file",
@@ -4735,7 +5862,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_hkcu_shut_out_by_local_file",
@@ -4768,7 +5899,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hkcu_shut_out_by_windows_bad_drop_in",
@@ -4797,7 +5932,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "file"
+        ]
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hklm_unreadable_windows_flag_arms_hkcu",
@@ -4832,7 +5973,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_windows_main_armed_beats_unreadable_drop_in",
@@ -4865,7 +6010,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_drop_in_unreadable_flag_only",
@@ -4890,7 +6039,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_dot_drop_in_doesnt_arm_hkcu",
@@ -4917,7 +6070,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_windows_drop_in_dir_loop_shuts_local",
@@ -4942,7 +6099,13 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "wsl_hkcu_drops_composition_keys",
@@ -4972,7 +6135,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "wsl_hkcu_attribution_project_policy_dropped",
@@ -4996,7 +6163,88 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
+    },
+    {
+      "name": "wsl_hklm_exit_2_unarmed",
+      "linux": {
+        "env": {
+          "WSL_DISTRO_NAME": "Ubuntu"
+        }
+      },
+      "registry": {
+        "hklm": {
+          "code": 2
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"l\"]}"
+      },
+      "wsl": true,
+      "managed": {
+        "deniedModels": [
+          "l"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "l"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
+    },
+    {
+      "name": "wsl_hklm_exit_2_windows_armed",
+      "linux": {
+        "env": {
+          "WSL_DISTRO_NAME": "Ubuntu"
+        }
+      },
+      "registry": {
+        "hklm": {
+          "code": 2
+        }
+      },
+      "win": {
+        "files": {
+          "managed-settings.json": "{\"deniedModels\":[\"w\"],\"wslInheritsWindowsSettings\":true}"
+        }
+      },
+      "files": {
+        "managed-settings.json": "{\"deniedModels\":[\"l\"]}"
+      },
+      "wsl": true,
+      "managed": {
+        "deniedModels": [
+          "w"
+        ]
+      },
+      "origin": "file",
+      "policy": {
+        "deniedModels": [
+          "w"
+        ],
+        "availableModelsMatch": "prefix"
+      },
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": [
+          "registry"
+        ]
+      },
+      "regReads": 2
     },
     {
       "name": "linux_distro_name_is_wsl",
@@ -5023,7 +6271,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "linux_distro_name_with_plain_proc_is_wsl",
@@ -5051,7 +6303,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "linux_proc_wsl2_is_wsl",
@@ -5077,7 +6333,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "linux_proc_wsl1_is_wsl",
@@ -5103,7 +6363,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "linux_proc_uppercase_wsl_is_wsl",
@@ -5129,7 +6393,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "linux_plain_proc_not_wsl",
@@ -5158,7 +6426,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "linux_empty_distro_name_not_wsl",
@@ -5189,7 +6461,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "linux_no_proc_version_not_wsl",
@@ -5217,7 +6493,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "linux_proc_version_directory_not_wsl",
@@ -5248,7 +6528,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "linux_wsl_interop_alone_not_wsl",
@@ -5279,7 +6563,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "linux_other_entrypoint_distro_name_counts",
@@ -5307,7 +6595,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "linux_entrypoint_match_is_case_sensitive",
@@ -5335,7 +6627,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "linux_entrypoint_match_is_exact",
@@ -5363,7 +6659,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "cowork_distro_name_not_wsl",
@@ -5385,7 +6685,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "cowork_trigger_distro_name_not_wsl",
@@ -5407,7 +6711,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "cowork_distro_name_plain_proc_not_wsl",
@@ -5430,7 +6738,11 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 0
     },
     {
       "name": "cowork_proc_is_wsl",
@@ -5458,7 +6770,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "cowork_trigger_proc_is_wsl",
@@ -5486,7 +6802,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "cowork_proc_and_distro_name_is_wsl",
@@ -5515,7 +6835,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "cowork_proc_hkcu_armed",
@@ -5546,7 +6870,11 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "cowork_proc_windows_file",
@@ -5584,7 +6912,11 @@
       },
       "pricing": {
         "multiplier": 2
-      }
+      },
+      "machinePolicy": {
+        "didNotLoad": false
+      },
+      "regReads": 1
     },
     {
       "name": "remote_cache_ignored_alone",
@@ -5595,7 +6927,10 @@
         "deniedModels": null,
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "remote_cache_ignored_over_file",
@@ -5615,7 +6950,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "remote_cache_substitute_does_not_bind",
@@ -5635,7 +6973,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "remote_cache_ignored_over_mdm",
@@ -5657,7 +6998,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     },
     {
       "name": "remote_cache_merge_ignored",
@@ -5682,7 +7026,10 @@
         ],
         "availableModelsMatch": "prefix"
       },
-      "pricing": null
+      "pricing": null,
+      "machinePolicy": {
+        "didNotLoad": false
+      }
     }
   ]
 }

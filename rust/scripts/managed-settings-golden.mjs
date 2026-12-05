@@ -4,15 +4,18 @@
 // SDK's `resolveSettings()`.
 //
 //   node rust/scripts/managed-settings-golden.mjs     (macOS: needs plutil)
+//     [--sdk DIR]    record another SDK copy instead of node_modules
+//     [--out FILE]   write the fixture there instead
 //
-// The SDK's paths can't be redirected. The managed dir (`tBe()` in 0.3.312)
-// asks a hook that is compiled out (`function nBe(){return}`), and the plist
-// paths (`O4()`) hardcode "/Library/Managed Preferences/". This script
-// copies the installed sdk.mjs to a temp dir and patches both: the hook
-// returns $CLAUDIUS_GOLDEN_MANAGED_DIR and the plist root becomes
-// $CLAUDIUS_GOLDEN_MDM_DIR. Every patch site is found by its shape, not by
-// its minified name, and must match exactly once, so an SDK bump that moves
-// one fails here instead of recording the wrong thing.
+// The SDK's paths can't be redirected. The managed dir asks a hook that is
+// compiled out (`function B9e(){return}` in 0.3.327), and the plist paths
+// hardcode "/Library/Managed Preferences/". This script copies the installed
+// sdk.mjs to a temp dir and patches both: the hook returns
+// $CLAUDIUS_GOLDEN_MANAGED_DIR and the plist root becomes
+// $CLAUDIUS_GOLDEN_MDM_DIR. Every patch site is found in the bundle's syntax
+// tree (TypeScript's parser), anchored on string literals and the shape
+// around them, never on a minified name, and must match exactly once, so an
+// SDK bump that moves one fails here instead of recording the wrong thing.
 //
 // Each case runs in a fresh node process, because the SDK caches the managed
 // path, the parsed files, the OS read and the platform per process. The
@@ -30,26 +33,31 @@
 // plists), so the replay writes the same bytes.
 //
 // Windows registry cases run the SDK's win32 branch on macOS: the MDM
-// loader's darwin branch (`lv()`) calls the registry reader (`$9`) on
-// $CLAUDIUS_GOLDEN_REG (a fake reg.exe script that prints the case's
-// captured `reg query` output and exit code, and logs its argv), and the
-// tier name (`Ra()`) is "hklm". Everything after the two `reg query`
-// results is the SDK's own code.
+// loader's darwin branch calls the registry reader on $CLAUDIUS_GOLDEN_REG (a
+// fake reg.exe script that prints the case's captured `reg query` stdout and
+// stderr, exits with its code, or sleeps past the SDK's 5 s timeout, or kills
+// itself, and logs its argv), and the tier name is "hklm". Everything after
+// the two `reg query` results is the SDK's own code. `regMissing` points it
+// at no program at all.
 //
 // Linux cases (`linux: {env, procVersion}`) emulate the OS facts instead of
-// the SDK's answers: `process.platform` reads as "linux" in the WSL check
-// (`$p()`), the loader and the platform class (`dD`, behind `kt()`);
-// /proc/version is the case's `procVersion` text (absent if not given); the
-// case's env vars (WSL_DISTRO_NAME, WSL_INTEROP, CLAUDE_CODE_ENTRYPOINT) are
-// set; reg.exe is the fake one; and `xn` (the Windows managed folder,
-// normally "/mnt/c/Program Files/ClaudeCode") is a temp dir staged from the
-// case's `win` tree. So the SDK's own `$p()` decides whether this is WSL
-// (recorded as `wsl`), and with the fake reg.exe that's its whole WSL chain:
-// the `wslInheritsWindowsSettings` walk, HKLM/HKCU, and the file tier choice
-// (`r9()` in `$4`).
+// the SDK's answers: `process.platform` reads as "linux" in the WSL check,
+// the loader and the platform class's sources; /proc/version is the case's
+// `procVersion` text (absent if not given); the case's env vars
+// (WSL_DISTRO_NAME, WSL_INTEROP, CLAUDE_CODE_ENTRYPOINT) are set; reg.exe is
+// the fake one; and the Windows managed folder (normally "/mnt/c/Program
+// Files/ClaudeCode") is a temp dir staged from the case's `win` tree. So the
+// SDK's own WSL check decides whether this is WSL (recorded as `wsl`), and
+// with the fake reg.exe that's its whole WSL chain: the
+// `wslInheritsWindowsSettings` walk, HKLM/HKCU, and the file tier choice.
+//
+// Each case also records `resolveSettings()`'s `machinePolicy` (0.3.323:
+// which machine-policy sources may exist but didn't load). The top-level
+// `systemRoot` table is the SDK's win32 SYSTEMROOT check (0.3.327) over a list
+// of values, evaluated from the bundle's own two functions.
 //
 // CLAUDE_CODE_ENTRYPOINT "remote_cowork" / "remote_cowork_trigger" (a cowork
-// cloud session) also makes the SDK ask the organization (`h_()`): a managed
+// cloud session) also makes the SDK ask the organization (`kS()` in 0.3.327): a managed
 // document the process can write is then "held" and may only restrict, and
 // the WSL registry read can be withheld (`whereAsked`). Claudius doesn't
 // model that, so the cowork cases stage no /etc/claude-code files (nothing
@@ -72,6 +80,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -154,8 +163,9 @@ async function worker(sdkFile, caseJson) {
     if (c.registry) {
       mkdirSync(reg);
       for (const [hive, spec] of Object.entries(c.registry)) {
-        writeFileSync(join(reg, `${hive}.out`), spec.out + " ".repeat(spec.pad ?? 0));
+        writeFileSync(join(reg, `${hive}.out`), (spec.out ?? "") + " ".repeat(spec.pad ?? 0));
         writeFileSync(join(reg, `${hive}.code`), String(spec.code ?? 0));
+        for (const k of ["err", "sleep", "signal"]) if (spec[k] !== undefined) writeFileSync(join(reg, `${hive}.${k}`), String(spec[k]));
       }
       const fake = join(reg, "reg.sh");
       writeFileSync(
@@ -167,12 +177,17 @@ async function worker(sdkFile, caseJson) {
           `line="$(printf '%s\\037' "$@")"; printf '%s\\n' "$line" >> "$d/calls"`,
           'case "$2" in HKLM*) f=hklm;; *) f=hkcu;; esac',
           '[ -f "$d/$f.out" ] && cat "$d/$f.out"',
+          '[ -f "$d/$f.err" ] && cat "$d/$f.err" >&2',
+          // Past the SDK's 5 s timeout; `exec` so its kill reaches the sleep.
+          '[ -f "$d/$f.sleep" ] && exec sleep "$(cat "$d/$f.sleep")"',
+          '[ -f "$d/$f.signal" ] && kill -"$(cat "$d/$f.signal")" $$',
           'if [ -f "$d/$f.code" ]; then exit "$(cat "$d/$f.code")"; else exit 1; fi',
           "",
         ].join("\n"),
       );
       chmodSync(fake, 0o755);
-      process.env.CLAUDIUS_GOLDEN_REG = fake;
+      // `regMissing`: there's no reg.exe at all (the spawn fails).
+      process.env.CLAUDIUS_GOLDEN_REG = c.regMissing ? join(reg, "missing", "reg.exe") : fake;
     }
     process.env.CLAUDIUS_GOLDEN_MANAGED_DIR = managed;
     process.env.CLAUDIUS_GOLDEN_MDM_DIR = mdm;
@@ -189,9 +204,9 @@ async function worker(sdkFile, caseJson) {
         .map((line) => line.split("\x1f").slice(0, -1))
         .sort();
     }
-    // What the SDK's own WSL check (`$p()`) answered; see the patch below.
+    // What the SDK's own WSL check answered; see the patch below.
     const wsl = c.linux ? (globalThis.__claudiusGoldenWsl ?? null) : undefined;
-    process.stdout.write(JSON.stringify({ src: src ?? null, calls, wsl }));
+    process.stdout.write(JSON.stringify({ src: src ?? null, calls, wsl, machinePolicy: r.machinePolicy ?? null }));
   } finally {
     for (const p of [join(root, "mdm", userInfo().username), join(root, "mdm")]) {
       try {
@@ -212,113 +227,198 @@ if (process.argv[2] === "--worker") {
 const here = dirname(self);
 const rustDir = resolve(here, "..");
 const repo = resolve(rustDir, "..");
-const sdkPath = join(repo, "node_modules/@anthropic-ai/claude-agent-sdk");
+// `--sdk DIR` records another SDK copy; `--out FILE` writes the fixture
+// elsewhere (both for checking the recorder itself).
+const argv = process.argv.slice(2);
+const flag = (name) => {
+  const i = argv.indexOf(name);
+  return i === -1 ? undefined : argv[i + 1];
+};
+const sdkPath = flag("--sdk") ?? join(repo, "node_modules/@anthropic-ai/claude-agent-sdk");
 const sdkVersion = JSON.parse(readFileSync(join(sdkPath, "package.json"), "utf8")).version;
 const bundle = readFileSync(join(sdkPath, "sdk.mjs"), "utf8");
 
-/** The one match of `re` (global) in the bundle; anything else fails. */
-const shape = (re, what) => {
-  const all = [...bundle.matchAll(re)];
-  if (all.length !== 1) throw new Error(`${what} matched ${all.length} times in sdk.mjs ${sdkVersion}; re-derive the anchors`);
-  return all[0];
+// Patch sites are found in the bundle's syntax tree (TypeScript's parser, a
+// direct devDependency), anchored on string literals and on the shape around
+// them, never on a minified name: each name is read off the tree. Every site
+// must match exactly once.
+const ts = createRequire(join(repo, "package.json"))("typescript");
+const sf = ts.createSourceFile("sdk.mjs", bundle, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+const nodes = [];
+(function visit(n) {
+  nodes.push(n);
+  n.forEachChild(visit);
+})(sf);
+const src = (n) => bundle.slice(n.getStart(sf), n.end);
+const isStr = (n, text) => !!n && (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text === text;
+const idName = (n) => (n && ts.isIdentifier(n) ? n.text : undefined);
+const one = (list, what) => {
+  if (list.length !== 1) throw new Error(`${what} matched ${list.length} times in sdk.mjs ${sdkVersion}; re-derive the anchors`);
+  return list[0];
 };
-const once = (text, what) => {
-  if (bundle.split(text).length !== 2) throw new Error(`${what} (${text}) not found exactly once in sdk.mjs ${sdkVersion}`);
-  return text;
+const up = (n, pred) => {
+  for (let p = n.parent; p; p = p.parent) if (pred(p)) return p;
+  return undefined;
 };
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const id = "[\\w$]+";
-
-// The managed-dir function and its compiled-out override hook.
-const hookCall = shape(
-  new RegExp(`function ${id}\\(\\)\\{let (${id})=(${id})\\(\\);if\\(\\1!==void 0\\)return \\1;switch\\(${id}\\(\\)\\)\\{case"macos":return"/Library/Application Support/ClaudeCode"`, "g"),
-  "the managed-dir function",
-);
-const stub = once(`function ${hookCall[2]}(){return}`, "the managed-dir override hook");
-// The plist paths (per-user, then device).
-const plistRoot = "`/Library/Managed Preferences/";
-if (bundle.split(plistRoot).length !== 3) {
-  throw new Error(`expected the two plist paths in sdk.mjs ${sdkVersion}`);
+const within = (outer) => nodes.filter((n) => n.pos >= outer.pos && n.end <= outer.end && n !== outer);
+const isFn = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n);
+const topFn = (name) => one(sf.statements.filter((s) => ts.isFunctionDeclaration(s) && s.name?.text === name), `function ${name}`);
+const topVars = sf.statements.filter(ts.isVariableStatement).flatMap((s) => s.declarationList.declarations);
+const topVarOf = (literal, what) => one(topVars.filter((d) => isStr(d.initializer, literal)), what);
+const isEq = (n) => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken;
+const isProcess = (n, a, b) => ts.isPropertyAccessExpression(n) && n.name.text === b && (a === undefined ? idName(n.expression) === "process" : isProcess(n.expression, undefined, a));
+const platformIs = (n, value) => isEq(n) && isProcess(n.left, undefined, "platform") && isStr(n.right, value);
+const call0 = (n) => ts.isCallExpression(n) && n.arguments.length === 0 && ts.isIdentifier(n.expression);
+/** One edit of the bundle: `[start, end)` becomes `text`. */
+const splice = (node, text, what) => ({ start: node.getStart(sf), end: node.end, text, what });
+const insertBefore = (node, text, what) => ({ start: node.getStart(sf), end: node.getStart(sf), text, what });
+/** Apply edits (offsets into `text`, which starts at `base`); none may overlap. */
+function applyEdits(text, edits, base = 0) {
+  const sorted = [...edits].sort((a, b) => b.start - a.start || b.end - a.end);
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].end > sorted[i - 1].start) throw new Error(`patch sites overlap: ${sorted[i].what} / ${sorted[i - 1].what}`);
+  }
+  let out = text;
+  for (const e of sorted) out = out.slice(0, e.start - base) + e.text + out.slice(e.end - base);
+  return out;
 }
-// The MDM loader (`lv()`): its darwin branch, and its WSL branch, which
-// queries reg.exe through /mnt/c when the WSL check passes.
-const darwinBranch = shape(new RegExp(`if\\(process\\.platform==="darwin"\\)\\{let ${id}=${id}\\(\\)`, "g"), "the MDM darwin branch")[0];
-const wslRegExe = shape(new RegExp(`(${id})="/mnt/c/Windows/System32/reg\\.exe"`, "g"), "the WSL reg.exe path")[1];
-const wslRead = shape(new RegExp(`if\\((${id})\\(\\)\\)return (${id})\\(${esc(wslRegExe)}\\);`, "g"), "the MDM WSL branch");
-const [, wslCheck, regQuery] = wslRead;
-// The registry reader, named by its `reg query <key> /v <value>` call.
-shape(new RegExp(`async function ${esc(regQuery)}\\(${id}\\)\\{let ${id}=\\(${id}\\)=>${id}\\(${id},\\["query",${id},"/v",${id}\\],${id}\\)`, "g"), "the registry reader");
-// The tier name.
-const tierMatch = shape(new RegExp(`function (${id})\\(\\)\\{return (${id})\\(\\)==="macos"\\?"plist":"hklm"\\}`, "g"), "the managed tier name");
-// The Windows managed folder seen from WSL.
-const wslMatch = shape(new RegExp(`,(${id})="/mnt/c/Program Files/ClaudeCode"`, "g"), "the WSL Windows dir");
-// The WSL check itself (`$p()`): Linux, then WSL_DISTRO_NAME unless the
-// entrypoint is a cowork cloud one, then /proc/version.
-const wslDetect = shape(
-  new RegExp(
-    `function ${esc(wslCheck)}\\(\\)\\{if\\(process\\.platform!=="linux"\\)return!1;let (${id})=(${id})\\(\\);if\\(process\\.env\\.WSL_DISTRO_NAME&&!\\1\\)return!0;try\\{let (${id})=${id}\\("fs"\\)\\.readFileSync\\("/proc/version","utf8"\\)\\.toLowerCase\\(\\);return ${id}\\(\\3\\)\\}catch\\{return!1\\}\\}`,
-    "g",
-  ),
-  "the WSL check",
-);
-// Its cowork-cloud test (cached per process) and the entrypoint list.
-const cowork = shape(
-  new RegExp(`function ${esc(wslDetect[2])}\\(\\)\\{if\\((${id})\\.isCoworkCloud===void 0\\)\\{let ${id}=process\\.env\\.CLAUDE_CODE_ENTRYPOINT;\\1\\.isCoworkCloud=(${id})\\.some\\(`, "g"),
-  "the cowork-cloud check",
-);
-const coworkEntrypoints = JSON.parse(shape(new RegExp(`(?:var |,)${esc(cowork[2])}=(\\[[^\\]]*\\])`, "g"), "the cowork-cloud entrypoints")[1]);
-// The platform class's sources (`kt()` is `dD.getPlatform()`) and the sync
-// /proc/version read it falls back to (`tm()`).
-const platformSources = shape(
-  new RegExp(`new ${id}\\(\\{platform:process\\.platform,env:process\\.env,readProcVersionSync:(${id}),readProcVersion:\\(\\)=>${id}\\("/proc/version",`, "g"),
-  "the platform sources",
-);
-const procSync = shape(
-  new RegExp(`function ${esc(platformSources[1])}\\(\\)\\{if\\(${id}\\(\\)\\)return;try\\{return ${id}\\(\\)\\.readFileSync\\("/proc/version",`, "g"),
-  "the /proc/version reader",
-)[0];
-// The file tier's WSL choice still asks the platform class (`r9()`), so the
-// emulated platform reaches it without a patch of its own.
-shape(new RegExp(`function ${id}\\(e\\)\\{return ${esc(tierMatch[2])}\\(\\)==="wsl"&&\\(!e\\|\\|${id}\\(\\)\\)\\}`, "g"), "the file tier's WSL check");
-
+const edits = [];
 const linuxPlatform = '(process.env.CLAUDIUS_GOLDEN_LINUX?"linux":process.platform)';
 const procVersion = '(process.env.CLAUDIUS_GOLDEN_PROC_VERSION??"/proc/version")';
-const work = mkdtempSync(join(tmpdir(), "claudius-managed-sdk-"));
-const sdkFile = join(work, "sdk.mjs");
-const wslBody = wslDetect[0]
-  .slice(wslDetect[0].indexOf("{") + 1, -1)
-  .replace('process.platform!=="linux"', `${linuxPlatform}!=="linux"`)
-  .replace('"/proc/version"', procVersion);
-writeFileSync(
-  sdkFile,
-  bundle
-    .replace(stub, () => `function ${hookCall[2]}(){return process.env.CLAUDIUS_GOLDEN_MANAGED_DIR}`)
-    .replaceAll(plistRoot, () => "`${process.env.CLAUDIUS_GOLDEN_MDM_DIR}/")
-    .replace(
-      darwinBranch,
-      () => `if(process.env.CLAUDIUS_GOLDEN_REG&&!process.env.CLAUDIUS_GOLDEN_LINUX)return ${regQuery}(process.env.CLAUDIUS_GOLDEN_REG);${darwinBranch.replace("process.platform", linuxPlatform)}`,
-    )
-    .replace(wslRead[0], () => `if(${wslCheck}())return ${regQuery}(process.env.CLAUDIUS_GOLDEN_REG??${wslRegExe});`)
-    // Record the WSL check's answer (it's called the same way every time).
-    .replace(wslDetect[0], () => `function ${wslCheck}(){return globalThis.__claudiusGoldenWsl=(()=>{${wslBody}})()}`)
-    .replace(platformSources[0], () => platformSources[0].replace("platform:process.platform", `platform:${linuxPlatform}`).replace('"/proc/version"', procVersion))
-    .replace(procSync, () => procSync.replace('"/proc/version"', procVersion))
-    .replace(tierMatch[0], () => `function ${tierMatch[1]}(){return process.env.CLAUDIUS_GOLDEN_REG?"hklm":${tierMatch[2]}()==="macos"?"plist":"hklm"}`)
-    .replace(wslMatch[0], () => `,${wslMatch[1]}=process.env.CLAUDIUS_GOLDEN_WIN_DIR??"/mnt/c/Program Files/ClaudeCode"`),
+
+// The managed-dir function (macOS literal); its first statement asks the
+// override hook, which this build compiles out.
+const managedDirFn = up(one(nodes.filter((n) => isStr(n, "/Library/Application Support/ClaudeCode")), "the managed-dir literal"), ts.isFunctionDeclaration);
+const hookCall = managedDirFn?.body?.statements[0]?.declarationList?.declarations?.[0]?.initializer;
+if (!hookCall || !call0(hookCall)) throw new Error(`the managed-dir function no longer starts with its override hook in sdk.mjs ${sdkVersion}`);
+const hookFn = topFn(hookCall.expression.text);
+if (src(hookFn) !== `function ${hookCall.expression.text}(){return}`) throw new Error(`the managed-dir override hook is no longer compiled out in sdk.mjs ${sdkVersion}`);
+edits.push(splice(hookFn.body, "{return process.env.CLAUDIUS_GOLDEN_MANAGED_DIR}", "the managed-dir hook"));
+
+// The plist paths (per-user, then device).
+const plistHeads = nodes.filter((n) => ts.isTemplateExpression(n) && n.head.text === "/Library/Managed Preferences/").map((n) => n.head);
+if (plistHeads.length !== 2 || plistHeads.some((h) => src(h) !== "`/Library/Managed Preferences/${")) {
+  throw new Error(`expected the two plist paths in sdk.mjs ${sdkVersion}`);
+}
+for (const h of plistHeads) edits.push(splice(h, "`${process.env.CLAUDIUS_GOLDEN_MDM_DIR}/${", "a plist path"));
+
+// The MDM loader's WSL branch: `if (<WSL check>()) return <registry
+// reader>(<reg.exe under /mnt/c>, ...)`. Its darwin branch calls the same
+// reader on the fake reg.exe for registry cases.
+const wslRegExe = idName(topVarOf("/mnt/c/Windows/System32/reg.exe", "the WSL reg.exe path").name);
+const wslReturn = one(
+  nodes.filter((n) => ts.isReturnStatement(n) && n.expression && ts.isCallExpression(n.expression) && idName(n.expression.arguments[0]) === wslRegExe),
+  "the MDM WSL branch",
+);
+if (!ts.isIfStatement(wslReturn.parent) || !call0(wslReturn.parent.expression)) throw new Error(`the MDM WSL branch is no longer if(check())return in sdk.mjs ${sdkVersion}`);
+const wslCheck = wslReturn.parent.expression.expression.text;
+const regQuery = wslReturn.expression.expression.text;
+const regQueryRest = wslReturn.expression.arguments.slice(1).map((a) => `,${src(a)}`).join("");
+edits.push(splice(wslReturn.expression.arguments[0], `(process.env.CLAUDIUS_GOLDEN_REG??${wslRegExe})`, "the MDM WSL branch"));
+const loader = up(wslReturn, isFn);
+const darwinIf = one(within(loader).filter((n) => ts.isIfStatement(n) && platformIs(n.expression, "darwin")), "the MDM darwin branch");
+edits.push(insertBefore(darwinIf, `if(process.env.CLAUDIUS_GOLDEN_REG&&!process.env.CLAUDIUS_GOLDEN_LINUX)return ${regQuery}(process.env.CLAUDIUS_GOLDEN_REG${regQueryRest});`, "the MDM darwin branch"));
+edits.push(splice(darwinIf.expression.left, linuxPlatform, "the MDM darwin branch's platform"));
+// The registry reader, named by its `reg query <key> /v <value>` argv.
+const queryArgv = one(nodes.filter((n) => ts.isArrayLiteralExpression(n) && isStr(n.elements[0], "query") && isStr(n.elements[2], "/v")), "the reg query argv");
+if (up(queryArgv, ts.isFunctionDeclaration)?.name?.text !== regQuery) throw new Error(`the MDM WSL branch no longer calls the registry reader in sdk.mjs ${sdkVersion}`);
+// The win32 branch: reg.exe under the SYSTEMROOT it validates. The validator
+// is recorded on its own (`systemRoot` below).
+const win32If = one(within(loader).filter((n) => ts.isIfStatement(n) && platformIs(n.expression, "win32")), "the MDM win32 branch");
+const rootCall = one(
+  within(win32If).filter((n) => ts.isCallExpression(n) && n.arguments.length === 1 && isProcess(n.arguments[0], "env", "SYSTEMROOT")),
+  "the SYSTEMROOT check",
+);
+const rootFn = topFn(idName(rootCall.expression));
+const rootCond = one(within(rootFn).filter((n) => ts.isConditionalExpression(n) && isStr(n.whenFalse, "C:\\Windows")), "the SYSTEMROOT fallback");
+if (!ts.isCallExpression(rootCond.condition)) throw new Error(`the SYSTEMROOT check changed shape in sdk.mjs ${sdkVersion}`);
+const rootValidFn = topFn(idName(rootCond.condition.expression));
+
+// The tier name (`policyOrigin` of the MDM tier) reads "hklm" for registry cases.
+const tierName = one(nodes.filter((n) => ts.isConditionalExpression(n) && isStr(n.whenTrue, "plist") && isStr(n.whenFalse, "hklm")), "the managed tier name");
+const platformGetter = isEq(tierName.condition) && call0(tierName.condition.left) && isStr(tierName.condition.right, "macos") ? tierName.condition.left.expression.text : undefined;
+if (!platformGetter) throw new Error(`the managed tier name no longer asks the platform in sdk.mjs ${sdkVersion}`);
+edits.push(splice(tierName, `process.env.CLAUDIUS_GOLDEN_REG?"hklm":${src(tierName)}`, "the managed tier name"));
+// The Windows managed folder seen from WSL.
+edits.push(splice(topVarOf("/mnt/c/Program Files/ClaudeCode", "the WSL Windows dir").initializer, 'process.env.CLAUDIUS_GOLDEN_WIN_DIR??"/mnt/c/Program Files/ClaudeCode"', "the WSL Windows dir"));
+
+// The WSL check itself: Linux, then WSL_DISTRO_NAME unless the entrypoint is
+// a cowork cloud one, then /proc/version. Its answer is recorded.
+const wslFn = topFn(wslCheck);
+if (wslFn.parameters.length !== 0) throw new Error(`the WSL check takes arguments in sdk.mjs ${sdkVersion}`);
+one(within(wslFn).filter((n) => isProcess(n, "env", "WSL_DISTRO_NAME")), "the WSL check's WSL_DISTRO_NAME");
+const wslBody = applyEdits(
+  bundle.slice(wslFn.body.getStart(sf) + 1, wslFn.body.end - 1),
+  [
+    splice(one(within(wslFn).filter((n) => isProcess(n, undefined, "platform")), "the WSL check's platform"), linuxPlatform),
+    splice(one(within(wslFn).filter((n) => isStr(n, "/proc/version")), "the WSL check's /proc/version"), procVersion),
+  ],
+  wslFn.body.getStart(sf) + 1,
+);
+edits.push(splice(wslFn, `function ${wslCheck}(){return globalThis.__claudiusGoldenWsl=(()=>{${wslBody}})()}`, "the WSL check"));
+// Its cowork-cloud test (cached per process) and the entrypoint list.
+const readsEnv = (fn, key) => within(fn).some((n) => isProcess(n, "env", key));
+const coworkFn = one(
+  within(wslFn)
+    .filter(call0)
+    .map((n) => sf.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === n.expression.text))
+    .filter((f) => f && readsEnv(f, "CLAUDE_CODE_ENTRYPOINT") && within(f).some((n) => ts.isPropertyAccessExpression(n) && n.name.text === "isCoworkCloud")),
+  "the cowork-cloud check",
+);
+const coworkList = one(
+  within(coworkFn).filter((n) => ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "some"),
+  "the cowork-cloud entrypoint list",
+).expression.expression;
+const coworkEntrypoints = JSON.parse(src(one(topVars.filter((d) => d.name.getText(sf) === idName(coworkList)), "the cowork-cloud entrypoints").initializer));
+
+// The platform class's sources and the sync /proc/version read it falls back to.
+const propOf = (o, key) => o.properties.find((p) => p.name && ts.isIdentifier(p.name) && p.name.text === key);
+const platformSources = one(
+  nodes.filter((n) => ts.isObjectLiteralExpression(n) && ["platform", "env", "readProcVersionSync", "readProcVersion"].every((k) => propOf(n, k))),
+  "the platform sources",
+);
+if (!isProcess(propOf(platformSources, "platform").initializer, undefined, "platform")) throw new Error(`the platform sources changed shape in sdk.mjs ${sdkVersion}`);
+edits.push(splice(propOf(platformSources, "platform").initializer, linuxPlatform, "the platform sources"));
+edits.push(splice(one(within(propOf(platformSources, "readProcVersion")).filter((n) => isStr(n, "/proc/version")), "the async /proc/version read"), procVersion, "the async /proc/version read"));
+const procSyncFn = topFn(idName(propOf(platformSources, "readProcVersionSync").initializer));
+edits.push(splice(one(within(procSyncFn).filter((n) => isStr(n, "/proc/version")), "the /proc/version reader"), procVersion, "the /proc/version reader"));
+// The file tier's WSL choice still asks the platform class, so the emulated
+// platform reaches it without a patch of its own.
+one(
+  sf.statements.filter((s) => {
+    const ret = ts.isFunctionDeclaration(s) && s.body?.statements.length === 1 ? s.body.statements[0].expression : undefined;
+    return ret && ts.isBinaryExpression(ret) && ret.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && isEq(ret.left) && call0(ret.left.left) && ret.left.left.expression.text === platformGetter && isStr(ret.left.right, "wsl");
+  }),
+  "the file tier's WSL check",
 );
 
+// The remote cache's eligibility gate, removed in the control copy.
+const eligibilityGate = one(
+  nodes.filter((n) => {
+    const ret = ts.isIfStatement(n) && ts.isReturnStatement(n.thenStatement) ? n.thenStatement.expression : undefined;
+    return ret && ts.isCallExpression(ret) && ts.isPropertyAccessExpression(ret.expression) && ret.expression.name.text === "heldSoFar" && within(n.expression).some((m) => ts.isPropertyAccessExpression(m) && m.name.text === "eligible");
+  }),
+  "the remote-cache eligibility gate",
+);
+
+const work = mkdtempSync(join(tmpdir(), "claudius-managed-sdk-"));
+const sdkFile = join(work, "sdk.mjs");
+writeFileSync(sdkFile, applyEdits(bundle, edits));
 // Control copy for the remote cases: the same patches, with the remote
-// cache's eligibility gate (`r4()`) removed. The recorder runs one control
-// case on it and expects the seeded cache to become the managed source,
-// which proves the "ignored" cases seed the right file and only the gate
-// keeps it out.
-const eligibilityGate = new RegExp(`if\\(!${id}\\(\\)&&e\\.eligible!==!0\\)return e\\.heldSoFar\\(null\\);`, "g");
-const patched = readFileSync(sdkFile, "utf8");
-if ((patched.match(eligibilityGate) ?? []).length !== 1) {
-  throw new Error(`remote-cache eligibility gate not found exactly once in sdk.mjs ${sdkVersion}; re-derive r4()`);
-}
+// cache's eligibility gate removed. The recorder runs one control case on it
+// and expects the seeded cache to become the managed source, which proves
+// the "ignored" cases seed the right file and only the gate keeps it out.
 const sdkEligibleFile = join(work, "sdk-eligible.mjs");
-writeFileSync(sdkEligibleFile, patched.replace(eligibilityGate, () => ""));
+writeFileSync(sdkEligibleFile, applyEdits(bundle, [...edits, splice(eligibilityGate, "", "the eligibility gate")]));
+
+// The SDK's SYSTEMROOT check on win32 (`process.platform` is all it reads
+// besides its argument), over a table of values.
+const systemRootOf = new Function("process", `${src(rootValidFn)}\n${src(rootFn)}\nreturn ${rootFn.name.text};`)({ platform: "win32" });
+const SYSTEM_ROOTS = [
+  null, "", "C:\\Windows", "c:\\windows", "D:/Win", "z:\\", "C:", "C:Windows", "C:\\\\server", "C://server", "C:\\/x", "C:/\\x",
+  "\\\\server\\share", "//server/share", "/usr/lib", "1:\\x", " C:\\x", "CC:\\x", "\u00e9:\\x", ":\\x", "C:\\Windows\\..\\x", "C:\\Program Files",
+];
+const systemRoot = SYSTEM_ROOTS.map((v) => [v, systemRootOf(v ?? undefined)]);
 
 // Plist specs: {json} -> XML via plutil, {binary} -> binary1 (base64),
 // {xml}/{raw} -> as written; `mode` chmods it, `dir` makes a directory.
@@ -337,6 +437,8 @@ const J = (o) => JSON.stringify(o);
 const M = "managed-settings.json";
 const D = (n) => `managed-settings.d/${n}`;
 const row = (n) => ({ input: n, output: n, cacheRead: n, cacheWrite: n });
+/** `leaf` under `depth` levels of `{a: ...}`. */
+const nest = (depth, leaf) => Array.from({ length: depth }).reduce((inner) => ({ a: inner }), leaf);
 const cases = [
   ["no_files", {}],
   ["empty_object", { files: { [M]: "{}" } }],
@@ -445,6 +547,12 @@ const cases = [
   ["tiny_number_underflows_to_zero", { files: { [M]: '{"modelPricing":{"overrides":{"r":{"input":1e-400,"output":0,"cacheRead":0,"cacheWrite":0}}}}' } }],
   ["js_number_forms_and_integer_keys", { files: { [M]: '{"modelPricing":{"multiplier":2.0,"overrides":{"b":{"input":1e2,"output":1,"cacheRead":1,"cacheWrite":1},"10":{"input":1.0,"output":0.0,"cacheRead":-0,"cacheWrite":1.50},"2":{"input":1,"output":1,"cacheRead":1,"cacheWrite":1}}}}' } }],
   ["unicode_model_names", { files: { [M]: J({ deniedModels: ["cl\u00e5ude-\u00f8", "\u0000", "\ud83d\ude00"] }) } }],
+  // 0.3.327 copies a document only 64 levels deep (deeper containers are cut:
+  // left out when they hold nothing, else null). That keeps a value's
+  // void-ness, so tier ranks don't move; these pin it.
+  ["deep_nesting_cut_value_stays_authored", { plists: { device: { json: { modelPricing: {} } } }, files: { [M]: J({ other: nest(70, { a: 1 }) }) } }],
+  ["deep_nesting_void_stays_void", { plists: { device: { json: { modelPricing: {} } } }, files: { [M]: J({ other: nest(70, {}) }) } }],
+  ["deep_nesting_in_denied_models", { files: { [M]: J({ deniedModels: ["a", nest(70, ["b"]), "c"], modelPricing: { overrides: { r: { ...row(1), deep: nest(70, 1) } } } }) } }],
   // MDM plist tier (macOS). `user` is <root>/<user>/..., `device` <root>/....
   ["mdm_device_only", { plists: { device: { json: { deniedModels: ["d"], availableModelsMatch: "exact" } } } }],
   ["mdm_binary_plist", { plists: { device: { binary: { deniedModels: ["bin"], modelPricing: { multiplier: 2.5 } } } } }],
@@ -520,7 +628,9 @@ function regHelpers() {
     out: `\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    ${name}    ${type}    ${data}\r\n\r\n`,
   });
   const v = (o) => value(J(o));
-  const missing = { out: "ERROR: The system was unable to find the specified registry key or value.\r\n", code: 1 };
+  // reg.exe reports a missing key or value on stderr, exit 1: the SDK counts
+  // that as answered.
+  const missing = { err: "ERROR: The system was unable to find the specified registry key or value.\r\n", code: 1 };
   return { value, v, missing, big: 2 * 1024 * 1024 };
 }
 
@@ -579,6 +689,18 @@ function registryCases() {
     ["reg_file_drop_in_dir_loop_shuts_hkcu", { registry: { hklm: missing, hkcu: v({ deniedModels: ["u"] }) }, files: { [M]: J({ managedSourcesBehavior: "merge" }) }, symlinks: { "managed-settings.d": "managed-settings.d" } }],
     ["reg_file_too_big_shuts_hkcu", { registry: { hklm: missing, hkcu: v({ deniedModels: ["u"] }) }, files: { [M]: { text: J({ deniedModels: ["big"] }), padTo: big + 1 } } }],
     ["reg_file_utf16_counts", { registry: { hklm: missing, hkcu: v({ deniedModels: ["u"] }) }, files: { [M]: { base64: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(J({ deniedModels: ["w"] }), "utf16le")]).toString("base64") } } }],
+    // `machinePolicy.didNotLoad` (0.3.323): "registry" when HKLM's query may
+    // have missed a value (`qy`: a timeout, a signal, an exit code other than
+    // 1), or when the registry source didn't load (see the overflow and bad
+    // JSON cases above). Exit 1 (no such key) and a reg.exe that can't be
+    // started don't count. HKCU's query never does.
+    ["reg_hklm_exit_2_unanswered", { registry: { hklm: { err: "ERROR: Access is denied.\r\n", code: 2 }, hkcu: v({ deniedModels: ["u"] }) } }],
+    ["reg_hklm_exit_1_without_message", { registry: { hklm: { code: 1 }, hkcu: v({ deniedModels: ["u"] }) } }],
+    ["reg_hklm_killed_unanswered", { registry: { hklm: { signal: "KILL" } }, files: { [M]: J({ deniedModels: ["f"] }) } }],
+    ["reg_hklm_timeout_unanswered", { registry: { hklm: { sleep: 6 }, hkcu: v({ deniedModels: ["u"] }) } }],
+    ["reg_hkcu_exit_2_ignored", { registry: { hklm: missing, hkcu: { code: 2 } }, files: { [M]: J({ deniedModels: ["f"] }) } }],
+    ["reg_hklm_unanswered_and_file_bad_json", { registry: { hklm: { code: 5 } }, files: { [M]: "{bad" } }],
+    ["reg_tool_missing", { registry: {}, regMissing: true, files: { [M]: J({ deniedModels: ["f"] }) } }],
   ];
 }
 
@@ -651,10 +773,13 @@ function wslCases() {
     ["wsl_windows_drop_in_dir_loop_shuts_local", W({ win: { symlinks: { "managed-settings.d": "managed-settings.d" } }, files: local })],
     ["wsl_hkcu_drops_composition_keys", W({ registry: { hklm: v(arm), hkcu: v({ ...arm, managedSourcesBehavior: "merge", deniedModels: ["u"] }) } })],
     ["wsl_hkcu_attribution_project_policy_dropped", W({ registry: { hklm: v(arm), hkcu: v({ ...arm, attributionProjectPolicy: { default: "claude_proj_x" } }) } })],
+    // `machinePolicy.didNotLoad` under WSL: an unanswered HKLM query, armed or not.
+    ["wsl_hklm_exit_2_unarmed", W({ registry: { hklm: { code: 2 } }, files: local })],
+    ["wsl_hklm_exit_2_windows_armed", W({ registry: { hklm: { code: 2 } }, win: winDenied(arm), files: local })],
   ];
 }
 
-// The WSL check (`$p()`) on emulated Linux: a non-empty WSL_DISTRO_NAME,
+// The SDK's WSL check on emulated Linux: a non-empty WSL_DISTRO_NAME,
 // unless CLAUDE_CODE_ENTRYPOINT is a cowork cloud one, else a /proc/version
 // that mentions Microsoft or WSL in any case. WSL_INTEROP alone doesn't
 // count here (the platform class behind the file tier's choice takes it,
@@ -752,14 +877,20 @@ try {
     throw new Error(`cowork control: ${J(asWritten)} / ${J(held)}; re-derive the held-document path`);
   }
   for (const [name, spec] of cases) {
-    const { src, calls, wsl } = runWorkerFull(sdkFile, spec);
+    const { src, calls, wsl, machinePolicy } = runWorkerFull(sdkFile, spec);
     if (spec.linux && typeof wsl !== "boolean") throw new Error(`${name}: the WSL check never ran`);
+    // How many times the SDK queried both hives: an unanswered first read
+    // makes it read again at once (its OS-policy re-read, not ported).
+    let regReads;
     if (calls) {
       const both = J([["query", "HKCU\\SOFTWARE\\Policies\\ClaudeCode", "/v", "Settings"], ["query", "HKLM\\SOFTWARE\\Policies\\ClaudeCode", "/v", "Settings"]]);
       // Off WSL the Linux loader never runs reg.exe.
-      const want = spec.linux && !wsl ? "[]" : both;
-      if (want === both) regCalls ??= calls;
-      if (J(calls) !== want || (want === both && J(calls) !== J(regCalls))) throw new Error(`${name}: unexpected reg.exe calls ${J(calls)}`);
+      const want = (spec.linux && !wsl) || spec.regMissing ? "[]" : both;
+      const once = calls.filter((c, i) => i === 0 || J(c) !== J(calls[i - 1]));
+      regReads = once.length === 0 ? 0 : calls.length / once.length;
+      if (want === both) regCalls ??= once;
+      const even = once.every((c) => calls.filter((d) => J(d) === J(c)).length === regReads);
+      if (J(once) !== want || !even || (want === both && J(once) !== J(regCalls))) throw new Error(`${name}: unexpected reg.exe calls ${J(calls)}`);
     }
     const origins = spec.registry ? ["file", "hklm", "hkcu"] : ["file", "plist"];
     if (src && !origins.includes(src.policyOrigin)) {
@@ -778,12 +909,14 @@ try {
       origin: src?.policyOrigin ?? null,
       policy: policyOf(settings),
       pricing: pricingOf(settings),
+      machinePolicy,
+      ...(regReads !== undefined && { regReads }),
     });
   }
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-const file = join(rustDir, "crates/claudius-core/tests/fixtures/managed_settings_golden.json");
-writeFileSync(file, JSON.stringify({ sdkVersion, regCalls, coworkEntrypoints, cases: out }, null, 2) + "\n");
+const file = flag("--out") ?? join(rustDir, "crates/claudius-core/tests/fixtures/managed_settings_golden.json");
+writeFileSync(file, JSON.stringify({ sdkVersion, regCalls, coworkEntrypoints, systemRoot, cases: out }, null, 2) + "\n");
 console.log(`wrote ${out.length} cases to ${file}`);

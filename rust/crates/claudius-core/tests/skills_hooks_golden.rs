@@ -182,29 +182,30 @@ impl World {
     fn snapshot(&self) -> BTreeMap<String, Value> {
         let mut snap = BTreeMap::new();
         for rel in WATCH {
-            self.visit(rel, &mut snap);
+            self.visit(rel, &self.path(rel), &mut snap);
         }
         snap
     }
 
-    fn visit(&self, rel: &str, snap: &mut BTreeMap<String, Value>) {
+    /// `rel` is the key (a temp file's name masked), `abs` the entry's real
+    /// path, so a left-behind temp file shows up.
+    fn visit(&self, rel: &str, abs: &Path, snap: &mut BTreeMap<String, Value>) {
         if snap.contains_key(rel) || rel == "home/.claude/.claudius" {
             return;
         }
-        let abs = self.path(rel);
-        let Ok(meta) = std::fs::symlink_metadata(&abs) else {
+        let Ok(meta) = std::fs::symlink_metadata(abs) else {
             return;
         };
         let mode = meta.permissions().mode() & 0o777;
         if meta.file_type().is_symlink() {
-            let target = std::fs::read_link(&abs).unwrap().display().to_string();
+            let target = std::fs::read_link(abs).unwrap().display().to_string();
             snap.insert(
                 rel.into(),
                 json!({"kind": "symlink", "target": self.rel(&target)}),
             );
         } else if meta.is_dir() {
             let mut entry = json!({"kind": "dir", "mode": mode});
-            let names = match std::fs::read_dir(&abs) {
+            let names = match std::fs::read_dir(abs) {
                 Ok(rd) => {
                     let mut names: Vec<String> = rd
                         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -219,10 +220,10 @@ impl World {
             };
             snap.insert(rel.into(), entry);
             for n in names {
-                self.visit(&format!("{rel}/{}", self.rel(&n)), snap);
+                self.visit(&format!("{rel}/{}", self.rel(&n)), &abs.join(&n), snap);
             }
         } else {
-            let entry = match std::fs::read(&abs) {
+            let entry = match std::fs::read(abs) {
                 Err(_) => json!({"kind": "file", "mode": mode, "unreadable": true}),
                 Ok(bytes) => match String::from_utf8(bytes) {
                     Ok(text) => json!({"kind": "file", "mode": mode, "text": self.rel(&text)}),
@@ -489,8 +490,8 @@ fn module_scenarios_replay_the_ts() {
         assert_eq!(w.snapshot(), end, "{name}: the tree at the end");
     }
     open_up(Path::new(&w.root));
-    let skipped = if perm { 0 } else { 3 };
-    assert_eq!(ran, 10 - skipped, "scenarios run");
-    assert!(calls >= 250, "{calls} calls");
+    let skipped = if perm { 0 } else { 5 };
+    assert_eq!(ran, 13 - skipped, "scenarios run");
+    assert!(calls >= 300, "{calls} calls");
     println!("{calls} recorded calls replayed");
 }

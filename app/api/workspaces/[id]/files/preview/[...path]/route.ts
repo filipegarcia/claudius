@@ -116,7 +116,11 @@ export async function GET(
   const ext = relPath.split(".").pop()?.toLowerCase() ?? "";
   const contentType = MIME[ext] ?? "application/octet-stream";
 
-  return new Response(new Blob([content.buffer as ArrayBuffer], { type: contentType }), {
+  // A view over exactly the file's bytes. `content.buffer` alone is the whole
+  // ArrayBuffer behind the Buffer: for an empty file, Node's 64 KiB scratch
+  // chunk, so the body was uninitialized process memory (T08b).
+  const body = new Uint8Array(content.buffer as ArrayBuffer, content.byteOffset, content.byteLength);
+  return new Response(new Blob([body], { type: contentType }), {
     headers: {
       // Content-Type is set via Blob; repeat here so it's explicit in headers.
       "Content-Type": contentType,

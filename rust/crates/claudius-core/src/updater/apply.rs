@@ -17,12 +17,14 @@
 //! 3. The **safety net**: the same heal again, so a conflicted tree never
 //!    reaches `bun install`.
 //! 4. **Install** (`--frozen-lockfile` on a fast-forward, `--ignore-scripts`
-//!    unless `bun.lock` / `patches/` moved since the start) and **build**,
-//!    then the state is cleared and the process restarted
-//!    ([`super::restart`]).
+//!    unless `bun.lock` / `patches/` moved since the start) and **build**
+//!    (`bun run build`, then `bin/claudiusd build-rust` when the daemon runs
+//!    the Rust front door, [`root::daemon_runs_rust_front_door`]: the cargo
+//!    build the restart's `up` would otherwise run with the app down), then
+//!    the state is cleared and the process restarted ([`super::restart`]).
 //!
-//! An install or build failure is recoverable: the tree stays advanced and
-//! `recovery` is recorded. Any other failure records `lastError`; the
+//! An install or build failure (the cargo one included) is recoverable: the
+//! tree stays advanced, `recovery` is recorded and nothing restarts. Any other failure records `lastError`; the
 //! rollback the TS has for a `merge`-phase throw can't happen (nothing
 //! throws one) but is kept. Everything goes into
 //! `<root>/.claudius/logs/updater.log` (best effort).
@@ -561,6 +563,19 @@ async fn try_apply(
         &env_for_bun_phase(Phase::Build),
     )
     .await?;
+    // The Rust front door, when the daemon runs one: `claudiusd build-rust`
+    // runs the cargo build the restart's `up` would otherwise run while the
+    // app is down. A failure is a recoverable `build` one, like bun's.
+    if root::process_daemon_runs_rust_front_door(&root) {
+        run_streamed(
+            &root,
+            &node_path::join(&[&root, "bin", "claudiusd"]),
+            &["build-rust"],
+            Phase::Build,
+            &env_for_rust_build(),
+        )
+        .await?;
+    }
 
     let to_sha = git::head_sha(&root).await?;
     settings::patch_updater_state(&StatePatch {
@@ -1166,6 +1181,13 @@ pub fn env_for_bun_phase(phase: Phase) -> Vec<(&'static str, Option<&'static str
         .collect()
 }
 
+/// `envForRustBuild()`: the four Next variables deleted, nothing else
+/// changed (the restart's `claudiusd up` inherits this env; cargo doesn't
+/// read `NODE_ENV`).
+pub fn env_for_rust_build() -> Vec<(&'static str, Option<&'static str>)> {
+    SCRUBBED_NEXT_BUILD_ENV.iter().map(|k| (*k, None)).collect()
+}
+
 /// `runStreamed(root, cmd, args, phase, env)`: every line into the log as
 /// `[<phase>/<out|err>] <line>`; a spawn failure (with the bun-not-on-PATH
 /// hint for an ENOENT) or a non-zero exit (`<cmd> <args> exited with code
@@ -1285,5 +1307,15 @@ mod tests {
                 .iter()
                 .all(|(_, v)| v.is_none())
         );
+    }
+
+    #[test]
+    fn rust_build_env_only_scrubs() {
+        let env = env_for_rust_build();
+        assert_eq!(
+            env.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+            SCRUBBED_NEXT_BUILD_ENV
+        );
+        assert!(env.iter().all(|(_, v)| v.is_none()));
     }
 }

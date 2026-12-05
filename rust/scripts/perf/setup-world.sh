@@ -10,12 +10,20 @@
 # world is written, and nothing under ~/.claude is read unless --transcripts
 # points there.
 #
+# The world's LiteLLM price cache (home/.claude/.claudius-litellm-prices.json)
+# is seeded from the checkout's lib/server/litellm-prices.json by
+# seed-prices.mjs, so no server fetches LiteLLM's table during a run and the
+# cost answers stay the same from the first call on. The run scripts touch it
+# before each server starts (both backends refetch only past 24 h).
+#
 # usage: setup-world.sh [--transcripts DIR] [--seed S] [--scale F]
 #                       [--project REPO] [--rev REV] [WORLD]
 #   WORLD      default rust/target/perf/world (gitignored, survives reboots)
 #   --seed     generator seed (default perf-1); --scale shrinks it (0.1 = 25 MB)
 #   --project  the repo to clone as the workspace (default: this one)
 #   --rev      check that commit out in the clone (default: the repo's HEAD)
+#   REPO       the checkout whose lib/server/litellm-prices.json seeds the
+#              price cache (default: this one, the one the binary embeds)
 # Remove the world with clean-world.sh WORLD.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
@@ -39,6 +47,8 @@ if [[ -n "$transcripts" ]] && ! compgen -G "$transcripts/*.jsonl" > /dev/null; t
   echo "no *.jsonl in $transcripts" >&2; exit 1
 fi
 project="${project:-$(git -C "$here" rev-parse --show-toplevel)}"
+prices_src="${REPO:-$rust_dir/..}/lib/server/litellm-prices.json"
+if [[ ! -f "$prices_src" ]]; then echo "no price snapshot at $prices_src" >&2; exit 1; fi
 export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
 
 mkdir -p "$world"; world="$(cd "$world" && pwd -P)"
@@ -69,6 +79,7 @@ id=wks_be0c4be0c4be; now=$(($(date +%s) * 1000))
 cat > "$home/.claude/.claudius/workspaces.json" <<JSON
 {"version":1,"activeId":"$id","workspaces":[{"id":"$id","name":"perf","rootPath":"$proj","icon":{"kind":"letter","letter":"P","color":"#d97757"},"createdAt":$now,"updatedAt":$now,"lastOpenedAt":$now,"defaults":{"permissionMode":"default","model":"haiku"}}]}
 JSON
+prices="$(node "$here/seed-prices.mjs" "$prices_src" "$home/.claude/.claudius-litellm-prices.json")"
 done_ok=1
 bytes=$(find "$sessions" -maxdepth 1 -name '*.jsonl' -exec stat -f %z {} + | awk '{s += $1} END {print s}')
-echo "world=$world proj=$proj sessions=$(find "$sessions" -maxdepth 1 -name '*.jsonl' | wc -l | tr -d ' ') bytes=$bytes files=$(git -C "$proj" ls-files | wc -l | tr -d ' ') transcripts: $source_kind"
+echo "world=$world proj=$proj sessions=$(find "$sessions" -maxdepth 1 -name '*.jsonl' | wc -l | tr -d ' ') bytes=$bytes files=$(git -C "$proj" ls-files | wc -l | tr -d ' ') transcripts: $source_kind; prices: $prices"

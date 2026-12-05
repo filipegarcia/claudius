@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -28,6 +28,57 @@ export function daemonLogFile(): string {
 /** Path to the bundled claudiusd script. */
 export function claudiusdPath(): string {
   return join(installRoot(), "bin", "claudiusd");
+}
+
+/**
+ * Whether the daemon serves through the Rust front door that `claudiusd up`
+ * builds from this checkout (`rust/target/release/claudius`), so an update
+ * that changed its sources must rebuild it before the restart, or `up` does
+ * it while the app is down. All of:
+ *
+ *   - claudiusd's state file (`<root>/.claudius/claudiusd.state`, there while
+ *     a `make up` / `make run` daemon runs) says `BACKEND=rust`. Dev mode has
+ *     none; `CLAUDIUS_BACKEND=ts` writes `ts`.
+ *   - `CLAUDIUS_BACKEND` is unset, empty or `rust`, and `CLAUDIUS_RS_BIN` (a
+ *     prebuilt binary, never built) is unset or empty: the env the restart's
+ *     `up` inherits from us, read as claudiusd reads it.
+ *
+ * Whether the binary is actually stale, and where cargo is, is claudiusd's
+ * call (`claudiusd build-rust`), so `up` and the updaters share one
+ * definition of the build's inputs.
+ *
+ * The state file is read as claudiusd's `load_state` reads it (`while
+ * IFS='=' read -r k v`): a regular file (through a symlink), `KEY=VALUE`
+ * lines split at the first `=` (no trimming), a trailing `=` dropped, the
+ * last `BACKEND` winning, and a final line without a newline ignored.
+ */
+export function daemonRunsRustFrontDoor(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if ((env.CLAUDIUS_BACKEND || "rust") !== "rust") return false;
+  if (env.CLAUDIUS_RS_BIN) return false;
+  const statePath = join(root, ".claudius", "claudiusd.state");
+  let text: string;
+  try {
+    if (!statSync(statePath).isFile()) return false;
+    text = readFileSync(statePath, "utf8");
+  } catch {
+    return false;
+  }
+  let backend = "";
+  const lines = text.split("\n");
+  lines.pop(); // the text after the last newline: `read` skips it
+  for (const line of lines) {
+    const eq = line.indexOf("=");
+    if ((eq < 0 ? line : line.slice(0, eq)) !== "BACKEND") continue;
+    let value = eq < 0 ? "" : line.slice(eq + 1);
+    // bash drops one trailing `=` only when the value has no other, but
+    // the one value that can then read `rust` is `rust=`.
+    if (value.endsWith("=")) value = value.slice(0, -1);
+    backend = value;
+  }
+  return backend === "rust";
 }
 
 /**

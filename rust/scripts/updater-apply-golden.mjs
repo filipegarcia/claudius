@@ -41,6 +41,13 @@
 //   `claude-n`, sources `claude-pre.sh` (real git work: a merge, a resolve)
 //   and execs the fake CLI (`claudius-fake-claude`, `$FAKE_CLAUDE_SCRIPT` =
 //   claude-script.json).
+// * `<install>/bin/claudiusd` (the front-door scenarios, N12a): a fake that
+//   logs `claudiusd <$0> <cwd>`, argv, NODE_ENV, the scrubbed vars,
+//   CLAUDIUS_BACKEND / CLAUDIUS_RS_BIN and the prompt env to calls.log (then
+//   `updater.json` mid-apply) and runs `$ROOT/claudiusd-scenario.sh`; the
+//   install's `.claudius/claudiusd.state` says what the daemon runs. Each
+//   phase has an `env` its server starts with (the front-door env phases set
+//   CLAUDIUS_BACKEND / CLAUDIUS_RS_BIN).
 // * restart: `restart.ts`'s detached spawn and its 1.5 s self-SIGTERM are
 //   recorded, not run, one JSON line each in `$ROOT/restart.log`, as the
 //   Rust server's `CLAUDIUS_DEV_RESTART_LOG` boundary writes them. `setsid`
@@ -387,11 +394,16 @@ const LOG = "current/.claudius/logs/updater.log";
 const phases = [];
 let cur = null;
 let steps = null;
-function phase(name) {
-  cur = { name, env: { CLAUDIUS_INSTALL_ROOT: "$ROOT/current" }, steps: [] };
+/** The env a phase adds (each server starts with it); the last one's is undone first. */
+let phaseExtra = [];
+function phase(name, extra = {}) {
+  for (const k of phaseExtra) delete process.env[k];
+  phaseExtra = Object.keys(extra);
+  cur = { name, env: { CLAUDIUS_INSTALL_ROOT: "$ROOT/current", ...extra }, steps: [] };
   steps = cur.steps;
   phases.push(cur);
   process.env.CLAUDIUS_INSTALL_ROOT = P("current");
+  for (const [k, v] of Object.entries(extra)) process.env[k] = v.replaceAll("$ROOT", ROOT);
 }
 const op = (s) => steps.push(s);
 
@@ -571,6 +583,26 @@ const CLAUDE_WRAP = [
   "",
 ].join("\n");
 
+// `bin/claudiusd` in an install, as the apply's `build-rust` step runs it
+// (N12a): it logs and runs `$ROOT/claudiusd-scenario.sh`.
+const FAKE_CLAUDIUSD = [
+  "#!/bin/sh",
+  GUARD,
+  'r="$GIT_CEILING_DIRECTORIES"',
+  "{",
+  '  printf \'claudiusd %s %s\' "$0" "$(pwd -P)"',
+  '  for a in "$@"; do printf \' [%s]\' "$a"; done',
+  '  printf \' NODE_ENV=%s\' "${NODE_ENV--}"',
+  '  printf \' SC=%s ORIGIN=%s TURBOPACK=%s DEPLOY=%s\' "${__NEXT_PRIVATE_STANDALONE_CONFIG--}" "${__NEXT_PRIVATE_ORIGIN--}" "${TURBOPACK--}" "${NEXT_DEPLOYMENT_ID--}"',
+  '  printf \' BACKEND=%s RS_BIN=%s\' "${CLAUDIUS_BACKEND--}" "${CLAUDIUS_RS_BIN--}"',
+  '  printf \' TP=%s AP=%s P0=%s\\n\' "$GIT_TERMINAL_PROMPT" "$GIT_ASKPASS" "${PATH%%:*}"',
+  SNAP,
+  '} >> "$r/home/.bun/bin/calls.log"',
+  '. "$r/claudiusd-scenario.sh"',
+  "exit 0",
+  "",
+].join("\n");
+
 const written = new Map();
 /** `write`, skipped when the file already holds `text`. */
 function put(path, text) {
@@ -607,6 +639,10 @@ function claudeScript(script) {
 function claudePre(sh) {
   if (sh === null) drop("claude-pre.sh");
   else put("claude-pre.sh", sh + "\n");
+}
+/** What the fake claudiusd does (sh). */
+function claudiusdScenario(sh) {
+  put("claudiusd-scenario.sh", sh + "\n");
 }
 function settings(json) {
   if (json === null) {
@@ -1116,6 +1152,116 @@ await apply("disabled: skipped before anything runs");
   git(i, "config", "remote.origin.url", "$ROOT/missing.git");
   await apply("recorded recovery, the check fails: finished at HEAD anyway");
 }
+
+// ---- the Rust front door (N12a): when claudiusd's state file says the
+// daemon runs it (and the env lets `up` build it), `bin/claudiusd
+// build-rust` runs after `bun run build`, in the build phase.
+const STATE_RUST = "MODE=up\nBACKEND=rust\nHOST=127.0.0.1\nPORT=3000\nNEXT_PORT=3001\nRS_BIN=/x/rust/target/release/claudius\n";
+const DASH = ch(0x2014);
+/** The fake claudiusd's output for a build: stdout and stderr, apart in time. */
+const FD_BUILD = [
+  `printf 'Rust sources changed since the last build (rust/crates/claudius-server/src/main.rs) ${DASH} running \`cargo build --release -p claudius-server\`\\n'`,
+  "sleep 0.2",
+  "printf '   Compiling claudius-server v0.1.0\\n    Finished `release` profile [optimized] target(s) in 1m 02s\\n' >&2",
+  "sleep 0.2",
+  `printf '${ch(0x2713)} rust build complete\\n'`,
+].join("; ");
+const FD_FAIL = [
+  "echo '   Compiling claudius-server v0.1.0' >&2",
+  "echo 'error[E0308]: mismatched types' >&2",
+  `printf '${ch(0x2717)} cargo build failed ${DASH} fix the errors above and re-run (or CLAUDIUS_BACKEND=ts for Next alone)\\n' >&2`,
+  "exit 1",
+].join("; ");
+/** An install the daemon runs from: its state file, its claudiusd, maybe a pid file. */
+function daemonOn(name, { state = STATE_RUST, pid = false, claudiusd = true } = {}) {
+  if (state !== null) write(`${name}/.claudius/claudiusd.state`, state);
+  if (pid) write(`${name}/.claudius/claudius.pid`, "4242\n");
+  if (claudiusd) {
+    write(`${name}/bin/claudiusd`, FAKE_CLAUDIUSD);
+    chmod(`${name}/bin/claudiusd`, 0o755);
+  }
+}
+/** Something unfinished to resume, so the apply reaches the build at HEAD. */
+const RESUME = { state: { recovery: { phase: "build", fromSha: "0123456789abcdef", toSha: "t", detail: "d", detectedAt: 1 } } };
+{
+  const i = begin({ mode: "ff-only" });
+  claudiusdScenario(FD_BUILD);
+  up("fd1.txt", "fd\n", "feat: fd1");
+  daemonOn(i, { pid: true });
+  await apply("front door: the daemon runs it: build-rust after the bun build, then the restart");
+
+  const j = begin();
+  claudiusdScenario(FD_FAIL);
+  up("fd2.txt", "fd\n", "feat: fd2");
+  daemonOn(j, { pid: true });
+  await apply("front door: cargo fails: a recoverable build failure, no restart");
+  claudiusdScenario(FD_BUILD);
+  await apply("front door: the resume after the cargo failure builds, then restarts");
+
+  const k = begin({ bun: { build: "echo 'error: build broke' >&2; exit 2" } });
+  up("fd3.txt", "fd\n", "feat: fd3");
+  daemonOn(k);
+  await apply("front door: bun run build fails first: no build-rust");
+
+  const l = begin();
+  claudiusdScenario(":");
+  up("fd4.txt", "fd\n", "feat: fd4");
+  daemonOn(l, { state: "MODE=up\nBACKEND=ts\nRS_BIN=-\n", pid: true });
+  await apply("front door: the daemon runs Next alone (BACKEND=ts): no build-rust");
+
+  const m = begin();
+  claudiusdScenario(FD_BUILD);
+  up("fd5.txt", "fd\n", "feat: fd5");
+  daemonOn(m, { state: STATE_RUST.replace("MODE=up", "MODE=run") });
+  await apply("front door: a foreground `make run` daemon: built, the restart is manual");
+
+  // The state file as claudiusd's `while IFS='=' read -r k v` reads it.
+  const n = begin({ file: RESUME });
+  claudiusdScenario(":");
+  daemonOn(n, { state: "MODE=up\nBACKEND=rust" });
+  await apply("front door: state BACKEND=rust on a last line without a newline: not read");
+  settings(RESUME);
+  write(`${n}/.claudius/claudiusd.state`, "BACKEND=rust\r\n");
+  await apply("front door: state BACKEND=rust then CR: no build-rust");
+  settings(RESUME);
+  write(`${n}/.claudius/claudiusd.state`, "BACKEND=ts\nBACKEND=rust=\nMODE=up\n");
+  await apply("front door: the last BACKEND wins, one trailing = dropped: build-rust");
+  settings(RESUME);
+  rm(`${n}/.claudius/claudiusd.state`);
+  mkdir(`${n}/.claudius/claudiusd.state`);
+  await apply("front door: the state path is a directory: no build-rust");
+  settings(RESUME);
+  rm(`${n}/.claudius/claudiusd.state`);
+  write(`${n}/.claudius/state-real`, STATE_RUST);
+  link(`${n}/.claudius/claudiusd.state`, `$ROOT/${n}/.claudius/state-real`);
+  await apply("front door: the state file is a symlink: followed, build-rust");
+
+  const o = begin();
+  up("fd6.txt", "fd\n", "feat: fd6");
+  daemonOn(o, { claudiusd: false });
+  await apply("front door: no bin/claudiusd: spawn ENOENT in build, recoverable");
+  write(`${o}/bin/claudiusd`, FAKE_CLAUDIUSD);
+  await apply("front door: bin/claudiusd not executable: spawn EACCES in build");
+}
+
+// The env the restart's `up` inherits: its own phases (each server starts
+// with the phase's env).
+const FD_ENV = [
+  ["CLAUDIUS_BACKEND=ts", { CLAUDIUS_BACKEND: "ts" }, "no build-rust"],
+  ["a prebuilt CLAUDIUS_RS_BIN", { CLAUDIUS_RS_BIN: "$ROOT/prebuilt/claudius" }, "no build-rust"],
+  ["CLAUDIUS_BACKEND=rust, CLAUDIUS_RS_BIN empty", { CLAUDIUS_BACKEND: "rust", CLAUDIUS_RS_BIN: "" }, "build-rust"],
+];
+for (const [n, [label, extra, calls]] of FD_ENV.entries()) {
+  phase(`front door env: ${label}`, extra);
+  const i = begin();
+  claudiusdScenario(FD_BUILD);
+  up(`fd-env-${n}.txt`, "fd\n", `feat: fd env ${n}`);
+  daemonOn(i);
+  await apply(`front door env, ${label}: ${calls}`);
+}
+// The scheduler runs without them.
+for (const k of phaseExtra) delete process.env[k];
+phaseExtra = [];
 
 // ======================================================================
 // scheduler

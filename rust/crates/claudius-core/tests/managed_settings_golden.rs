@@ -2,19 +2,23 @@
 //! real SDK's `resolveSettings()` by `rust/scripts/managed-settings-golden.mjs`.
 //! Each case's managed dir and plist root are rebuilt in a temp dir and
 //! resolved with `managed_settings::{read_mdm_tier | registry_policy,
-//! file_tier, resolve}`. Registry cases feed the captured `reg query`
-//! outputs to `registry_policy` (the recorder ran the SDK's win32 branch on
-//! them), so they replay on every platform. Linux cases (`linux`) ran the
-//! SDK on emulated Linux: `detect_wsl` must reach the SDK's own answer
-//! (`wsl`) from the case's env and `/proc/version`, and then the WSL chain
-//! replays with the Windows managed folder (`win`) the SDK read through
-//! `/mnt/c`, or, off WSL, no OS policy at all. The three managed keys,
-//! `policyOrigin`, the model policy and the pricing must match the SDK.
-//! Values are compared through `js::stringify`, so number forms and
-//! integer-key order count too. The plist cases run on macOS only (the SDK
-//! reads plists only there, with `/usr/bin/plutil`). Cases with a `remote`
-//! cache aren't staged at all: the SDK ignores that cache, and their
-//! expected results show it.
+//! file_tier, resolve, machine_policy}`. Registry cases run
+//! `managed_settings::read_registry` on the same fake `reg.exe` the recorder
+//! gave the SDK's win32 branch (stdout, stderr, exit code, a signal, or a
+//! sleep past the 5 s timeout; or no `reg.exe` at all), so they replay on
+//! Unix only. Linux cases (`linux`) ran the SDK on emulated Linux:
+//! `detect_wsl` must reach the SDK's own answer (`wsl`) from the case's env
+//! and `/proc/version`, and then the WSL chain replays with the Windows
+//! managed folder (`win`) the SDK read through `/mnt/c`, or, off WSL, no OS
+//! policy at all. The three managed keys, `policyOrigin`, the model policy,
+//! the pricing and `machinePolicy.didNotLoad` must match the SDK. Values are
+//! compared through `js::stringify`, so number forms and integer-key order
+//! count too. The plist cases run on macOS only (the SDK reads plists only
+//! there, with `/usr/bin/plutil`). Cases with a `remote` cache aren't staged
+//! at all: the SDK ignores that cache, and their expected results show it.
+//! `regReads` (how often the SDK queried the hives: it reads again at once
+//! after an unanswered HKLM read) belongs to the unported OS-policy re-read
+//! and isn't replayed.
 
 use std::path::Path;
 
@@ -65,19 +69,59 @@ fn file_bytes(spec: &Value) -> Vec<u8> {
     format!("{text}{}", " ".repeat(pad)).into_bytes()
 }
 
-/// One hive's captured `reg query` result, as `mw` would report it: a
-/// non-zero exit (or no capture) fails, and output over the 2 MiB buffer
-/// overflows.
-fn reg_read(spec: &Value) -> RegRead {
-    if spec.is_null() || spec["code"].as_i64().unwrap_or(0) != 0 {
-        return RegRead::Failed;
+/// The recorder's fake `reg.exe`, written once: each case links it into its
+/// own folder (`$0`'s), next to that case's per-hive answers. A link, not a
+/// fresh script per case, so no exec ever races a write (`ETXTBSY`).
+#[cfg(unix)]
+const FAKE_REG: &str = r#"#!/bin/sh
+d="$(dirname "$0")"
+case "$2" in HKLM*) f=hklm;; *) f=hkcu;; esac
+[ -f "$d/$f.out" ] && cat "$d/$f.out"
+[ -f "$d/$f.err" ] && cat "$d/$f.err" >&2
+[ -f "$d/$f.sleep" ] && exec sleep "$(cat "$d/$f.sleep")"
+[ -f "$d/$f.signal" ] && kill -"$(cat "$d/$f.signal")" $$
+if [ -f "$d/$f.code" ]; then exit "$(cat "$d/$f.code")"; else exit 1; fi
+"#;
+
+/// Stage a case's `registry` answers under `<tmp>/reg` the way the recorder
+/// did (`out` padded with `pad` spaces and `code` always, `err`, `sleep`,
+/// `signal` when given) and run `read_registry` on them, through the linked
+/// fake or, with `regMissing`, a `reg.exe` that isn't there.
+#[cfg(unix)]
+fn read_case_registry(case: &Value, tmp: &Path, fake: &Path) -> (RegRead, RegRead) {
+    let reg = tmp.join("reg");
+    std::fs::create_dir(&reg).unwrap();
+    for (hive, spec) in case["registry"].as_object().unwrap() {
+        let pad = spec["pad"].as_u64().unwrap_or(0) as usize;
+        let out = format!("{}{}", spec["out"].as_str().unwrap_or(""), " ".repeat(pad));
+        std::fs::write(reg.join(format!("{hive}.out")), out).unwrap();
+        let code = spec["code"].as_i64().unwrap_or(0);
+        std::fs::write(reg.join(format!("{hive}.code")), code.to_string()).unwrap();
+        for key in ["err", "sleep", "signal"] {
+            let text = match &spec[key] {
+                Value::Null => continue,
+                Value::String(s) => s.clone(),
+                v => v.to_string(),
+            };
+            std::fs::write(reg.join(format!("{hive}.{key}")), text).unwrap();
+        }
     }
-    let pad = spec["pad"].as_u64().unwrap_or(0) as usize;
-    let out = format!("{}{}", spec["out"].as_str().unwrap(), " ".repeat(pad));
-    if out.len() > managed_settings::REG_MAX_BUFFER {
-        RegRead::Overflow
+    let exe = if case["regMissing"] == true {
+        reg.join("missing").join("reg.exe")
     } else {
-        RegRead::Ok(out)
+        let exe = reg.join("reg.exe");
+        std::os::unix::fs::symlink(fake, &exe).unwrap();
+        exe
+    };
+    managed_settings::read_registry(exe.to_str().unwrap())
+}
+
+/// `machinePolicy.didNotLoad` as the SDK reports it: `false` or the kinds.
+fn did_not_load_json(kinds: &[&str]) -> Value {
+    if kinds.is_empty() {
+        json!(false)
+    } else {
+        json!(kinds)
     }
 }
 
@@ -191,8 +235,43 @@ fn managed_source_matches_the_sdk() {
         .filter(|c| c["linux"]["env"]["CLAUDE_CODE_ENTRYPOINT"].is_string())
         .count();
     assert!(cowork >= 8, "fixture lost the entrypoint cases");
+    // `machinePolicy`: every kind, and each way a read goes unanswered.
+    let kinds = |kind: &str| {
+        cases
+            .iter()
+            .filter(|c| {
+                c["machinePolicy"]["didNotLoad"]
+                    .as_array()
+                    .is_some_and(|k| k.contains(&json!(kind)))
+            })
+            .count()
+    };
+    assert!(
+        kinds("profile") >= 5 && kinds("registry") >= 20 && kinds("file") >= 15,
+        "fixture lost machinePolicy cases"
+    );
+    for (key, value) in [
+        ("code", json!(2)),
+        ("signal", json!("KILL")),
+        ("sleep", json!(6)),
+    ] {
+        assert!(
+            cases.iter().any(|c| c["registry"]["hklm"][key] == value),
+            "fixture lost the unanswered HKLM {key} case"
+        );
+    }
     // Any name works for staging; it only has to match what the reader gets.
     let user = managed_settings::current_username().unwrap_or_else(|| "user".into());
+    #[cfg(unix)]
+    let fake_dir = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    let fake = {
+        use std::os::unix::fs::PermissionsExt;
+        let fake = fake_dir.path().join("reg.sh");
+        std::fs::write(&fake, FAKE_REG).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fake
+    };
     #[cfg(unix)]
     let root = unsafe { libc::geteuid() } == 0;
     #[cfg(not(unix))]
@@ -206,7 +285,7 @@ fn managed_source_matches_the_sdk() {
         let chmods = case["plists"]
             .as_object()
             .is_some_and(|p| p.values().any(|v| v.get("mode").is_some()));
-        if (!cfg!(unix) && case.get("symlinks").is_some())
+        if (!cfg!(unix) && (case.get("symlinks").is_some() || case.get("registry").is_some()))
             || (has_plists && !cfg!(target_os = "macos"))
             || (chmods && root)
         {
@@ -228,12 +307,13 @@ fn managed_source_matches_the_sdk() {
         let os = match case.get("registry") {
             // Off WSL, Linux reads no OS policy (`lv()`).
             Some(_) if detected == Some(false) => OsPolicy::default(),
-            Some(reg) => managed_settings::registry_policy(
-                &reg_read(&reg["hklm"]),
-                &reg_read(&reg["hkcu"]),
-                &managed_dir,
-                windows_dir,
-            ),
+            #[cfg(unix)]
+            Some(_) => {
+                let (hklm, hkcu) = read_case_registry(case, tmp.path(), &fake);
+                managed_settings::registry_policy(&hklm, &hkcu, &managed_dir, windows_dir)
+            }
+            #[cfg(not(unix))]
+            Some(_) => unreachable!("registry cases are skipped off Unix"),
             None => OsPolicy::plist(managed_settings::read_mdm_tier(
                 &tmp.path().join("mdm"),
                 Some(&user),
@@ -241,6 +321,7 @@ fn managed_source_matches_the_sdk() {
         };
         let file = managed_settings::file_tier(&os, &managed_dir, windows_dir);
         let resolved = managed_settings::resolve(&os, &file);
+        let machine = did_not_load_json(&managed_settings::machine_policy(&os, &file));
         unstage(&tmp, &user);
         ran += 1;
         let got = resolved
@@ -266,6 +347,11 @@ fn managed_source_matches_the_sdk() {
                 "pricing",
                 managed_settings::model_pricing_from(got.as_ref()).unwrap_or(Value::Null),
                 &case["pricing"],
+            ),
+            (
+                "machinePolicy",
+                machine,
+                &case["machinePolicy"]["didNotLoad"],
             ),
         ];
         for (what, got, want) in checks {
@@ -295,6 +381,19 @@ fn reg_query_argv_matches_the_sdk() {
         managed_settings::reg_query_args(managed_settings::HKLM_POLICY_KEY),
     ]);
     assert_eq!(fixture_field("regCalls"), want);
+}
+
+/// The SDK's win32 `SYSTEMROOT` check (0.3.327 `yY`) over the recorder's
+/// values (`null` is unset).
+#[test]
+fn system_root_matches_the_sdk() {
+    let table = fixture_field("systemRoot");
+    let rows = table.as_array().unwrap();
+    assert!(rows.len() >= 20, "fixture lost the SYSTEMROOT values");
+    for row in rows {
+        let got = managed_settings::windows_system_root(row[0].as_str());
+        assert_eq!(got, row[1].as_str().unwrap(), "SYSTEMROOT {}", row[0]);
+    }
 }
 
 /// The cowork cloud entrypoints are the SDK's list (`d_`).

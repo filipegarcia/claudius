@@ -27538,7 +27538,7 @@
      "args": "[{}]",
      "threw": {
       "name": "Error",
-      "message": "EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/keybindings.json'"
+      "message": "EISDIR: illegal operation on a directory, rename '$ROOT/home/.claude/.keybindings.json.tmp-PID-N' -> '$ROOT/home/.claude/keybindings.json'"
      },
      "changes": []
     },
@@ -27746,13 +27746,502 @@
    }
   },
   {
+   "name": "keybindings atomic writes",
+   "needs": [],
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/keybindings.json",
+       "text": "{\"old\":true}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude/keybindings.json",
+       "mode": 384
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"mode\":\"kept\"}]",
+     "result": "undefined",
+     "changes": [
+      [
+       "home/.claude/keybindings.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"mode\": \"kept\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude/keybindings.json",
+       "mode": 416
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"mode\":\"kept again\"}]",
+     "result": "undefined",
+     "changes": [
+      [
+       "home/.claude/keybindings.json",
+       {
+        "kind": "file",
+        "mode": 416,
+        "text": "{\n  \"mode\": \"kept again\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/keybindings.json"
+      },
+      {
+       "op": "write",
+       "path": "outside/kb-target.json",
+       "text": "{}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "outside/kb-target.json",
+       "mode": 384
+      },
+      {
+       "op": "symlink",
+       "path": "home/.claude/keybindings.json",
+       "target": "$ROOT/outside/kb-target.json"
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"through\":\"an existing link\"}]",
+     "result": "undefined",
+     "changes": [
+      [
+       "outside/kb-target.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"through\": \"an existing link\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "call": "readKeybindings",
+     "args": "[]",
+     "result": "{\"path\":\"$ROOT/home/.claude/keybindings.json\",\"exists\":true,\"data\":{\"through\":\"an existing link\"}}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/keybindings.json"
+      },
+      {
+       "op": "symlink",
+       "path": "home/.claude/keybindings.json",
+       "target": "$ROOT/outside"
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"through\":\"a link to a folder\"}]",
+     "threw": {
+      "name": "Error",
+      "message": "EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/keybindings.json'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/keybindings.json"
+      },
+      {
+       "op": "symlink",
+       "path": "home/.claude/keybindings.json",
+       "target": "$ROOT/nowhere/kb.json"
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"through\":\"a dangling link\"}]",
+     "threw": {
+      "name": "Error",
+      "message": "ENOENT: no such file or directory, open '$ROOT/home/.claude/keybindings.json'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/keybindings.json"
+      },
+      {
+       "op": "write",
+       "path": "home/.claude/.keybindings.json.tmp-1-0",
+       "text": "stale\n"
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"beside\":\"a stale temp file\"}]",
+     "result": "undefined",
+     "changes": [
+      [
+       "home/.claude/keybindings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"beside\": \"a stale temp file\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/.keybindings.json.tmp-1-0"
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/keybindings.json"
+      },
+      {
+       "op": "mkdir",
+       "path": "home/.claude/keybindings.json/inner"
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"onto\":\"a folder with something in it\"}]",
+     "threw": {
+      "name": "Error",
+      "message": "EISDIR: illegal operation on a directory, rename '$ROOT/home/.claude/.keybindings.json.tmp-PID-N' -> '$ROOT/home/.claude/keybindings.json'"
+     },
+     "changes": []
+    }
+   ],
+   "final": {
+    "café x😀": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/CLAUDE.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "decoy\n"
+    },
+    "config/keybindings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":true}\n"
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"decoy\"}]}]}}\n"
+    },
+    "config/skills": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: decoy\n---\n"
+    },
+    "dotfile": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "dotfile/.claude": {
+     "kind": "file",
+     "mode": 420,
+     "text": "a file, not a folder\n"
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude/keybindings.json": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude/keybindings.json/inner": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "outside": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "outside/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: Outside\n---\noutside body\n"
+    },
+    "outside/kb-target.json": {
+     "kind": "file",
+     "mode": 384,
+     "text": "{\n  \"through\": \"an existing link\"\n}\n"
+    },
+    "outside/secret.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "secret line\n"
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    }
+   }
+  },
+  {
+   "name": "keybindings permissions",
+   "needs": [
+    "perm"
+   ],
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/keybindings.json",
+       "text": "{}"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude/keybindings.json",
+       "mode": 0
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"over\":\"a 000 file\"}]",
+     "result": "undefined",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude/keybindings.json",
+       "mode": 420
+      }
+     ]
+    },
+    {
+     "call": "readKeybindings",
+     "args": "[]",
+     "result": "{\"path\":\"$ROOT/home/.claude/keybindings.json\",\"exists\":true,\"data\":{\"over\":\"a 000 file\"}}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"in\":\"a read-only folder\"}]",
+     "threw": {
+      "name": "Error",
+      "message": "EACCES: permission denied, open '$ROOT/home/.claude/.keybindings.json.tmp-PID-N'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      },
+      {
+       "op": "write",
+       "path": "outside/kb.json",
+       "text": "{}\n"
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/keybindings.json"
+      },
+      {
+       "op": "symlink",
+       "path": "home/.claude/keybindings.json",
+       "target": "$ROOT/outside/kb.json"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "writeKeybindings",
+     "args": "[{\"through\":\"a link in a read-only folder\"}]",
+     "result": "undefined",
+     "changes": [
+      [
+       "outside/kb.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"through\": \"a link in a read-only folder\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      }
+     ]
+    }
+   ],
+   "final": {
+    "café x😀": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/CLAUDE.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "decoy\n"
+    },
+    "config/keybindings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":true}\n"
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"decoy\"}]}]}}\n"
+    },
+    "config/skills": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: decoy\n---\n"
+    },
+    "dotfile": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "dotfile/.claude": {
+     "kind": "file",
+     "mode": 420,
+     "text": "a file, not a folder\n"
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude/keybindings.json": {
+     "kind": "symlink",
+     "target": "$ROOT/outside/kb.json"
+    },
+    "outside": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "outside/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: Outside\n---\noutside body\n"
+    },
+    "outside/kb.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"through\": \"a link in a read-only folder\"\n}\n"
+    },
+    "outside/secret.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "secret line\n"
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    }
+   }
+  },
+  {
    "name": "claudemd scopes",
    "needs": [],
    "steps": [
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/project\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\"}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]",
      "changes": []
     },
     {
@@ -27912,25 +28401,25 @@
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/project\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"# local\\n\"}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"# local\\n\",\"writable\":true}]",
      "changes": []
     },
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/ws\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\"},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\"}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]",
      "changes": []
     },
     {
      "call": "readAllScopes",
      "args": "[\"$ROOT/café x😀\"]",
-     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\"},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"\"}]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"\",\"writable\":true}]",
      "changes": []
     },
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\"}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true}",
      "changes": []
     },
     {
@@ -27949,7 +28438,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"usingAgentsFallback\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":true,\"usingAgentsFallback\":true}",
      "changes": []
     },
     {
@@ -27979,7 +28468,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\"}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\",\"writable\":true}",
      "changes": []
     },
     {
@@ -28013,7 +28502,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"usingAgentsFallback\":true}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"writable\":true,\"usingAgentsFallback\":true}",
      "changes": []
     },
     {
@@ -28042,7 +28531,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\"}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true}",
      "changes": []
     },
     {
@@ -28147,7 +28636,7 @@
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\"}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\",\"writable\":true}",
      "changes": []
     },
     {
@@ -28182,13 +28671,13 @@
     {
      "call": "readScope",
      "args": "[\"local\",\"$ROOT/ws\"]",
-     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":true,\"content\":\"x\"}",
+     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":true,\"content\":\"x\",\"writable\":true}",
      "changes": []
     },
     {
      "call": "readScope",
      "args": "[\"project\",\"$ROOT/ws\"]",
-     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\"}",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"writable\":true}",
      "changes": []
     },
     {
@@ -28245,7 +28734,7 @@
     {
      "call": "readScope",
      "args": "[\"user\",\"$ROOT/nul\\u0000x\"]",
-     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\"}",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone �\\n\",\"writable\":true}",
      "changes": []
     },
     {
@@ -28308,7 +28797,7 @@
     {
      "call": "readScope",
      "args": "[\"local\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"---\\nname: �\\n---\\nb�(\\n\"}",
+     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"---\\nname: �\\n---\\nb�(\\n\",\"writable\":true}",
      "changes": []
     },
     {
@@ -29003,7 +29492,7 @@
     {
      "call": "readScope",
      "args": "[\"project-claude\",\"$ROOT/project\"]",
-     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"}",
+     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
      "changes": []
     },
     {
@@ -29167,6 +29656,388 @@
      "kind": "file",
      "mode": 420,
      "text": "z"
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    }
+   }
+  },
+  {
+   "name": "claudemd writable",
+   "needs": [
+    "perm"
+   ],
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/CLAUDE.md",
+       "text": "ro\n"
+      },
+      {
+       "op": "chmod",
+       "path": "project/CLAUDE.md",
+       "mode": 292
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"project\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/CLAUDE.md",
+       "mode": 420
+      },
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"project\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":true}",
+     "changes": []
+    },
+    {
+     "call": "readScope",
+     "args": "[\"local\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "call": "readScope",
+     "args": "[\"project-claude\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "call": "readAllScopes",
+     "args": "[\"$ROOT/project\"]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}]",
+     "changes": []
+    },
+    {
+     "call": "writeScope",
+     "args": "[\"project\",\"$ROOT/project\",\"saved in place\\n\"]",
+     "result": "{\"path\":\"$ROOT/project/CLAUDE.md\"}",
+     "changes": [
+      [
+       "project/CLAUDE.md",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "saved in place\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "project/CLAUDE.md"
+      },
+      {
+       "op": "write",
+       "path": "project/AGENTS.md",
+       "text": "# agents\n"
+      },
+      {
+       "op": "chmod",
+       "path": "project/AGENTS.md",
+       "mode": 292
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"project\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":false,\"usingAgentsFallback\":true}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/AGENTS.md",
+       "mode": 420
+      },
+      {
+       "op": "rm",
+       "path": "project/AGENTS.md"
+      },
+      {
+       "op": "write",
+       "path": "outside/ro.md",
+       "text": "ro target\n"
+      },
+      {
+       "op": "chmod",
+       "path": "outside/ro.md",
+       "mode": 292
+      },
+      {
+       "op": "symlink",
+       "path": "project/CLAUDE.md",
+       "target": "$ROOT/outside/ro.md"
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"project\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro target\\n\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "outside/ro.md",
+       "mode": 420
+      },
+      {
+       "op": "chmod",
+       "path": "outside",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"project\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro target\\n\",\"writable\":true}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "outside",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "project/CLAUDE.md"
+      },
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"project-claude\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "home/.claude/CLAUDE.md",
+       "text": "# user\n"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"user\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# user\\n\",\"writable\":true}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/CLAUDE.md"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"user\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude"
+      },
+      {
+       "op": "chmod",
+       "path": "home",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"user\",\"$ROOT/project\"]",
+     "result": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "call": "readAllScopes",
+     "args": "[\"$ROOT/project\"]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]",
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home",
+       "mode": 493
+      },
+      {
+       "op": "mkdir",
+       "path": "home/.claude/.claudius"
+      }
+     ]
+    },
+    {
+     "call": "readScope",
+     "args": "[\"local\",\"/usr/claudius-golden-missing/deeper\"]",
+     "result": "{\"scope\":\"local\",\"path\":\"/usr/claudius-golden-missing/deeper/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}",
+     "changes": []
+    },
+    {
+     "call": "readAllScopes",
+     "args": "[\"/usr/claudius-golden-missing\"]",
+     "result": "[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"/usr/claudius-golden-missing/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"project-claude\",\"path\":\"/usr/claudius-golden-missing/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"local\",\"path\":\"/usr/claudius-golden-missing/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}]",
+     "changes": []
+    }
+   ],
+   "final": {
+    "café x😀": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/CLAUDE.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "decoy\n"
+    },
+    "config/keybindings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":true}\n"
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"decoy\"}]}]}}\n"
+    },
+    "config/skills": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: decoy\n---\n"
+    },
+    "dotfile": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "dotfile/.claude": {
+     "kind": "file",
+     "mode": 420,
+     "text": "a file, not a folder\n"
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "outside": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "outside/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: Outside\n---\noutside body\n"
+    },
+    "outside/ro.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "ro target\n"
+    },
+    "outside/secret.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "secret line\n"
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
     },
     "untrusted": {
      "kind": "dir",
@@ -34447,7 +35318,7 @@
       "body": "{\"data\":{}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, open '$ROOT/home/.claude/keybindings.json'"
+      "threw": "Error: EISDIR: illegal operation on a directory, rename '$ROOT/home/.claude/.keybindings.json.tmp-PID-N' -> '$ROOT/home/.claude/keybindings.json'"
      },
      "changes": []
     },
@@ -34543,6 +35414,37 @@
        }
       ]
      ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude/keybindings.json",
+       "mode": 384
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/keybindings",
+      "body": "{\"data\":{\"mode\":\"kept\"}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/keybindings.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"mode\": \"kept\"\n}\n"
+       }
+      ]
+     ]
     }
    ],
    "final": {
@@ -34597,8 +35499,8 @@
     },
     "home/.claude/keybindings.json": {
      "kind": "file",
-     "mode": 420,
-     "text": "{\n  \"fresh\": true\n}\n"
+     "mode": 384,
+     "text": "{\n  \"mode\": \"kept\"\n}\n"
     },
     "outside": {
      "kind": "dir",
@@ -34670,7 +35572,9 @@
       "body": "{\"data\":{}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/keybindings.json'"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
      },
      "changes": []
     },
@@ -34699,7 +35603,49 @@
       "body": "{\"data\":{}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/keybindings.json'"
+      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/.keybindings.json.tmp-PID-N'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      },
+      {
+       "op": "write",
+       "path": "home/.claude/keybindings.json",
+       "text": "{\"kept\":true}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/keybindings",
+      "body": "{\"data\":{\"in\":\"a read-only folder\"}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/.keybindings.json.tmp-PID-N'"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/keybindings"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"path\":\"$ROOT/home/.claude/keybindings.json\",\"exists\":true,\"data\":{\"kept\":true}}"
      },
      "changes": []
     },
@@ -34763,6 +35709,11 @@
      "kind": "dir",
      "mode": 493
     },
+    "home/.claude/keybindings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"kept\":true}\n"
+    },
     "outside": {
      "kind": "dir",
      "mode": 493
@@ -34803,7 +35754,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
      },
      "changes": []
     },
@@ -34839,7 +35790,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
      },
      "changes": []
     },
@@ -34851,7 +35802,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"}"
+      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true}"
      },
      "changes": []
     },
@@ -34863,7 +35814,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"}"
+      "body": "{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true}"
      },
      "changes": []
     },
@@ -34887,7 +35838,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
      },
      "changes": []
     },
@@ -35206,7 +36157,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\",\"writable\":true}]}"
      },
      "changes": []
     },
@@ -35218,7 +36169,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\"},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\"}]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/ws/CLAUDE.md\",\"exists\":true,\"content\":\"ws 😀\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/ws/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/ws/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":true}]}"
      },
      "changes": []
     },
@@ -35230,7 +36181,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/café x😀\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\"},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\"},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"uni\"}]}"
+      "body": "{\"cwd\":\"$ROOT/café x😀\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/café x😀/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/café x😀/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/café x😀/CLAUDE.local.md\",\"exists\":true,\"content\":\"uni\",\"writable\":true}]}"
      },
      "changes": []
     },
@@ -35242,7 +36193,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\"}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# project\\n\",\"writable\":true}"
      },
      "changes": []
     },
@@ -35267,7 +36218,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"usingAgentsFallback\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":true,\"usingAgentsFallback\":true}"
      },
      "changes": []
     },
@@ -35279,7 +36230,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\"},{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"usingAgentsFallback\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\"},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents\\n\",\"writable\":true,\"usingAgentsFallback\":true},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"# project claude\\n\",\"writable\":true},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":true,\"content\":\"cwd 5\",\"writable\":true}]}"
      },
      "changes": []
     },
@@ -35322,7 +36273,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\"}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"# claude again\\n\",\"writable\":true}"
      },
      "changes": []
     },
@@ -35369,7 +36320,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"usingAgentsFallback\":true}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/AGENTS.md\",\"exists\":true,\"content\":\"# agents rewritten\\n\",\"writable\":true,\"usingAgentsFallback\":true}"
      },
      "changes": []
     },
@@ -35410,7 +36361,9 @@
       "body": "{\"scope\":\"project\",\"content\":\"# through the dangling link\\n\"}"
      },
      "got": {
-      "threw": "Error: ENOENT: no such file or directory, open '$ROOT/project/CLAUDE.md'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/CLAUDE.md: ENOENT\"}"
      },
      "changes": []
     },
@@ -35467,7 +36420,9 @@
       "body": "{\"scope\":\"project\",\"content\":\"x\"}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, open '$ROOT/project/CLAUDE.md'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/CLAUDE.md: EISDIR (is a directory)\"}"
      },
      "changes": []
     },
@@ -35514,7 +36469,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\"}"
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"secret line\\n\",\"writable\":true}"
      },
      "changes": []
     },
@@ -35567,7 +36522,9 @@
       "body": "{\"scope\":\"project-claude\",\"content\":\"x\",\"cwd\":\"$ROOT/dotfile\"}"
      },
      "got": {
-      "threw": "Error: EEXIST: file already exists, mkdir '$ROOT/dotfile/.claude'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/dotfile/.claude: EEXIST\"}"
      },
      "changes": []
     },
@@ -35611,7 +36568,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\"}"
+      "body": "{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":true,\"content\":\"lone � end\",\"writable\":true}"
      },
      "changes": []
     },
@@ -35642,7 +36599,9 @@
       "body": "{\"scope\":\"project\",\"content\":\"x\",\"cwd\":\"$ROOT/nul\\u0000x\"}"
      },
      "got": {
-      "threw": "PathInjectionError: null byte in path"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save file: null byte in path\"}"
      },
      "changes": []
     },
@@ -36261,7 +37220,9 @@
       "body": "{\"scope\":\"project\",\"content\":\"y\"}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/CLAUDE.md'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/CLAUDE.md: EACCES (permission denied)\"}"
      },
      "changes": []
     },
@@ -36307,7 +37268,9 @@
       "body": "{\"scope\":\"project-claude\",\"content\":\"x\"}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/CLAUDE.md'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/.claude/CLAUDE.md: EACCES (permission denied)\"}"
      },
      "changes": []
     },
@@ -36351,7 +37314,9 @@
       "body": "{\"scope\":\"local\",\"content\":\"x\"}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/CLAUDE.local.md'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/CLAUDE.local.md: EACCES (permission denied)\"}"
      },
      "changes": []
     },
@@ -36451,6 +37416,230 @@
      "kind": "file",
      "mode": 420,
      "text": "x"
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    }
+   }
+  },
+  {
+   "name": "claudemd writable",
+   "needs": [
+    "perm"
+   ],
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/CLAUDE.md",
+       "text": "ro\n"
+      },
+      {
+       "op": "chmod",
+       "path": "project/CLAUDE.md",
+       "mode": 292
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/claudemd"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":true},{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":false},{\"scope\":\"project-claude\",\"path\":\"$ROOT/project/.claude/CLAUDE.md\",\"exists\":false,\"content\":\"\",\"writable\":false},{\"scope\":\"local\",\"path\":\"$ROOT/project/CLAUDE.local.md\",\"exists\":false,\"content\":\"\",\"writable\":false}]}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/claudemd?scope=project"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":false}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/claudemd",
+      "body": "{\"scope\":\"project\",\"content\":\"y\"}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/CLAUDE.md: EACCES (permission denied)\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/claudemd",
+      "body": "{\"scope\":\"project-claude\",\"content\":\"y\"}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/.claude: EACCES (permission denied)\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/claudemd",
+      "body": "{\"scope\":\"local\",\"content\":\"y\"}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't save $ROOT/project/CLAUDE.local.md: EACCES (permission denied)\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 493
+      },
+      {
+       "op": "chmod",
+       "path": "project/CLAUDE.md",
+       "mode": 420
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/claudemd?scope=project"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"project\",\"path\":\"$ROOT/project/CLAUDE.md\",\"exists\":true,\"content\":\"ro\\n\",\"writable\":true}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/claudemd",
+      "body": "{\"scope\":\"project\",\"content\":\"saved\\n\"}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"path\":\"$ROOT/project/CLAUDE.md\"}"
+     },
+     "changes": [
+      [
+       "project/CLAUDE.md",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "saved\n"
+       }
+      ]
+     ]
+    }
+   ],
+   "final": {
+    "café x😀": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/CLAUDE.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "decoy\n"
+    },
+    "config/keybindings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":true}\n"
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"decoy\"}]}]}}\n"
+    },
+    "config/skills": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/skills/decoy/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: decoy\n---\n"
+    },
+    "dotfile": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "dotfile/.claude": {
+     "kind": "file",
+     "mode": 420,
+     "text": "a file, not a folder\n"
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "outside": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "outside/SKILL.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "---\nname: Outside\n---\noutside body\n"
+    },
+    "outside/secret.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "secret line\n"
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project/CLAUDE.md": {
+     "kind": "file",
+     "mode": 420,
+     "text": "saved\n"
     },
     "untrusted": {
      "kind": "dir",

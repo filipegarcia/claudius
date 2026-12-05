@@ -17,8 +17,10 @@
 //!   `disableAllHooks`.
 //! * `GET /api/keybindings` / `PUT {data}`: `~/.claude/keybindings.json`.
 //! * `GET /api/claudemd?cwd&scope&resolved`: `resolved=1` the import tree
-//!   (before `scope` is looked at), `scope` one file, else all four. `PUT
-//!   {scope, cwd?, content}` writes one and answers its path.
+//!   (before `scope` is looked at), `scope` one file, else all four; each
+//!   file says whether it is `writable` (CC 2.1.326). `PUT {scope, cwd?,
+//!   content}` writes one and answers its path; a failed write is 500
+//!   `{error}` naming the file and errno (`formatClaudeMdWriteError`).
 //!
 //! A body that isn't JSON is the uncaught `await req.json()` (empty 500).
 //! Bodies are read as `JSON.parse` reads them: through
@@ -448,7 +450,9 @@ async fn claudemd_put(bytes: Bytes) -> Response {
             return bad("unknown cwd");
         };
         match claudemd::write_scope(&home(), scope, &cwd, content) {
-            Err(t) => threw(CLAUDEMD, &t),
+            // EACCES / EROFS / ...: caught, so the Memory page can keep the
+            // draft and say why (CC 2.1.326).
+            Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.describe()),
             Ok(path) => {
                 let mut m = Map::new();
                 m.insert("ok".into(), Value::Bool(true));

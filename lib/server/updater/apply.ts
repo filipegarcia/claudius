@@ -14,7 +14,7 @@ import {
   UpdaterGitError,
 } from "./git";
 import { checkForUpdates } from "./detect";
-import { installRoot } from "./root";
+import { daemonRunsRustFrontDoor, installRoot } from "./root";
 import {
   getUpdaterSettings,
   patchUpdaterState,
@@ -209,7 +209,7 @@ async function runApply(opts: { allowCcMerge?: boolean }): Promise<ApplyOutcome>
       if (guard.kind === "conflicts") return guard.outcome;
     }
 
-    // 5) INSTALL + BUILD + RESTART.
+    // 5) INSTALL + BUILD (+ the Rust front door's) + RESTART.
     const installArgs = installFrozen ? ["install", "--frozen-lockfile"] : ["install"];
     // Skip lifecycle scripts (notably better-sqlite3's `node-gyp rebuild`)
     // unless this pull actually changed a native dependency. better-sqlite3
@@ -225,6 +225,15 @@ async function runApply(opts: { allowCcMerge?: boolean }): Promise<ApplyOutcome>
     }
     await runStreamed(root, "bun", installArgs, "install", envForBunPhase("install"));
     await runStreamed(root, "bun", ["run", "build"], "build", envForBunPhase("build"));
+    // The Rust front door, when the daemon runs one: `claudiusd build-rust`
+    // runs the cargo build the restart's `claudiusd up` would otherwise run
+    // while the app is down (minutes), when the pull made the binary stale.
+    // Part of the build phase: a failed cargo build is a recoverable `build`
+    // failure like `bun run build`'s (no restart, the old binary keeps
+    // serving); no cargo is only a warning in its output.
+    if (daemonRunsRustFrontDoor(root)) {
+      await runStreamed(root, join(root, "bin", "claudiusd"), ["build-rust"], "build", envForRustBuild());
+    }
 
     const toSha = await headSha(root);
     await patchUpdaterState({
@@ -252,8 +261,9 @@ async function runApply(opts: { allowCcMerge?: boolean }): Promise<ApplyOutcome>
     await appendLog(root, `apply failed in ${phase}: ${msg}\n`);
 
     // Install/build failures are RECOVERABLE, not dead ends. The git step
-    // already succeeded (HEAD is at upstream); only `bun install` or
-    // `bun run build` failed. Rolling back here would discard the pulled
+    // already succeeded (HEAD is at upstream); only `bun install`, `bun run
+    // build` or the Rust front door's cargo build (`claudiusd build-rust`)
+    // failed. Rolling back here would discard the pulled
     // commits and strand the user facing the identical failure on the next
     // attempt with no way forward — which is the exact "this should never
     // happen, ever" trap. Instead, leave the tree advanced, record a
@@ -801,6 +811,20 @@ export function envForBunPhase(phase: "install" | "build"): Partial<NodeJS.Proce
     NODE_ENV: phase === "install" ? "development" : "production",
     ...scrub,
   };
+}
+
+/**
+ * Env overrides for `claudiusd build-rust` (the Rust front door's cargo
+ * build): the same Next leaks scrubbed (claudiusd drops them too), nothing
+ * else changed. The restart's `claudiusd up` inherits this process's env, so
+ * the prebuild sees what `up` would (the cargo and rustup variables, the
+ * toolchain); claudiusd finds cargo in `~/.cargo/bin` when PATH has none.
+ * cargo doesn't read NODE_ENV, so it is left alone.
+ */
+export function envForRustBuild(): Partial<NodeJS.ProcessEnv> {
+  const scrub: Partial<NodeJS.ProcessEnv> = {};
+  for (const key of SCRUBBED_NEXT_BUILD_ENV) scrub[key] = undefined;
+  return scrub;
 }
 
 async function runStreamed(

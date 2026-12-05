@@ -11,7 +11,10 @@
 //! `--claude-bin`, which runs some real git (a merge, a resolve) and then
 //! the fake CLI. The server runs with `CLAUDIUS_DEV=1` and
 //! `CLAUDIUS_DEV_RESTART_LOG`, so a daemon-mode restart is written down,
-//! not run.
+//! not run. The "front door" scenarios (N12a) give an install claudiusd's
+//! state file and a logging fake `bin/claudiusd`, whose `build-rust` the
+//! apply runs after `bun run build`; each phase's server starts with that
+//! phase's env (`CLAUDIUS_BACKEND`, `CLAUDIUS_RS_BIN`).
 //!
 //! SAFETY: every request first checks that the install root resolves
 //! under the test's temp dir; the fake `git` and `bun` refuse to run
@@ -522,6 +525,16 @@ fn spawn(replay: &Replay, phase: &Value, fx: &Value) -> Server {
             "CLAUDIUS_INSTALL_ROOT",
             install_root.replace("$ROOT", &replay.root),
         )
+        // The rest of the phase's env (the front-door phases' CLAUDIUS_BACKEND
+        // / CLAUDIUS_RS_BIN).
+        .envs(
+            phase["env"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(k, _)| *k != "CLAUDIUS_INSTALL_ROOT")
+                .map(|(k, v)| (k, v.as_str().unwrap().replace("$ROOT", &replay.root))),
+        )
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if let Ok(t) = std::env::var("TMPDIR") {
@@ -679,7 +692,7 @@ fn updater_apply_replays_the_ts_golden() {
         drop(server);
     }
     assert!(
-        requests >= 80 || only.is_some(),
+        requests >= 95 || only.is_some(),
         "only {requests} requests replayed"
     );
     assert!(

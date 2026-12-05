@@ -16,6 +16,10 @@ export PATH=/opt/homebrew/opt/node@22/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH
 world="$(cd "$world" && pwd -P)"
 if [[ ! -f "$world/.perf-world" ]]; then echo "not a perf world: $world" >&2; exit 1; fi
 home="$world/home"
+# setup-world.sh's seeded LiteLLM price cache, made fresh: both backends
+# refetch LiteLLM's table from the network only when it is over 24 h old.
+prices="$home/.claude/.claudius-litellm-prices.json"
+if [[ -f "$prices" ]]; then touch "$prices"; else echo "warning: no $prices, so the server fetches LiteLLM's prices (make the world with setup-world.sh)" >&2; fi
 for port in 3194 3195; do
   if curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$port/"; then echo "port $port busy" >&2; exit 1; fi
 done

@@ -61204,7 +61204,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -61217,7 +61218,8 @@
      "scope": "project",
      "path": "$ROOT/m/proj/CLAUDE.md",
      "exists": true,
-     "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n"
+     "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n",
+     "writable": true
     }
    },
    {
@@ -61230,7 +61232,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/proj/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Always run `npm`. Never use `yarn`.\n"
+     "content": "Always run `npm`. Never use `yarn`.\n",
+     "writable": true
     }
    },
    {
@@ -61243,7 +61246,8 @@
      "scope": "local",
      "path": "$ROOT/m/proj/CLAUDE.local.md",
      "exists": true,
-     "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n"
+     "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n",
+     "writable": true
     }
    },
    {
@@ -61718,7 +61722,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -61731,7 +61736,8 @@
      "scope": "project",
      "path": "$ROOT/m/proj/CLAUDE.md",
      "exists": true,
-     "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n"
+     "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n",
+     "writable": true
     }
    },
    {
@@ -61744,7 +61750,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/proj/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Always run `npm`. Never use `yarn`.\n"
+     "content": "Always run `npm`. Never use `yarn`.\n",
+     "writable": true
     }
    },
    {
@@ -61757,7 +61764,8 @@
      "scope": "local",
      "path": "$ROOT/m/proj/CLAUDE.local.md",
      "exists": true,
-     "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n"
+     "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n",
+     "writable": true
     }
    },
    {
@@ -62207,7 +62215,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -62220,7 +62229,8 @@
      "scope": "project",
      "path": "$ROOT/m/proj/CLAUDE.md",
      "exists": true,
-     "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n"
+     "content": "# Project\nThink step by step before answering.\n@notes.md\n  @sub/deep.md  \n@missing.md\n@CLAUDE.md\n@$ROOT/m/abs.md\n@../outside.md\n@dir\nSee `src/main.ts`, `src/missing.ts`, `../escape/x.ts`, `docs/gone.md`.\nRun `/help`, `/nope`, `/mycmd arg`, `/myskill`, `/userskill`, `/usercmd`, `/mcp__x__y`, `/other`, `/kelvin`, `/dir`.\nAlways use `pnpm`.\n",
+     "writable": true
     }
    },
    {
@@ -62233,7 +62243,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/proj/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Always run `npm`. Never use `yarn`.\n"
+     "content": "Always run `npm`. Never use `yarn`.\n",
+     "writable": true
     }
    },
    {
@@ -62246,7 +62257,8 @@
      "scope": "local",
      "path": "$ROOT/m/proj/CLAUDE.local.md",
      "exists": true,
-     "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n"
+     "content": "As an AI language model\n`/another-missing`\n`lib/x.ts`\n",
+     "writable": true
     }
    },
    {
@@ -62696,7 +62708,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -62710,6 +62723,7 @@
      "path": "$ROOT/m/agents-only/AGENTS.md",
      "exists": true,
      "content": "Never use `npm`.\nclaude-2\n",
+     "writable": true,
      "usingAgentsFallback": true
     }
    },
@@ -62723,7 +62737,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/agents-only/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -62736,7 +62751,8 @@
      "scope": "local",
      "path": "$ROOT/m/agents-only/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -62872,7 +62888,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -62885,7 +62902,8 @@
      "scope": "project",
      "path": "$ROOT/m/both/CLAUDE.md",
      "exists": true,
-     "content": "claude\n"
+     "content": "claude\n",
+     "writable": true
     }
    },
    {
@@ -62898,7 +62916,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/both/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -62911,7 +62930,8 @@
      "scope": "local",
      "path": "$ROOT/m/both/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63037,7 +63057,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -63062,7 +63083,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/claude-dir/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63075,7 +63097,8 @@
      "scope": "local",
      "path": "$ROOT/m/claude-dir/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63149,7 +63172,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -63176,7 +63200,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/unreadable/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63190,7 +63215,8 @@
      "scope": "local",
      "path": "$ROOT/m/unreadable/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63267,7 +63293,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -63280,7 +63307,8 @@
      "scope": "project",
      "path": "$ROOT/m/blank/CLAUDE.md",
      "exists": true,
-     "content": "  \n\t\n"
+     "content": "  \n\t\n",
+     "writable": true
     }
    },
    {
@@ -63293,7 +63321,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/blank/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63306,7 +63335,8 @@
      "scope": "local",
      "path": "$ROOT/m/blank/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63432,7 +63462,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -63445,7 +63476,8 @@
      "scope": "project",
      "path": "$ROOT/m/bom/CLAUDE.md",
      "exists": true,
-     "content": "\ufeffclaude-2\n"
+     "content": "\ufeffclaude-2\n",
+     "writable": true
     }
    },
    {
@@ -63458,7 +63490,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/bom/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63471,7 +63504,8 @@
      "scope": "local",
      "path": "$ROOT/m/bom/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63607,7 +63641,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -63620,7 +63655,8 @@
      "scope": "project",
      "path": "$ROOT/m/empty/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63633,7 +63669,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/empty/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63646,7 +63683,8 @@
      "scope": "local",
      "path": "$ROOT/m/empty/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63765,7 +63803,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -63778,7 +63817,8 @@
      "scope": "project",
      "path": "$ROOT/m/nowhere/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63791,7 +63831,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/nowhere/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63804,7 +63845,8 @@
      "scope": "local",
      "path": "$ROOT/m/nowhere/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63923,7 +63965,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -63936,7 +63979,8 @@
      "scope": "project",
      "path": "$ROOT/m/skills-file/CLAUDE.md",
      "exists": true,
-     "content": "x\n"
+     "content": "x\n",
+     "writable": true
     }
    },
    {
@@ -63949,7 +63993,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/skills-file/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -63962,7 +64007,8 @@
      "scope": "local",
      "path": "$ROOT/m/skills-file/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -64092,7 +64138,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -64105,7 +64152,8 @@
      "scope": "project",
      "path": "$ROOT/m/rel/CLAUDE.md",
      "exists": true,
-     "content": "relative claude-2\n"
+     "content": "relative claude-2\n",
+     "writable": true
     }
    },
    {
@@ -64118,7 +64166,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/rel/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -64131,7 +64180,8 @@
      "scope": "local",
      "path": "$ROOT/m/rel/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -64267,7 +64317,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -64280,7 +64331,8 @@
      "scope": "project",
      "path": "$ROOT/m/link-md/CLAUDE.md",
      "exists": true,
-     "content": "linked CLAUDE.md, as an AI\n"
+     "content": "linked CLAUDE.md, as an AI\n",
+     "writable": true
     }
    },
    {
@@ -64293,7 +64345,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/link-md/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -64306,7 +64359,8 @@
      "scope": "local",
      "path": "$ROOT/m/link-md/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -64442,7 +64496,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -64455,7 +64510,8 @@
      "scope": "project",
      "path": "$ROOT/m/cycle/CLAUDE.md",
      "exists": true,
-     "content": "@a.md\n"
+     "content": "@a.md\n",
+     "writable": true
     }
    },
    {
@@ -64468,7 +64524,8 @@
      "scope": "project-claude",
      "path": "$ROOT/m/cycle/.claude/CLAUDE.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -64481,7 +64538,8 @@
      "scope": "local",
      "path": "$ROOT/m/cycle/CLAUDE.local.md",
      "exists": false,
-     "content": ""
+     "content": "",
+     "writable": true
     }
    },
    {
@@ -64625,7 +64683,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {
@@ -64734,7 +64793,8 @@
      "scope": "user",
      "path": "$ROOT/home/.claude/CLAUDE.md",
      "exists": true,
-     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n"
+     "content": "Never use `pnpm`.\nAlways use `yarn`.\n@shared.md\n",
+     "writable": true
     }
    },
    {

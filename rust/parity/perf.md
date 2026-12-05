@@ -484,3 +484,43 @@ jemalloc adds 630–650 KB per architecture (+2.2–2.3%), or 550–570 KB strip
 - **Linking:** jemalloc is linked statically, with no new dylib in `otool -L`. Electron never loads this binary, so the re2 / Electron ABI trap doesn't apply.
 - **Licences:** jemalloc is BSD-2-Clause and `tikv-jemallocator` is MIT / Apache-2.0. N09's packaging should carry jemalloc's copyright notice with the other third-party notices.
 - **MSVC:** the jemalloc dependencies are `cfg(not(target_env = "msvc"))`. A Windows build keeps the system allocator, and the purge does nothing there.
+
+## F01f and F04b: a seeded price table, footprint in the phase probe, the paired timer (5 Dec 2026)
+
+### F01f: the world's LiteLLM price cache
+
+- **Why:** both backends price cost answers with the bundled `lib/server/litellm-prices.json` overlaid with `~/.claude/.claudius-litellm-prices.json`, and fetch LiteLLM's table from GitHub in the background when that file is missing or its mtime is more than 24 h old (`REFRESH_TTL_MS`). A fresh world had no file, so the first cost call started a fetch, later calls priced with LiteLLM's current table, and the run needed the network (found by F05).
+- **What:** `setup-world.sh` writes the file with `seed-prices.mjs`: `JSON.stringify(filterToClaude(normalizeTable(raw)))` of the checkout's snapshot, what the TS's `persistTable` writes after a fetch (219 models, 42,739 bytes). The prices are the bundle's. `run-backend.sh`, `run-combo.sh` and `run-ab.sh` touch the file before each server starts, so it is fresh for 24 h from every start, however old the world is; they warn on a world without it.
+- **TS reader** (the real `lib/server/litellm-pricing.ts` under node 22 with `--experimental-transform-types`, `fetch` stubbed and counted; a scratch check, not the Next server): `refreshPricing()` with a fetch answering the bundled snapshot writes a file byte-identical to `seed-prices.mjs`'s (sha256 `d7c5e26b…`). With the seeded file, three `getPricingTable()` calls made no fetch and returned the bundle's table, key order included; `getPricingStatus()` said `cache`, 219 models. The file 23 h old: no fetch, first call or memoised; 25 h old: one fetch each way; no file: one fetch.
+- **Rust reader** (the release binary through the harness, `prices-probe.mjs`): the server's outbound HTTPS went through a local proxy that logs every request and refuses it (`NODE_USE_ENV_PROXY=1 HTTPS_PROXY=…`), so it had no network.
+
+  | world | price status (before / after) | the two overviews (7,367 bytes each, `generatedAt` masked) | proxy saw |
+  | --- | --- | --- | --- |
+  | seeded (fresh `setup-world.sh`) | `cache`, 219 / `cache`, 219 | identical, sha256 `84b4d8fa…` | nothing |
+  | the file removed (control) | `bundle`, 219 / `bundle`, 219 | identical, sha256 `84b4d8fa…` | `CONNECT raw.githubusercontent.com:443`, once per call |
+
+  The control's answers match the seeded world's because the seed is the bundle's prices and the fetch failed; with the network up, the control's later answers would use LiteLLM's table.
+
+### F04b: the phase probe's footprint and held figures, and the paired timer
+
+F04's two scratch probes are now in the harness. `phase-probe.mjs` records, per step, its time and macOS's `phys_footprint` 1.5 s after it (`footprint <pid>`) next to the RSS figures, the process's `phys_footprint_peak` so far, and `held`: RSS and footprint 5 s and 30 s after the last step (`PERF_HOLD_S`). The step names and the old fields are unchanged, so `summarize.mjs` prints old results byte-identically and `build-report.mjs` rebuilds the 23 Nov report unchanged. `ab.mjs` (with `run-ab.sh`, which starts the binaries side by side) is F04's paired timer, with bench.mjs's request names; `summarize.mjs` prints its runs from `perf-ab.jsonl`.
+
+One run each, the release `claudius` from this tree (W's `47371e76`: F02, F03, F04 and F05 in), the default synthetic world, load average 40–75 on 18 cores. Raw results: `results/2026-12-05-f04b-rust/`.
+
+| step | RSS after | RSS peak | footprint after |
+| --- | --- | --- | --- |
+| idle | 20 | 21 | 10 |
+| session list ×10 | 21 | 22 | 11 |
+| every transcript once (32) | 51 | 169 | 40 |
+| 107 MB transcript ×3 | 25 | 51 | 14 |
+| 107 MB page of 50 ×3 | 26 | 26 | 13 |
+| search ×3 | 25 | 29 | 14 |
+| session list, 8 at once for 3 s | 43 | 43 | 27 |
+| 107 MB transcript, 4 at once | 58 | 58 | 47 |
+| cost overview ×3 | 52 | 125 | 39 |
+
+Held after the sequence: RSS 52 / footprint 39 MiB 5 s later, 47 / 35 MiB 30 s later. Peaks over the probe: RSS 169 MiB, footprint 162 MiB (`phys_footprint_peak`). Against F07's budgets: held 47 MiB (≤ 760 MB), peak 169 MiB (≤ 1.56 GB), idle 20 MiB RSS (the 20 MB budget is 19.1 MiB; F07 still has to set the idle number with jemalloc, as F04 noted) and 10 MiB footprint.
+
+The paired timer's A/A run (the same binary twice, one run, load 38–70) is its noise floor: the per-call ratio medians were within ±2% on 9 of the 11 requests. The page of 50 of the 107 MB file (1.5–1.7 ms) was −6.3% and the warm cost overview (5.3–5.6 ms) −8.6%. The concurrent rows, from 4 alternating 2 s windows, were +1.8%, +5.8% and +17.5%. Judge a change by more than one run, and by the sequential rows.
+
+**For F07:** judge each budget on both figures, from `perf-phases.jsonl`. Idle: the first step's `afterMiB` and `footprintMiB`. Held: `held` at 30 s, `rssMiB` and `footprintMiB`. Peak: the largest `peakMiB`, and `footprintPeakMiB`. A figure within budget in footprint but not in RSS is memory given back that the kernel hasn't taken yet: report both, and fail on either unless F07 decides otherwise. TS's footprint figures come from F01b's run (`run-all.sh … both` now records them).

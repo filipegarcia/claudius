@@ -87,9 +87,6 @@ fn snapshot_is_on_sdk_version() {
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
 const PENDING_RERECORD: &[(&str, &str)] = &[
-    // 0.3.327's managed-settings reader changed under the recorder's anchors
-    // (the MDM WSL branch, the registry tool's ownership hold).
-    ("managed_settings_golden.json", "R14k"),
     // 0.3.327's `forkSession` writes `requestSessionId` and trims differently.
     ("fork_golden.json", "R14l"),
     // 0.3.327's `listSessions` path predicates moved (lazy init) and it reads

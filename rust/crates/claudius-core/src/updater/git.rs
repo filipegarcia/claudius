@@ -243,11 +243,13 @@ fn marker_file(line: &str) -> Option<&str> {
     (!path.is_empty() && !path.contains(['\n', '\r', '\u{2028}', '\u{2029}'])).then_some(path)
 }
 
-/// `conflictedFiles(cwd)`: the files `git diff --check HEAD` names as
+/// `conflictedFiles(cwd)`: the files `git diff --check HEAD --` names as
 /// carrying marker residue, sorted and deduplicated. The findings come on
-/// stdout, which the non-zero exit carries on the thrown error.
+/// stdout, which the non-zero exit carries on the thrown error. The `--`
+/// keeps a top-level file or folder named `HEAD` from making the revision
+/// ambiguous (exit 128, nothing on stdout: the guard silently off).
 pub async fn conflicted_files(cwd: &str) -> Vec<String> {
-    let out = match run(&["diff", "--check", "HEAD"], cwd).await {
+    let out = match run(&["diff", "--check", "HEAD", "--"], cwd).await {
         Ok(out) => out.stdout,
         Err(e) => e.stdout,
     };

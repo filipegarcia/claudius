@@ -42,9 +42,9 @@
 //   its value, "undefined", or "circular" when that throws) or `threw`
 //   (`{name, message}`), and `changes`: every watched path whose entry
 //   differs from before the call (kind, mode, UTF-8 text or raw bytes,
-//   symlink target; `null` when it is gone). Watched: `home/.claude` (but
-//   not `.claudius`), `project`, `ws`, `untrusted`, `outside`, `dotfile`,
-//   `config` and the unicode root.
+//   symlink target; `null` when it is gone; a temp file under its masked
+//   name). Watched: `home/.claude` (but not `.claudius`), `project`, `ws`,
+//   `untrusted`, `outside`, `dotfile`, `config` and the unicode root.
 // - `routes`: groups of route requests (`method`, `url`, `body` text) and
 //   setups, one world per group. Each request records `got` (status,
 //   content type and body text, or `threw`: Next's empty 500, as
@@ -399,9 +399,10 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 /** Every watched path (keys with placeholders), sorted. */
 function snapshot() {
   const snap = {};
-  const visit = (rel) => {
+  // `rel` is the key (a temp file's name masked), `abs` the entry's real
+  // path, so a left-behind temp file shows up.
+  const visit = (rel, abs = join(ROOT, toAbs(rel))) => {
     if (rel in snap || rel === "home/.claude/.claudius") return;
-    const abs = join(ROOT, toAbs(rel));
     let st;
     try {
       st = lstatSync(abs);
@@ -418,7 +419,7 @@ function snapshot() {
       } catch {
         snap[rel].unreadable = true;
       }
-      for (const e of entries) visit(`${rel}/${toRel(e)}`);
+      for (const e of entries) visit(`${rel}/${toRel(e)}`, join(abs, e));
     } else {
       let buf;
       try {
@@ -925,6 +926,43 @@ const MODULES = [
     ],
   },
   {
+    // CC 2.1.319 (main's d2955de1): a temp file renamed into place, with the
+    // old file's mode; a symlink is written through.
+    name: "keybindings atomic writes",
+    steps: [
+      S(W("home/.claude/keybindings.json", '{"old":true}\n'), CH("home/.claude/keybindings.json", 0o600)),
+      C("writeKeybindings", { mode: "kept" }),
+      S(CH("home/.claude/keybindings.json", 0o640)),
+      C("writeKeybindings", { mode: "kept again" }),
+      S(RM("home/.claude/keybindings.json"), W("outside/kb-target.json", "{}\n"), CH("outside/kb-target.json", 0o600), LN("home/.claude/keybindings.json", "$ROOT/outside/kb-target.json")),
+      C("writeKeybindings", { through: "an existing link" }),
+      C("readKeybindings"),
+      S(RM("home/.claude/keybindings.json"), LN("home/.claude/keybindings.json", "$ROOT/outside")),
+      C("writeKeybindings", { through: "a link to a folder" }),
+      S(RM("home/.claude/keybindings.json"), LN("home/.claude/keybindings.json", "$ROOT/nowhere/kb.json")),
+      C("writeKeybindings", { through: "a dangling link" }),
+      S(RM("home/.claude/keybindings.json"), W("home/.claude/.keybindings.json.tmp-1-0", "stale\n")),
+      C("writeKeybindings", { beside: "a stale temp file" }),
+      S(RM("home/.claude/.keybindings.json.tmp-1-0"), RM("home/.claude/keybindings.json"), MK("home/.claude/keybindings.json/inner")),
+      C("writeKeybindings", { onto: "a folder with something in it" }),
+    ],
+  },
+  {
+    name: "keybindings permissions",
+    needs: ["perm"],
+    steps: [
+      S(W("home/.claude/keybindings.json", "{}"), CH("home/.claude/keybindings.json", 0o000)),
+      C("writeKeybindings", { over: "a 000 file" }),
+      S(CH("home/.claude/keybindings.json", 0o644)),
+      C("readKeybindings"),
+      S(CH("home/.claude", 0o555)),
+      C("writeKeybindings", { in: "a read-only folder" }),
+      S(CH("home/.claude", 0o755), W("outside/kb.json", "{}\n"), RM("home/.claude/keybindings.json"), LN("home/.claude/keybindings.json", "$ROOT/outside/kb.json"), CH("home/.claude", 0o555)),
+      C("writeKeybindings", { through: "a link in a read-only folder" }),
+      S(CH("home/.claude", 0o755)),
+    ],
+  },
+  {
     name: "claudemd scopes",
     steps: [
       C("readAllScopes", P),
@@ -1038,6 +1076,42 @@ const MODULES = [
       C("writeScope", "local", P, "x"),
       C("writeScope", "project", P, "z"),
       S(CH("project", 0o755)),
+    ],
+  },
+  {
+    // CC 2.1.326 (main's 1267537b): `writable` is W_OK on the file, or on
+    // the nearest folder that exists above a missing one.
+    name: "claudemd writable",
+    needs: ["perm"],
+    steps: [
+      S(W("project/CLAUDE.md", "ro\n"), CH("project/CLAUDE.md", 0o444)),
+      C("readScope", "project", P),
+      S(CH("project/CLAUDE.md", 0o644), CH("project", 0o555)),
+      C("readScope", "project", P),
+      C("readScope", "local", P),
+      C("readScope", "project-claude", P),
+      C("readAllScopes", P),
+      C("writeScope", "project", P, "saved in place\n"),
+      S(CH("project", 0o755), RM("project/CLAUDE.md"), W("project/AGENTS.md", "# agents\n"), CH("project/AGENTS.md", 0o444)),
+      C("readScope", "project", P),
+      S(CH("project/AGENTS.md", 0o644), RM("project/AGENTS.md"), W("outside/ro.md", "ro target\n"), CH("outside/ro.md", 0o444), LN("project/CLAUDE.md", "$ROOT/outside/ro.md")),
+      C("readScope", "project", P),
+      S(CH("outside/ro.md", 0o644), CH("outside", 0o555)),
+      C("readScope", "project", P),
+      S(CH("outside", 0o755), RM("project/CLAUDE.md"), MK("project/.claude"), CH("project/.claude", 0o555)),
+      C("readScope", "project-claude", P),
+      S(CH("project/.claude", 0o755), RM("project/.claude"), W("home/.claude/CLAUDE.md", "# user\n"), CH("home/.claude", 0o555)),
+      C("readScope", "user", P),
+      S(CH("home/.claude", 0o755), RM("home/.claude/CLAUDE.md"), CH("home/.claude", 0o555)),
+      C("readScope", "user", P),
+      S(CH("home/.claude", 0o755), RM("home/.claude"), CH("home", 0o555)),
+      C("readScope", "user", P),
+      C("readAllScopes", P),
+      S(CH("home", 0o755), MK("home/.claude/.claudius")),
+      // A root-owned system folder (where a managed policy file would live):
+      // nothing exists below it, and it can't be written.
+      C("readScope", "local", "/usr/claudius-golden-missing/deeper"),
+      C("readAllScopes", "/usr/claudius-golden-missing"),
     ],
   },
 ];
@@ -1522,6 +1596,8 @@ const ROUTES = [
       KB("GET"),
       S(RM("home/.claude/keybindings.json"), RM("home/.claude/skills")),
       KB("PUT", undefined, { data: { fresh: true } }),
+      S(CH("home/.claude/keybindings.json", 0o600)),
+      KB("PUT", undefined, { data: { mode: "kept" } }),
     ],
   },
   {
@@ -1533,6 +1609,9 @@ const ROUTES = [
       KB("PUT", undefined, { data: {} }),
       S(CH("home/.claude/keybindings.json", 0o644), RM("home/.claude/keybindings.json"), CH("home/.claude", 0o555)),
       KB("PUT", undefined, { data: {} }),
+      S(CH("home/.claude", 0o755), W("home/.claude/keybindings.json", '{"kept":true}\n'), CH("home/.claude", 0o555)),
+      KB("PUT", undefined, { data: { in: "a read-only folder" } }),
+      KB("GET"),
       S(CH("home/.claude", 0o755)),
     ],
   },
@@ -1649,6 +1728,23 @@ const ROUTES = [
       S(CH("project/.claude", 0o755), CH("project", 0o555)),
       CM("PUT", undefined, { scope: "local", content: "x" }),
       S(CH("project", 0o755)),
+    ],
+  },
+  {
+    // CC 2.1.326 (main's 1267537b): `writable` on each scope, and a failed
+    // save answered as `{error}` naming the file and errno.
+    name: "claudemd writable",
+    needs: ["perm"],
+    steps: [
+      S(W("project/CLAUDE.md", "ro\n"), CH("project/CLAUDE.md", 0o444), RM("project/.claude"), CH("project", 0o555)),
+      CM("GET"),
+      CM("GET", "scope=project"),
+      CM("PUT", undefined, { scope: "project", content: "y" }),
+      CM("PUT", undefined, { scope: "project-claude", content: "y" }),
+      CM("PUT", undefined, { scope: "local", content: "y" }),
+      S(CH("project", 0o755), CH("project/CLAUDE.md", 0o644)),
+      CM("GET", "scope=project"),
+      CM("PUT", undefined, { scope: "project", content: "saved\n" }),
     ],
   },
 ];
