@@ -1,0 +1,300 @@
+# Backend performance: baselines and targets (5P, F01)
+
+This file records the perf harness's figures. It compares the TS backend (`next start`) with the Rust one (`claudius --no-next`), and holds the targets that F02–F07 (rust/TODO.md, section 5P) are measured against. The scripts are in [`rust/scripts/perf/`](../scripts/perf/README.md), and the raw results of each run are in `rust/scripts/perf/results/<date>…/perf-*.jsonl`. `node rust/scripts/perf/summarize.mjs <dir>` prints the tables below from a results dir.
+
+There are two baselines:
+
+- **A, 23 Nov 2026:** real data, TS against Rust. This is the run the 5P tasks came from.
+- **B, 5 Dec 2026:** the synthetic world, Rust only. This is the world the F tasks are measured on from now on.
+
+Re-run after each F task and add a section below. Name the task, the commit, and the machine's load.
+
+## What each figure is
+
+**Start-up:** the time from spawning the server to its first 200 on `GET /api/workspaces`. The figure is the median of 7 cold starts per backend: 5 start-only runs and the start of each of the 2 bench rounds. For TS this is `next start` on a production build. It is not `next dev`, and not the desktop app's launch.
+
+**Requests, one at a time** (`bench.mjs`). Each request is sent back to back over keep-alive HTTP from a Node `fetch` client on the same machine, and its body is read in full:
+
+- **first:** the first call on a freshly started server, before any in-process cache is warm. The OS file cache is warm from earlier runs. This is round 1's figure.
+- **warm-up:** then 2 warm-up calls, or 1 for the full 107 MB transcript, the search and the cost overview.
+- **p50 / p95:** then *n* timed calls. The p50 and p95 are the mean of the 2 rounds.
+- **response:** the body's size.
+
+| Request | Route | *n* | What it exercises |
+|---|---|---|---|
+| workspaces | `GET /api/workspaces` | 300 | a tiny JSON answer: the floor |
+| session list (32) | `GET /api/sessions/all?dir=<proj>&limit=200` | 50 | `listSessions`: the 64 KiB head and tail of each of the 35 transcripts. 32 are listed. |
+| transcript, median (1.7 MB) | `GET /api/sessions/transcript/<id>?dir=` | 20 | the whole `getSessionMessages` pipeline on the median listed file |
+| transcript page of 50, median | `GET /api/sessions/<id>/transcript?limit=50&dir=` | 30 | the same pipeline, but only the last 50 messages are returned |
+| transcript page of 50, largest (107 MB) | as above, on the largest file | 10 | parsing all 107 MB to return 50 messages |
+| transcript, largest (107 MB) | as above, the whole chain | 5 | parsing all 107 MB and returning the chain after the last compact boundary |
+| search all sessions | `GET /api/sessions/search?q=useEffect&dir=` | 10 | reading every transcript whole, with the first match per file |
+| git status | `GET /api/workspaces/<id>/git/status` | 30 | `git status` on the cloned repo |
+| files, repo root | `GET /api/workspaces/<id>/files?path=` | 100 | one directory listing |
+| files, name search | `GET /api/workspaces/<id>/files?search=route` | 20 | a walk of the repo's file names |
+| cost overview | `GET /api/cost/overview` | 10 | every workspace's transcripts through `.claudius-cost-cache.json`. "first" is cold in memory; the cache file may already exist. |
+
+**Requests, many at once:** *c* clients send back-to-back requests for 5 s. req/s counts 200s only; p50 and p95 are per request.
+
+**Memory and CPU over the bench:**
+
+- **RSS:** the summed RSS of the server's process tree, sampled every 250 ms. "At start" is before the first request, "after" is after the concurrent part, and "peak" is the highest sample.
+- **CPU:** the tree's user + system CPU time over the bench, and again over 15 s with no requests.
+- **Footprint:** macOS's `footprint` figure matched RSS within 1% on 23 Nov.
+
+**Memory per step** (`phase-probe.mjs`): one fresh server runs these steps in this order. RSS is sampled every 50 ms. "peak" is the step's highest sample, and "after" is the RSS 1.5 s after the step ends. Memory the allocator keeps shows up as a flat "after" that never falls.
+
+**A tiny request under load** (`hol-probe.mjs`): `GET /api/workspaces` back to back, alone for 4 s, then for 12 s while 2 other clients keep loading the largest transcript. "Heavy loads done" counts the large loads that finished in those 12 s.
+
+**Combo** (`run-combo.sh`): the shape the first release would ship. The Rust front door (`--next`) answers the API, and `next start` with `CLAUDIUS_RUST_SCHEDULER=1` serves the pages. Both run under one parent, so RSS and CPU are their sum. The page figure is the median of 30 loads of `/<wks>` through each port.
+
+## Method
+
+- **Isolation:** each world is a temp HOME. `HOME` and `CLAUDE_CONFIG_DIR` point into it, the servers run through `rust/scripts/clean-env.sh`, and the updater is off. The real `~/.claude` is neither read nor written, apart from copying transcripts in on 23 Nov. The workspace is a `git clone` of this repo.
+- **Scheduling:** one server runs at a time, started fresh. Backends alternate: 5 cold starts each, then 2 bench rounds each (TS, Rust, TS, Rust). The phase probe and the head-of-line probe each start one more fresh server per backend.
+- **Ports:** 3192 (TS), 3193 (Rust), 3194/3195 (combo).
+- **Not measured:** running a Claude session (the `claude` CLI's time; both backends start it the same way), live streaming (SSE), and the UI (the same React app on both).
+- **Noise:** timings depend on the machine's load, so record `uptime` with each run. Memory figures depend on the data and the allocator, and barely on load.
+
+## Baseline A: 23 Nov 2026, real data, TS vs Rust
+
+- **Machine:** Apple M5 Max (18 cores), 64 GB.
+- **TS:** Next 16.4.6 production build, `next start` on Node 22.
+- **Rust:** the release `claudius` from the rust-port worktree's uncommitted state that morning.
+- **World:** a copy of this project's 35 real transcripts: 245 MB, the largest 107 MB. The median is 1.7 MB over the 32 the list shows, or 1.3 MB over all 35. The workspace was a clone of the repo, 3,083 files.
+- **Results:** `rust/scripts/perf/results/2026-11-23/`, from `rust/target/par/tools/perf/`. The HTML report is `rust/target/par/status/perf-2026-11-23.html`. `node rust/scripts/perf/build-report.mjs <out.html>` rebuilds it byte for byte, apart from the line that names the scripts' folder.
+- **HOL probe:** it ran on a freshly set-up copy of the same data.
+
+**Start-up** (median of 7 cold starts)
+
+| backend | median ms | all runs |
+| --- | --- | --- |
+| ts | 993 | 1104, 993, 890, 954, 993, 911, 1300 |
+| rust | 49 | 50, 48, 46, 53, 48, 49, 49 |
+
+**Requests, one at a time** (ms)
+
+| request | response | ts p50 | ts p95 | ts first | rust p50 | rust p95 | rust first |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| workspaces | 0.3 KB | 1.2 | 2.3 | 50.2 | 0.3 | 0.5 | 1.4 |
+| session list (32) | 12.4 KB | 44.3 | 82.3 | 48 | 28.7 | 63.6 | 28.2 |
+| transcript, median (1.7 MB) | 670.1 KB | 26.2 | 69.4 | 59.3 | 12.6 | 51.2 | 14.5 |
+| transcript page of 50, median | 144.2 KB | 11.1 | 13.3 | 14.3 | 9.5 | 10.4 | 56.4 |
+| transcript page of 50, largest (107 MB) | 88.3 KB | 468.2 | 499.3 | 597.7 | 635.9 | 695.1 | 805 |
+| transcript, largest (107 MB) | 1.37 MB | 508.6 | 555.9 | 465.6 | 634.7 | 655.7 | 595.2 |
+| search all sessions | 3.3 KB | 463.3 | 522.5 | 523 | 205.7 | 253.3 | 190.7 |
+| git status | 0.1 KB | 62.3 | 125.4 | 904.9 | 53.8 | 91.3 | 106.8 |
+| files, repo root | 3.8 KB | 2.1 | 2.9 | 14.8 | 0.5 | 0.6 | 7.4 |
+| files, name search | 20.4 KB | 40.9 | 81.2 | 47.3 | 21.1 | 55.1 | 20.5 |
+| cost overview | 5.3 KB | 17.5 | 36.4 | 1223.1 | 57.2 | 86.5 | 192.3 |
+
+Two of the "first" figures need context:
+
+- **TS's first git status (0.9 s)** also paid for git refreshing the fresh clone's index; Rust ran after it.
+- **Rust's first cost overview (0.19 s)** most likely found the `.claudius-cost-cache.json` files that TS had just written: TS's round ran first on the same world, and the two write the same cache. Baseline B measures Rust's own cold path, with no cache file: 2.8 s under load. F05 should time both.
+
+**Requests, many at once** (5 s)
+
+| request | clients | ts req/s | ts p50 ms | ts p95 ms | rust req/s | rust p50 ms | rust p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| workspaces | 32 | 1712 | 14.2 | 57.4 | 10434 | 2.5 | 3.9 |
+| session list | 8 | 34 | 250.3 | 273.3 | 172 | 38.9 | 95.8 |
+| files, repo root | 16 | 1162 | 11.2 | 49.3 | 7795 | 1.3 | 2.7 |
+
+**Memory and CPU over the bench** (MiB)
+
+| backend | RSS at start | RSS after | peak RSS | CPU s (bench) | CPU s (15 s idle) |
+| --- | --- | --- | --- | --- | --- |
+| ts | 163.7 | 1065.2 | 1549.7 | 46.6 | 0.15 |
+| rust | 11.9 | 780.6 | 2567.2 | 68.5 | 0.01 |
+
+**Memory per step** (MiB)
+
+| step | ts after | ts peak | rust after | rust peak |
+| --- | --- | --- | --- | --- |
+| idle | 180 | 180 | 16 | 16 |
+| session list ×10 | 201 | 201 | 17 | 17 |
+| every transcript once (32) | 651 | 652 | 710 | 840 |
+| 107 MB transcript ×3 | 660 | 660 | 817 | 817 |
+| 107 MB page of 50 ×3 | 659 | 660 | 819 | 819 |
+| search ×3 | 1286 | 1485 | 2262 | 2262 |
+| session list, 8 at once for 3 s | 898 | 1512 | 2263 | 2263 |
+| 107 MB transcript, 4 at once | 1553 | 1559 | 2385 | 3097 |
+| cost overview ×3 | 1552 | 1560 | 2464 | 2464 |
+
+**A tiny request while two clients load the 107 MB transcript** (ms)
+
+| backend | when | n | p50 | p95 | p99 | max | over 100 ms | heavy loads done |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ts | quiet, 4 s | 4729 | 0.7 | 1.6 | 2.2 | 5.1 | 0 |  |
+| ts | loaded, 12 s | 706 | 10.8 | 39.2 | 54.3 | 117.8 | 3 | 28 |
+| rust | quiet, 4 s | 27123 | 0.1 | 0.2 | 0.4 | 3.3 | 0 |  |
+| rust | loaded, 12 s | 78872 | 0.1 | 0.2 | 0.4 | 29.8 | 0 | 22 |
+
+**Combo, Rust front door + `next start` for pages** (one run):
+
+- **Memory and CPU:** RSS was 176.9 MiB at start, 1,376 after and 2,720 at peak. CPU was 41.7 s, over 3 processes.
+- **Page loads:** `/<wks>` had a median of 5.4 ms through Next's port and 6.9 ms through Rust's.
+
+| request | p50 | p95 | first | Rust alone p50 |
+| --- | --- | --- | --- | --- |
+| workspaces | 0.3 | 0.6 | 160.7 | 0.3 |
+| session list (32) | 28.5 | 179 | 28.1 | 28.7 |
+| transcript, median (1.7 MB) | 11.9 | 174.5 | 14 | 12.6 |
+| transcript page of 50, median | 10.2 | 163.3 | 9.7 | 9.5 |
+| transcript page of 50, largest (107 MB) | 828.7 | 1361.6 | 929.7 | 635.9 |
+| transcript, largest (107 MB) | 751.5 | 1018.4 | 955.6 | 634.7 |
+| search all sessions | 384.4 | 642.6 | 345.4 | 205.7 |
+| git status | 236.1 | 323.2 | 237.2 | 53.8 |
+| files, repo root | 0.7 | 2.7 | 1.3 | 0.5 |
+| files, name search | 187.3 | 293.6 | 24.6 | 21.1 |
+| cost overview | 195 | 237.8 | 231 | 57.2 |
+
+## Targets for F02–F07
+
+All of these are measured on the F01 world (baseline B's), with the harness above. The "23 Nov" columns are baseline A.
+
+| Task | Figure | 23 Nov TS | 23 Nov Rust | Target |
+|---|---|---|---|---|
+| F02 search memory | phase probe, "search ×3": held memory added over the step before | +627 MiB (659 → 1286) | +1,443 MiB (819 → 2262) | ≤ +100 MB |
+| F02 | search all sessions, p50 | 463 ms | 206 ms | ≤ 206 ms, no slower than today |
+| F03 transcript loads | transcript, largest (107 MB), p50 | 509 ms | 635 ms | ≤ 500 ms |
+| F03 | transcript page of 50, largest, p50 (warm) | 468 ms | 636 ms | ≤ 50 ms |
+| F03 | one 107 MB load's peak, above idle | not isolated | ≈ 800 MiB (the TODO's figure: 817 MiB after the probe's "107 MB transcript ×3", from 16 MiB idle, after every transcript once) | ≤ 300 MB, on a fresh server with one load (the phase probe doesn't isolate it; F03 adds that step) |
+| F03 | phase probe, "107 MB transcript, 4 at once" peak | 1,559 MiB | 3,097 MiB | ≤ TS's (F07) |
+| F04 give memory back | held 30 s after the phase probe (the probe's last "after" is the closest figure today) | 1,552 MiB; one step fell to 898 | 2,464 MiB | F07's budget; request p50s no more than 5% slower; record binary size, arm64 and x64 |
+| F05 cost overview | cost overview, p50 (warm) | 17.5 ms | 57.2 ms | ≤ 17 ms |
+| F05 | cost overview, first call (cold) | 1,223 ms | 192 ms with TS's cache file (2.8 s from scratch in B) | no slower than today |
+| F06 combo | combo p50s against Rust alone: search, git status, file name search, cost overview | n/a | 384 / 236 / 187 / 195 ms against 206 / 54 / 21 / 57 | re-run 3× with per-process memory; if the slowdown holds, find and stop Next's duplicate work. The TODO sets no number; Rust-alone medians are the natural one. |
+| F06 | combo, RSS after the bench (two processes) | n/a | 1,376 MiB | (record per process) |
+| F07 memory budget | phase probe, RSS after the full sequence | 1,552 MiB (1.52 GiB) | 2,464 MiB | ≤ 50% of TS's: ≤ 760 MB |
+| F07 | phase probe, peak at any step (incl. four 107 MB loads at once) | 1,560 MiB | 3,097 MiB | ≤ TS's peak, 1.56 GB |
+| F07 | idle RSS | 180 MiB | 16 MiB | ≤ 20 MB |
+
+F07 adds the phase probe with these thresholds as a check that fails loudly, and runs it before T01.
+
+## Baseline B: 5 Dec 2026, synthetic world, Rust only
+
+- **Machine and build:** the same Mac, macOS 27.0. The release `claudius` was built from the root workspace at `52dabed6`, with no uncommitted changes under `rust/crates`. Rust 1.99.1, `lto = "thin"`.
+- **Load:** the machine was busy with other agents' builds and tests. `uptime` gave a load average of 24.6 / 41.9 / 46.5 at the start and 20.1 / 30.5 / 40.7 at the end, on 18 cores. Request times are 1.5–2.7× baseline A's on every row. That includes requests that don't depend on the data (workspaces p50 0.8 against 0.3 ms), so most of the gap is load. Read them as an upper bound. The memory figures barely depend on load.
+- **World:** `setup-world.sh` with the defaults, seed `perf-1` and scale 1. The workspace is a clone of `52dabed6` (3,758 files).
+- **Results:** `rust/scripts/perf/results/2026-12-05-synthetic-rust/`, from `run-all.sh target/perf/world <dir> rust`.
+
+The synthetic world:
+
+- **Files:** 35, 245,476,165 bytes in all.
+- **Sizes:** the largest is 107,012,539 bytes, 45,815 lines (the real 107 MB transcript has 45,490). The median is 1,701,608 bytes, both over the 32 the session list shows and over all 35. The smallest listed file is 112 KB.
+- **The 3 unlisted files:**
+  - an `agent-<id>.jsonl` subagent transcript, 2.9 MB, every line a sidechain;
+  - a session whose first line is a sidechain "Warmup", 2.6 MB;
+  - a session holding only a file-history snapshot, 236 bytes.
+- **Formats:**
+  - 21 files are in the CC 2.1.3xx format, with api-request / -blob / -shape lines (15,586 in all), attachments, queue operations and title metadata.
+  - 14 files are in the CC 2.0.x format, with 630 progress lines and 3,442 in-file sidechain entries.
+- **Compact boundaries:** 36 in all. The 107 MB file has 25, and the 34, 22, 7.8 and 7.5 MB files have 6, 3, 1 and 1. 16 of the 35 boundaries in the 2.1.3xx files carry preservedSegment + preservedMessages relinks.
+- **Long chain:** the 15.5 MB file has no boundary. Its chain runs 2,982 entries back to the root (the real 15.5 MB file's runs 2,886), and its full load returns 6.4 MB. The 107 MB file holds 27,286 chain entries, and 587 of them are after its last boundary.
+- **Search hits:** 17 files contain `useEffect` in a plain line, so the search returns 17 matches. Every 2.1.3xx session also has it inside api-request lines, which the search must skip.
+- **Response sizes against baseline A's real data:**
+
+  | Response | Synthetic | Real (A) |
+  |---|---|---|
+  | median transcript | 716 KB | 670 KB |
+  | median page of 50 | 97 KB | 144 KB |
+  | 107 MB transcript | 1.45 MB | 1.37 MB |
+  | 107 MB page of 50 | 109 KB | 88 KB |
+  | search | 3.1 KB | 3.3 KB |
+  | session list | 20.6 KB | 12.4 KB |
+  | cost overview | 7.4 KB | 5.3 KB |
+
+- **Deterministic:** three generations with the same arguments (the world's own and two more) gave byte-identical files and identical mtimes. The bench didn't change them. The content depends on `--cwd`, which every entry carries. With `--cwd /x/proj` and the defaults, the sha256 of the files' `shasum -a 256 *.jsonl` list is `3e36cb16…1be78d`.
+
+**Start-up** (median of 7 cold starts)
+
+| backend | median ms | all runs |
+| --- | --- | --- |
+| rust | 72 | 63, 60, 73, 66, 87, 82, 72 |
+
+**Requests, one at a time** (ms)
+
+| request | response | rust p50 | rust p95 | rust first |
+| --- | --- | --- | --- | --- |
+| workspaces | 0.4 KB | 0.8 | 3.1 | 42.2 |
+| session list (32) | 20.6 KB | 43.5 | 89.4 | 39.2 |
+| transcript, median (1.7 MB) | 715.9 KB | 23.8 | 74.4 | 96.7 |
+| transcript page of 50, median | 96.6 KB | 17.8 | 42.6 | 24.8 |
+| transcript page of 50, largest (107 MB) | 108.9 KB | 973.1 | 1830.6 | 1234.4 |
+| transcript, largest (107 MB) | 1.45 MB | 920.6 | 1134.6 | 1404 |
+| search all sessions | 3.1 KB | 393.5 | 671 | 412.4 |
+| git status | 0.2 KB | 106.7 | 218.5 | 536.2 |
+| files, repo root | 3.9 KB | 1.2 | 3.2 | 5.2 |
+| files, name search | 20.9 KB | 52.5 | 89.2 | 82.9 |
+| cost overview | 7.4 KB | 139.8 | 184.3 | 2806.4 |
+
+The first cost overview (2.8 s) is Rust's cold path with no cache file on disk: it parses all 245 MB and writes `.claudius-cost-cache.json`. Round 2's first call took the warm-file path.
+
+**Requests, many at once** (5 s)
+
+| request | clients | rust req/s | rust p50 ms | rust p95 ms |
+| --- | --- | --- | --- | --- |
+| workspaces | 32 | 5744 | 4.2 | 12 |
+| session list | 8 | 122 | 48.7 | 207 |
+| files, repo root | 16 | 4400 | 2.4 | 8.4 |
+
+**Memory and CPU over the bench** (MiB)
+
+| backend | RSS at start | RSS after | peak RSS | CPU s (bench) | CPU s (15 s idle) |
+| --- | --- | --- | --- | --- | --- |
+| rust | 12.5 | 1861.1 | 2904.1 | 75.9 | 0 |
+
+**Memory per step** (MiB). These are the figures F02, F03, F04 and F07 are judged on.
+
+| step | rust after | rust peak | 23 Nov rust after / peak |
+| --- | --- | --- | --- |
+| idle | 16 | 16 | 16 / 16 |
+| session list ×10 | 17 | 17 | 17 / 17 |
+| every transcript once (32) | 745 | 912 | 710 / 840 |
+| 107 MB transcript ×3 | 857 | 857 | 817 / 817 |
+| 107 MB page of 50 ×3 | 857 | 857 | 819 / 819 |
+| search ×3 | 2317 | 2317 | 2262 / 2262 |
+| session list, 8 at once for 3 s | 2318 | 2318 | 2263 / 2263 |
+| 107 MB transcript, 4 at once | 2888 | 4552 | 2385 / 3097 |
+| cost overview ×3 | 3006 | 3006 | 2464 / 2464 |
+
+The synthetic world reproduces the real one's memory shape step by step: search adds about 1.46 GB and nothing is given back. Four parallel 107 MB loads peak higher here (4.55 GB against 3.10), and the cost step adds 118 MiB against 79. Both runs had a cost cache file on disk by then (6 MB here).
+
+**A tiny request while two clients load the 107 MB transcript** (ms)
+
+| backend | when | n | p50 | p95 | p99 | max | over 100 ms | heavy loads done |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| rust | quiet, 4 s | 13281 | 0.2 | 0.6 | 1.1 | 43.4 | 0 |  |
+| rust | loaded, 12 s | 28550 | 0.3 | 0.8 | 1.8 | 89.7 | 0 | 18 |
+
+**Run-to-run noise.** A second identical run 4 minutes later is not kept in `results/`. Its load average was 13.6 at the start and 16.7 at the end.
+
+- **Memory:** every phase step was within 2% of the first run's. The 4-at-once peak was within 4% (4,373 MiB), and the RSS after the sequence was 3,047 MiB.
+- **Request times:** the p50s moved by up to ±35%:
+
+  | request | run 1 p50 | run 2 p50 |
+  |---|---|---|
+  | 107 MB page of 50 | 973 ms | 787 ms |
+  | median transcript | 23.8 ms | 17.4 ms |
+  | search | 394 ms | 397 ms |
+  | git status | 107 ms | 146 ms |
+  | cost overview | 140 ms | 128 ms |
+
+On this machine under this load, a timing target therefore needs a margin of about 35%, or a quiet machine. A memory target needs about 5%.
+
+### The TS side of baseline B (not run here)
+
+`next build` and `next start` can't run inside the desktop app's session, because they restart its server. To fill in TS's columns on the same synthetic world, run this from a terminal outside the app, in the repo root:
+
+```sh
+bun run build && cd rust && cargo build --release -p claudius-server \
+  && scripts/perf/setup-world.sh \
+  && scripts/perf/run-all.sh target/perf/world scripts/perf/results/$(date +%F)-synthetic both \
+  && scripts/perf/run-combo.sh target/perf/world > scripts/perf/results/$(date +%F)-synthetic/perf-combo.jsonl \
+  && node scripts/perf/summarize.mjs scripts/perf/results/$(date +%F)-synthetic; \
+  scripts/perf/clean-world.sh
+```
+
+It takes about 15–20 minutes, builds included. It writes only into `rust/target/perf/world` (deleted at the end) and the results dir. Add the tables here as "Baseline B, TS".

@@ -1,0 +1,118 @@
+// Markdown tables from a results dir (what rust/parity/perf.md records).
+// Medians and p95s are the mean of the bench rounds; "first" is round 1's
+// first call on a fresh server; start-up is the median of every cold start.
+// usage: node summarize.mjs <results-dir>
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+const dir = process.argv[2];
+if (!dir) {
+  console.error("usage: node summarize.mjs <results-dir>");
+  process.exit(2);
+}
+const load = (f) => {
+  const p = path.join(dir, f);
+  if (!existsSync(p)) return [];
+  return readFileSync(p, "utf8").split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+};
+const results = load("perf-results.jsonl");
+const phases = load("perf-phases.jsonl").filter((x) => x.phases);
+const hol = load("perf-hol.jsonl").filter((x) => x.hol);
+const combo = load("perf-combo.jsonl");
+
+const kinds = ["ts", "rust"].filter((k) => results.some((r) => r.kind === k || r.label === k));
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+const f1 = (x) => (x === undefined || Number.isNaN(x) ? "-" : (Math.round(x * 10) / 10).toString());
+const kb = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(2)} MB` : `${(b / 1e3).toFixed(1)} KB`);
+const row = (cells) => `| ${cells.join(" | ")} |`;
+const head = (cells) => row(cells) + "\n" + row(cells.map(() => "---"));
+const out = [];
+
+// ---------- start-up ----------
+out.push("**Start-up** (ms to the first `/api/workspaces` answer; median of every cold start)\n");
+out.push(head(["backend", "median ms", "runs", "all runs"]));
+for (const k of kinds) {
+  const ms = results.filter((r) => r.kind === k).map((r) => r.readyMs);
+  out.push(row([k, String(median(ms)), String(ms.length), ms.join(", ")]));
+}
+
+// ---------- sequential requests ----------
+const benches = (k) => results.filter((r) => r.label === k && r.seq);
+out.push("\n**Requests, one at a time** (ms; p50 and p95 are the mean of the rounds, first is round 1's first call)\n");
+const cols = ["request", "response"];
+for (const k of kinds) cols.push(`${k} p50`, `${k} p95`, `${k} first`);
+out.push(head(cols));
+const names = benches(kinds[0])[0]?.seq.map((s) => s.name) ?? [];
+for (const name of names) {
+  const cells = [name];
+  let bytes;
+  const vals = [];
+  for (const k of kinds) {
+    const runs = benches(k).map((b) => b.seq.find((s) => s.name === name)).filter(Boolean);
+    bytes = bytes ?? runs[0]?.bytes;
+    vals.push(f1(mean(runs.map((s) => s.p50))), f1(mean(runs.map((s) => s.p95))), f1(runs[0]?.first));
+  }
+  cells.push(bytes === undefined ? "-" : kb(bytes), ...vals);
+  out.push(row(cells));
+}
+
+// ---------- concurrent ----------
+out.push("\n**Requests, many at once** (5 s of back-to-back requests from c clients; mean of the rounds)\n");
+const ccols = ["request", "clients"];
+for (const k of kinds) ccols.push(`${k} req/s`, `${k} p50 ms`, `${k} p95 ms`);
+out.push(head(ccols));
+for (const c of benches(kinds[0])[0]?.conc ?? []) {
+  const cells = [c.name, String(c.c)];
+  for (const k of kinds) {
+    const runs = benches(k).map((b) => b.conc.find((x) => x.name === c.name)).filter(Boolean);
+    cells.push(String(Math.round(mean(runs.map((x) => x.rps)))), f1(mean(runs.map((x) => x.p50))), f1(mean(runs.map((x) => x.p95))));
+  }
+  out.push(row(cells));
+}
+
+// ---------- memory and CPU over the bench ----------
+out.push("\n**Memory and CPU over the bench** (MiB of the server's process tree; mean of the rounds)\n");
+out.push(head(["backend", "RSS at start", "RSS after", "peak RSS", "CPU s (bench)", "CPU s (15 s idle)", "processes"]));
+for (const k of kinds) {
+  const b = benches(k);
+  out.push(row([k, f1(mean(b.map((x) => x.rssStartMiB))), f1(mean(b.map((x) => x.rssAfterMiB))), f1(mean(b.map((x) => x.peakRssMiB))),
+    f1(mean(b.map((x) => x.cpuBenchSec))), String(Math.round(mean(b.map((x) => x.cpuIdle15sSec)) * 100) / 100), String(b[0]?.procs ?? "-")]));
+}
+
+// ---------- phases ----------
+if (phases.length) {
+  const pk = phases.map((p) => p.label);
+  out.push("\n**Memory per step** (phase probe, one fresh server each; MiB held 1.5 s after the step, and the step's peak)\n");
+  const hc = ["step"];
+  for (const k of pk) hc.push(`${k} after`, `${k} peak`);
+  out.push(head(hc));
+  for (let i = 0; i < phases[0].phases.length; i++) {
+    const cells = [phases[0].phases[i].name];
+    for (const p of phases) cells.push(String(p.phases[i]?.afterMiB ?? "-"), String(p.phases[i]?.peakMiB ?? "-"));
+    out.push(row(cells));
+  }
+}
+
+// ---------- head-of-line ----------
+if (hol.length) {
+  out.push("\n**A tiny request while two clients load the largest transcript** (`/api/workspaces`, ms)\n");
+  out.push(head(["backend", "when", "n", "p50", "p95", "p99", "max", "over 100 ms", "heavy loads done"]));
+  for (const h of hol) {
+    for (const [when, s] of [["quiet, 4 s", h.hol.quiet], ["loaded, 12 s", h.hol.loaded]]) {
+      out.push(row([h.label, when, String(s.n), f1(s.p50), f1(s.p95), f1(s.p99), f1(s.max), String(s.over100), when.startsWith("loaded") ? String(h.hol.heavyLoads) : ""]));
+    }
+  }
+}
+
+// ---------- combo ----------
+const cb = combo.filter((c) => c.seq);
+if (cb.length) {
+  const c = cb[0];
+  out.push(`\n**${c.label}** (one run): RSS ${f1(c.rssStartMiB)} MiB at start, ${f1(c.rssAfterMiB)} after, ${f1(c.peakRssMiB)} peak; CPU ${f1(c.cpuBenchSec)} s; ${c.procs} processes\n`);
+  out.push(head(["request", "p50", "p95", "first"]));
+  for (const s of c.seq) out.push(row([s.name, f1(s.p50), f1(s.p95), f1(s.first)]));
+  for (const p of combo.filter((x) => x.page)) out.push(`\nPage ${p.page}: median ${f1(p.medianSec * 1000)} ms`);
+}
+
+console.log(out.join("\n"));

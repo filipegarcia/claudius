@@ -1,0 +1,466 @@
+<body class="viz-root">
+<main>
+  <header>
+    <div>
+      <h1>Rust backend vs TypeScript backend: performance</h1>
+      <p class="sub">Measured 23 Nov 2026 on this Mac, both backends answering the same API over the same real data.
+        <b>Rust is faster almost everywhere</b>: it starts 20× sooner, answers 8 of the 11 requests tested faster (up to 5×), serves 5–7× more requests at once, and idles on a tenth of the memory.
+        <b>Two things to fix before it ships</b>: after heavy use it holds more memory than TS, and a few requests on very large transcripts are slower.
+        <b>Is switching already worth it?</b> Not for users yet: the first release wouldn't launch faster or use less memory, and those two regressions would show. It is worth it after the fixes now on the to-do list and the removal of Next. See the <a href="#decide">analysis</a>.</p>
+      <p class="meta">Apple M5 Max (18 cores), 64 GB · TS: Next 16.4.6 production build (<code>next start</code>, Node 22), the server the desktop app runs · Rust: release build of <code>claudius</code> from the rust-port worktree (uncommitted state) · details under “How this was measured”.</p>
+    </div>
+    <button class="theme" id="themeBtn" type="button" aria-label="Toggle color theme">Theme: auto</button>
+  </header>
+
+  <div class="grid4" role="list">
+    <div class="card tile" role="listitem">
+      <div class="label">Start-up, to the first API answer</div>
+      <div class="value" id="kStart"></div>
+      <div class="delta" id="kStartD"></div>
+      <div class="note">Median of 7 cold starts each. Matters for app launch and restarts after an update.</div>
+    </div>
+    <div class="card tile" role="listitem">
+      <div class="label">Memory at idle</div>
+      <div class="value" id="kIdle"></div>
+      <div class="delta" id="kIdleD"></div>
+      <div class="note">Right after start. The app only gets this saving once Next stops serving the pages too (N04–N05).</div>
+    </div>
+    <div class="card tile" role="listitem">
+      <div class="label">Requests per second, 32 at once</div>
+      <div class="value" id="kRps"></div>
+      <div class="delta" id="kRpsD"></div>
+      <div class="note">The workspace list. Node runs JavaScript on one thread; Rust uses every core.</div>
+    </div>
+    <div class="card tile" role="listitem">
+      <div class="label">Memory after heavy use</div>
+      <div class="value" id="kHeavy"></div>
+      <div class="delta worse" id="kHeavyD"></div>
+      <div class="note">After searching every session and loading the 107 MB transcript. Rust doesn't give it back.</div>
+    </div>
+  </div>
+
+  <section aria-labelledby="lat">
+    <div class="card">
+      <h2 id="lat">How long each request takes</h2>
+      <p class="sub">Median time per request once warm, on a log scale (each grid line is 10× the last). Sorted by how much faster Rust is. Rust is faster on <b id="fasterN"></b> of <b id="routeN"></b>.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript</span></div>
+      <div class="dumb" id="dumb"></div>
+      <details>
+        <summary>Show as table, with the slowest 5% and the first call on a fresh server</summary>
+        <table id="latTable"><thead><tr><th>Request</th><th class="num">TS median</th><th class="num">Rust median</th><th class="num">TS slowest 5%</th><th class="num">Rust slowest 5%</th><th class="num">TS first call</th><th class="num">Rust first call</th><th class="num">Response</th></tr></thead><tbody></tbody></table>
+        <p class="meta" style="margin-top:8px">Medians and slowest-5% figures are the average of two rounds. “First call” is the first request on a freshly started server (round 1), before any cache is warm. TS's first git status (0.9 s) also paid for git refreshing a freshly cloned repo's index; Rust ran after it.</p>
+      </details>
+    </div>
+  </section>
+
+  <section aria-labelledby="hol">
+    <div class="card">
+      <h2 id="hol">Does one heavy request slow the others down?</h2>
+      <p class="sub">The time of a tiny request (the workspace list), with nothing else running and then while two clients keep loading the 107 MB transcript. Log scale. Node runs JavaScript on one thread, so everything waits behind the heavy work. Rust runs requests side by side.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript</span><span><i class="dot hollow"></i>Nothing else running</span><span><i class="dot" style="background:var(--text-secondary)"></i>While big transcripts load</span></div>
+      <div class="dumb" id="holChart"></div>
+      <p class="secondary" style="margin-top:10px" id="holNote"></p>
+    </div>
+  </section>
+
+  <section class="grid2" aria-label="Throughput and start-up">
+    <div class="card">
+      <h2>Requests per second, many at once</h2>
+      <p class="sub" style="margin-bottom:10px">5 seconds of back-to-back requests from several clients at once. Each request has its own scale.</p>
+      <div class="legend" aria-hidden="true"><span><i style="background:var(--rs)"></i>Rust</span><span><i style="background:var(--ts)"></i>TypeScript</span></div>
+      <div id="conc"></div>
+    </div>
+    <div class="card">
+      <h2>Start-up, every run</h2>
+      <p class="sub" style="margin-bottom:10px">From starting the process to its first answer on <code>/api/workspaces</code>. 7 cold starts each, alternating.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript</span></div>
+      <div class="strip" id="strip"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="mem">
+    <div class="card">
+      <h2 id="mem">Memory as the work piles up</h2>
+      <p class="sub">Memory held by each server after each step, run in this order on a freshly started server (steps of the same request repeat it). TS's garbage collector hands memory back; Rust keeps what it took at its peak.</p>
+      <div class="legend" aria-hidden="true"><span><i class="line" style="background:var(--rs)"></i>Rust</span><span><i class="line" style="background:var(--ts)"></i>TypeScript</span></div>
+      <div id="memChart" class="chartbox"></div>
+      <details>
+        <summary>Show as table, with each step's peak</summary>
+        <table id="memTable"><thead><tr><th>Step</th><th class="num">TS after</th><th class="num">Rust after</th><th class="num">TS peak</th><th class="num">Rust peak</th></tr></thead><tbody></tbody></table>
+      </details>
+      <div class="callout warning" style="margin-top:16px">
+        <h3>Why: the search reads whole transcripts, several at a time</h3>
+        <p class="secondary">To match JavaScript's string rules, the Rust session search reads each transcript whole and copies it to UTF-16. For the 107 MB file that's about 320 MB per file, and several threads do it at once. macOS's allocator keeps the freed memory, and Activity Monitor's figure agrees: 1,544 MB held after three searches, against 565 MB for TS. Three ways to fix it: scan line by line, cap how many large files are read at once, or use an allocator that hands memory back (mimalloc or jemalloc).</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid2" aria-label="Where Rust is slower, and today's shape">
+    <div class="card">
+      <h2><svg class="ico" width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.2 13 12.3H1z" fill="var(--warning)"/><rect x="6.3" y="5" width="1.4" height="4" fill="#0b0b0b"/><rect x="6.3" y="9.8" width="1.4" height="1.4" fill="#0b0b0b"/></svg>Where Rust is slower</h2>
+      <div class="callout warning" style="margin-top:10px">
+        <h3>The 107 MB transcript: about 25% slower</h3>
+        <p class="secondary">Loading it took <b id="bigT"></b>. TS's <code>JSON.parse</code> is very fast, and both servers parse the whole file even to return the last 50 messages. Caching each file's parsed messages, or reading only the tail for a page, would make both fast. Transcripts of normal size (1.7 MB) are already 2× faster on Rust.</p>
+      </div>
+      <div class="callout warning" style="margin-top:14px">
+        <h3>The cost overview, once warm: 3× slower</h3>
+        <p class="secondary">TS keeps the result cached between calls (<b id="costWarm"></b>). From cold, Rust is far faster: TS's first call took 1.2 s, Rust's 0.18 s. Rust needs the same cache.</p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>The shape you'd ship first: Rust in front, Next for pages</h2>
+      <p class="sub" style="margin-bottom:10px">Until N04–N05, Next keeps serving the pages behind Rust, so the app runs two processes.</p>
+      <table class="kv">
+        <tbody>
+          <tr><th>Memory at idle, both together</th><td id="cIdle"></td></tr>
+          <tr><th>Memory after the benchmark, both together</th><td id="cAfter"></td></tr>
+          <tr><th>Page load through Rust's proxy</th><td id="cPage"></td></tr>
+          <tr><th>API speed</th><td>The same as Rust on its own for small requests (workspace list <span id="cWs"></span>).</td></tr>
+        </tbody>
+      </table>
+      <p class="secondary" style="margin-top:12px">So the first release would bring faster responses, but neither a faster launch nor a memory saving. The window still waits for Next to start (about 1 s), and Next's memory stays. Both wins come when Next goes (N04–N05). Next serving only pages idled at 130–160 MB and did no scanning of its own. In this single run, some heavy requests were slower than with Rust alone; F06 re-checks that.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="decide">
+    <div class="card">
+      <h2 id="decide">Is switching the backend to Rust already a good improvement?</h2>
+      <div class="callout critical" style="margin-top:10px">
+        <h3>Not for users yet. Yes after the to-dos below and the removal of Next. Merge the code now, switched off.</h3>
+        <p class="secondary">In the shape you could ship first (Rust in front, Next still serving the pages), people would notice faster search, and no slowdowns while big sessions load. They would not notice a faster launch or lower memory. They would notice the regressions: more memory after heavy use, slower giant sessions, and three weeks of main's features missing. Once the fixes on the to-do list land, Rust is at least equal everywhere measured, and removing Next (N04–N05) brings the launch and memory wins. Landing the code on main now, switched off, costs users nothing and stops the drift.</p>
+      </div>
+      <h3 style="margin-top:18px">Scorecard: what a user would notice</h3>
+      <table id="score" class="score"><thead><tr><th>What a user would notice</th><th>TypeScript today</th><th>First release: Rust + Next for pages</th><th>After the to-dos and N04–N05</th></tr></thead><tbody></tbody></table>
+      <p class="meta" style="margin-top:6px">The last column is a set of targets, not measurements: the budgets in F01–F07 and what N04–N05 remove.</p>
+      <div class="grid2" style="margin-top:16px">
+        <div>
+          <h3>Why not yet</h3>
+          <ul class="plain">
+            <li><b>Launch doesn't change.</b> The window needs pages, Next still serves them, and Next takes about 1 s to start either way.</li>
+            <li><b>Most of the speed-up is too small to notice.</b> TS already answers most requests in 1–50 ms, and people notice delays from about 100 ms. The gains people would feel are search (0.46 → 0.21 s), cold paths (cost overview 1.2 → 0.18 s) and no stalls under load.</li>
+            <li><b>The backend isn't where the memory goes.</b> Each running Claude session's <code>claude</code> CLI uses 170–450 MB; the 5 running on this Mac now use 1.25 GB, more than either backend at idle. Rust's 150 MB idle saving arrives only with N04–N05, and its memory after heavy use is worse until F02–F04.</li>
+            <li><b>A regression people with big sessions would feel</b>: opening a 107 MB transcript is 25–40% slower (F03).</li>
+            <li><b>Risk</b>: new code handles every request, and the reload loop (I37) is unexplained. A release needs the TS fallback (T02).</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Why keep going</h3>
+          <ul class="plain">
+            <li><b>Waiting costs more every week.</b> In 3 weeks, 39 backend files changed on main. Until TS is removed (T03), every backend change is written twice.</li>
+            <li><b>The headroom is built in.</b> Rust gets every core, with no garbage collector and no stalls behind a single thread: 20× faster start, a tenth of the idle memory, 5–7× the requests per second. The losses are specific and fixable: whole-file reads, a missing in-memory cache, and an allocator that holds on to memory. None of them is architectural.</li>
+            <li><b>Everything after depends on it.</b> Phase 2 (no Node at runtime) and phase 3 (the native app, calling the engine in-process) both build on the Rust backend.</li>
+          </ul>
+        </div>
+      </div>
+      <h3 style="margin-top:16px">When to switch, and the path there</h3>
+      <p class="secondary">The rule: switch when Rust is at least equal to TS on every row a user can notice, and with a way back.</p>
+      <ol class="steps" style="margin-top:8px">
+        <li><b>Now: merge, switched off.</b> Commit the worktree, merge main into the branch, and land it with Rust off. The app runs exactly as today, and CI keeps the port building. Expect conflicts in the 23 page files N03b touched. A few TS changes ship with it: N03b's browser-side redirects, the Next 16.4.3 → 16.4.6 upgrade, and test fixes.</li>
+        <li><b>R14</b>: port main's backend changes (39 files) and re-run the parity suite.</li>
+        <li><b>F01–F07</b>: the fixes below, measured by the harness, ending in a memory budget below TS's.</li>
+        <li><b>I37</b>: explain and fix the reload loop.</li>
+        <li><b>N08–N09 and T02's flag</b>: the desktop app can launch Rust, as an opt-in for early users.</li>
+        <li><b>N04–N05</b>: Next goes, which brings the launch and idle-memory wins. Then Rust becomes the default, with a TS fallback for one release (T02), and then TS is removed (T03).</li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="todo">
+    <div class="card">
+      <h2 id="todo">Added to the to-do list</h2>
+      <p class="sub">In <code>rust/TODO.md</code>: a new section <b>5P</b> (F01–F07), and R14 at the end of 5R. T01 (sign-off) and T02 (release) now depend on them. Each task carries its measured problem and its target.</p>
+      <div class="tasklist" id="todoList"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="how">
+    <div class="card">
+      <h2 id="how">How this was measured</h2>
+      <ul class="plain">
+        <li><b>Same data for both</b>: a copy of this project's 35 real Claude transcripts (245 MB; median 1.3 MB, largest 107 MB), and a clone of the repo (3,083 files) as the workspace. Everything ran in an isolated temp home; nothing outside it was read or written, apart from copying the transcripts in.</li>
+        <li><b>One server at a time</b>, started fresh, alternating TS and Rust, two full rounds each. Ports 3192–3195; nothing else of yours was touched.</li>
+        <li><b>Request time</b>: the median of 5–300 back-to-back requests after a warm-up, with the response read in full, over keep-alive HTTP from a Node client on the same machine. Throughput: 8–32 clients for 5 seconds.</li>
+        <li><b>Memory</b>: resident memory of the server's process tree, sampled every 50–250 ms. macOS's own footprint figure matched it within 1%.</li>
+        <li><b>Heavy request vs light</b>: 4 s of back-to-back workspace-list requests on their own, then 12 s of the same while two other clients loaded the 107 MB transcript non-stop. Run on a freshly set-up copy of the same data.</li>
+        <li><b>Not measured</b>: running a Claude session (its time is the <code>claude</code> CLI's, which both start the same way), live streaming (SSE), and the UI (the same React app on both).</li>
+      </ul>
+      <p class="meta" style="margin-top:10px">Scripts: <code>rust/scripts/perf/</code> (<code>setup-world.sh</code>, <code>run-all.sh</code>, <code>bench.mjs</code>, <code>phase-probe.mjs</code>, <code>hol-probe.mjs</code>, <code>run-combo.sh</code>; see its README). Raw results: <code>rust/scripts/perf/results/2026-11-23/perf-*.jsonl</code>, also embedded in this page; <code>rust/parity/perf.md</code> explains them.</p>
+    </div>
+  </section>
+
+  <footer>Built 23 Nov 2026 from the benchmark runs of that morning. Rust is still being ported; these figures are for the worktree's uncommitted state at the time.</footer>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const DATA = __DATA__;
+(function () {
+  "use strict";
+  // ---------- helpers (textContent only) ----------
+  const el = (tag, attrs, ...kids) => {
+    const n = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) { if (k === "style") n.style.cssText = v; else if (k === "class") n.className = v; else n.setAttribute(k, v); }
+    for (const k of kids) if (k != null) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    return n;
+  };
+  const NS = "http://www.w3.org/2000/svg";
+  const s = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); return n; };
+  const tip = document.getElementById("tip");
+  function showTipAt(rect, rows) {
+    tip.replaceChildren(...rows.map(([v, k, color]) => el("div", null, el("div", { class: "v" }, v), el("div", { class: "k" }, color ? el("span", { class: "key", style: "background:" + color }) : null, k))));
+    tip.style.display = "block";
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let x = rect.left + rect.width / 2 - tw / 2; x = Math.max(8, Math.min(x, innerWidth - tw - 8));
+    let y = rect.top - th - 8; if (y < 8) y = rect.bottom + 8;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  const hideTip = () => { tip.style.display = "none"; };
+  function hover(node, rows) {
+    node.tabIndex = 0;
+    node.setAttribute("aria-label", rows.map((r) => r[0] + " " + r[1]).join("; "));
+    const show = () => showTipAt(node.getBoundingClientRect(), rows);
+    node.addEventListener("pointerenter", show); node.addEventListener("pointerleave", hideTip);
+    node.addEventListener("focus", show); node.addEventListener("blur", hideTip);
+  }
+  const ms = (x) => x < 1 ? x.toFixed(2) + " ms" : x < 10 ? x.toFixed(1) + " ms" : x < 1000 ? Math.round(x) + " ms" : (x / 1000).toFixed(2) + " s";
+  const mib = (x) => x >= 1000 ? (x / 1024).toFixed(2) + " GB" : Math.round(x) + " MB";
+  const kb = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " kB" : b + " B";
+  const ratio = (r) => r >= 1 ? (r >= 10 ? Math.round(r) : r.toFixed(1)) + "× faster" : (1 / r).toFixed(1) + "× slower";
+  const ICON_UP = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--good)"/><path d="M4 7.2 6.1 9.2 10 5" fill="none" stroke="#fff" stroke-width="1.6"/></svg>';
+  const ICON_WARN = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.2 13 12.3H1z" fill="var(--warning)"/><rect x="6.3" y="5" width="1.4" height="4" fill="#0b0b0b"/><rect x="6.3" y="9.8" width="1.4" height="1.4" fill="#0b0b0b"/></svg>';
+  const icon = (markup) => { const t = document.createElement("template"); t.innerHTML = markup; return t.content.firstChild; }; // static markup only
+  const median = (a) => { const v = [...a].sort((x, y) => x - y); return v[Math.floor(v.length / 2)]; };
+
+  // ---------- derive ----------
+  const runs = DATA.results;
+  const starts = { ts: [], rust: [] }; runs.filter((r) => r.readyMs).forEach((r) => starts[r.kind].push(r.readyMs));
+  const bench = { ts: runs.filter((r) => r.label === "ts"), rust: runs.filter((r) => r.label === "rust") };
+  const avg = (k, f) => (bench[k][0][f] + bench[k][1][f]) / 2;
+  const NAMES = ["Workspace list", "Session list (32 sessions)", "Full transcript, 1.7 MB", "Last 50 messages, 1.7 MB transcript", "Last 50 messages, 107 MB transcript", "Full transcript, 107 MB", "Search across all sessions", "Git status", "Files at the repo root", "File name search", "Cost overview (warm)"];
+  const routes = bench.ts[0].seq.map((_, i) => {
+    const a = (k, f) => (bench[k][0].seq[i][f] + bench[k][1].seq[i][f]) / 2;
+    return { name: NAMES[i], ts: a("ts", "p50"), rust: a("rust", "p50"), ts95: a("ts", "p95"), rust95: a("rust", "p95"), tsFirst: bench.ts[0].seq[i].first, rustFirst: bench.rust[0].seq[i].first, bytes: bench.ts[0].seq[i].bytes };
+  });
+  routes.forEach((r) => { r.ratio = r.ts / r.rust; });
+
+  // ---------- KPI tiles ----------
+  const set = (id, ...kids) => document.getElementById(id).replaceChildren(...kids);
+  const st = { ts: median(starts.ts), rust: median(starts.rust) };
+  set("kStart", st.rust + " ms ", el("small", null, "vs " + (st.ts / 1000).toFixed(2) + " s"));
+  set("kStartD", icon(ICON_UP), " " + Math.round(st.ts / st.rust) + "× faster");
+  const idle = { ts: avg("ts", "rssStartMiB"), rust: avg("rust", "rssStartMiB") };
+  set("kIdle", Math.round(idle.rust) + " MB ", el("small", null, "vs " + Math.round(idle.ts) + " MB"));
+  set("kIdleD", icon(ICON_UP), " " + Math.round(idle.ts / idle.rust) + "× less");
+  const rps = { ts: (bench.ts[0].conc[0].rps + bench.ts[1].conc[0].rps) / 2, rust: (bench.rust[0].conc[0].rps + bench.rust[1].conc[0].rps) / 2 };
+  set("kRps", (rps.rust / 1000).toFixed(1) + "k ", el("small", null, "vs " + (rps.ts / 1000).toFixed(1) + "k"));
+  set("kRpsD", icon(ICON_UP), " " + (rps.rust / rps.ts).toFixed(1) + "× more");
+  const ph = { ts: DATA.phases.find((p) => p.label === "ts").phases, rust: DATA.phases.find((p) => p.label === "rust").phases };
+  const lastTs = ph.ts[ph.ts.length - 1].afterMiB, lastRs = ph.rust[ph.rust.length - 1].afterMiB;
+  set("kHeavy", (lastRs / 1024).toFixed(1) + " GB ", el("small", null, "vs " + (lastTs / 1024).toFixed(1) + " GB"));
+  set("kHeavyD", icon(ICON_WARN), " " + (lastRs / lastTs).toFixed(1) + "× more, to fix");
+
+  // ---------- latency dumbbell (log scale) ----------
+  const LO = Math.log10(0.1), HI = Math.log10(2000);
+  const xp = (v) => ((Math.log10(Math.max(v, 0.1)) - LO) / (HI - LO)) * 100;
+  const TICKS = [[0.1, "0.1 ms"], [1, "1 ms"], [10, "10 ms"], [100, "100 ms"], [1000, "1 s"]];
+  const dumb = document.getElementById("dumb");
+  const axis = () => { const a = el("div", { class: "axis" }); for (const [v, t] of TICKS) a.append(el("span", { style: `left:${xp(v)}%` }, t)); return a; };
+  dumb.append(el("div"), axis(), el("div"));
+  const sorted = [...routes].sort((a, b) => b.ratio - a.ratio);
+  document.getElementById("fasterN").textContent = routes.filter((r) => r.ratio > 1).length;
+  document.getElementById("routeN").textContent = routes.length + " requests";
+  for (const r of sorted) {
+    dumb.append(el("div", { class: "lab" }, r.name));
+    const track = el("div", { class: "track" });
+    for (const [v] of TICKS) track.append(el("i", { class: "gl", style: `left:${xp(v)}%` }));
+    const a = Math.min(xp(r.ts), xp(r.rust)), b = Math.max(xp(r.ts), xp(r.rust));
+    track.append(el("i", { class: "span", style: `left:${a}%;width:${b - a}%` }));
+    for (const [k, v, color] of [["TypeScript", r.ts, "var(--ts)"], ["Rust", r.rust, "var(--rs)"]]) {
+      const d = el("span", { class: "pt", style: `left:${xp(v)}%;--c:${color}` });
+      hover(d, [[ms(v), `${k}, median · ${r.name}`, color]]);
+      track.append(d);
+    }
+    // direct value labels: the faster value left of its dot, the slower right of its dot
+    const fastV = Math.min(r.ts, r.rust), slowV = Math.max(r.ts, r.rust);
+    track.append(el("em", { class: "vl left", style: `right:${100 - xp(fastV)}%` }, ms(fastV)));
+    track.append(el("em", { class: "vl right", style: `left:${xp(slowV)}%` }, ms(slowV)));
+    dumb.append(track);
+    dumb.append(el("div", { class: "side" + (r.ratio < 1 ? " worse" : "") }, icon(r.ratio >= 1 ? ICON_UP : ICON_WARN), " Rust " + ratio(r.ratio)));
+  }
+  dumb.append(el("div"), axis(), el("div"));
+  const lt = document.querySelector("#latTable tbody");
+  for (const r of routes) lt.append(el("tr", null, el("td", null, r.name), ...[r.ts, r.rust, r.ts95, r.rust95, r.tsFirst, r.rustFirst].map((v) => el("td", { class: "num" }, ms(v))), el("td", { class: "num" }, kb(r.bytes))));
+
+  // ---------- throughput small multiples ----------
+  const CN = ["Workspace list, 32 clients", "Session list, 8 clients", "Files at the repo root, 16 clients"];
+  const conc = document.getElementById("conc");
+  bench.ts[0].conc.forEach((_, i) => {
+    const t = (bench.ts[0].conc[i].rps + bench.ts[1].conc[i].rps) / 2, u = (bench.rust[0].conc[i].rps + bench.rust[1].conc[i].rps) / 2;
+    const max = Math.max(t, u);
+    const box = el("div", { class: "cm" }, el("div", { class: "cmh" }, el("span", null, CN[i]), el("span", { class: "muted" }, (u / t).toFixed(1) + "× more on Rust")));
+    for (const [k, v, color] of [["Rust", u, "var(--rs)"], ["TypeScript", t, "var(--ts)"]]) {
+      const row = el("div", { class: "cmr" }, el("span", { class: "cml" }, k));
+      const track = el("div", { class: "cmt" });
+      const bar = el("div", { class: "cmb", style: `width:${(v / max) * 80}%;background:${color}` });
+      hover(bar, [[Math.round(v).toLocaleString("en-US") + " req/s", `${k} · ${CN[i]}`, color]]);
+      track.append(bar, el("span", { class: "cmv", style: `left:${(v / max) * 80}%` }, Math.round(v).toLocaleString("en-US") + "/s"));
+      row.append(track); box.append(row);
+    }
+    conc.append(box);
+  });
+
+  // ---------- start-up strip (log scale) ----------
+  const SLO = Math.log10(20), SHI = Math.log10(2000);
+  const sx = (v) => ((Math.log10(v) - SLO) / (SHI - SLO)) * 100;
+  const strip = document.getElementById("strip");
+  for (const [k, key, color] of [["Rust", "rust", "var(--rs)"], ["TypeScript", "ts", "var(--ts)"]]) {
+    const track = el("div", { class: "track" });
+    for (const v of [20, 100, 1000]) track.append(el("i", { class: "gl", style: `left:${sx(v)}%` }));
+    starts[key].forEach((v, i) => { const d = el("span", { class: "pt", style: `left:${sx(v)}%;--c:${color}` }); hover(d, [[v + " ms", `${k}, start ${i + 1} of ${starts[key].length}`, color]]); track.append(d); });
+    track.append(el("em", { class: "vl right", style: `left:${sx(Math.max(...starts[key]))}%` }, "median " + median(starts[key]) + " ms"));
+    strip.append(el("div", { class: "lab" }, k), track);
+  }
+  const sa = el("div", { class: "axis" }); for (const [v, t] of [[20, "20 ms"], [100, "100 ms"], [1000, "1 s"]]) sa.append(el("span", { style: `left:${sx(v)}%` }, t));
+  strip.append(el("div"), sa);
+
+  // ---------- memory line chart ----------
+  const STEP = [["fresh", "start"], ["session", "list ×10"], ["all 32", "transcripts"], ["107 MB", "transcript ×3"], ["107 MB,", "last 50 ×3"], ["search", "×3"], ["session list,", "8 parallel"], ["107 MB,", "4 parallel"], ["cost", "overview ×3"]];
+  const box = document.getElementById("memChart");
+  const Wd = 760, Ht = 300, L = 54, R = 96, T = 14, B = 46;
+  const svgEl = s("svg", { viewBox: `0 0 ${Wd} ${Ht}`, width: "100%", role: "img", "aria-label": "Memory held after each step, TypeScript and Rust" });
+  const n = STEP.length, X = (i) => L + (i * (Wd - L - R)) / (n - 1);
+  const YMAX = 2560, Y = (v) => T + (1 - v / YMAX) * (Ht - T - B);
+  for (const v of [0, 512, 1024, 1536, 2048, 2560]) {
+    svgEl.append(s("line", { x1: L, x2: Wd - R, y1: Y(v), y2: Y(v), stroke: v === 0 ? "var(--baseline)" : "var(--grid)", "stroke-width": 1 }));
+    const t = s("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", class: "tick" }); t.textContent = v === 0 ? "0" : (v / 1024).toFixed(1) + " GB"; svgEl.append(t);
+  }
+  STEP.forEach(([a, b], i) => {
+    const t = s("text", { x: X(i), y: Ht - B + 18, "text-anchor": "middle", class: "tick" });
+    const t1 = s("tspan", { x: X(i), dy: 0 }); t1.textContent = a; const t2 = s("tspan", { x: X(i), dy: 13 }); t2.textContent = b; t.append(t1, t2); svgEl.append(t);
+  });
+  const SER = [["TypeScript", ph.ts, "var(--ts)"], ["Rust", ph.rust, "var(--rs)"]];
+  for (const [k, data, color] of SER) {
+    svgEl.append(s("polyline", { points: data.map((p, i) => `${X(i)},${Y(p.afterMiB)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }));
+    data.forEach((p, i) => svgEl.append(s("circle", { cx: X(i), cy: Y(p.afterMiB), r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 })));
+    const last = data[data.length - 1];
+    const lab = s("text", { x: Wd - R + 10, y: Y(last.afterMiB) + 4, class: "dl" }); lab.textContent = `${k} ${mib(last.afterMiB)}`; svgEl.append(lab);
+  }
+  const cross = s("line", { y1: T, y2: Ht - B, stroke: "var(--text-muted)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" });
+  svgEl.append(cross);
+  STEP.forEach(([a, b], i) => {
+    const w = (Wd - L - R) / (n - 1);
+    const hit = s("rect", { x: X(i) - w / 2, y: T, width: w, height: Ht - T - B, fill: "transparent", tabindex: 0, "aria-label": `${a} ${b}: TypeScript ${mib(ph.ts[i].afterMiB)}, Rust ${mib(ph.rust[i].afterMiB)}` });
+    const show = () => {
+      cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+      const r = svgEl.getBoundingClientRect(), sc = r.width / Wd;
+      const y = Math.min(Y(ph.ts[i].afterMiB), Y(ph.rust[i].afterMiB));
+      showTipAt({ left: r.left + X(i) * sc, width: 0, top: r.top + y * sc, bottom: r.top + y * sc }, [
+        [mib(ph.rust[i].afterMiB), `Rust after “${a} ${b}” (peak ${mib(ph.rust[i].peakMiB)})`, "var(--rs)"],
+        [mib(ph.ts[i].afterMiB), `TypeScript (peak ${mib(ph.ts[i].peakMiB)})`, "var(--ts)"],
+      ]);
+    };
+    const hide = () => { cross.setAttribute("visibility", "hidden"); hideTip(); };
+    hit.addEventListener("pointerenter", show); hit.addEventListener("pointerleave", hide); hit.addEventListener("focus", show); hit.addEventListener("blur", hide);
+    svgEl.append(hit);
+  });
+  box.append(svgEl);
+  const mt = document.querySelector("#memTable tbody");
+  STEP.forEach(([a, b], i) => mt.append(el("tr", null, el("td", null, a + " " + b), ...[ph.ts[i].afterMiB, ph.rust[i].afterMiB, ph.ts[i].peakMiB, ph.rust[i].peakMiB].map((v) => el("td", { class: "num" }, mib(v))))));
+
+  // ---------- prose figures ----------
+  const big = routes[5], cost = routes[10];
+  document.getElementById("bigT").textContent = `${ms(big.rust)} on Rust against ${ms(big.ts)} on TS (the last 50 messages of it: ${ms(routes[4].rust)} against ${ms(routes[4].ts)})`;
+  document.getElementById("costWarm").textContent = `${ms(cost.ts)} against ${ms(cost.rust)}`;
+  const combo = DATA.combo.find((c) => c.seq), pages = DATA.combo.filter((c) => c.page);
+  document.getElementById("cIdle").textContent = `${mib(combo.rssStartMiB)}, against ${mib(idle.ts)} for TS alone`;
+  document.getElementById("cAfter").textContent = `${mib(combo.rssAfterMiB)} (peak ${mib(combo.peakRssMiB)}), against ${mib(avg("ts", "rssAfterMiB"))} for TS alone`;
+  const direct = pages.find((p) => p.page.endsWith(":3194")).medianSec * 1000, via = pages.find((p) => p.page.endsWith(":3195")).medianSec * 1000;
+  document.getElementById("cPage").textContent = `${via.toFixed(1)} ms against ${direct.toFixed(1)} ms straight from Next (+${(via - direct).toFixed(1)} ms)`;
+  document.getElementById("cWs").textContent = ms(combo.seq[0].p50);
+
+  // ---------- heavy request vs light (log scale) ----------
+  const hol = { ts: DATA.hol.find((h) => h.label === "ts").hol, rust: DATA.hol.find((h) => h.label === "rust").hol };
+  const HLO = Math.log10(0.05), HHI = Math.log10(300);
+  const hx = (v) => ((Math.log10(Math.max(v, 0.05)) - HLO) / (HHI - HLO)) * 100;
+  const HT = [[0.1, "0.1 ms"], [1, "1 ms"], [10, "10 ms"], [100, "100 ms"]];
+  const hc = document.getElementById("holChart");
+  const haxis = () => { const a = el("div", { class: "axis" }); for (const [v, t] of HT) a.append(el("span", { style: `left:${hx(v)}%` }, t)); return a; };
+  hc.append(el("div"), haxis(), el("div"));
+  for (const [k, key, color] of [["TypeScript", "ts", "var(--ts)"], ["Rust", "rust", "var(--rs)"]]) {
+    for (const [stat, label] of [["p50", "median"], ["p95", "slowest 5%"], ["max", "slowest"]]) {
+      const q = hol[key].quiet[stat], l = hol[key].loaded[stat];
+      hc.append(el("div", { class: "lab" }, `${k}, ${label}`));
+      const track = el("div", { class: "track" });
+      for (const [v] of HT) track.append(el("i", { class: "gl", style: `left:${hx(v)}%` }));
+      const a = Math.min(hx(q), hx(l)), b = Math.max(hx(q), hx(l));
+      track.append(el("i", { class: "span", style: `left:${a}%;width:${b - a}%` }));
+      const dl = el("span", { class: "pt", style: `left:${hx(l)}%;--c:${color}` });
+      hover(dl, [[ms(l), `${k}, ${label}, while big transcripts load`, color]]);
+      const dq = el("span", { class: "pt hollow", style: `left:${hx(q)}%;--c:${color}` });
+      hover(dq, [[ms(q), `${k}, ${label}, nothing else running`, color]]);
+      track.append(dl, dq);
+      const lo = Math.min(q, l), hi = Math.max(q, l);
+      if (hx(hi) - hx(lo) > 6) track.append(el("em", { class: "vl left", style: `right:${100 - hx(lo)}%` }, ms(lo)));
+      track.append(el("em", { class: "vl right", style: `left:${hx(hi)}%` }, hx(hi) - hx(lo) > 6 ? ms(hi) : ms(l)));
+      hc.append(track);
+      const f = l / q;
+      hc.append(el("div", { class: "side" + (f >= 3 ? " worse" : "") }, icon(f >= 3 ? ICON_WARN : ICON_UP), f >= 1.5 ? ` ${f >= 10 ? Math.round(f) : f.toFixed(1)}× slower under load` : " unchanged"));
+    }
+  }
+  hc.append(el("div"), haxis(), el("div"));
+  document.getElementById("holNote").textContent = `In those 12 seconds TS answered ${hol.ts.loaded.n.toLocaleString("en-US")} tiny requests and Rust ${hol.rust.loaded.n.toLocaleString("en-US")}, while also finishing ${hol.ts.heavyLoads} and ${hol.rust.heavyLoads} of the big loads (TS is faster at those; see F03). TS's stalls are short, its slowest ${ms(hol.ts.loaded.max)}, because the transcript is read in chunks. So for users this is a gain in smoothness, not a fix for freezes. Rust's one slow request took ${ms(hol.rust.loaded.max)}.`;
+
+  // ---------- scorecard ----------
+  const ICON_EQ = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="var(--text-muted)" stroke-width="1.6"/><rect x="4" y="6.3" width="6" height="1.4" fill="var(--text-muted)"/></svg>';
+  const MARK = { ok: [ICON_UP, "better than TS"], bad: [ICON_WARN, "worse than TS"], eq: [ICON_EQ, "about the same"] };
+  const SCORE = [
+    ["App launch (server ready)", "about 1.0 s", ["about 1.0 s: the window still waits for Next", "eq"], ["about 0.05 s", "ok"]],
+    ["Everyday requests", "1–50 ms", ["2–5× faster, below what people notice", "eq"], ["the same", "eq"]],
+    ["Search across sessions", ms(routes[6].ts), [ms(routes[6].rust), "ok"], ["≤ " + ms(routes[6].rust) + ", with far less memory (F02)", "ok"]],
+    ["Small requests while a big session loads (slowest 5%)", ms(hol.ts.loaded.p95), [ms(hol.rust.loaded.p95), "ok"], ["the same", "ok"]],
+    ["Opening a 107 MB session", ms(routes[5].ts), [ms(routes[5].rust), "bad"], ["≤ 500 ms; its last 50 messages ≤ 50 ms (F03)", "ok"]],
+    ["Cost overview", `${ms(routes[10].ts)} warm, 1.2 s cold`, [`${ms(routes[10].rust)} warm, 0.18 s cold`, "bad"], ["≤ 17 ms warm (F05)", "ok"]],
+    ["Memory at idle", mib(idle.ts), [mib(combo.rssStartMiB) + " for both processes", "eq"], ["≤ 20 MB (F07, then N05)", "ok"]],
+    ["Memory after heavy use", mib(lastTs), [mib(lastRs) + " (Rust alone)", "bad"], ["≤ 760 MB, half of TS's (F07)", "ok"]],
+    ["Many requests at once", `${(rps.ts / 1000).toFixed(1)}k a second`, [`${(rps.rust / 1000).toFixed(1)}k a second`, "ok"], ["the same", "ok"]],
+    ["Correctness", "the reference", ["465 of 473 tests pass, the same as TS; I37 is open", "bad"], ["I37 fixed; parity re-run after R14", "ok"]],
+    ["Features", "current main", ["missing 3 weeks of main (R14)", "bad"], ["caught up", "ok"]],
+    ["Maintenance", "one backend", ["two backends until T03", "bad"], ["one backend after T03", "ok"]],
+  ];
+  const cell = ([text, mark]) => el("td", null, icon(MARK[mark][0]), el("span", { class: "sr" }, MARK[mark][1] + ": "), text);
+  const sb = document.querySelector("#score tbody");
+  for (const [what, ts, first, after] of SCORE) sb.append(el("tr", null, el("th", { scope: "row" }, what), el("td", null, ts), cell(first), cell(after)));
+  const legendRow = el("p", { class: "meta score-legend" });
+  for (const k of ["ok", "bad", "eq"]) legendRow.append(el("span", null, icon(MARK[k][0]), " " + MARK[k][1]));
+  document.getElementById("score").after(legendRow);
+
+  // ---------- to-dos added ----------
+  const TODO = [
+    ["ask", "R14", "Port main's backend changes since 31 Oct: 39 files (+1,636 / −123), session.ts +460, four new modules. Needs your OK to commit and merge main into the branch first.", "", "needs you"],
+    ["todo", "F01", "Move the perf harness into the repo (rust/scripts/perf/) with synthetic transcripts, and record these figures as the baseline in rust/parity/perf.md.", "", ""],
+    ["todo", "F02", "Search memory: scan transcripts in bounded chunks instead of copying whole files to UTF-16. Target: at most 100 MB more held per burst of searches; median ≤ 206 ms.", "after F01", ""],
+    ["todo", "F03", "Transcript loads: cache each file's chain or message offsets, and parse less. Targets: full 107 MB ≤ 500 ms, its last 50 messages ≤ 50 ms, peak ≤ 300 MB.", "after F01", ""],
+    ["todo", "F04", "Give freed memory back: mimalloc or jemalloc, or a pressure-relief call after big requests. Build-checked for arm64 and x64.", "after F01", ""],
+    ["todo", "F05", "Cost overview, warm: keep the parsed cache in memory as TS does. Target ≤ 17 ms.", "after F01", ""],
+    ["todo", "F06", "Re-check Rust + Next for pages: heavy requests were 2–9× slower in its one run. Find the duplicate work and stop it.", "after F01", ""],
+    ["todo", "F07", "Memory budget, below TS at every step: ≤ 760 MB after heavy use (half of TS's), peak ≤ 1.56 GB, idle ≤ 20 MB. A check that fails loudly.", "after F02, F03, F04", "your ask"],
+  ];
+  const TICON = {
+    todo: '<svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="To do"><circle cx="7" cy="7" r="6" fill="none" stroke="var(--text-muted)" stroke-width="2"/></svg>',
+    ask: '<svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="Waiting on you"><path d="M7 1.2 13 12.3H1z" fill="var(--warning)"/><rect x="6.3" y="5" width="1.4" height="4" fill="#0b0b0b"/><rect x="6.3" y="9.8" width="1.4" height="1.4" fill="#0b0b0b"/></svg>',
+  };
+  const tl = document.getElementById("todoList");
+  for (const [st, id, d, deps, tag] of TODO) {
+    const desc = el("div", { class: "d" }, d);
+    if (tag) desc.prepend(el("span", { class: "pill", style: "margin:0 8px 0 0" }, tag));
+    if (deps) desc.append(el("span", { class: "deps" }, deps));
+    tl.append(el("div", { class: "ic" }, icon(TICON[st])), el("div", { class: "id" }, id), desc);
+  }
+
+  // ---------- theme ----------
+  const btn = document.getElementById("themeBtn"); const modes = ["auto", "light", "dark"]; let m = 0;
+  btn.addEventListener("click", () => { m = (m + 1) % 3; if (modes[m] === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", modes[m]); btn.textContent = "Theme: " + modes[m]; });
+})();
+</script>
+</body>
+</html>

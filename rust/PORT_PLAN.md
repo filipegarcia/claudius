@@ -434,6 +434,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Clippy is clean.
 - **Parity e2e, latest (2026-11-23, after N03b)** (`rust/parity/e2e-status.md`): **465 passed, 1 failed, 7 skipped** of 473 on Rust (230 spec files, 11.2 min), and **465 / 1 / 7** on TS over the same tree (17.0 min). The one failure on each is `cc-parity-2.1.222-diff-raw-content` (`pre-existing`, TODO I25). S34's run just before it: Rust 459 / 2 / 7 of 468. Live smoke (I05, S34) on the real CLI: the API half passed 7 runs out of 7, the UI half 6 out of 7 (the one miss is I37).
 - **Performance (2026-11-23)**: production Next 16.4.6 against the release `claudius`, run one at a time on the same data (35 real transcripts, 245 MB, the largest 107 MB; a clone of the repo). The report is `rust/target/par/status/perf-2026-11-23.html`.
+- **Perf harness and baselines (F01, 2026-12-05)**: `rust/scripts/perf/` (synthetic world by default, `--transcripts <dir>` for real data) and `rust/parity/perf.md` (baseline A: 23 Nov real data, TS against Rust; baseline B: the synthetic world, Rust only). The synthetic world reproduces the real one's memory profile step by step.
   - **Rust wins:**
     - start-up: 49 ms against 0.99 s;
     - idle memory: 12 MB against 164 MB;

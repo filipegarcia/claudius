@@ -1,0 +1,55 @@
+  .viz-root { --rs: #2a78d6; --ts: #eb6834; }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz-root { --rs: #3987e5; --ts: #d95926; } }
+  :root[data-theme="dark"] .viz-root { --rs: #3987e5; --ts: #d95926; }
+  .legend i.dot { width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; }
+  .legend i.line { width: 16px; height: 2px; vertical-align: 3px; }
+  .delta svg, .side svg, h2 svg.ico { vertical-align: -2px; }
+  h2 svg.ico { margin-right: 6px; }
+  .delta.worse, .side.worse { color: var(--text-secondary); }
+  .dumb { display: grid; grid-template-columns: minmax(150px, 230px) 1fr minmax(110px, 130px); column-gap: 14px; align-items: center; }
+  .dumb .lab, .strip .lab { font-size: 13px; padding: 4px 0; }
+  .track { position: relative; height: 30px; }
+  .track .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
+  .track .span { position: absolute; top: 14px; height: 2px; background: var(--baseline); }
+  .track .pt { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--surface-1); outline: none; cursor: default; }
+  .track .pt::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+  .track .pt:hover, .track .pt:focus-visible { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--c); }
+  .track .vl { position: absolute; top: 50%; transform: translateY(-50%); font: normal 11.5px/1 system-ui, -apple-system, sans-serif; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .track .vl.left { padding-right: 11px; }
+  .track .vl.right { padding-left: 11px; }
+  .dumb .side { font-size: 12.5px; white-space: nowrap; }
+  .axis { position: relative; height: 18px; font-size: 11px; color: var(--text-muted); }
+  .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .strip { display: grid; grid-template-columns: 90px 1fr; column-gap: 14px; align-items: center; margin-top: 6px; }
+  .cm { padding: 10px 0 12px; border-top: 1px solid var(--grid); }
+  .cm:first-child { border-top: 0; padding-top: 0; }
+  .cmh { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 6px; }
+  .cmh .muted { font-size: 12.5px; }
+  .cmr { display: grid; grid-template-columns: 82px 1fr; align-items: center; column-gap: 10px; margin-top: 4px; }
+  .cml { font-size: 12.5px; color: var(--text-secondary); }
+  .cmt { position: relative; height: 16px; border-left: 1px solid var(--baseline); }
+  .cmb { position: absolute; left: 0; top: 1px; height: 14px; border-radius: 0 4px 4px 0; outline: none; }
+  .cmb:hover, .cmb:focus-visible { filter: brightness(1.12); }
+  .cmv { position: absolute; top: 0; padding-left: 6px; font-size: 12px; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chartbox { margin-top: 4px; }
+  .chartbox svg { display: block; overflow: visible; }
+  .chartbox .tick { font-size: 11px; fill: var(--text-muted); }
+  .chartbox .dl { font-size: 12px; fill: var(--text-primary); font-weight: 560; }
+  .chartbox rect:focus { outline: none; }
+  table.kv th { text-align: left; font-weight: 500; color: var(--text-secondary); width: 46%; vertical-align: top; }
+  table.kv td, table.kv th { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--grid); }
+  ul.plain { margin: 8px 0 0; padding-left: 18px; color: var(--text-secondary); }
+  ul.plain li { margin-bottom: 6px; }
+  ul.plain b { color: var(--text-primary); }
+  @media (max-width: 760px) { .dumb { grid-template-columns: 1fr; } .dumb .side { padding-bottom: 8px; } }
+  .track .pt.hollow { background: var(--surface-1); border: 2px solid var(--c); }
+  .legend i.dot.hollow { background: transparent; border: 2px solid var(--text-secondary); box-sizing: border-box; }
+  .score th, .score td { vertical-align: top; text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--grid); }
+  .score thead th { font-weight: 560; color: var(--text-secondary); font-size: 12.5px; }
+  .score tbody th { font-weight: 500; }
+  .score td svg { vertical-align: -2px; margin-right: 6px; }
+  .score-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
+  .score-legend svg { vertical-align: -2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tasklist .deps { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+  a { color: var(--series-1); }

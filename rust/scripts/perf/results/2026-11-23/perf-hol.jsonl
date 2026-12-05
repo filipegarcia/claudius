@@ -1,0 +1,4 @@
+{"kind":"ts","readyMs":1359}
+{"label":"ts","hol":{"quiet":{"n":4729,"p50":0.7,"p95":1.6,"p99":2.2,"max":5.1,"over100":0},"loaded":{"n":706,"p50":10.8,"p95":39.2,"p99":54.3,"max":117.8,"over100":3},"heavyLoads":28}}
+{"kind":"rust","readyMs":78}
+{"label":"rust","hol":{"quiet":{"n":27123,"p50":0.1,"p95":0.2,"p99":0.4,"max":3.3,"over100":0},"loaded":{"n":78872,"p50":0.1,"p95":0.2,"p99":0.4,"max":29.8,"over100":0},"heavyLoads":22}}
