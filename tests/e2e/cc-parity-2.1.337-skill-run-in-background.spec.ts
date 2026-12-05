@@ -8,8 +8,10 @@
  * timer. It posts `{ toolUseId }` to the session's background-task route
  * (the SDK's `backgroundTasks(toolUseId)`). When the engine refuses (a
  * third-party provider, or `background: false`), the row says so. The engine
- * answer is mocked here: this branch's engine is 2.1.336, so a real call
- * may not background a skill until the SDK bump lands.
+ * answer is mocked here (no live engine in e2e). The engine's own ack text
+ * for a forked skill that went to the background (2.1.337,
+ * `Skill "<name>" launched (forked execution, running in the background).`)
+ * keeps the "Continuing in background" badge after a reload.
  *
  * Screenshot target: docs/cc-parity/2.1.337/skill-run-in-background.png
  */
@@ -112,6 +114,37 @@ test("a failed request can be tried again", async ({ page }) => {
   await row.getByTestId("tool-call-run-in-background").click();
   await expect(row.getByTestId("tool-call-run-in-background-moved")).toBeVisible();
   expect(calls).toBe(2);
+});
+
+test("the engine's background ack keeps the badge on a reloaded skill row", async ({ page }) => {
+  await mockChatBackend(page, SESSION, [
+    ...EVENTS,
+    {
+      type: "sdk",
+      message: {
+        type: "user",
+        uuid: "r-2337b-ack",
+        parent_tool_use_id: null,
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_2337_audit",
+              content:
+                'Skill "dependency-audit" launched (forked execution, running in the background). It will report back when it finishes.',
+              is_error: false,
+            },
+          ],
+        },
+      },
+    },
+  ]);
+  await page.goto("/");
+  const row = page.getByTestId("tool-call").and(page.locator('[data-tool-name="Skill"]'));
+  await expect(row).toHaveCount(1, { timeout: 15_000 });
+  await expect(row.getByTestId("tool-call-detached-badge")).toHaveText("Continuing in background");
+  await expect(row.getByTestId("tool-call-run-in-background")).toHaveCount(0);
 });
 
 test("a skill row left running by an ended turn offers nothing to move", async ({ page }) => {

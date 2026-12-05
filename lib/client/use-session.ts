@@ -3873,7 +3873,7 @@ export function useSession(opts?: {
               prev,
               result.tool_use_id,
               result.isError,
-              isBackgroundedToolUse(taskToolBlock),
+              isBackgroundedToolUse(taskToolBlock, result.text),
             ),
           );
           // The Workflow tool returns a "started in background, here's the
