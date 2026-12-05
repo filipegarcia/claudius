@@ -1372,9 +1372,27 @@ pub struct ManagedModelPolicy {
     pub denied_models: Option<Vec<String>>,
     /// `"prefix"` (default) or `"exact"`.
     pub available_models_match: &'static str,
+    /// `didNotLoad` (SDK 0.3.323 `machinePolicy.didNotLoad`, R14j): the
+    /// [`machine_policy`] kinds; empty is the TS `false`. When it isn't,
+    /// `denied_models` may miss a list the organization set.
+    pub did_not_load: Vec<&'static str>,
 }
 
-/// `resolveManagedModelPolicy` over a resolved managed source.
+impl ManagedModelPolicy {
+    /// The `console.warn` `resolveManagedModelPolicy` logs when a machine
+    /// policy source didn't load.
+    pub fn did_not_load_warning(&self) -> Option<String> {
+        (!self.did_not_load.is_empty()).then(|| {
+            format!(
+                "[managed-model-policy] machine policy source(s) did not load ({}); managed deniedModels may be incomplete",
+                self.did_not_load.join(", ")
+            )
+        })
+    }
+}
+
+/// `resolveManagedModelPolicy` over a resolved managed source, with an empty
+/// `did_not_load` ([`model_policy`] fills it).
 pub fn model_policy_from(managed: Option<&Map<String, Value>>) -> ManagedModelPolicy {
     let denied_models = managed
         .and_then(|m| m.get("deniedModels"))
@@ -1388,13 +1406,31 @@ pub fn model_policy_from(managed: Option<&Map<String, Value>>) -> ManagedModelPo
     ManagedModelPolicy {
         denied_models,
         available_models_match: if exact { "exact" } else { "prefix" },
+        did_not_load: Vec::new(),
     }
 }
 
-/// `resolveManagedModelPolicy(cwd)`. The managed tiers don't depend on
-/// `cwd`; it's kept for signature parity.
+/// `resolveManagedModelPolicy` over the OS policy and the file tier: the
+/// policy of the resolved source, and [`machine_policy`] as `didNotLoad`,
+/// from one reading as the SDK's one `resolveSettings()` call gives.
+pub fn model_policy(os: &OsPolicy, file: &Tier) -> ManagedModelPolicy {
+    ManagedModelPolicy {
+        did_not_load: machine_policy(os, file),
+        ..model_policy_from(resolve(os, file).as_ref().map(|m| &m.settings))
+    }
+}
+
+/// `resolveManagedModelPolicy(cwd)`: [`model_policy`] for the real OS policy
+/// (cached) and the file tier in [`managed_dir`], with the `didNotLoad`
+/// warning logged. The managed tiers don't depend on `cwd`; it's kept for
+/// signature parity.
 pub fn resolve_managed_model_policy(_cwd: &str) -> ManagedModelPolicy {
-    model_policy_from(resolve_managed().as_ref().map(|m| &m.settings))
+    let os = os_policy();
+    let policy = model_policy(os, &file_tier(os, &managed_dir(), wsl_windows_dir()));
+    if let Some(warning) = policy.did_not_load_warning() {
+        tracing::warn!(target: crate::log::API, "{warning}");
+    }
+    policy
 }
 
 /// `resolveManagedModelPricing` over a resolved managed source. A present
@@ -1496,7 +1532,8 @@ mod tests {
             model_policy_from(None),
             ManagedModelPolicy {
                 denied_models: None,
-                available_models_match: "prefix"
+                available_models_match: "prefix",
+                did_not_load: vec![]
             }
         );
         let m: Map<String, Value> = serde_json::from_value(
@@ -1507,7 +1544,8 @@ mod tests {
             model_policy_from(Some(&m)),
             ManagedModelPolicy {
                 denied_models: Some(vec!["a".into()]),
-                available_models_match: "exact"
+                available_models_match: "exact",
+                did_not_load: vec![]
             }
         );
         assert_eq!(model_pricing_from(Some(&m)), Some(json!({})));

@@ -87,8 +87,6 @@ fn snapshot_is_on_sdk_version() {
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
 const PENDING_RERECORD: &[(&str, &str)] = &[
-    // 0.3.327's `forkSession` writes `requestSessionId` and trims differently.
-    ("fork_golden.json", "R14l"),
     // 0.3.327's `listSessions` path predicates moved (lazy init) and it reads
     // the `archived` sidecar.
     ("list_sessions_golden.json", "R14m"),
@@ -99,16 +97,45 @@ const PENDING_RERECORD: &[(&str, &str)] = &[
     ("sessions_all_golden.json", "R14p"),
 ];
 
-/// Every fixture recorded from the SDK (a top-level `sdkVersion`) must come
+/// The SDK a fixture was recorded from: its `sdkVersion`, else its
+/// `recordedWith.sdk`.
+fn recorded_sdk(doc: &serde_json::Map<String, Value>) -> Option<&Value> {
+    doc.get("sdkVersion")
+        .or_else(|| doc.get("recordedWith").and_then(|r| r.get("sdk")))
+}
+
+#[test]
+fn the_sdk_a_fixture_names() {
+    let read = |v: Value| recorded_sdk(v.as_object().unwrap()).cloned();
+    assert_eq!(
+        read(serde_json::json!({"sdkVersion": "1"})),
+        Some("1".into())
+    );
+    assert_eq!(
+        read(serde_json::json!({"recordedWith": {"sdk": "2", "git": "x"}})),
+        Some("2".into())
+    );
+    assert_eq!(
+        read(serde_json::json!({"sdkVersion": "1", "recordedWith": {"sdk": "2"}})),
+        Some("1".into())
+    );
+    assert_eq!(
+        read(serde_json::json!({"recordedWith": {"git": "x"}})),
+        None
+    );
+}
+
+/// Every fixture recorded from the SDK (a top-level `sdkVersion`, or
+/// `recordedWith.sdk` as `worktrees_fork_golden.json` keeps it) must come
 /// from the mirrored version; re-record the stale ones after a bump, or list
 /// them in [`PENDING_RERECORD`] with the task that will.
 ///
 /// A fixture `serde_json` can't parse is skipped, not failed, so a lone
 /// surrogate escape in test data hides it from this check:
 /// `scheduler_golden.json` (`\ud800`) and R04's `session_callbacks_golden.json`
-/// are invisible here. The second is still on 0.3.312: its recorder now
-/// records CC 2.1.317's `permissionModeAt` stamp, which Rust doesn't write yet
-/// (R14n).
+/// (`\ud800`, and a hook-ask reason capped through an astral pair) are
+/// invisible here. Both are on 0.3.327 (the second re-recorded by R14n,
+/// with CC 2.1.317's `permissionModeAt` stamp normalised to `"$NOW"`).
 #[test]
 fn recorded_fixtures_are_on_sdk_version() {
     let mut stale = Vec::new();
@@ -134,7 +161,7 @@ fn recorded_fixtures_are_on_sdk_version() {
             else {
                 continue;
             };
-            if let Some(version) = doc.get("sdkVersion") {
+            if let Some(version) = recorded_sdk(&doc) {
                 seen += 1;
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
                 if version != claudius_agent::SDK_VERSION {

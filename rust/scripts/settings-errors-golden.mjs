@@ -41,14 +41,18 @@
 //   query), and the real `POST /api/sessions/:id/advisor` handler with
 //   `sessionManager` holding a stand-in session: what each returned or
 //   threw, what it logged (`console.error` / `console.warn`), broadcast, or
-//   left as the permission mode.
+//   left as the permission mode; for `setPermissionMode`, also `row`: the
+//   session row's state bag once the CC 2.1.317 mode record is written
+//   (its `permissionModeAt` stamp reads "$NOW"; null without a database).
 //
 // Every file case also records `after`: the tree under the root once the
-// call is done (each entry's type, mode, link target and content).
+// call is done (each entry's type, mode, link target and content; a SQLite
+// file, the session database, only as `sqlite: true`).
 //
 // Errors (`err`) carry `name`, `message`, `code`, `errno`, `syscall`,
 // `path`, `dest` and a SettingsParseError's `reason`. Strings name the
-// temp root "$ROOT" and a temp file's pid and counter "$PID" / "$SEQ"; a
+// temp root "$ROOT" (its `encodeProjectDir` form "$EROOT") and a temp
+// file's pid and counter "$PID" / "$SEQ"; a
 // string that isn't well-formed UTF-16 is written as `{"units": [...]}`.
 //
 // Written to rust/crates/claudius-core/tests/fixtures/settings_errors_golden.json
@@ -157,11 +161,33 @@ function chmodTree(p) {
 const ROOT = process.env.SETTINGS_ERRORS_GOLDEN_CHILD;
 process.umask(0o022);
 
+// session.ts's `mergeSessionState` goes through a shim that keeps each
+// merge's promise (`globalThis.__stateMerges`): `setPermissionMode` records
+// the switch fire-and-forget (CC 2.1.317), and its case awaits the write
+// before reading the row back.
+const mergeShim = join(ROOT, "sessions-db-shim.mjs");
+const realSessionsDb = pathToFileURL(realpathSync(join(repo, "lib/server/sessions-db.ts"))).href;
+writeFileSync(
+  mergeShim,
+  `import * as real from ${JSON.stringify(realSessionsDb)};
+export * from ${JSON.stringify(realSessionsDb)};
+export function mergeSessionState(...args) {
+  const merge = real.mergeSessionState(...args);
+  (globalThis.__stateMerges ??= []).push(merge);
+  return merge;
+}
+`,
+);
+
 const hook = `
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = ${JSON.stringify(pathToFileURL(repo + "/").href)};
+const MERGE_SHIM = ${JSON.stringify(pathToFileURL(mergeShim).href)};
 export async function resolve(spec, ctx, next) {
+  if (spec === "./sessions-db" && ctx.parentURL && ctx.parentURL.endsWith("/lib/server/session.ts")) {
+    return { url: MERGE_SHIM, shortCircuit: true };
+  }
   const s = spec.startsWith("@/") ? new URL(spec.slice(2), ROOT).href : spec;
   if ((s.startsWith(".") || s.startsWith("file:")) && ctx.parentURL) {
     const p = fileURLToPath(new URL(s, ctx.parentURL));
@@ -191,12 +217,16 @@ const { sanitizeJsonParseReason } = await import(join(repo, "lib/shared/settings
 const { isAutoModeDisabled } = await import(join(repo, "lib/shared/auto-mode-disabled.ts"));
 const { Session } = await import(join(repo, "lib/server/session.ts"));
 const { sessionManager } = await import(join(repo, "lib/server/session-manager.ts"));
+const { closeDb, getCachedDb } = await import(join(repo, "lib/server/db.ts"));
+const { encodeProjectDir } = await import(join(repo, "lib/server/auto-memory.ts"));
 const advisorRoute = await import(join(repo, "app/api/sessions/[id]/advisor/route.ts"));
 
 // ------------------------------- helpers -------------------------------
 
+// The session DB's dir is named after the cwd (`encodeProjectDir`).
+const ENCODED_ROOT = encodeProjectDir(ROOT);
 const scrub = (s) =>
-  s.split(ROOT).join("$ROOT").replace(/\.tmp-\d+-\d+/g, ".tmp-$PID-$SEQ");
+  s.split(ROOT).join("$ROOT").split(ENCODED_ROOT).join("$EROOT").replace(/\.tmp-\d+-\d+/g, ".tmp-$PID-$SEQ");
 /** A string as the fixture holds it: as is, or its UTF-16 units. */
 const str = (s) => (s.isWellFormed() ? s : { units: [...Array(s.length).keys()].map((i) => s.charCodeAt(i)) });
 const sstr = (s) => (typeof s === "string" ? str(scrub(s)) : s);
@@ -232,8 +262,13 @@ function describe(v) {
 }
 
 const hex = (buf) => Buffer.from(buf).toString("hex");
-/** File content: text when it's valid UTF-8, else hex. */
+const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "latin1");
+/**
+ * File content: text when it's valid UTF-8, else hex; a SQLite database (the
+ * session DB a mode switch writes) is only marked, its bytes hold times.
+ */
 function content(buf) {
+  if (buf.subarray(0, SQLITE_HEADER.length).equals(SQLITE_HEADER)) return { sqlite: true };
   const text = buf.toString("utf8");
   return Buffer.from(text, "utf8").equals(buf) ? { text: scrub(text) } : { hex: hex(buf) };
 }
@@ -293,6 +328,21 @@ function snapshot() {
 }
 
 const fill = (s) => s.split("$ROOT").join(ROOT);
+
+/** A state bag's `permissionModeAt` taken in `t0..t1` reads "$NOW". */
+function unstampRow(text, t0, t1) {
+  if (typeof text !== "string") return text;
+  let bag;
+  try {
+    bag = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!bag || typeof bag !== "object" || Array.isArray(bag)) return text;
+  const at = bag.permissionModeAt;
+  if (typeof at !== "number" || at < t0 || at > t1) return text;
+  return JSON.stringify({ ...bag, permissionModeAt: "$NOW" });
+}
 
 function reset() {
   for (const top of ["home", "project", "ext"]) {
@@ -896,13 +946,30 @@ for (const model of ["claude-opus-4-8", null]) {
     }
   });
 }
+// CC 2.1.314 serializes switches (`permissionModeChain`, `permissionModeSeq`,
+// set by the constructor), and CC 2.1.317 records each committed one in the
+// session's state bag: `row` is that row's `state` text once the write is
+// done (null without a database), `permissionModeAt` reading "$NOW" when it
+// was taken during the call.
 await callerCase("setPermissionMode auto", "user", ["auto"], async (r) => {
-  const s = bare(fill(r.cwd));
+  const cwd = fill(r.cwd);
+  const s = bare(cwd);
+  s.id = "s-mode";
   s.permissionMode = "default";
+  s.permissionModeChain = Promise.resolve();
+  s.permissionModeSeq = 0;
+  const t0 = Date.now();
   try {
     await s.setPermissionMode("auto");
   } finally {
     r.mode = s.permissionMode;
+    await Promise.allSettled((globalThis.__stateMerges ?? []).splice(0));
+    const t1 = Date.now();
+    const db = getCachedDb(cwd);
+    const text = db ? (db.prepare("SELECT state FROM sessions WHERE id = ?").get(s.id)?.state ?? null) : null;
+    r.row = unstampRow(text, t0, t1);
+    // Closing the last handle folds the WAL back in, so only the file stays.
+    closeDb(cwd);
   }
   return { broadcasts: s.broadcasts };
 });

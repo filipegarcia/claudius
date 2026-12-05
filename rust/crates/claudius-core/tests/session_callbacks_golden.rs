@@ -22,8 +22,8 @@
 //! route) must also return the broadcast events of the prompts still
 //! pending, as the TS route does.
 //!
-//! Request ids read `$R<n>` and the temp root `$ROOT` / `$EROOT` on both
-//! sides. Where Rust is known to differ the case is in [`KNOWN`] with its
+//! Request ids read `$R<n>`, the temp root `$ROOT` / `$EROOT` and the
+//! row's CC 2.1.317 `permissionModeAt` stamp `$NOW` on both sides. Where Rust is known to differ the case is in [`KNOWN`] with its
 //! reason; a stale entry fails.
 #![cfg(unix)]
 
@@ -188,6 +188,23 @@ fn unstamp(events: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
+/// The recorder's `unstampRow`: CC 2.1.317's `permissionModeAt` in the
+/// row's state bag reads "$NOW" when the case took it (`t0..=t1`, epoch
+/// ms); any other value is kept, so a wrong clock still shows.
+fn unstamp_row(text: Option<String>, t0: i64, t1: i64) -> Option<String> {
+    let text = text?;
+    let Ok(Value::Object(mut bag)) = js::json_parse(&text) else {
+        return Some(text);
+    };
+    match bag.get("permissionModeAt").and_then(Value::as_f64) {
+        Some(at) if at >= t0 as f64 && at <= t1 as f64 => {
+            bag.insert("permissionModeAt".into(), json!("$NOW"));
+            Some(js::stringify(&Value::Object(bag)))
+        }
+        _ => Some(text),
+    }
+}
+
 fn is_prompt(e: &Value) -> bool {
     PROMPT_TYPES.iter().any(|t| e["type"] == *t)
 }
@@ -339,6 +356,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
         ])),
     };
     let mgr = Arc::new(SessionManager::default());
+    let t0 = claudius_core::now_ms();
     let s = mgr
         .create(opts)
         .await
@@ -449,6 +467,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
     // As long as the recorder waits for its fire-and-forget writes, and
     // until the background round trips TS saw have come back.
     tokio::time::sleep(Duration::from_millis(150)).await;
+    let t1 = claudius_core::now_ms();
     let want_async = case["live"]
         .as_array()
         .unwrap()
@@ -494,7 +513,7 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
             "permissionMode": s.permission_mode(),
             "status": s.status().as_str(),
             "pendingPrompts": s.has_pending_user_prompts(),
-            "row": row,
+            "row": unstamp_row(row, t0, t1),
         }),
     );
     s.end().await;

@@ -1,8 +1,14 @@
-//! `forkSession` core: SDK 0.3.312's `Awe` (load) + `Z0` (build entries) +
-//! `vwe`/`FR`/`G0` (compaction-aware slicing) + `kwe`/`Pwe` (uuid rewrites).
-//! Minified names are in brackets so the next SDK bump can be diffed function
-//! by function. The file lookup, title and write live in
+//! `forkSession` core: SDK 0.3.327's `jUe`/`Nj` (load) + `$j` (build
+//! entries) + `qUe`/`YUe` (compaction trimming) + `ZUe`/`uv`/`Lj`
+//! (compaction-aware slicing) + `Gz`/`JUe`/`Kz` (uuid rewrites) + `Ij` (the
+//! request session). Minified names are in brackets so the next SDK bump can
+//! be diffed function by function (0.3.312's names: `Awe`/`W0`, `Z0`, `vwe`,
+//! `kwe`/`Pwe`). The file lookup, title and write live in
 //! [`crate::sessions_store::fork`].
+//!
+//! Not ported yet (R14l2): 0.3.327's `data-flow-records` /
+//! `data-flow-incomplete` / `derived-from` reads and the trailers they fork
+//! on.
 //!
 //! A fork copies the main transcript into a new session. Every message gets a
 //! fresh uuid, the parent chain is kept (progress entries are dropped and
@@ -19,9 +25,10 @@ use crate::transcript::{Obj, resolve_chain};
 /// Entry types kept as transcript messages (`eTe`).
 const TRANSCRIPT_TYPES: [&str; 5] = ["user", "assistant", "attachment", "system", "progress"];
 
-/// `Y0`, minus `isSidechain: false`: keys a fork sets to `undefined`, which
-/// `JSON.stringify` drops. `turnAttributionKey` joined them in SDK 0.3.312.
-const RESET_KEYS: [&str; 8] = [
+/// `Hj`, minus `isSidechain: false`: keys a fork sets to `undefined`, which
+/// `JSON.stringify` drops. `turnAttributionKey` joined them in SDK 0.3.312,
+/// `sentAsUuid` in 0.3.327.
+const RESET_KEYS: [&str; 9] = [
     "teamName",
     "agentName",
     "sessionKind",
@@ -29,6 +36,7 @@ const RESET_KEYS: [&str; 8] = [
     "sourceToolAssistantUUID",
     "summarizedTurnPromptUuids",
     "droppedPromptUuids",
+    "sentAsUuid",
     "turnAttributionKey",
 ];
 
@@ -108,9 +116,11 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
                     );
                 }
             }
+            // 0.3.327 keeps only the object replacements (`filter(B)`).
             Some("content-replacement") if same_session => {
                 if let Some(Value::Array(r)) = e.get("replacements") {
-                    out.content_replacements.extend(r.iter().cloned());
+                    out.content_replacements
+                        .extend(r.iter().filter(|v| v.is_object()).cloned());
                 }
             }
             Some("relocated") if same_session => {
@@ -124,18 +134,41 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
     out
 }
 
-/// `Ru(e)`: a `queued_command` attachment's non-empty `source_uuid`.
-fn source_uuid(e: &Obj) -> Option<&str> {
+/// `zz(e)`: the queued command an entry carries: a `voice_call_talk` system
+/// entry's `fold.command` (0.3.327), or a `queued_command` attachment.
+fn queued_command(e: &Obj) -> Option<&Obj> {
+    if is_system(e, "voice_call_talk") {
+        return e.get("fold")?.as_object()?.get("command")?.as_object();
+    }
     if ty(e) != Some("attachment") {
         return None;
     }
     let att = e.get("attachment")?.as_object()?;
-    if att.get("type").and_then(Value::as_str) != Some("queued_command") {
-        return None;
-    }
-    att.get("source_uuid")
+    (att.get("type").and_then(Value::as_str) == Some("queued_command")).then_some(att)
+}
+
+/// `Up(e)`: the queued command's non-empty `source_uuid`.
+fn source_uuid(e: &Obj) -> Option<&str> {
+    queued_command(e)?
+        .get("source_uuid")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
+}
+
+/// `Ij(e)`: an assistant entry's request session, the first string of its
+/// own `requestSessionId`, its `forkedFrom.sessionId` and its `sessionId`.
+fn request_session_id(e: &Obj) -> Option<&str> {
+    if ty(e) != Some("assistant") {
+        return None;
+    }
+    let forked = e
+        .get("forkedFrom")
+        .and_then(Value::as_object)
+        .and_then(|f| f.get("sessionId"));
+    [e.get("requestSessionId"), forked, e.get("sessionId")]
+        .into_iter()
+        .flatten()
+        .find_map(Value::as_str)
 }
 
 /// `dA(list, id)`: index by `uuid`, else by queued-command `source_uuid`.
@@ -164,7 +197,8 @@ fn reset(e: &Obj) -> Obj {
     o
 }
 
-/// `iTe`: the uuids a compact boundary preserves.
+/// `Kh`: the uuids a compact boundary preserves (strings only: they are
+/// only ever matched against an entry's uuid).
 fn preserved_uuids(b: &Obj) -> Vec<&str> {
     let Some(meta) = b.get("compactMetadata").and_then(Value::as_object) else {
         return vec![];
@@ -184,6 +218,99 @@ fn preserved_uuids(b: &Obj) -> Vec<&str> {
         );
     }
     out
+}
+
+/// `a_(e)?.anchorUuid`: the anchor of the boundary's `preservedMessages`
+/// (or, when that is nullish, of its `preservedSegment`). Only a string can
+/// equal an entry's uuid.
+fn anchor_uuid(e: &Obj) -> Option<&str> {
+    let meta = e.get("compactMetadata")?.as_object()?;
+    match meta.get("preservedMessages") {
+        None | Some(Value::Null) => meta.get("preservedSegment"),
+        pm => pm,
+    }?
+    .as_object()?
+    .get("anchorUuid")?
+    .as_str()
+}
+
+/// `a_(e)?.anchorUuid === id`.
+fn anchored_at(e: &Obj, id: &str) -> bool {
+    anchor_uuid(e) == Some(id)
+}
+
+/// `zj(e)`: a boundary that took no time and anchors on itself.
+fn instant_self_anchored(e: &Obj) -> bool {
+    e.get("compactMetadata")
+        .and_then(Value::as_object)
+        .and_then(|m| m.get("durationMs"))
+        .and_then(Value::as_f64)
+        == Some(0.0)
+        && anchored_at(e, uuid(e))
+}
+
+/// `Bj(e)`: a compact boundary that is not [`instant_self_anchored`].
+fn real_boundary(e: &Obj) -> bool {
+    is_system(e, "compact_boundary") && !instant_self_anchored(e)
+}
+
+/// `qUe(slice)` (SDK 0.3.327): a slice that ends in a compaction (a real
+/// boundary after its last user / assistant entry) is cut back to before
+/// that boundary, at the last entry the boundary preserves or names as its
+/// logical parent (or, when that entry is one the previous boundary
+/// preserves, at that boundary's anchor). A cut that would leave only
+/// progress entries keeps the slice as it was.
+fn trim_compaction(e: Vec<Obj>) -> Vec<Obj> {
+    let last_turn = e
+        .iter()
+        .rposition(|p| matches!(ty(p), Some("user" | "assistant")));
+    let Some(n) = e
+        .iter()
+        .enumerate()
+        .position(|(f, p)| last_turn.is_none_or(|t| f > t) && real_boundary(p))
+    else {
+        return e;
+    };
+    let r = &e[n];
+    let o = &e[..n];
+    let mut named: HashSet<&str> = HashSet::new();
+    if !anchored_at(r, uuid(r)) {
+        named.extend(preserved_uuids(r));
+        named.extend(str_field(r, "logicalParentUuid"));
+    }
+    let i = o.iter().rposition(|p| named.contains(uuid(p)));
+    let l = match (i, o.iter().rev().find(|p| is_system(p, "compact_boundary"))) {
+        (Some(i), Some(a))
+            if !instant_self_anchored(a) && preserved_uuids(a).contains(&uuid(&o[i])) =>
+        {
+            o.iter().rposition(|p| anchored_at(a, uuid(p)))
+        }
+        _ => None,
+    };
+    let keep = i.max(l).map_or(n, |c| c + 1);
+    if e[..keep].iter().any(|p| ty(p) != Some("progress")) {
+        let mut e = e;
+        e.truncate(keep);
+        e
+    } else {
+        e
+    }
+}
+
+/// `YUe(target, slice)` (SDK 0.3.327): a real boundary anchored at the fork
+/// point loses `preservedMessages`, `preservedSegment` and `postTokens`.
+fn unanchor_at(target: &str, mut e: Vec<Obj>) -> Vec<Obj> {
+    for n in &mut e {
+        if !(real_boundary(n) && anchored_at(n, target)) {
+            continue;
+        }
+        if let Some(Value::Object(meta)) = n.get_mut("compactMetadata") {
+            for k in ["preservedMessages", "preservedSegment", "postTokens"] {
+                meta.shift_remove(k);
+            }
+        }
+    }
+    e
 }
 
 /// The `vwe` working state (`{slice, byUuid, live, index, start, leftOut}`).
@@ -221,7 +348,7 @@ impl Slice<'_> {
     }
 }
 
-/// `aTe(slice)`: drop branches that a slice ending mid-transcript leaves
+/// `ZUe(slice)` (0.3.312's `vwe`): drop branches that a slice ending mid-transcript leaves
 /// dead, so they aren't copied into the fork: compact boundaries off the
 /// live path, and whatever made the resolved chain differ from the one that
 /// ends at the slice's last entry.
@@ -439,8 +566,9 @@ pub fn build(
         let Some(at) = at else {
             anyhow::bail!("Message {target} not found in session {sid}");
         };
+        let at_uuid = uuid(&o[at]).to_owned();
         o.truncate(at + 1);
-        o = prune_slice(o, new_uuid);
+        o = prune_slice(unanchor_at(&at_uuid, trim_compaction(o)), new_uuid);
     }
 
     let mut ids: HashMap<String, String> = HashMap::new();
@@ -508,13 +636,26 @@ pub fn build(
             de.insert("compactMetadata".into(), meta);
         }
         if let Some(new_source) = source_uuid(e).and_then(|s| ids.get(s)) {
-            let mut att = e
-                .get("attachment")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            att.insert("source_uuid".into(), json!(new_source));
-            de.insert("attachment".into(), Value::Object(att));
+            if ty(e) == Some("attachment") {
+                let mut att = e
+                    .get("attachment")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                att.insert("source_uuid".into(), json!(new_source));
+                de.insert("attachment".into(), Value::Object(att));
+            } else {
+                // `Kz`: `fold: {...fold, command: {...command, source_uuid}}`.
+                let mut command = queued_command(e).cloned().unwrap_or_default();
+                command.insert("source_uuid".into(), json!(new_source));
+                let mut fold = e
+                    .get("fold")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                fold.insert("command".into(), Value::Object(command));
+                de.insert("fold".into(), Value::Object(fold));
+            }
         }
         de.insert("uuid".into(), json!(ids[uuid(e)]));
         de.insert("parentUuid".into(), parent_id);
@@ -533,6 +674,14 @@ pub fn build(
         de.insert("isSidechain".into(), Value::Bool(false));
         for k in RESET_KEYS {
             de.shift_remove(k);
+        }
+        match request_session_id(e) {
+            Some(s) => {
+                de.insert("requestSessionId".into(), json!(s));
+            }
+            None => {
+                de.shift_remove("requestSessionId");
+            }
         }
         de.insert(
             "forkedFrom".into(),

@@ -592,16 +592,31 @@ pub fn get_session_state(cwd: &str, id: &str) -> Map<String, Value> {
 
 /// `mergeSessionState`: shallow-merge `patch` into the state bag, written as
 /// `JSON.stringify` writes it (array-index keys first, JS number text).
+///
+/// The read and the write hold the connection once, so two merges at the
+/// same time can't both read the old bag and drop each other's keys (CC
+/// 2.1.317: mode switches merge alongside todo overrides and `priorPlan`).
 pub fn merge_session_state(cwd: &str, id: &str, patch: Map<String, Value>) -> anyhow::Result<()> {
-    let mut current = get_session_state(cwd, id);
-    for (k, v) in patch {
-        current.insert(k, v);
-    }
-    // `JSON.stringify({ ...current, ...patch })`.
-    let next = js_string::stringify(&Value::Object(current));
     let db = open_db(cwd, Mode::ReadWrite)?;
     let now = now_ms();
     db.with(|c| {
+        // A malformed bag starts over, as `getSessionState` reads it as empty.
+        let raw: Option<Option<String>> = c
+            .query_row(
+                "SELECT state FROM sessions WHERE id = ?",
+                js_params![id],
+                |r| sql_text::get(r, 0),
+            )
+            .optional()?;
+        let mut current = match raw.flatten().and_then(|s| js::json_parse(&s).ok()) {
+            Some(Value::Object(m)) => m,
+            _ => Map::new(),
+        };
+        for (k, v) in patch {
+            current.insert(k, v);
+        }
+        // `JSON.stringify({ ...current, ...patch })`.
+        let next = js_string::stringify(&Value::Object(current));
         c.execute(
             "INSERT INTO sessions(id, cwd, state, created_at, updated_at, last_seen_at)
              VALUES (?, ?, ?, ?, ?, ?)

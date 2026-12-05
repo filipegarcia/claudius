@@ -10,7 +10,9 @@
 //! - `callers`: the TS settings readers and writers (`setOutputStyle`,
 //!   `persistModelToUserSettings`, `enforceAdvisorModelCompatibility`, the
 //!   advisor route, `setPermissionMode`, `requestRecap`) against their Rust
-//!   counterparts.
+//!   counterparts; `setPermissionMode` also with the CC 2.1.317 mode record
+//!   it leaves in the session's state bag (`row`, the stamp as `$NOW`; the
+//!   session database itself is in the tree as `sqlite: true`).
 //!
 //! Plus `start()` failing on a `null` settings.json (the message recorded by
 //! the spinner-tips golden).
@@ -23,6 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, LazyLock, OnceLock};
 
 use claudius_agent::js;
+use claudius_core::db;
 use claudius_core::node_fs::{self, NodeError};
 use claudius_core::paths;
 use claudius_core::session::{RuntimeOptions, Session, SessionOptions};
@@ -32,6 +35,7 @@ use claudius_core::settings_load_error::{
     sanitize_json_parse_reason, sanitize_json_parse_reason_utf16,
 };
 use regex::Regex;
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
 fn load(name: &str) -> Value {
@@ -181,10 +185,14 @@ fn fill(s: &str) -> String {
     s.replace("$ROOT", &world().text)
 }
 
+/// The recorder's `scrub`: `$ROOT`, then `$EROOT` for the root as the
+/// session DB's dir names it (`encodeProjectDir`), then temp-file names.
 fn scrub(s: &str) -> String {
     static TMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.tmp-\d+-\d+").unwrap());
-    TMP.replace_all(&s.replace(&world().text, "$ROOT"), ".tmp-$$PID-$$SEQ")
-        .into_owned()
+    let s = s
+        .replace(&world().text, "$ROOT")
+        .replace(&paths::encode_project_dir(&world().text), "$EROOT");
+    TMP.replace_all(&s, ".tmp-$$PID-$$SEQ").into_owned()
 }
 
 fn chmod_tree(p: &Path) {
@@ -289,6 +297,10 @@ fn snapshot() -> Value {
         );
         if st.is_file() {
             match std::fs::read(&abs) {
+                // A session DB is only marked: its bytes hold times.
+                Ok(b) if b.starts_with(b"SQLite format 3\0") => {
+                    e.insert("sqlite".into(), json!(true));
+                }
                 Ok(b) => match String::from_utf8(b) {
                     Ok(t) => {
                         e.insert("text".into(), json!(scrub(&t)));
@@ -787,6 +799,22 @@ fn replay_write(c: &Value) -> Value {
     got
 }
 
+/// The recorder's `unstampRow`: a state bag's `permissionModeAt` taken in
+/// `t0..=t1` (epoch ms) reads "$NOW"; any other value is kept.
+fn unstamp_row(text: Option<String>, t0: i64, t1: i64) -> Option<String> {
+    let text = text?;
+    let Ok(Value::Object(mut bag)) = js::json_parse(&text) else {
+        return Some(text);
+    };
+    match bag.get("permissionModeAt").and_then(Value::as_f64) {
+        Some(at) if at >= t0 as f64 && at <= t1 as f64 => {
+            bag.insert("permissionModeAt".into(), json!("$NOW"));
+            Some(js::stringify(&Value::Object(bag)))
+        }
+        _ => Some(text),
+    }
+}
+
 /// What the TS caller logged: `[[tag, error]]`, as Rust's `Err` text.
 fn logged(c: &Value) -> Option<String> {
     let l = c["logged"].as_array().unwrap();
@@ -840,6 +868,7 @@ async fn replay_caller(c: &Value) -> Value {
         }
         "setPermissionMode auto" => {
             let s = session();
+            let t0 = claudius_core::now_ms();
             match s.try_set_permission_mode("auto", false).await {
                 Ok(()) => {}
                 Err(e) => {
@@ -847,6 +876,23 @@ async fn replay_caller(c: &Value) -> Value {
                     want.insert("throws".into(), c["throws"]["message"].clone());
                 }
             }
+            // CC 2.1.317: the switch recorded in the state bag, read back
+            // through the handle that wrote it (none: no database), then
+            // that handle closed so the WAL folds back into the file.
+            let t1 = claudius_core::now_ms();
+            let row: Option<String> = db::cached_db(&cwd, db::Mode::ReadWrite).and_then(|d| {
+                d.with(|conn| {
+                    conn.query_row("SELECT state FROM sessions WHERE id = ?", [&s.id], |r| {
+                        r.get::<_, Option<String>>(0)
+                    })
+                    .optional()
+                })
+                .unwrap()
+                .flatten()
+            });
+            db::close_db(&cwd);
+            got.insert("row".into(), json!(unstamp_row(row, t0, t1)));
+            want.insert("row".into(), c["row"].clone());
             let modes: Vec<Value> = s
                 .buffer_snapshot()
                 .into_iter()

@@ -17,8 +17,8 @@
 //   (lib/shared/fork-worktree.ts) on crafted inputs, each as its
 //   `JSON.stringify` text.
 // * `steps`: repos, worktrees, stores and transcripts set up as data (`git`
-//   in a dir under the root, `write` / `mkdir` / `rm` / `symlink` on paths
-//   under it, `transcript` into the SDK's project dir of a cwd, `cleanForks`
+//   in a dir under the root, `write` / `mkdir` / `rm` / `symlink` /
+//   `hardlink` on paths under it, `transcript` into the SDK's project dir of a cwd, `cleanForks`
 //   to remove a repo's fork worktrees and `claudius/*` branches), interleaved
 //   with the real route handlers (`req`) and snapshots of what they wrote
 //   (`state`). `got` is the status, content type and body text, or `threw`
@@ -36,6 +36,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -260,6 +261,9 @@ function exec(step) {
     case "symlink":
       symlinkSync(step.target.replaceAll("$ROOT", ROOT), abs(step.path));
       break;
+    case "hardlink":
+      linkSync(abs(step.target), abs(step.path));
+      break;
     case "transcript": {
       const dir = join(ROOT, "config/projects", encode(abs(step.cwd)));
       mkdirSync(dir, { recursive: true });
@@ -338,6 +342,7 @@ const W = (path, text) => S.push({ op: "write", path, text });
 const MKDIR = (path) => S.push({ op: "mkdir", path });
 const RM = (path) => S.push({ op: "rm", path });
 const LINK = (path, target) => S.push({ op: "symlink", path, target });
+const HARDLINK = (path, target) => S.push({ op: "hardlink", path, target });
 const CLEAN = (repoDir) => S.push({ op: "cleanForks", repo: repoDir });
 const STATE = (...repos) => S.push({ op: "state", repos });
 const LIST = (label, query) => S.push({ op: "req", label, method: "GET", url: `/api/worktrees${query}` });
@@ -377,6 +382,32 @@ G("repos/dfc", "branch", "claudius");
 repoWithCommit("repos/sub");
 MKDIR("repos/sub/inner");
 repoWithCommit("repos/extra");
+// CC 2.1.323: a checkout whose .git holds links or hard links gets no
+// worktree (`worktreeWriteEscape`).
+repoWithCommit("repos/dfc2");
+G("repos/dfc2", "-c", "core.logAllRefUpdates=false", "branch", "claudius");
+repoWithCommit("repos/gnwsrc");
+MKDIR("repos/gnw");
+LINK("repos/gnw/.git", "$ROOT/repos/gnwsrc/.git");
+repoWithCommit("repos/hl");
+G("repos/hl", "pack-refs", "--all");
+HARDLINK("repos/hl/.git/packed-refs-copy", "repos/hl/.git/packed-refs");
+repoWithCommit("repos/lnlogs");
+RM("repos/lnlogs/.git/logs");
+MKDIR("elsewhere/logs");
+LINK("repos/lnlogs/.git/logs", "$ROOT/elsewhere/logs");
+repoWithCommit("repos/wtfile");
+W("repos/wtfile/.git/worktrees", "a file\n");
+const reftableRepo = (dir) => {
+  MKDIR(dir);
+  G(dir, "init", "-q", "-b", "main", "--ref-format=reftable");
+  W(`${dir}/a.txt`, "a\n");
+  G(dir, "add", "a.txt");
+  G(dir, "commit", "-q", "-m", "init");
+};
+reftableRepo("repos/rt");
+reftableRepo("repos/rthl");
+HARDLINK("repos/rthl/.git/tables.list-copy", "repos/rthl/.git/reftable/tables.list");
 MKDIR("links");
 LINK("links/a", "$ROOT/repos/a");
 W("afile", "not a dir\n");
@@ -406,6 +437,13 @@ W(
         ws("wks_link", "links/a"),
         ws("wks_missing", "missing"),
         ws("wks_file", "afile"),
+        ws("wks_dfc2", "repos/dfc2"),
+        ws("wks_gnw", "repos/gnw"),
+        ws("wks_hl", "repos/hl"),
+        ws("wks_lnlogs", "repos/lnlogs"),
+        ws("wks_wtfile", "repos/wtfile"),
+        ws("wks_rt", "repos/rt"),
+        ws("wks_rthl", "repos/rthl"),
       ],
     },
     null,
@@ -561,8 +599,26 @@ FORK("worktree off a bare repo", { sessionId: S1, worktree: true, cwd: "$ROOT/re
 FORK("worktree off a plain dir", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/plain" });
 FORK("worktree off the server's cwd", { sessionId: S1, worktree: true, cwd: "" });
 FORK("worktree off a missing root", { sessionId: S1, worktree: true, cwd: "$ROOT/missing" });
-FORK("worktree: the branch can't be made", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/dfc" }, { gitText: true });
+// The branch's reflog dir is a file: refused before git runs.
+FORK("worktree: the branch can't be made", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/dfc" });
 STATE("repos/dfc");
+// No reflog: the ref under a file can't be read, so git says why.
+FORK("worktree: the branch can't be made, no reflog", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/dfc2" }, { gitText: true });
+STATE("repos/dfc2");
+FORK("worktree: a linked .git", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/gnw" });
+STATE("repos/gnwsrc");
+FORK("worktree: hard-linked packed-refs", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/hl" });
+FORK("worktree: a linked logs dir", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/lnlogs" });
+// A file where `worktrees/` goes passes the check; git can't use it.
+FORK("worktree: worktrees is a file", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/wtfile" }, { gitText: true });
+STATE("repos/wtfile");
+CLEAN("repos/wtfile");
+// A reftable repository: only `reftable/tables.list` and `worktrees/`.
+FORK("worktree off a reftable repo", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/rt" });
+STATE("repos/rt");
+CLEAN("repos/rt");
+FORK("worktree: a hard-linked reftable list", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/rthl" });
+STATE("repos/rthl");
 FORK("worktree off a subdir root", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/sub/inner" });
 STATE("repos/sub");
 CLEAN("repos/sub");

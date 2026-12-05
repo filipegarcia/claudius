@@ -45,7 +45,9 @@
 //   and the session row's `state` text afterwards.
 // Request ids read `$R0`, `$R1`, ... in order of first appearance in the
 // live events; every path under the temp root reads `$ROOT` (and its
-// `encodeProjectDir` form `$EROOT`); `plan_usage`'s `fetchedAt` reads 0.
+// `encodeProjectDir` form `$EROOT`); `plan_usage`'s `fetchedAt` reads 0; and
+// the row's CC 2.1.317 `permissionModeAt` stamp, when the case took it,
+// reads "$NOW".
 //
 // Written to rust/crates/claudius-core/tests/fixtures/session_callbacks_golden.json
 // and replayed by crates/claudius-core/tests/session_callbacks_golden.rs.
@@ -997,6 +999,23 @@ async function answer(s, ev, a) {
 
 // `plan_usage` stamps the time it was read.
 const unstamp = (events) => events.map((e) => (e.type === "plan_usage" && typeof e.fetchedAt === "number" ? { ...e, fetchedAt: 0 } : e));
+// CC 2.1.317: a committed mode switch (here, an accepted plan) records when
+// it happened in the state bag (`permissionModeAt`, epoch ms). A stamp taken
+// while the case ran (`t0`..`t1`) reads "$NOW"; any other value is kept, so
+// a wrong clock still shows (the two runs would differ).
+function unstampRow(text, t0, t1) {
+  if (typeof text !== "string") return text;
+  let bag;
+  try {
+    bag = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!bag || typeof bag !== "object" || Array.isArray(bag)) return text;
+  const at = bag.permissionModeAt;
+  if (typeof at !== "number" || at < t0 || at > t1) return text;
+  return JSON.stringify({ ...bag, permissionModeAt: "$NOW" });
+}
 
 const cases = [];
 for (const [i, [name, spec]] of CASES.entries()) {
@@ -1033,6 +1052,7 @@ for (const [i, [name, spec]] of CASES.entries()) {
 
   // `$ROOT` in an option value (`additionalDirectories`) is the temp root.
   const options = JSON.parse(JSON.stringify(spec.options ?? {}).split("$ROOT").join(ROOT_DIR));
+  const t0 = Date.now();
   const s = new Session({ id, cwd, ...options });
   await s.start();
   const live = [];
@@ -1072,6 +1092,7 @@ for (const [i, [name, spec]] of CASES.entries()) {
   }
   // `mergeSessionState` and the notification writes are fire-and-forget.
   await sleep(150);
+  const t1 = Date.now();
 
   const events = unstamp(s.buffer.filter((e) => e.type !== "sdk"));
   const ids = idMap(live);
@@ -1099,7 +1120,7 @@ for (const [i, [name, spec]] of CASES.entries()) {
       permissionMode: s.permissionMode,
       status: s.getStatus(),
       pendingPrompts: s.hasPendingUserPrompts(),
-      row: row?.state ?? null,
+      row: unstampRow(row?.state ?? null, t0, t1),
     },
   });
   await s.end();

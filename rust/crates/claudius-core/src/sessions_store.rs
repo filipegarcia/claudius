@@ -215,6 +215,49 @@ pub fn last_string_field(text: &str, key: &str) -> Option<String> {
     best.map(|(_, v)| v)
 }
 
+/// `er(text, type)` (SDK 0.3.327, mode `"older"`): scanning lines from the
+/// end, the first `custom-title` / `ai-title` / `tag` entry (by its
+/// `"type"`, either spacing) whose string field (`customTitle`, `aiTitle`,
+/// `tag`) it holds. A line that doesn't parse is read from its last
+/// `{"type":"<type>"` on, when that isn't the line's start or right after
+/// `:`, `,` or `[`: an entry appended onto a torn line.
+pub(crate) fn last_typed_field(text: &str, entry_type: &str) -> Option<String> {
+    let key = match entry_type {
+        "custom-title" => "customTitle",
+        "ai-title" => "aiTitle",
+        _ => entry_type,
+    };
+    let key_pat = format!("\"{key}\":");
+    let type_pats = [
+        format!("\"type\":\"{entry_type}\""),
+        format!("\"type\": \"{entry_type}\""),
+    ];
+    // `Z0`: `Err` when the text doesn't parse.
+    let read = |t: &str| -> Result<Option<String>, ()> {
+        match parse_line(t).ok_or(())? {
+            Value::Object(o) if o.get("type").and_then(Value::as_str) == Some(entry_type) => {
+                Ok(o.get(key).and_then(Value::as_str).map(str::to_owned))
+            }
+            _ => Ok(None),
+        }
+    };
+    for line in text.rsplit('\n') {
+        if !line.contains(&key_pat) || !type_pats.iter().any(|p| line.contains(p.as_str())) {
+            continue;
+        }
+        // (At the line's start, `d > 0` fails; re-reading the line would
+        // fail the same way.)
+        let found = read(line).or_else(|()| match line.rfind(&format!("{{{}", type_pats[0])) {
+            Some(d) if !line[..d].ends_with([':', ',', '[']) => read(&line[d..]),
+            _ => Err(()),
+        });
+        if let Ok(Some(v)) = found {
+            return Some(v);
+        }
+    }
+    None
+}
+
 /// `FEe` — scanning lines from the end, the first line that parses and has
 /// a string `key` (and `type == type_filter` if given).
 pub(crate) fn last_json_field(text: &str, key: &str, type_filter: Option<&str>) -> Option<String> {
@@ -327,6 +370,43 @@ fn strip_pasted(e: &str) -> String {
 
 /// `gi` — first-prompt text of one parsed entry, or None to keep looking.
 pub(crate) fn prompt_of_entry(e: &Value, command_fallback: &mut String) -> Option<String> {
+    prompt_of_entry_as(e, command_fallback, false)
+}
+
+/// The end of the prompt a plugin submits between turns (SDK 0.3.327 `yDe`).
+const PLUGIN_PROMPT_TAIL: &str = "\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns \u{2014} it starts this turn in the user's place. Address the message above.";
+
+/// `G0(content, pluginPrompt)` (SDK 0.3.327 `CDe` / `ADe`): a plugin's
+/// prompt (`The <label> plugin sent a message:\n<text><tail>`, with `text`
+/// the entry's `pluginPrompt.text`) as shown, `Prompt from the <label>
+/// plugin: <text>`; `None` when the content isn't one.
+fn shown_plugin_prompt(content: &str, plugin_prompt: Option<&Value>) -> Option<String> {
+    let text = plugin_prompt?
+        .as_object()?
+        .get("text")?
+        .as_str()
+        .filter(|t| !t.is_empty())?;
+    let first = content.find('\n').map_or("", |i| &content[..=i]);
+    const HEAD: &str = "The ";
+    const SENT: &str = " plugin sent a message:\n";
+    if first.encode_utf16().count() <= HEAD.len() + SENT.len()
+        || !first.starts_with(HEAD)
+        || !first.ends_with(SENT)
+    {
+        return None;
+    }
+    let rest = &content[first.len()..];
+    if rest.strip_prefix(text) != Some(PLUGIN_PROMPT_TAIL) {
+        return None;
+    }
+    let label = &first[HEAD.len()..first.len() - SENT.len()];
+    Some(format!("Prompt from the {label} plugin: {text}"))
+}
+
+/// `fs(e, state, mode)` (SDK 0.3.327): [`prompt_of_entry`], and with `shown`
+/// a plugin's prompt reads as [`shown_plugin_prompt`], which is neither a
+/// command nor a `!` input.
+fn prompt_of_entry_as(e: &Value, command_fallback: &mut String, shown: bool) -> Option<String> {
     if e.get("type").and_then(Value::as_str) != Some("user") {
         return None;
     }
@@ -336,8 +416,13 @@ pub(crate) fn prompt_of_entry(e: &Value, command_fallback: &mut String) -> Optio
         return None;
     }
     let content = e.get("message")?.get("content")?;
+    let relabelled = match content {
+        Value::String(s) if shown => shown_plugin_prompt(s, e.get("pluginPrompt")),
+        _ => None,
+    };
     let mut texts: Vec<&str> = Vec::new();
     match content {
+        _ if relabelled.is_some() => texts.extend(relabelled.as_deref()),
         Value::String(s) => texts.push(s),
         Value::Array(parts) => {
             for p in parts {
@@ -360,13 +445,13 @@ pub(crate) fn prompt_of_entry(e: &Value, command_fallback: &mut String) -> Optio
         if i.is_empty() {
             continue;
         }
-        if let Some(c) = COMMAND_NAME_RE.captures(i) {
+        if let Some(c) = COMMAND_NAME_RE.captures(i).filter(|_| relabelled.is_none()) {
             if command_fallback.is_empty() {
                 *command_fallback = c[1].to_owned();
             }
             continue;
         }
-        if let Some(c) = BASH_INPUT_RE.captures(i) {
+        if let Some(c) = BASH_INPUT_RE.captures(i).filter(|_| relabelled.is_none()) {
             return Some(format!("! {}", claudius_agent::js::trim(&c[1])));
         }
         if SKIP_PROMPT_RE.is_match(i) {
@@ -385,6 +470,12 @@ pub(crate) fn prompt_of_entry(e: &Value, command_fallback: &mut String) -> Optio
 
 /// `$f`
 fn first_prompt(head: &str) -> String {
+    first_prompt_as(head, false)
+}
+
+/// `ah(head, mode)` (SDK 0.3.327): [`first_prompt`], `shown` as
+/// [`prompt_of_entry_as`] reads it.
+fn first_prompt_as(head: &str, shown: bool) -> String {
     let mut fallback = String::new();
     for line in head.split('\n') {
         if !is_user_line(line) || line.contains("\"tool_result\"") {
@@ -394,7 +485,7 @@ fn first_prompt(head: &str) -> String {
             continue;
         }
         if let Some(v) = parse_line(line)
-            && let Some(p) = prompt_of_entry(&v, &mut fallback)
+            && let Some(p) = prompt_of_entry_as(&v, &mut fallback, shown)
         {
             return p;
         }
@@ -695,26 +786,28 @@ pub fn write_fork(file: &Path, fork_id: &str, text: &str) -> anyhow::Result<()> 
     Ok(())
 }
 
-/// The fork's title fallback (the closure `Owe` hands `Z0`): the tail's
-/// `customTitle` (even `""`, which then falls through), else the sidecar or
-/// the head's `customTitle`; then `aiTitle` (tail, head); then the first
-/// prompt.
+/// The fork's title fallback (the closure `WUe` hands `$j`, SDK 0.3.327):
+/// the tail's last `custom-title` entry (even `""`, which then falls
+/// through), else the sidecar or the head's; then the last `ai-title`
+/// entry (tail, head); then the first prompt as shown. Entries are read
+/// with [`last_typed_field`] (0.3.312 took the last `"customTitle":"…"`
+/// text of any line).
 fn fork_title(buf: &[u8], sidecar: Option<String>) -> String {
     let head = lossy(&buf[..buf.len().min(HEAD_TAIL)]);
     let tail = lossy(&buf[buf.len().saturating_sub(HEAD_TAIL)..]);
-    let custom = match last_string_field(&tail, "customTitle") {
+    let custom = match last_typed_field(&tail, "custom-title") {
         Some(c) => Some(c),
-        None => sidecar.or_else(|| last_string_field(&head, "customTitle")),
+        None => sidecar.or_else(|| last_typed_field(&head, "custom-title")),
     };
     [
         custom,
-        last_string_field(&tail, "aiTitle"),
-        last_string_field(&head, "aiTitle"),
+        last_typed_field(&tail, "ai-title"),
+        last_typed_field(&head, "ai-title"),
     ]
     .into_iter()
     .flatten()
     .find(|t| !t.is_empty())
-    .unwrap_or_else(|| first_prompt(&head))
+    .unwrap_or_else(|| first_prompt_as(&head, true))
 }
 
 /// `renameSession(id, title, { dir })` — append a `custom-title` entry to

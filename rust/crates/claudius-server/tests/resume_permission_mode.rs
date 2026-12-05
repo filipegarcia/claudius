@@ -1,0 +1,76 @@
+//! CC 2.1.317 on the real binary (R14n): a switch to plan with no prompt
+//! after it survives a server restart, because `POST /api/sessions` with
+//! `resume` (and no mode of its own) picks the newer of the session's
+//! recorded switch and its transcript's last stamp (`resumePermissionMode`).
+#![cfg(unix)]
+
+mod common;
+
+use std::time::Duration;
+
+use common::{Server, World, http};
+use serde_json::{Value, json};
+
+fn mode(server: &Server, id: &str) -> String {
+    let (st, body) = http(server.port, "GET", &format!("/api/sessions/{id}/mode"), "");
+    assert_eq!(st, 200, "{body}");
+    serde_json::from_str::<Value>(&body).unwrap()["mode"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The session's transcript (`projectRoot(cwd)/<id>.jsonl`) with one prompt
+/// in `mode`, stamped `offset_ms` from now.
+fn transcript(world: &World, id: &str, mode: &str, offset_ms: i64) {
+    let cwd = world.project.display().to_string();
+    let dir = world
+        .home
+        .join(".claude/projects")
+        .join(claudius_core::paths::encode_project_dir(&cwd));
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = chrono::DateTime::from_timestamp_millis(claudius_core::now_ms() + offset_ms)
+        .unwrap()
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let line = json!({"type": "user", "permissionMode": mode, "timestamp": at,
+                      "message": {"role": "user", "content": "hi"}});
+    std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+}
+
+fn resume(server: &Server, world: &World, id: &str) {
+    let body = json!({"resume": id, "cwd": world.project.display().to_string()});
+    let (st, text) = http(server.port, "POST", "/api/sessions", &body.to_string());
+    assert_eq!(st, 200, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["id"], id);
+}
+
+#[test]
+fn a_restart_keeps_a_switch_made_after_the_last_prompt() {
+    let world = World::new();
+    let env = [("FAKE_CLAUDE_SCRIPT", "{}")];
+    let server = Server::spawn(&world, &env);
+    let id = server.create_session(&world);
+    let (st, body) = http(
+        server.port,
+        "POST",
+        &format!("/api/sessions/{id}/mode"),
+        r#"{"mode":"plan"}"#,
+    );
+    assert_eq!(st, 200, "{body}");
+    server.stop(Duration::from_secs(20));
+
+    // The last prompt ran in default a minute before the switch: the
+    // restarted server revives the session in plan.
+    transcript(&world, &id, "default", -60_000);
+    let server = Server::spawn(&world, &env);
+    resume(&server, &world, &id);
+    assert_eq!(mode(&server, &id), "plan");
+    server.stop(Duration::from_secs(20));
+
+    // A prompt after the switch (in default) wins: the workspace default.
+    transcript(&world, &id, "default", 60_000);
+    let server = Server::spawn(&world, &env);
+    resume(&server, &world, &id);
+    assert_eq!(mode(&server, &id), "default");
+    server.stop(Duration::from_secs(20));
+}

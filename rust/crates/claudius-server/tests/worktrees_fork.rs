@@ -252,6 +252,7 @@ impl Replay {
                 self.abs(s("path")),
             )
             .unwrap(),
+            "hardlink" => std::fs::hard_link(self.abs(s("target")), self.abs(s("path"))).unwrap(),
             "transcript" => {
                 let dir = format!(
                     "{}/config/projects/{}",

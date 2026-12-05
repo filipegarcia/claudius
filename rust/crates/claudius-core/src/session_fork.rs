@@ -1,8 +1,8 @@
 //! `POST /api/sessions/fork`'s call into the SDK (D05): `fork(body.sessionId,
 //! { upToMessageId, title, dir })` (`lib/server/sessions-store.ts`) with the
 //! request body's values as they come, so a value of the wrong type throws
-//! what `forkSession` (SDK 0.3.312 `V0` / `Z0`) throws for it, where it
-//! throws it:
+//! what `forkSession` (SDK 0.3.327 `Uj` / `$j`, unchanged from 0.3.312's
+//! `V0` / `Z0`) throws for it, where it throws it:
 //!
 //! 1. a `sessionId` that isn't a UUID string: `Invalid sessionId: ${id}`;
 //! 2. a truthy `dir` that isn't a string, before any lookup: darwin

@@ -20,7 +20,6 @@ use claudius_core::session::{
     PermissionDecision, PlanDecision, SendOptions, Session, TodoItemAction, TodosClearReason,
     TurnStatus,
 };
-use claudius_core::session_manager::last_recorded_permission_mode;
 use claudius_core::{is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces};
 use futures::StreamExt;
 use serde_json::{Map, Value, json};
@@ -344,16 +343,15 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     // the start — never a 400 (S27d).
     let merged = merge_defaults(&body, &defaults);
     let mut opts = create_options::from_create_body(&merged, &body);
-    if resume.is_some() && body.get("permissionMode").is_none_or(Value::is_null) && cwd.is_some() {
-        let was = match app.mgr.get(resume.as_deref().unwrap()) {
-            Some(s) => Some(s.permission_mode()),
-            None => {
-                last_recorded_permission_mode(resume.as_deref().unwrap(), cwd.as_deref().unwrap())
-            }
-        };
-        if was.as_deref() == Some("plan") {
-            opts.permission_mode = Some("plan".into());
-        }
+    // CC 2.1.292 / 2.1.317: a resume keeps plan mode (live, or the newer of
+    // the transcript's stamp and the recorded switch) unless the request
+    // names a mode itself.
+    if let (Some(resume), Some(cwd)) = (&resume, &cwd)
+        && body.get("permissionMode").is_none_or(Value::is_null)
+    {
+        opts.permission_mode =
+            app.mgr
+                .resume_permission_mode(resume, cwd, opts.permission_mode.take());
     }
     opts.cwd = cwd;
     opts.resume = resume;

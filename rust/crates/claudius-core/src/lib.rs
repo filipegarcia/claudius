@@ -87,6 +87,7 @@ pub mod notifications_db;
 pub mod open_tabs;
 pub mod paths;
 pub mod peer_source;
+pub mod permission_mode_record;
 pub mod permission_symlink;
 pub mod plugins;
 pub mod pr_status;

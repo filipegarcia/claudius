@@ -302,6 +302,393 @@ const cases = [
     ],
     { upToMessageId: U(6) },
   ],
+  // ---- SDK 0.3.327 ----
+  [
+    // `requestSessionId` on assistant entries (`Ij`): their own string,
+    // else `forkedFrom.sessionId` (an object's string), else `sessionId`;
+    // every other entry loses it.
+    "request_session_id",
+    [
+      user(1, null, "a", { requestSessionId: "user-has-one" }),
+      { ...base(U(2), U(1), 2), requestSessionId: "req-own", type: "assistant", message: { id: "m2", content: [] } },
+      asst(3, U(2), "from a fork", { forkedFrom: { sessionId: OTHER, messageUuid: U(90) } }),
+      asst(4, U(3), "non-strings", { requestSessionId: 5, forkedFrom: { sessionId: 7 } }),
+      asst(5, U(4), "array forkedFrom", { requestSessionId: null, forkedFrom: [OTHER] }),
+      asst(6, U(5), "string forkedFrom", { forkedFrom: "x" }),
+      asst(7, U(6), "empty string", { requestSessionId: "" }),
+      asst(8, U(7), "no session", { sessionId: 42 }),
+      system(9, U(8), "informational", { requestSessionId: "sys" }),
+      attachment(10, U(9), { type: "x" }, { requestSessionId: "att" }),
+      asst(11, U(10), "last"),
+    ],
+    {},
+  ],
+  [
+    // Its own string wins over `forkedFrom`'s.
+    "request_session_id_own_first",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "both", { requestSessionId: "req-own", forkedFrom: { sessionId: OTHER, messageUuid: U(90) } }),
+    ],
+    {},
+  ],
+  [
+    "request_session_id_up_to",
+    [user(1, null, "a"), asst(2, U(1), "b", { requestSessionId: "req-2" }), user(3, U(2), "c"), asst(4, U(3), "d")],
+    { upToMessageId: U(2) },
+  ],
+  [
+    // `sentAsUuid` joined the keys a fork resets.
+    "sent_as_uuid_reset",
+    [user(1, null, "a", { sentAsUuid: U(9) }), asst(2, U(1), "b", { sentAsUuid: "x", turnAttributionKey: "t" })],
+    {},
+  ],
+  [
+    // Only object replacements are forked (`filter(B)`).
+    "replacements_filter",
+    [
+      ...linear(),
+      {
+        type: "content-replacement",
+        sessionId: SID,
+        replacements: [{ a: 1 }, null, [1, 2], "s", 5, true, {}, { b: { c: [3] } }, []],
+      },
+      { type: "content-replacement", sessionId: SID, replacements: [{ d: 4 }] },
+    ],
+    {},
+  ],
+  [
+    "replacements_all_filtered",
+    [...linear(), { type: "content-replacement", sessionId: SID, replacements: ["s", null, [{ a: 1 }], 0] }],
+    {},
+  ],
+  [
+    // A voice call's talk carries its queued command in `fold.command`; its
+    // `source_uuid` is remapped like a queued_command attachment's.
+    "voice_call_talk_source_uuid",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, U(2), "voice_call_talk", {
+        fold: { before: 1, command: { prompt: "spoken", source_uuid: U(1), x: 1 }, after: 2 },
+      }),
+      system(4, U(3), "voice_call_talk", { fold: { command: { source_uuid: U(77) } } }),
+      system(5, U(4), "voice_call_talk", { fold: { command: [U(1)] } }),
+      system(6, U(5), "voice_call_talk", { fold: { command: { source_uuid: "" } } }),
+      system(7, U(6), "voice_call_talk", { fold: [U(1)] }),
+      system(8, U(7), "other_talk", { fold: { command: { source_uuid: U(1) } } }),
+      system(9, U(8), "voice_call_talk", { fold: { command: { source_uuid: U(2) } }, attachment: { type: "queued_command", source_uuid: U(1) } }),
+      attachment(10, U(9), { type: "queued_command", prompt: "q", source_uuid: U(2) }),
+      asst(11, U(10), "c"),
+    ],
+    {},
+  ],
+  [
+    "up_to_voice_call_talk_source_uuid",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, U(2), "voice_call_talk", { fold: { command: { source_uuid: U(77) } } }),
+      user(4, U(3), "later"),
+    ],
+    { upToMessageId: U(77) },
+  ],
+  [
+    // A fork across a compaction: nothing trimmed.
+    "across_compaction_full",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, null, "compact_boundary", { logicalParentUuid: U(2), compactMetadata: { trigger: "auto", preTokens: 9 } }),
+      user(4, U(3), "summary", { isCompactSummary: true }),
+      asst(5, U(4), "after"),
+      user(6, U(5), "more"),
+    ],
+    {},
+  ],
+  [
+    "across_compaction_up_to_after",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, null, "compact_boundary", { logicalParentUuid: U(2) }),
+      user(4, U(3), "summary", { isCompactSummary: true }),
+      asst(5, U(4), "after"),
+      user(6, U(5), "more"),
+    ],
+    { upToMessageId: U(5) },
+  ],
+  [
+    // Up to an entry after a trailing compaction: cut back to the
+    // boundary's logical parent.
+    "up_to_trailing_compaction",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      user(3, U(2), "c"),
+      system(4, null, "compact_boundary", { logicalParentUuid: U(2) }),
+      attachment(5, U(4), { type: "plan_mode" }),
+    ],
+    { upToMessageId: U(5) },
+  ],
+  [
+    // A boundary anchored on itself names nothing: cut just before it.
+    "up_to_self_anchored_compaction",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      progress(3, U(2)),
+      system(4, U(3), "compact_boundary", {
+        logicalParentUuid: U(1),
+        compactMetadata: { preservedMessages: { anchorUuid: U(4), uuids: [U(1)] } },
+      }),
+      attachment(5, U(4), { type: "x" }),
+    ],
+    { upToMessageId: U(5) },
+  ],
+  [
+    // Preserved messages name the cut point: the last one in the slice.
+    "up_to_compaction_preserved",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      user(3, U(2), "c"),
+      asst(4, U(3), "d"),
+      system(5, U(4), "compact_boundary", {
+        compactMetadata: { preservedMessages: { anchorUuid: U(6), uuids: [U(2), 7, U(99)] } },
+      }),
+      system(6, U(5), "informational"),
+    ],
+    { upToMessageId: U(6) },
+  ],
+  [
+    // The named entry is one the previous boundary preserved: cut at that
+    // boundary's anchor instead, when it comes later.
+    "up_to_compaction_previous_anchor",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      user(3, U(2), "c"),
+      asst(4, U(3), "d"),
+      system(5, U(4), "compact_boundary", {
+        compactMetadata: { preservedMessages: { anchorUuid: U(6), uuids: [U(3), U(4)] } },
+      }),
+      user(6, U(5), "summary", { isCompactSummary: true }),
+      asst(7, U(6), "e"),
+      system(8, U(7), "compact_boundary", { compactMetadata: { preservedSegment: { headUuid: U(4), anchorUuid: U(9), tailUuid: U(4) } } }),
+      attachment(9, U(8), { type: "x" }),
+    ],
+    { upToMessageId: U(9) },
+  ],
+  [
+    // An instant self-anchored boundary (durationMs 0) is no compaction.
+    "up_to_instant_boundary",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, U(2), "compact_boundary", {
+        compactMetadata: { durationMs: 0, preservedMessages: { anchorUuid: U(3), uuids: [U(1)] } },
+      }),
+      attachment(4, U(3), { type: "x" }),
+    ],
+    { upToMessageId: U(4) },
+  ],
+  [
+    // ...nor is it the previous boundary whose anchor wins.
+    "up_to_instant_previous_boundary",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, U(2), "compact_boundary", {
+        compactMetadata: { durationMs: -0, preservedMessages: { anchorUuid: U(3), uuids: [U(2)] } },
+      }),
+      user(4, U(3), "c"),
+      system(5, U(4), "compact_boundary", { logicalParentUuid: U(2) }),
+    ],
+    { upToMessageId: U(5) },
+  ],
+  [
+    // Only a real boundary anchored at the fork point is unanchored: not an
+    // instant self-anchored one, nor another system entry.
+    "up_to_instant_boundary_itself",
+    [
+      user(1, null, "a"),
+      system(2, U(1), "informational", {
+        compactMetadata: { preservedMessages: { anchorUuid: U(3), uuids: [U(1)] }, postTokens: 3 },
+      }),
+      system(3, U(2), "compact_boundary", {
+        compactMetadata: { durationMs: 0, preservedMessages: { anchorUuid: U(3), uuids: [U(1)] }, postTokens: 5 },
+      }),
+    ],
+    { upToMessageId: U(3) },
+  ],
+  [
+    // A boundary that took no time but anchors elsewhere is a compaction.
+    "up_to_instant_not_self_anchored",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, U(2), "compact_boundary", {
+        compactMetadata: { durationMs: 0, preservedMessages: { anchorUuid: U(4), uuids: [U(1)] } },
+      }),
+      attachment(4, U(3), { type: "x" }),
+    ],
+    { upToMessageId: U(4) },
+  ],
+  [
+    // A cut that would leave only progress keeps the slice.
+    "up_to_compaction_only_progress",
+    [progress(1, null), system(2, U(1), "compact_boundary", { logicalParentUuid: U(1) }), attachment(3, U(2), { type: "x" })],
+    { upToMessageId: U(3) },
+  ],
+  [
+    // A boundary anchored at the fork point loses its preserved messages,
+    // segment and postTokens.
+    "up_to_unanchors_boundary",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, U(2), "compact_boundary", {
+        compactMetadata: {
+          trigger: "auto",
+          preservedMessages: { anchorUuid: U(4), uuids: [U(1), U(2)] },
+          postTokens: 100,
+          preTokens: 900,
+          runningTurnSends: [U(1)],
+        },
+      }),
+      user(4, U(3), "summary", { isCompactSummary: true }),
+      asst(5, U(4), "c"),
+    ],
+    { upToMessageId: U(4) },
+  ],
+  [
+    "up_to_unanchors_segment",
+    [
+      user(1, null, "a"),
+      asst(2, U(1), "b"),
+      system(3, U(2), "compact_boundary", {
+        compactMetadata: { preservedMessages: null, preservedSegment: { headUuid: U(1), anchorUuid: U(4), tailUuid: U(2) }, postTokens: 1 },
+      }),
+      // A non-nullish `preservedMessages` hides the segment's anchor (`??`);
+      // a truthy non-object one would crash the SDK's chain walk.
+      system(5, U(3), "compact_boundary", {
+        compactMetadata: { preservedMessages: false, preservedSegment: { anchorUuid: U(4) }, postTokens: 2 },
+      }),
+      user(4, U(5), "summary", { isCompactSummary: true }),
+    ],
+    { upToMessageId: U(4) },
+  ],
+  [
+    // Titles read typed entries: a `customTitle` on a user entry isn't one.
+    "title_typed_custom_title",
+    [
+      ...linear(),
+      { type: "custom-title", customTitle: "Real", sessionId: SID },
+      user(5, U(4), "x", { customTitle: "Fake" }),
+      `{"type":"user","meta":{"type":"custom-title"},"customTitle":"Nested"}`,
+      { type: "custom-title", customTitle: 5, sessionId: SID },
+    ],
+    {},
+  ],
+  [
+    // Only the two spellings of the type are looked for, though the line
+    // parses to a custom-title entry either way.
+    "title_type_spelled_otherwise",
+    [
+      ...linear(),
+      { type: "custom-title", customTitle: "Plain", sessionId: SID },
+      `{"type" :"custom-title","customTitle":"Space before colon"}`,
+      `{"type":"custom\\u002dtitle","customTitle":"Escaped"}`,
+    ],
+    {},
+  ],
+  [
+    "title_spaced_custom_title",
+    [...linear(), `{"type": "custom-title", "customTitle": "Spaced", "sessionId": "${SID}"}`],
+    {},
+  ],
+  [
+    // An entry appended onto a torn line is still read.
+    "title_torn_line",
+    [
+      ...linear(),
+      `{"type":"user","message":{"content":"tor{"type":"custom-title","customTitle":"Torn","sessionId":"${SID}"}`,
+      `{"bad":{"type":"custom-title","customTitle":"After colon"}`,
+    ],
+    {},
+  ],
+  [
+    "title_torn_after_comma",
+    [...linear(), `{"a":1,{"type":"custom-title","customTitle":"Comma"}`, `[{"type":"ai-title","aiTitle":"Bracket"}`],
+    {},
+  ],
+  [
+    "title_typed_ai_title",
+    [
+      { type: "ai-title", aiTitle: "Head AI", sessionId: SID },
+      ...linear(),
+      asst(5, U(4), "x", { aiTitle: "Not typed" }),
+    ],
+    {},
+  ],
+  [
+    // The first prompt reads as shown: a plugin's prompt is relabelled.
+    "title_plugin_prompt",
+    [
+      user(1, null, "The demo plugin sent a message:\ndo <command-name>x</command-name> now\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns \u2014 it starts this turn in the user's place. Address the message above.", {
+        pluginPrompt: { text: "do <command-name>x</command-name> now" },
+      }),
+      asst(2, U(1), "ok"),
+    ],
+    {},
+  ],
+  [
+    "title_plugin_prompt_bash",
+    [
+      user(1, null, "The demo plugin sent a message:\nrun <bash-input>ls</bash-input>\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns \u2014 it starts this turn in the user's place. Address the message above.", {
+        pluginPrompt: { text: "run <bash-input>ls</bash-input>" },
+      }),
+      asst(2, U(1), "ok"),
+    ],
+    {},
+  ],
+  [
+    "title_plugin_prompt_empty_text",
+    [
+      user(1, null, "The demo plugin sent a message:\n\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns \u2014 it starts this turn in the user's place. Address the message above.", { pluginPrompt: { text: "" } }),
+      asst(2, U(1), "ok"),
+    ],
+    {},
+  ],
+  [
+    "title_plugin_prompt_other_tail",
+    [
+      user(1, null, "The demo plugin sent a message:\ndo it\n\nnot the usual tail", { pluginPrompt: { text: "do it" } }),
+      asst(2, U(1), "ok"),
+    ],
+    {},
+  ],
+  [
+    "title_plugin_prompt_mismatch",
+    [
+      user(1, null, "The demo plugin sent a message:\nsomething else\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns \u2014 it starts this turn in the user's place. Address the message above.", {
+        pluginPrompt: { text: "do it" },
+      }),
+      asst(2, U(1), "ok"),
+    ],
+    {},
+  ],
+  [
+    "title_plugin_prompt_empty_label",
+    [
+      user(1, null, "The  plugin sent a message:\nhi\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns \u2014 it starts this turn in the user's place. Address the message above.", {
+        pluginPrompt: { text: "hi" },
+      }),
+      asst(2, U(1), "ok"),
+    ],
+    {},
+  ],
 ];
 
 const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;

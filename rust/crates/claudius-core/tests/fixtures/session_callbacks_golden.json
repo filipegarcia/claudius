@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.312",
+ "sdkVersion": "0.3.327",
  "cases": [
   {
    "name": "goal tool is allowed untouched",
@@ -13357,7 +13357,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -13635,7 +13635,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Edited\\n1. Only this\"}"
+    "row": "{\"priorPlan\":\"# Edited\\n1. Only this\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -13908,7 +13908,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -14181,7 +14181,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -15039,7 +15039,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"{\\n  \\\"2\\\": \\\"two\\\",\\n  \\\"10\\\": \\\"ten\\\",\\n  \\\"b\\\": 1,\\n  \\\"plan\\\": {\\n    \\\"steps\\\": [\\n      \\\"a\\\",\\n      \\\"b\\\"\\n    ],\\n    \\\"n\\\": 2\\n  },\\n  \\\"big\\\": 1e+21,\\n  \\\"small\\\": 1e-7,\\n  \\\"neg0\\\": 0,\\n  \\\"frac\\\": 0.1,\\n  \\\"e\\\": 1000,\\n  \\\"s\\\": \\\"café 🚀\\\",\\n  \\\"nested\\\": {\\n    \\\"1\\\": [],\\n    \\\"z\\\": {}\\n  }\\n}\"}"
+    "row": "{\"priorPlan\":\"{\\n  \\\"2\\\": \\\"two\\\",\\n  \\\"10\\\": \\\"ten\\\",\\n  \\\"b\\\": 1,\\n  \\\"plan\\\": {\\n    \\\"steps\\\": [\\n      \\\"a\\\",\\n      \\\"b\\\"\\n    ],\\n    \\\"n\\\": 2\\n  },\\n  \\\"big\\\": 1e+21,\\n  \\\"small\\\": 1e-7,\\n  \\\"neg0\\\": 0,\\n  \\\"frac\\\": 0.1,\\n  \\\"e\\\": 1000,\\n  \\\"s\\\": \\\"café 🚀\\\",\\n  \\\"nested\\\": {\\n    \\\"1\\\": [],\\n    \\\"z\\\": {}\\n  }\\n}\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -15569,7 +15569,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"{}\"}"
+    "row": "{\"priorPlan\":\"{}\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -15842,7 +15842,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"new\"}"
+    "row": "{\"priorPlan\":\"new\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -16120,7 +16120,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"[\\n  1,\\n  2.5,\\n  \\\"x\\\"\\n]\"}"
+    "row": "{\"priorPlan\":\"[\\n  1,\\n  2.5,\\n  \\\"x\\\"\\n]\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -16387,7 +16387,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"edited\"}"
+    "row": "{\"priorPlan\":\"edited\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -16656,7 +16656,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -17192,7 +17192,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -17730,7 +17730,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   },
   {
@@ -49132,7 +49132,7 @@
     "permissionMode": "acceptEdits",
     "status": "idle",
     "pendingPrompts": false,
-    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\"}"
+    "row": "{\"priorPlan\":\"# Plan 🚀\\n1. Edit the file\\n2. Run the tests\\n\",\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":\"$NOW\"}"
    }
   }
  ]

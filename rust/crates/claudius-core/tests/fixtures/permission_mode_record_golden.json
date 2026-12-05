@@ -1,0 +1,6997 @@
+{
+ "node": "v22.23.3",
+ "tz": "America/New_York",
+ "t0": 1793700000000,
+ "read": [
+  {
+   "text": "{}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000}",
+   "record": {
+    "mode": "plan",
+    "at": 1793700000000
+   }
+  },
+  {
+   "text": "{\"permissionModeAt\":1793700000000,\"permissionMode\":\"default\"}",
+   "record": {
+    "mode": "default",
+    "at": 1793700000000
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\"}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionModeAt\":1793700000000}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":\"1793700000000\"}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":\"x\"}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":null}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":true}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":[1]}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":{}}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1e400}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":-1e400}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":0}",
+   "record": {
+    "mode": "plan",
+    "at": 0
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":-0}",
+   "record": {
+    "mode": "plan",
+    "at": 0
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":-5}",
+   "record": {
+    "mode": "plan",
+    "at": -5
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1.5}",
+   "record": {
+    "mode": "plan",
+    "at": 1.5
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1e21}",
+   "record": {
+    "mode": "plan",
+    "at": 1e+21
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000.25}",
+   "record": {
+    "mode": "plan",
+    "at": 1793700000000.25
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"\",\"permissionModeAt\":1793700000000}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\" \",\"permissionModeAt\":1793700000000}",
+   "record": {
+    "mode": " ",
+    "at": 1793700000000
+   }
+  },
+  {
+   "text": "{\"permissionMode\":5,\"permissionModeAt\":1793700000000}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":null,\"permissionModeAt\":1793700000000}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":[\"plan\"],\"permissionModeAt\":1793700000000}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":{\"mode\":\"plan\"},\"permissionModeAt\":1793700000000}",
+   "record": null
+  },
+  {
+   "text": "{\"permissionMode\":\"PLAN\",\"permissionModeAt\":1793700000000}",
+   "record": {
+    "mode": "PLAN",
+    "at": 1793700000000
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"anything\",\"permissionModeAt\":1793700000000}",
+   "record": {
+    "mode": "anything",
+    "at": 1793700000000
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000,\"permissionMode\":\"acceptEdits\"}",
+   "record": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   }
+  },
+  {
+   "text": "{\"permissionMode\":\"plan\",\"permissionModeAt\":\"x\",\"permissionModeAt\":1793700000001}",
+   "record": {
+    "mode": "plan",
+    "at": 1793700000001
+   }
+  },
+  {
+   "text": "{\"priorPlan\":\"p\",\"manualTodoOverrides\":{\"1\":\"done\"},\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000}",
+   "record": {
+    "mode": "plan",
+    "at": 1793700000000
+   }
+  }
+ ],
+ "pick": [
+  {
+   "transcript": null,
+   "persisted": null,
+   "picked": null
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": null,
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": null,
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": null,
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": null,
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": null,
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": null,
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": null,
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": null,
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": null,
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": null,
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": null,
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": null,
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": null,
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": null,
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": null
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": null,
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793699999999
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": null,
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000001
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": null,
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "picked": "plan"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000001
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1e+21
+   },
+   "picked": "default"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000001
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1e+21
+   },
+   "picked": "acceptEdits"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793699999999
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000001
+   },
+   "picked": "bypassPermissions"
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700000000.5
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": -1
+   },
+   "picked": ""
+  },
+  {
+   "transcript": {
+    "mode": "",
+    "at": 1793700000000.5
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1e+21
+   },
+   "picked": "bypassPermissions"
+  }
+ ],
+ "transcripts": [
+  {
+   "label": "dated ISO",
+   "id": "t-0",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   }
+  },
+  {
+   "label": "the last stamp wins",
+   "id": "t-1",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n{\"type\":\"assistant\",\"timestamp\":\"2026-11-03T10:00:00.001Z\"}\n{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.005Z\"}\n",
+   "at": {
+    "mode": "default",
+    "at": 1793700000005
+   }
+  },
+  {
+   "label": "an undated mode line after a dated prompt",
+   "id": "t-2",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.005Z\"}\n{\"type\":\"assistant\",\"timestamp\":\"2026-11-03T10:00:00.050Z\"}\n{\"type\":\"permission-mode\",\"permissionMode\":\"acceptEdits\",\"sessionId\":\"s\"}\n",
+   "at": {
+    "mode": "acceptEdits",
+    "at": null
+   }
+  },
+  {
+   "label": "a dated prompt after an undated mode line",
+   "id": "t-3",
+   "text": "{\"type\":\"permission-mode\",\"permissionMode\":\"plan\",\"sessionId\":\"s\"}\n{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.009Z\"}\n",
+   "at": {
+    "mode": "default",
+    "at": 1793700000009
+   }
+  },
+  {
+   "label": "a dated mode line",
+   "id": "t-4",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n{\"type\":\"permission-mode\",\"permissionMode\":\"plan\",\"sessionId\":\"s\",\"timestamp\":\"2026-11-03T10:00:00.003Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000003
+   }
+  },
+  {
+   "label": "no timestamps at all",
+   "id": "t-5",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "a dated sidechain line is skipped",
+   "id": "t-6",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.007Z\",\"isSidechain\":true}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   }
+  },
+  {
+   "label": "a dated non-mode line doesn't date it",
+   "id": "t-7",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n{\"type\":\"assistant\",\"permissionMode\":\"default\",\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "a non-string mode keeps the last one",
+   "id": "t-8",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n{\"type\":\"user\",\"permissionMode\":5,\"timestamp\":\"2026-11-03T10:00:00.001Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   }
+  },
+  {
+   "label": "an empty mode counts",
+   "id": "t-9",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n{\"type\":\"user\",\"permissionMode\":\"\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.002Z\"}\n",
+   "at": {
+    "mode": "",
+    "at": 1793700000002
+   }
+  },
+  {
+   "label": "no ms",
+   "id": "t-10",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   }
+  },
+  {
+   "label": "an offset",
+   "id": "t-11",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000+01:00\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793696400000
+   }
+  },
+  {
+   "label": "local time (no zone)",
+   "id": "t-12",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793718000000
+   }
+  },
+  {
+   "label": "a date only (UTC)",
+   "id": "t-13",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793664000000
+   }
+  },
+  {
+   "label": "the legacy toString form",
+   "id": "t-14",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"Tue Nov 03 2026 10:00:00 GMT+0100\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793696400000
+   }
+  },
+  {
+   "label": "a legacy local date",
+   "id": "t-15",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"Nov 3, 2026\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793682000000
+   }
+  },
+  {
+   "label": "more than ms digits",
+   "id": "t-16",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.123456Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000123
+   }
+  },
+  {
+   "label": "the last valid time",
+   "id": "t-17",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"+275760-09-13T00:00:00.000Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 8640000000000000
+   }
+  },
+  {
+   "label": "past the last valid time",
+   "id": "t-18",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"+275760-09-13T00:00:00.001Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "an unparseable timestamp",
+   "id": "t-19",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"x\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "an empty timestamp",
+   "id": "t-20",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "a number timestamp",
+   "id": "t-21",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"timestamp\":1793700000000}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "a null timestamp",
+   "id": "t-22",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"timestamp\":null}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "an object timestamp",
+   "id": "t-23",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"timestamp\":{}}\n",
+   "at": {
+    "mode": "plan",
+    "at": null
+   }
+  },
+  {
+   "label": "a duplicate timestamp key: the last one",
+   "id": "t-24",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"timestamp\":\"x\",\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   }
+  },
+  {
+   "label": "a dated line then an undated one with a bad stamp",
+   "id": "t-25",
+   "text": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"nope\"}\n",
+   "at": {
+    "mode": "default",
+    "at": null
+   }
+  },
+  {
+   "label": "an empty file",
+   "id": "t-26",
+   "text": "",
+   "at": null
+  },
+  {
+   "label": "no file",
+   "id": "t-27",
+   "text": null,
+   "at": null
+  }
+ ],
+ "resume": [
+  {
+   "label": "switched to plan after the last prompt",
+   "id": "r-0",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700060000}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700060000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "plan accepted after the last plan-mode prompt",
+   "id": "r-1",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":1793700060000}",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700060000
+   },
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a switch older than the last prompt",
+   "id": "r-2",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:01:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000}",
+   "at": {
+    "mode": "default",
+    "at": 1793700060000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "nothing persisted",
+   "id": "r-3",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a newer persisted bypass still falls back",
+   "id": "r-4",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"bypassPermissions\",\"permissionModeAt\":1793700060000}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "bypassPermissions",
+    "at": 1793700060000
+   },
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a CLI Shift+Tab into plan (undated)",
+   "id": "r-5",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n{\"type\":\"permission-mode\",\"permissionMode\":\"plan\",\"sessionId\":\"s\"}\n",
+   "bag": "{\"permissionMode\":\"acceptEdits\",\"permissionModeAt\":1793700060000}",
+   "at": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "acceptEdits",
+    "at": 1793700060000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a switch before the first prompt (no transcript)",
+   "id": "r-6",
+   "transcript": null,
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000}",
+   "at": null,
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "equal stamps: the transcript's default wins",
+   "id": "r-7",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "equal stamps: the transcript's plan wins",
+   "id": "r-8",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"default\",\"permissionModeAt\":1793700000000}",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "half a millisecond later",
+   "id": "r-9",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000.5}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000.5
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "half a millisecond earlier",
+   "id": "r-10",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"default\",\"permissionModeAt\":1793699999999.5}",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793699999999.5
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "undated default vs a persisted default",
+   "id": "r-11",
+   "transcript": "{\"type\":\"permission-mode\",\"permissionMode\":\"default\",\"sessionId\":\"s\"}\n",
+   "bag": "{\"permissionMode\":\"default\",\"permissionModeAt\":1793700000000}",
+   "at": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "undated acceptEdits vs a persisted plan",
+   "id": "r-12",
+   "transcript": "{\"type\":\"permission-mode\",\"permissionMode\":\"acceptEdits\",\"sessionId\":\"s\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000}",
+   "at": {
+    "mode": "acceptEdits",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "undated plan vs a persisted default",
+   "id": "r-13",
+   "transcript": "{\"type\":\"permission-mode\",\"permissionMode\":\"plan\",\"sessionId\":\"s\"}\n",
+   "bag": "{\"permissionMode\":\"default\",\"permissionModeAt\":1793700000000}",
+   "at": {
+    "mode": "plan",
+    "at": null
+   },
+   "persisted": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "an unparseable stamp reads as undated",
+   "id": "r-14",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"x\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":793700000000}",
+   "at": {
+    "mode": "default",
+    "at": null
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 793700000000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a record without a stamp",
+   "id": "r-15",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\"}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a record with a string stamp",
+   "id": "r-16",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":\"1793700060000\"}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a record with a null stamp",
+   "id": "r-17",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":null}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a record with a boolean stamp",
+   "id": "r-18",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":true}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a record with an overflowing stamp",
+   "id": "r-19",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1e400}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a record with an empty mode",
+   "id": "r-20",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"\",\"permissionModeAt\":1793700060000}",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a record with a non-string mode",
+   "id": "r-21",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":5,\"permissionModeAt\":1793700060000}",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a huge stamp wins",
+   "id": "r-22",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1e+21}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1e+21
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a negative stamp loses",
+   "id": "r-23",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"default\",\"permissionModeAt\":-1}",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "default",
+    "at": -1
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a record among other keys",
+   "id": "r-24",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"priorPlan\":\"p\",\"todosClearedAt\":1793700000000,\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000001}",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000001
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a malformed bag",
+   "id": "r-25",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "an array bag",
+   "id": "r-26",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "[1]",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a null bag text",
+   "id": "r-27",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "null",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "a string bag",
+   "id": "r-28",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "\"plan\"",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "an empty bag text",
+   "id": "r-29",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "",
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "a row with the default state",
+   "id": "r-30",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "defaultRow": true,
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "no row",
+   "id": "r-31",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "at": {
+    "mode": "default",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "neither",
+   "id": "r-32",
+   "transcript": null,
+   "at": null,
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "no database",
+   "id": "r-33",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"plan\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "noDb": true,
+   "at": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "persisted": null,
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  },
+  {
+   "label": "no database, no transcript",
+   "id": "r-34",
+   "transcript": null,
+   "noDb": true,
+   "at": null,
+   "persisted": null,
+   "results": [
+    [
+     null,
+     null
+    ],
+    [
+     "default",
+     "default"
+    ],
+    [
+     "acceptEdits",
+     "acceptEdits"
+    ]
+   ]
+  },
+  {
+   "label": "an id with a space",
+   "id": "a b",
+   "transcript": "{\"type\":\"user\",\"permissionMode\":\"default\",\"message\":{\"role\":\"user\",\"content\":\"hi\"},\"timestamp\":\"2026-11-03T10:00:00.000Z\"}\n",
+   "bag": "{\"permissionMode\":\"plan\",\"permissionModeAt\":1793700000000}",
+   "at": null,
+   "persisted": {
+    "mode": "plan",
+    "at": 1793700000000
+   },
+   "results": [
+    [
+     null,
+     "plan"
+    ],
+    [
+     "default",
+     "plan"
+    ],
+    [
+     "acceptEdits",
+     "plan"
+    ]
+   ]
+  }
+ ]
+}

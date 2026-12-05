@@ -38,6 +38,7 @@ use crate::events::{
     select_replay_window, should_buffer_event,
 };
 use crate::jsonl_watch::{self, Fired, JsonlWatch};
+use crate::permission_mode_record::permission_mode_record;
 use crate::prompt_events;
 use crate::queue_db::{self, ImageInput, NewQueued, QueuedRow};
 use crate::session_recap;
@@ -251,6 +252,10 @@ struct State {
     model: Option<String>,
     sdk_model: Option<String>,
     permission_mode: String,
+    /// `permissionModeSeq`: bumped on every `permission_mode` write after
+    /// construction, so a switch whose engine call was overtaken by plan
+    /// acceptance doesn't record its own mode (CC 2.1.317).
+    permission_mode_seq: u64,
     /// `appliedEffort`: the effort the next request will send, as the CLI's
     /// `get_settings` last reported it. `None` = not read yet (`undefined`),
     /// `Some(null)` = no effort parameter.
@@ -1348,6 +1353,25 @@ pub fn auto_mode_exit_reminder_body() -> &'static str {
 pub fn verify_plan_reminder_body() -> &'static str {
     "You have completed implementing the plan. Verify that all plan items were completed correctly by checking the work directly in this session, NOT via the Task tool or a subagent — the parent context already holds the plan's state, tool history, and edited files that a fresh sub-agent would lose."
 }
+
+/// `isTransportClosedError(message)`: the SDK's own "can't reach the
+/// engine" rejections (`/query closed before response|transport is not
+/// ready|transport closed|process exited|aborted/i`), as opposed to the
+/// engine answering a control request with an error (a refusal). The `i`
+/// flag without `u` folds ASCII letters only.
+pub fn is_transport_closed_error(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    [
+        "query closed before response",
+        "transport is not ready",
+        "transport closed",
+        "process exited",
+        "aborted",
+    ]
+    .iter()
+    .any(|p| m.contains(p))
+}
+
 pub fn plan_mode_reentry_reminder_body(prior: &str) -> String {
     format!(
         "## Re-entering Plan Mode\nYou are returning to plan mode after having previously exited it. A plan from your previous planning session is reproduced below — treat this as a fresh planning round rather than assuming the prior plan still applies.\n\nPrevious plan:\n{prior}"
@@ -3835,13 +3859,22 @@ impl Session {
                 {
                     updated_input["plan"] = json!(e);
                 }
+                // CC 2.1.317 — the plan's `acceptEdits` is recorded in the
+                // same merge as `priorPlan`, so a reap before the next prompt
+                // doesn't revive the session in plan from the transcript's
+                // last stamp.
                 let mut patch = Map::new();
                 patch.insert(
                     "priorPlan".into(),
                     json!(edited.map(str::to_owned).unwrap_or_else(|| p.plan.clone())),
                 );
-                let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
+                patch.extend(permission_mode_record("acceptEdits", crate::now_ms()));
                 self.with(|st| {
+                    // `permissionModeSeq++` with the merge under one lock: a
+                    // switch awaiting the engine meanwhile then skips its
+                    // own record (TS runs both in one tick).
+                    st.permission_mode_seq += 1;
+                    let _ = sessions_db::merge_session_state(&self.cwd, &self.id, patch);
                     st.permission_mode = "acceptEdits".into();
                     st.plan_awaiting_verify = true;
                     let _ = p.tx.send(PermissionResult::Allow {
@@ -4029,10 +4062,11 @@ impl Session {
         {
             mode = "default".into();
         }
-        let (was_plan, was_auto) = self.with(|st| {
+        let (was_plan, was_auto, seq) = self.with(|st| {
             let w = (st.permission_mode == "plan", st.permission_mode == "auto");
+            st.permission_mode_seq += 1;
             st.permission_mode = mode.clone();
-            w
+            (w.0, w.1, st.permission_mode_seq)
         });
         if !was_plan && mode == "plan" {
             let state = sessions_db::get_session_state(&self.cwd, &self.id);
@@ -4048,10 +4082,34 @@ impl Session {
         if was_auto && mode != "auto" && !skip_auto_exit_reminder {
             self.with(|st| st.queue_reminder(auto_mode_exit_reminder_body()));
         }
-        if let Some(h) = self.handle() {
-            let _ = h.set_permission_mode(&mode).await;
+        // CC 2.1.314's refusal: the engine answered the switch with an error
+        // while the session is up. TS rolls the mode back then; Rust keeps
+        // it (the rollback isn't ported), but neither records it below.
+        let mut refused = false;
+        if let Some(h) = self.handle()
+            && let Err(e) = h.set_permission_mode(&mode).await
+        {
+            refused = !self.is_dead()
+                && !self.with(|st| st.done)
+                && !is_transport_closed_error(&e.to_string());
         }
         self.broadcast(json!({"type": "mode_changed", "mode": mode}));
+        // CC 2.1.317 — record the switch so a reap or restart before the
+        // next prompt still knows it (`resume_permission_mode`). Only once
+        // the engine took it, and not when plan acceptance wrote the mode
+        // during the await: `resolve_plan` recorded its own `acceptEdits`,
+        // which is the mode in use. Best effort, as TS's fire-and-forget.
+        // The check and the write under one lock, so plan acceptance can't
+        // land between them.
+        self.with(|st| {
+            if !refused && st.permission_mode_seq == seq {
+                let _ = sessions_db::merge_session_state(
+                    &self.cwd,
+                    &self.id,
+                    permission_mode_record(&mode, crate::now_ms()),
+                );
+            }
+        });
         Ok(())
     }
 

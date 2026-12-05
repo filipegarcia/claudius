@@ -199,6 +199,38 @@ pub async fn create_fork_worktree(source_cwd: &str, fork_id: &str) -> Result<For
     let dirty = git_c(&repo_root, &["status", "--porcelain"], 5_000)
         .await
         .is_ok_and(|out| !js::trim(&out).is_empty());
+    // CC 2.1.323: refuse a checkout whose .git holds links or hard links.
+    // When the git dirs can't be resolved, or an entry can't be read, the
+    // check is skipped and `worktree add` reports its own error.
+    if let Ok(out) = git_c(
+        &repo_root,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+        5_000,
+    )
+    .await
+    {
+        let mut lines = out.split('\n').map(js::trim);
+        let (git_dir, common_dir) = (lines.next().unwrap_or(""), lines.next().unwrap_or(""));
+        if !git_dir.is_empty() && !common_dir.is_empty() {
+            let dot_git = node_path::join(&[&repo_root, ".git"]);
+            if let Ok(Some(escape)) =
+                worktree_write_escape(git_dir, common_dir, &branch, Some(&dot_git))
+            {
+                let rel = node_path::relative(&repo_root, &escape);
+                let shown = if !rel.is_empty() && !rel.starts_with("..") {
+                    rel
+                } else {
+                    escape
+                };
+                return Ok(ForkWorktree::Failed(Some(fork_link_refusal_reason(&shown))));
+            }
+        }
+    }
     node_fs::mkdir_recursive(&root, 0o777).map_err(|e| e.message)?;
     if let Err(stderr) = git_c(
         &repo_root,
@@ -234,6 +266,169 @@ pub async fn create_fork_worktree(source_cwd: &str, fork_id: &str) -> Result<For
         branch,
         dirty,
     }))
+}
+
+/// `forkLinkRefusalReason(shownPath)`: the fork toast's reason for a
+/// checkout [`worktree_write_escape`] refuses.
+pub fn fork_link_refusal_reason(shown_path: &str) -> String {
+    format!(
+        "{shown_path} is a link or hard link, as in git-new-workdir or cp -al copies \u{2014} use a plain clone"
+    )
+}
+
+/// `lstatOrMissing(p)`: `Ok(None)` for a missing entry (`ENOENT`); any other
+/// error is "couldn't check".
+fn lstat_or_missing(p: &str) -> Result<Option<std::fs::Metadata>, ()> {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) => Ok(Some(m)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
+/// `st.nlink`.
+#[cfg(unix)]
+fn nlink(m: &std::fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::nlink(m)
+}
+#[cfg(not(unix))]
+fn nlink(_: &std::fs::Metadata) -> u64 {
+    1
+}
+
+/// JS `\s` line terminators (where a multiline `^` / `$` matches).
+fn is_line_terminator(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+/// `/^\s*refstorage\s*=\s*reftable\s*$/im.test(config)`, by hand: JS `\s`
+/// (which spans lines), ASCII case folding (a non-`u` `i` maps no non-ASCII
+/// letter onto these), and JS line terminators for `^` and `$`.
+fn is_reftable_config(config: &str) -> bool {
+    let skip_ws = |s: &str| s.trim_start_matches(js::is_whitespace).len();
+    let eat = |s: &'_ str, word: &str| -> Option<usize> {
+        let rest = &s[s.len() - skip_ws(s)..];
+        let head = rest.get(..word.len())?;
+        head.eq_ignore_ascii_case(word)
+            .then(|| s.len() - rest.len() + word.len())
+    };
+    let starts = std::iter::once(0).chain(
+        config
+            .char_indices()
+            .filter(|(_, c)| is_line_terminator(*c))
+            .map(|(i, c)| i + c.len_utf8()),
+    );
+    starts.into_iter().any(|start| {
+        let mut at = start;
+        for word in ["refstorage", "=", "reftable"] {
+            match eat(&config[at..], word) {
+                Some(n) => at += n,
+                None => return false,
+            }
+        }
+        // `\s*$`: only whitespace before the end or a line terminator.
+        config[at..]
+            .chars()
+            .take_while(|c| js::is_whitespace(*c))
+            .any(is_line_terminator)
+            || config[at..]
+                .trim_start_matches(js::is_whitespace)
+                .is_empty()
+    })
+}
+
+/// `worktreeWriteEscape(gitDir, commonDir, branch, { dotGit })` (CC 2.1.323
+/// parity in the TS): the first entry through which `git worktree add -b
+/// <branch>` could write outside the repository, or `None`. The checkout's
+/// `.git` must not be a link, the git and common dirs must be folders, each
+/// folder on the way to the branch's ref and reflog (and `worktrees/`) must
+/// be a plain folder, and `packed-refs` and an existing ref must be plain
+/// files with one name; the ref must not be a `ref:` or hold a path. A
+/// reftable repository checks only `reftable/tables.list` and `worktrees/`.
+/// Missing entries are fine; `Err` is an entry that can't be read.
+fn worktree_write_escape(
+    git_dir: &str,
+    common_dir: &str,
+    branch: &str,
+    dot_git: Option<&str>,
+) -> Result<Option<String>, ()> {
+    if let Some(dot_git) = dot_git
+        && lstat_or_missing(dot_git)?.is_some_and(|st| st.file_type().is_symlink())
+    {
+        return Ok(Some(dot_git.to_owned()));
+    }
+    for dir in [common_dir, git_dir] {
+        match lstat_or_missing(dir)? {
+            Some(st) if !st.file_type().is_symlink() && st.is_dir() => {}
+            _ => return Ok(Some(dir.to_owned())),
+        }
+    }
+    let config =
+        node_fs::read_to_string(&node_path::join(&[common_dir, "config"])).unwrap_or_default();
+    let reftable = is_reftable_config(&config);
+    let parts: Vec<&str> = branch.split('/').collect();
+    let chains: Vec<(&str, Vec<&str>)> = if reftable {
+        vec![
+            (common_dir, vec!["reftable", "tables.list"]),
+            (common_dir, vec!["worktrees"]),
+        ]
+    } else {
+        let mut reflog = vec!["logs", "refs", "heads"];
+        reflog.extend(&parts);
+        let mut ref_dirs = vec!["refs", "heads"];
+        ref_dirs.extend(&parts[..parts.len() - 1]);
+        vec![
+            (common_dir, reflog),
+            (git_dir, vec!["logs", "HEAD"]),
+            (common_dir, ref_dirs),
+            (common_dir, vec!["worktrees"]),
+        ]
+    };
+    for (base, segments) in &chains {
+        for i in 1..=segments.len() {
+            let mut args = vec![*base];
+            args.extend(&segments[..i]);
+            let p = node_path::join(&args);
+            let Some(st) = lstat_or_missing(&p)? else {
+                break; // missing: git creates it
+            };
+            let ft = st.file_type();
+            if ft.is_symlink() {
+                return Ok(Some(p));
+            }
+            if i == segments.len() && ft.is_file() {
+                if nlink(&st) > 1 {
+                    return Ok(Some(p));
+                }
+            } else if !ft.is_dir() {
+                return Ok(Some(p));
+            }
+        }
+    }
+    if reftable {
+        return Ok(None);
+    }
+    let mut ref_args = vec![common_dir, "refs", "heads"];
+    ref_args.extend(parts.iter().copied());
+    let ref_path = node_path::join(&ref_args);
+    for p in [
+        node_path::join(&[common_dir, "packed-refs"]),
+        ref_path.clone(),
+    ] {
+        let Some(st) = lstat_or_missing(&p)? else {
+            continue;
+        };
+        if st.file_type().is_symlink() || !st.file_type().is_file() || nlink(&st) > 1 {
+            return Ok(Some(p));
+        }
+        if p == ref_path {
+            let text = node_fs::read_to_string(&p).map_err(|_| ())?;
+            if text.starts_with("ref:") || text.contains(['\\', '/']) {
+                return Ok(Some(p));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// `readIndex().forks`: the parsed file's `forks` when the file is an object
@@ -283,5 +478,157 @@ mod tests {
         let got = worktree_failure_reason(&long);
         assert_eq!(js_string::len16(&got), 120);
         assert!(got.ends_with('…'));
+    }
+
+    /// `/^\s*refstorage\s*=\s*reftable\s*$/im`, each answer from node 22.
+    #[test]
+    fn reftable_config_reads_as_the_js_regex() {
+        let cases = [
+            ("[extensions]\n\trefstorage = reftable\n", true),
+            ("[extensions]\n\trefStorage=REFTABLE", true),
+            ("refstorage = reftable x\n", false),
+            ("refstorage = reftables\n", false),
+            ("#refstorage = reftable\n", false),
+            ("refstorage\n= reftable\n", true),
+            ("refstorage =\n\n reftable \n\n", true),
+            ("\r\n  refstorage = reftable\r\n", true),
+            ("\u{2028}refstorage = reftable\u{2029}x", true),
+            ("\u{feff}refstorage = reftable", true),
+            ("\u{85}refstorage = reftable", false),
+            ("refstorage = reftable\u{85}", false),
+            ("refstorage = reftable\u{a0}\u{3000}", true),
+            ("x refstorage = reftable", false),
+            ("\u{17f}refstorage = reftable", false),
+            ("refstorage = reftable \u{a0} y\n", false),
+            ("", false),
+            ("refstorage = files\n", false),
+            ("\trefstorage\t=\treftable\t\r", true),
+            ("x\u{2028}refstorage = reftable", true),
+            ("x\u{2029}refstorage = reftable", true),
+            ("x\rrefstorage = reftable", true),
+            ("refstorage = reftable\r x", true),
+            ("refstorage = reftable\u{2028} x", true),
+        ];
+        for (config, want) in cases {
+            assert_eq!(is_reftable_config(config), want, "{config:?}");
+        }
+    }
+
+    /// The rules no recording reaches: the ref itself (its name holds the
+    /// fork's random slug), the git / common dirs, and entries that can't be
+    /// read.
+    #[cfg(unix)]
+    #[test]
+    fn write_escapes_the_recordings_miss() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_str().unwrap().to_owned();
+        let git = format!("{root}/repo/.git");
+        let at = |p: &str| format!("{git}/{p}");
+        std::fs::create_dir_all(at("refs/heads/claudius")).unwrap();
+        let escape = |branch: &str| worktree_write_escape(&git, &git, branch, None);
+        assert_eq!(escape("claudius/fork-a"), Ok(None), "nothing there yet");
+        for (text, refused) in [
+            ("0123abc\n", false),
+            ("ref: refs/heads/main\n", true),
+            ("ref:main", true),
+            ("refs/heads/x\n", true),
+            ("a\\b", true),
+            ("", false),
+        ] {
+            std::fs::write(at("refs/heads/claudius/fork-a"), text).unwrap();
+            let want = refused.then(|| at("refs/heads/claudius/fork-a"));
+            assert_eq!(escape("claudius/fork-a"), Ok(want), "{text:?}");
+        }
+        // A ref that is a folder, or a hard-linked one.
+        std::fs::remove_file(at("refs/heads/claudius/fork-a")).unwrap();
+        std::fs::create_dir(at("refs/heads/claudius/fork-a")).unwrap();
+        assert_eq!(
+            escape("claudius/fork-a"),
+            Ok(Some(at("refs/heads/claudius/fork-a")))
+        );
+        std::fs::remove_dir(at("refs/heads/claudius/fork-a")).unwrap();
+        std::fs::write(at("refs/heads/claudius/fork-a"), "0123\n").unwrap();
+        std::fs::hard_link(at("refs/heads/claudius/fork-a"), format!("{root}/copy")).unwrap();
+        assert_eq!(
+            escape("claudius/fork-a"),
+            Ok(Some(at("refs/heads/claudius/fork-a")))
+        );
+        std::fs::remove_file(at("refs/heads/claudius/fork-a")).unwrap();
+        // A hard-linked reflog, and a reflog folder that is a file.
+        std::fs::create_dir_all(at("logs/refs/heads/claudius")).unwrap();
+        std::fs::hard_link(
+            format!("{root}/copy"),
+            at("logs/refs/heads/claudius/fork-a"),
+        )
+        .unwrap();
+        assert_eq!(
+            escape("claudius/fork-a"),
+            Ok(Some(at("logs/refs/heads/claudius/fork-a")))
+        );
+        assert_eq!(escape("claudius/fork-b"), Ok(None));
+        assert_eq!(
+            escape("claudius/fork-a/deeper"),
+            Ok(Some(at("logs/refs/heads/claudius/fork-a")))
+        );
+        std::fs::remove_file(at("logs/refs/heads/claudius/fork-a")).unwrap();
+        // `logs/HEAD` sits under the git dir, not the common dir.
+        let other = format!("{root}/wt");
+        std::fs::create_dir_all(format!("{other}/logs/HEAD")).unwrap();
+        assert_eq!(
+            worktree_write_escape(&other, &git, "claudius/fork-a", None),
+            Ok(None),
+            "a folder where a file goes is no link"
+        );
+        std::fs::remove_dir(format!("{other}/logs/HEAD")).unwrap();
+        std::os::unix::fs::symlink(&root, format!("{other}/logs/HEAD")).unwrap();
+        assert_eq!(
+            worktree_write_escape(&other, &git, "claudius/fork-a", None),
+            Ok(Some(format!("{other}/logs/HEAD")))
+        );
+        // The git and common dirs must be real folders; a missing `.git` or
+        // one that is a plain folder is fine.
+        assert_eq!(
+            worktree_write_escape(&format!("{root}/none"), &git, "b", None),
+            Ok(Some(format!("{root}/none")))
+        );
+        std::os::unix::fs::symlink(&git, format!("{root}/linked")).unwrap();
+        assert_eq!(
+            worktree_write_escape(&git, &format!("{root}/linked"), "b", None),
+            Ok(Some(format!("{root}/linked")))
+        );
+        assert_eq!(
+            worktree_write_escape(&git, &git, "b", Some(&format!("{root}/nope/.git"))),
+            Ok(None)
+        );
+        assert_eq!(worktree_write_escape(&git, &git, "b", Some(&git)), Ok(None));
+        assert_eq!(
+            worktree_write_escape(&git, &git, "b", Some(&format!("{root}/linked"))),
+            Ok(Some(format!("{root}/linked")))
+        );
+        // An entry that can't be read (`ENOTDIR` under a file) is "couldn't
+        // check", not a link.
+        std::fs::write(at("refs/heads/plain"), "0123\n").unwrap();
+        assert_eq!(escape("plain/fork-a"), Err(()));
+        // A reftable repository checks only its table list and `worktrees/`.
+        std::fs::write(at("config"), "[extensions]\n\trefstorage = reftable\n").unwrap();
+        assert_eq!(escape("plain/fork-a"), Ok(None));
+        std::fs::create_dir_all(at("reftable")).unwrap();
+        std::fs::write(at("reftable/tables.list"), "").unwrap();
+        std::fs::hard_link(at("reftable/tables.list"), format!("{root}/tables")).unwrap();
+        assert_eq!(escape("b"), Ok(Some(at("reftable/tables.list"))));
+        std::fs::remove_file(format!("{root}/tables")).unwrap();
+        std::fs::write(at("worktrees"), "").unwrap();
+        assert_eq!(escape("b"), Ok(None), "a file passes; git fails on it");
+        std::fs::remove_file(at("worktrees")).unwrap();
+        std::os::unix::fs::symlink(&root, at("worktrees")).unwrap();
+        assert_eq!(escape("b"), Ok(Some(at("worktrees"))));
+    }
+
+    #[test]
+    fn link_refusal_reason() {
+        assert_eq!(
+            fork_link_refusal_reason(".git"),
+            ".git is a link or hard link, as in git-new-workdir or cp -al copies \u{2014} use a plain clone"
+        );
     }
 }

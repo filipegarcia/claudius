@@ -9,6 +9,9 @@ use serde_json::Value;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+use crate::permission_mode_record::{
+    PersistedMode, TranscriptMode, pick_recorded_permission_mode, read_permission_mode_record,
+};
 use crate::session::{RuntimeOptions, SendOptions, Session, SessionError, SessionOptions};
 use crate::{log, paths, sessions_store, workspaces};
 
@@ -589,8 +592,13 @@ impl SessionManager {
         Some(session)
     }
 
-    /// `resumePermissionMode` — only `plan` survives a resume; otherwise the
-    /// workspace default applies.
+    /// `resumePermissionMode` (CC 2.1.292): only `plan` survives a resume;
+    /// otherwise the workspace default (`fallback`) applies. Plan is the live
+    /// session's mode, or for a session that isn't live (reaped, or after a
+    /// restart) the newer of the transcript's last stamp and the switch the
+    /// session recorded in its state bag (CC 2.1.317,
+    /// [`pick_recorded_permission_mode`]), so a switch with no prompt after
+    /// it survives.
     pub fn resume_permission_mode(
         &self,
         id: &str,
@@ -599,7 +607,10 @@ impl SessionManager {
     ) -> Option<String> {
         let was = match self.get(id) {
             Some(s) => Some(s.permission_mode()),
-            None => last_recorded_permission_mode(id, cwd),
+            None => pick_recorded_permission_mode(
+                last_recorded_permission_mode_at(id, cwd).as_ref(),
+                persisted_permission_mode(id, cwd).as_ref(),
+            ),
         };
         if was.as_deref() == Some("plan") {
             Some("plan".into())
@@ -612,6 +623,22 @@ impl SessionManager {
 /// `lastRecordedPermissionMode` — last top-level `permissionMode` stamped in
 /// `projectRoot(cwd)/<id>.jsonl`.
 pub fn last_recorded_permission_mode(id: &str, cwd: &str) -> Option<String> {
+    last_recorded_permission_mode_at(id, cwd).map(|t| t.mode)
+}
+
+/// `persistedPermissionMode(id, cwd)`: the switch the session last recorded
+/// in its state bag (CC 2.1.317), if it reads as one.
+pub fn persisted_permission_mode(id: &str, cwd: &str) -> Option<PersistedMode> {
+    read_permission_mode_record(&crate::sessions_db::get_session_state(cwd, id))
+}
+
+/// `lastRecordedPermissionModeAt` — [`last_recorded_permission_mode`] plus
+/// when it was recorded: the line's own `timestamp` (`Date.parse`, epoch
+/// ms), or `None` for an undated line or one `Date.parse` can't read. Only
+/// the terminal CLI writes undated `permission-mode` lines (in its metadata
+/// re-append, possibly long after the last dated line), so no other line's
+/// time bounds it.
+pub fn last_recorded_permission_mode_at(id: &str, cwd: &str) -> Option<TranscriptMode> {
     if !crate::is_safe_id(id) {
         return None;
     }
@@ -637,7 +664,16 @@ pub fn last_recorded_permission_mode(id: &str, cwd: &str) -> Option<String> {
             continue;
         }
         if let Some(pm) = entry.get("permissionMode").and_then(Value::as_str) {
-            last = Some(pm.to_owned());
+            // `typeof entry.timestamp === "string" ? Date.parse(…) : NaN`.
+            let at = entry
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .and_then(crate::js_date::date_parse)
+                .map(|ms| ms as f64);
+            last = Some(TranscriptMode {
+                mode: pm.to_owned(),
+                at,
+            });
         }
     }
     last

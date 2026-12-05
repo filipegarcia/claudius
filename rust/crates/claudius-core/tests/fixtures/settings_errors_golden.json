@@ -21040,6 +21040,7 @@
    "setup": [],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21052,6 +21053,27 @@
      "path": "home",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "project",
@@ -21081,6 +21103,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21098,6 +21121,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21133,6 +21172,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21150,6 +21190,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21185,6 +21241,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21202,6 +21259,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21237,6 +21310,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21254,6 +21328,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21289,6 +21379,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21306,6 +21397,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21341,6 +21448,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21358,6 +21466,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21393,6 +21517,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21410,6 +21535,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21445,6 +21586,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21462,6 +21604,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21497,6 +21655,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21514,6 +21673,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21549,6 +21724,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21566,6 +21742,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21601,6 +21793,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21618,6 +21811,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21653,6 +21862,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21670,6 +21880,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21705,6 +21931,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21722,6 +21949,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21757,6 +22000,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21774,6 +22018,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21809,6 +22069,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21826,6 +22087,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21861,6 +22138,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21878,6 +22156,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21913,6 +22207,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "default",
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21930,6 +22225,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -21965,6 +22276,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -21982,6 +22294,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -22016,6 +22344,7 @@
    ],
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -22033,6 +22362,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -22073,6 +22418,7 @@
    "needsNonRoot": true,
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}",
    "logged": [],
    "broadcasts": [
     {
@@ -22090,6 +22436,22 @@
      "path": "home/.claude",
      "mode": 493,
      "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project",
+     "mode": 493,
+     "type": "dir"
+    },
+    {
+     "path": "home/.claude/projects/$EROOT-project/.claudius.db",
+     "mode": 420,
+     "type": "file",
+     "sqlite": true
     },
     {
      "path": "home/.claude/settings.json",
@@ -22131,6 +22493,7 @@
    "needsNonRoot": true,
    "cwd": "$ROOT/project",
    "mode": "auto",
+   "row": null,
    "logged": [],
    "broadcasts": [
     {
