@@ -20,12 +20,19 @@
  *   - `next build` (output:'standalone') → `.next/standalone/server.js`
  *   - `node scripts/electron-gen-cert.mjs` → `build/cert/{cert,key}.pem`
  *   - `electron:compile` → `dist-electron/smoke.js`
+ *
+ * With `CLAUDIUS_BACKEND=rust` (N08) it boots the backend the way the app does
+ * with that opt-in (electron/rust-server.ts: the `claudius` binary in front of
+ * the standalone Next, from `CLAUDIUS_RS_BIN` or rust/target/release/claudius),
+ * fails if that fell back to the TS server, and also checks that
+ * `/api/rust/health` answers through the proxy.
  */
 import fs from "node:fs";
 import http2 from "node:http2";
 import path from "node:path";
 
 import { startHttp2Proxy, type EmbeddedProxy } from "./proxy";
+import { backendChoice, startEmbeddedBackend } from "./rust-server";
 import { defaultAppDir, startEmbeddedNextServer, type EmbeddedNextServer } from "./server";
 
 const TIMEOUT_MS = 30_000;
@@ -108,8 +115,22 @@ async function main(): Promise<void> {
   let client: http2.ClientHttp2Session | null = null;
 
   try {
-    server = await startEmbeddedNextServer(appDir);
-    console.log(`[smoke] internal Next up at ${server.url} (${Date.now() - startedAt}ms)`);
+    if (backendChoice(process.env, process.argv).kind === "rust") {
+      const backend = await startEmbeddedBackend({
+        env: process.env,
+        packaged: false,
+        appDir,
+        repoRoot: path.resolve(__dirname, ".."),
+      });
+      server = backend;
+      if (backend.kind !== "rust") {
+        throw new Error("CLAUDIUS_BACKEND=rust fell back to the TS server (see the log above)");
+      }
+      console.log(`[smoke] backend up: ${backend.describe} (${Date.now() - startedAt}ms)`);
+    } else {
+      server = await startEmbeddedNextServer(appDir);
+      console.log(`[smoke] internal Next up at ${server.url} (${Date.now() - startedAt}ms)`);
+    }
 
     proxy = await startHttp2Proxy({ internalOrigin: server.url, key, cert });
     console.log(`[smoke] h2 proxy up at ${proxy.url}`);
@@ -134,6 +155,18 @@ async function main(): Promise<void> {
     const body = JSON.parse(hb.body) as { status?: string };
     if (body.status !== "ok") throw new Error(`heartbeat body unexpected: ${hb.body}`);
     console.log("[smoke] heartbeat 200 {status:ok} over h2");
+
+    if (backendChoice(process.env, process.argv).kind === "rust") {
+      const rs = await h2Get(client, "/api/rust/health");
+      const health = JSON.parse(rs.body) as { ok?: boolean; backend?: string };
+      if (rs.status !== 200 || health.ok !== true || health.backend !== "rust") {
+        throw new Error(`/api/rust/health through the proxy: ${rs.status} ${rs.body}`);
+      }
+      console.log(`[smoke] rust front door answers through the proxy: ${rs.body}`);
+      const page = await h2Get(client, "/");
+      if (page.status >= 500) throw new Error(`GET / through the front door returned ${page.status}`);
+      console.log(`[smoke] GET / through the front door: ${page.status}`);
+    }
 
     const sse = await h2SseFirstEvent(client, "/api/notifications/stream");
     if (sse.status !== 200) throw new Error(`SSE stream returned ${sse.status}`);

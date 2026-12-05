@@ -46,6 +46,10 @@
  * already-running `next dev` on :3000 via `ELECTRON_START_URL` and this
  * module is NOT used. Only the packaged build (and the smoke test) need
  * the embedded server.
+ *
+ * With the Rust backend opted in (`CLAUDIUS_BACKEND=rust`, N08) the same
+ * server runs behind the `claudius` binary: see electron/rust-server.ts,
+ * which also reuses this module's port helpers.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { connect, createServer } from "node:net";
@@ -74,7 +78,7 @@ const SHUTDOWN_GRACE_MS = 3_000;
  * side gave up. Used both to test whether the preferred port is already
  * in use AND to detect when the standalone child has finished binding.
  */
-function probePort(port: number): Promise<boolean> {
+export function probePort(port: number): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     const socket = connect(port, "127.0.0.1");
     const finish = (ok: boolean) => {
@@ -103,7 +107,7 @@ async function waitUntilListening(port: number, deadlineMs: number): Promise<voi
  * but that race window is microseconds and was acceptable in the
  * previous in-process implementation, so we keep it.
  */
-function pickEphemeralPort(): Promise<number> {
+export function pickEphemeralPort(): Promise<number> {
   return new Promise<number>((resolve, reject) => {
     const srv = createServer();
     srv.unref();
@@ -190,10 +194,16 @@ function resolveSpawnExecutable(): string {
  * if something is already bound there, fall back to a kernel-chosen
  * ephemeral port. The caller is responsible for persisting whatever
  * port we resolve so the next launch can request the SAME port.
+ *
+ * `opts.env` overrides the child's environment (`undefined` removes a
+ * variable). Only the Rust front door uses it (electron/rust-server.ts:
+ * `CLAUDIUS_RUST_SCHEDULER` for the Next behind it); without it the child
+ * gets exactly the environment below.
  */
 export async function startEmbeddedNextServer(
   appDir: string,
   preferredPort?: number,
+  opts?: { env?: Record<string, string | undefined> },
 ): Promise<EmbeddedNextServer> {
   const serverPath = path.join(appDir, "server.js");
   await ensureServerJsExists(serverPath);
@@ -227,6 +237,10 @@ export async function startEmbeddedNextServer(
   };
   delete childEnv.ELECTRON_NO_ATTACH_CONSOLE;
   delete childEnv.ELECTRON_NO_ASAR;
+  for (const [k, v] of Object.entries(opts?.env ?? {})) {
+    if (v === undefined) delete childEnv[k];
+    else childEnv[k] = v;
+  }
 
   const spawnExec = resolveSpawnExecutable();
 

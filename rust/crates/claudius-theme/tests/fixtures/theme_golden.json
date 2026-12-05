@@ -14071,8 +14071,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklab(0.672423 0.102059 0.0819193 / 0.6)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.6)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14086,8 +14086,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14101,8 +14101,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14116,8 +14116,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14131,8 +14131,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14146,8 +14146,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14161,8 +14161,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14191,8 +14191,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklab(0.672423 0.102059 0.0819193 / 0.6)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.6)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14206,8 +14206,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14221,8 +14221,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14266,8 +14266,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14281,8 +14281,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14296,8 +14296,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14311,8 +14311,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14326,8 +14326,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14341,8 +14341,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "rgb(217, 119, 87)",
+   "borderSrgb": "color(srgb 0.85098 0.466667 0.341176)",
    "background": "oklab(0.672423 0.102059 0.0819193 / 0.05)",
    "backgroundSrgb": "color(srgb 0.85098 0.466667 0.341176 / 0.05)"
   },
@@ -14386,8 +14386,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14401,8 +14401,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(42, 42, 49)",
-   "borderSrgb": "color(srgb 0.164706 0.164706 0.192157)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(26, 26, 31)",
    "backgroundSrgb": "color(srgb 0.101961 0.101961 0.121569)"
   },
@@ -14431,8 +14431,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklab(0.574401 0.111514 0.107027 / 0.6)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.6)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14446,8 +14446,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14461,8 +14461,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14476,8 +14476,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14491,8 +14491,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14506,8 +14506,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14521,8 +14521,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14551,8 +14551,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklab(0.574401 0.111514 0.107027 / 0.6)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.6)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14566,8 +14566,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14581,8 +14581,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14626,8 +14626,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14641,8 +14641,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14656,8 +14656,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14671,8 +14671,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14686,8 +14686,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14701,8 +14701,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "rgb(192, 83, 26)",
+   "borderSrgb": "color(srgb 0.752941 0.32549 0.101961)",
    "background": "oklab(0.574401 0.111514 0.107027 / 0.05)",
    "backgroundSrgb": "color(srgb 0.752941 0.32549 0.101959 / 0.05)"
   },
@@ -14746,8 +14746,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14761,8 +14761,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(216, 212, 204)",
-   "borderSrgb": "color(srgb 0.847059 0.831373 0.8)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(241, 239, 233)",
    "backgroundSrgb": "color(srgb 0.945098 0.937255 0.913725)"
   },
@@ -14791,8 +14791,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklab(0.719718 0.0133713 -0.145588 / 0.6)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.6)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -14806,8 +14806,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -14821,8 +14821,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -14836,8 +14836,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -14851,8 +14851,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -14866,8 +14866,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -14881,8 +14881,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -14911,8 +14911,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklab(0.719718 0.0133713 -0.145588 / 0.6)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.6)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -14926,8 +14926,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -14941,8 +14941,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -14986,8 +14986,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -15001,8 +15001,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -15016,8 +15016,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -15031,8 +15031,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -15046,8 +15046,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -15061,8 +15061,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "rgb(139, 155, 255)",
+   "borderSrgb": "color(srgb 0.545098 0.607843 1)",
    "background": "oklab(0.719718 0.0133713 -0.145588 / 0.05)",
    "backgroundSrgb": "color(srgb 0.545098 0.607843 0.999999 / 0.05)"
   },
@@ -15106,8 +15106,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -15121,8 +15121,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(31, 39, 71)",
-   "borderSrgb": "color(srgb 0.121569 0.152941 0.278431)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(19, 24, 49)",
    "backgroundSrgb": "color(srgb 0.0745098 0.0941176 0.192157)"
   },
@@ -15151,8 +15151,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklab(0.4606 0.0506014 0.064738 / 0.6)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.6)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15166,8 +15166,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15181,8 +15181,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15196,8 +15196,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15211,8 +15211,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15226,8 +15226,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15241,8 +15241,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15271,8 +15271,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklab(0.4606 0.0506014 0.064738 / 0.6)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.6)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15286,8 +15286,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15301,8 +15301,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15346,8 +15346,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15361,8 +15361,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15376,8 +15376,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15391,8 +15391,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15406,8 +15406,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15421,8 +15421,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "rgb(124, 74, 42)",
+   "borderSrgb": "color(srgb 0.486275 0.290196 0.164706)",
    "background": "oklab(0.4606 0.0506014 0.064738 / 0.05)",
    "backgroundSrgb": "color(srgb 0.486275 0.290196 0.164706 / 0.05)"
   },
@@ -15466,8 +15466,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15481,8 +15481,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(214, 205, 184)",
-   "borderSrgb": "color(srgb 0.839216 0.803922 0.721569)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(239, 232, 215)",
    "backgroundSrgb": "color(srgb 0.937255 0.909804 0.843137)"
   },
@@ -15511,8 +15511,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklab(0.781885 0.0481399 0.150984 / 0.6)",
+   "borderSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.6)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15526,8 +15526,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15541,8 +15541,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15556,8 +15556,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15571,8 +15571,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15586,8 +15586,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15601,8 +15601,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15631,8 +15631,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklab(0.781885 0.0481399 0.150984 / 0.6)",
+   "borderSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.6)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15646,8 +15646,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15661,8 +15661,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15706,8 +15706,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15721,8 +15721,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15736,8 +15736,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15751,8 +15751,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15766,8 +15766,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15781,8 +15781,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "rgb(245, 165, 36)",
+   "borderSrgb": "color(srgb 0.960784 0.647059 0.141176)",
    "background": "oklab(0.781885 0.0481399 0.150984 / 0.05)",
    "backgroundSrgb": "color(srgb 0.960785 0.647059 0.141176 / 0.05)"
   },
@@ -15826,8 +15826,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15841,8 +15841,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(45, 45, 45)",
-   "borderSrgb": "color(srgb 0.176471 0.176471 0.176471)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(20, 20, 20)",
    "backgroundSrgb": "color(srgb 0.0784314 0.0784314 0.0784314)"
   },
@@ -15871,8 +15871,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklab(0.555288 0.0954868 0.109818 / 0.6)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.6)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -15886,8 +15886,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -15901,8 +15901,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -15916,8 +15916,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -15931,8 +15931,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -15946,8 +15946,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -15961,8 +15961,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -15991,8 +15991,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklab(0.555288 0.0954868 0.109818 / 0.6)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.6)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -16006,8 +16006,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -16021,8 +16021,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -16066,8 +16066,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -16081,8 +16081,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -16096,8 +16096,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -16111,8 +16111,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -16126,8 +16126,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -16141,8 +16141,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "rgb(180, 83, 9)",
+   "borderSrgb": "color(srgb 0.705882 0.32549 0.0352941)",
    "background": "oklab(0.555288 0.0954868 0.109818 / 0.05)",
    "backgroundSrgb": "color(srgb 0.705882 0.32549 0.0352996 / 0.05)"
   },
@@ -16186,8 +16186,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -16201,8 +16201,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(212, 208, 196)",
-   "borderSrgb": "color(srgb 0.831373 0.815686 0.768627)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(240, 238, 232)",
    "backgroundSrgb": "color(srgb 0.941176 0.933333 0.909804)"
   },
@@ -16231,8 +16231,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklab(0.741879 0.201861 -0.0731883 / 0.6)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294 / 0.6)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   },
@@ -16246,8 +16246,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   },
@@ -16261,8 +16261,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   },
@@ -16276,8 +16276,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
    "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
    "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
   },
@@ -16291,8 +16291,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
    "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
    "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
   },
@@ -16306,8 +16306,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
    "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
    "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
   },
@@ -16321,8 +16321,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
    "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
    "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
   },
@@ -16351,8 +16351,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklab(0.741879 0.201861 -0.0731883 / 0.6)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294 / 0.6)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   },
@@ -16366,8 +16366,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   },
@@ -16381,8 +16381,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   },
@@ -16391,126 +16391,6 @@
    "promptColor": "#8b5cf6",
    "wideDropTarget": false,
    "dragOver": false,
-   "isBashMode": false,
-   "focus": false,
-   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
-   "inline": "#8b5cf6",
-   "focusWithin": false,
-   "border": "rgb(139, 92, 246)",
-   "borderSrgb": "color(srgb 0.545098 0.360784 0.964706)",
-   "background": "rgb(38, 26, 74)",
-   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": false,
-   "dragOver": false,
-   "isBashMode": false,
-   "focus": true,
-   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
-   "inline": "#8b5cf6",
-   "focusWithin": true,
-   "border": "rgb(139, 92, 246)",
-   "borderSrgb": "color(srgb 0.545098 0.360784 0.964706)",
-   "background": "rgb(38, 26, 74)",
-   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": false,
-   "dragOver": false,
-   "isBashMode": true,
-   "focus": false,
-   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
-   "inline": null,
-   "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
-   "background": "rgb(38, 26, 74)",
-   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": false,
-   "dragOver": false,
-   "isBashMode": true,
-   "focus": true,
-   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
-   "inline": null,
-   "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
-   "background": "rgb(38, 26, 74)",
-   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": false,
-   "dragOver": true,
-   "isBashMode": false,
-   "focus": false,
-   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
-   "inline": null,
-   "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
-   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
-   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": false,
-   "dragOver": true,
-   "isBashMode": false,
-   "focus": true,
-   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
-   "inline": null,
-   "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
-   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
-   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": false,
-   "dragOver": true,
-   "isBashMode": true,
-   "focus": false,
-   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
-   "inline": null,
-   "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
-   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
-   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": false,
-   "dragOver": true,
-   "isBashMode": true,
-   "focus": true,
-   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
-   "inline": null,
-   "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
-   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
-   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
-  },
-  {
-   "theme": "synthwave",
-   "promptColor": "#8b5cf6",
-   "wideDropTarget": true,
-   "dragOver": true,
    "isBashMode": false,
    "focus": false,
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
@@ -16524,6 +16404,126 @@
   {
    "theme": "synthwave",
    "promptColor": "#8b5cf6",
+   "wideDropTarget": false,
+   "dragOver": false,
+   "isBashMode": false,
+   "focus": true,
+   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
+   "inline": "#8b5cf6",
+   "focusWithin": true,
+   "border": "rgb(139, 92, 246)",
+   "borderSrgb": "color(srgb 0.545098 0.360784 0.964706)",
+   "background": "rgb(38, 26, 74)",
+   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
+   "wideDropTarget": false,
+   "dragOver": false,
+   "isBashMode": true,
+   "focus": false,
+   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
+   "inline": null,
+   "focusWithin": false,
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
+   "background": "rgb(38, 26, 74)",
+   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
+   "wideDropTarget": false,
+   "dragOver": false,
+   "isBashMode": true,
+   "focus": true,
+   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
+   "inline": null,
+   "focusWithin": true,
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
+   "background": "rgb(38, 26, 74)",
+   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
+   "wideDropTarget": false,
+   "dragOver": true,
+   "isBashMode": false,
+   "focus": false,
+   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
+   "inline": null,
+   "focusWithin": false,
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
+   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
+   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
+   "wideDropTarget": false,
+   "dragOver": true,
+   "isBashMode": false,
+   "focus": true,
+   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
+   "inline": null,
+   "focusWithin": true,
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
+   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
+   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
+   "wideDropTarget": false,
+   "dragOver": true,
+   "isBashMode": true,
+   "focus": false,
+   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
+   "inline": null,
+   "focusWithin": false,
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
+   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
+   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
+   "wideDropTarget": false,
+   "dragOver": true,
+   "isBashMode": true,
+   "focus": true,
+   "cls": "flex items-end gap-2 rounded-2xl border px-3 py-2 transition border-[var(--accent)] bg-[var(--accent)]/5",
+   "inline": null,
+   "focusWithin": true,
+   "border": "rgb(255, 106, 213)",
+   "borderSrgb": "color(srgb 1 0.415686 0.835294)",
+   "background": "oklab(0.741879 0.201861 -0.0731883 / 0.05)",
+   "backgroundSrgb": "color(srgb 1 0.415686 0.835294 / 0.05)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
+   "wideDropTarget": true,
+   "dragOver": true,
+   "isBashMode": false,
+   "focus": false,
+   "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-[var(--border)] focus-within:border-[var(--accent)]/60",
+   "inline": "#8b5cf6",
+   "focusWithin": false,
+   "border": "rgb(139, 92, 246)",
+   "borderSrgb": "color(srgb 0.545098 0.360784 0.964706)",
+   "background": "rgb(38, 26, 74)",
+   "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
+  },
+  {
+   "theme": "synthwave",
+   "promptColor": "#8b5cf6",
    "wideDropTarget": true,
    "dragOver": true,
    "isBashMode": false,
@@ -16546,8 +16546,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": false,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+   "borderSrgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   },
@@ -16561,8 +16561,8 @@
    "cls": "flex items-end gap-2 rounded-2xl border bg-[var(--panel-2)] px-3 py-2 transition border-amber-500/60 focus-within:border-amber-500",
    "inline": null,
    "focusWithin": true,
-   "border": "rgb(74, 45, 122)",
-   "borderSrgb": "color(srgb 0.290196 0.176471 0.478431)",
+   "border": "oklch(0.769 0.188 70.08)",
+   "borderSrgb": "color(srgb 0.994197 0.602133 -0.217475)",
    "background": "rgb(38, 26, 74)",
    "backgroundSrgb": "color(srgb 0.14902 0.101961 0.290196)"
   }
@@ -16571,26 +16571,39 @@
   "dark": {
    "borders": [
     {
-     "class": "border border-red-500",
+     "class": "border",
      "computed": "rgb(42, 42, 49)",
      "srgb": "color(srgb 0.164706 0.164706 0.192157)"
+    },
+    {
+     "class": "border border-red-500/30",
+     "computed": "oklab(0.637 0.214213 0.1014 / 0.3)",
+     "srgb": "color(srgb 0.982613 0.171873 0.213125 / 0.3)"
     },
     {
      "class": "border border-[var(--accent)]",
-     "computed": "rgb(42, 42, 49)",
-     "srgb": "color(srgb 0.164706 0.164706 0.192157)"
+     "computed": "rgb(217, 119, 87)",
+     "srgb": "color(srgb 0.85098 0.466667 0.341176)"
     },
     {
      "class": "border-2 border-amber-500/60",
-     "computed": "rgb(42, 42, 49)",
-     "srgb": "color(srgb 0.164706 0.164706 0.192157)"
+     "computed": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+     "srgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)"
     },
     {
      "class": "border border-emerald-500/30",
-     "computed": "rgb(42, 42, 49)",
-     "srgb": "color(srgb 0.164706 0.164706 0.192157)"
+     "computed": "oklab(0.696 -0.162114 0.0511766 / 0.3)",
+     "srgb": "color(srgb -0.216949 0.73882 0.489317 / 0.3)"
     }
    ],
+   "pseudoBorder": {
+    "computed": "rgb(42, 42, 49)",
+    "srgb": "color(srgb 0.164706 0.164706 0.192157)"
+   },
+   "tableBorder": {
+    "computed": "rgb(217, 119, 87)",
+    "srgb": "color(srgb 0.85098 0.466667 0.341176)"
+   },
    "selection": {
     "computed": "rgba(217, 119, 87, 0.35)",
     "srgb": "color(srgb 0.85098 0.466667 0.341176 / 0.34902)"
@@ -16602,26 +16615,39 @@
   "light": {
    "borders": [
     {
-     "class": "border border-red-500",
+     "class": "border",
      "computed": "rgb(216, 212, 204)",
      "srgb": "color(srgb 0.847059 0.831373 0.8)"
+    },
+    {
+     "class": "border border-red-500/30",
+     "computed": "oklab(0.637 0.214213 0.1014 / 0.3)",
+     "srgb": "color(srgb 0.982613 0.171873 0.213125 / 0.3)"
     },
     {
      "class": "border border-[var(--accent)]",
-     "computed": "rgb(216, 212, 204)",
-     "srgb": "color(srgb 0.847059 0.831373 0.8)"
+     "computed": "rgb(192, 83, 26)",
+     "srgb": "color(srgb 0.752941 0.32549 0.101961)"
     },
     {
      "class": "border-2 border-amber-500/60",
-     "computed": "rgb(216, 212, 204)",
-     "srgb": "color(srgb 0.847059 0.831373 0.8)"
+     "computed": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+     "srgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)"
     },
     {
      "class": "border border-emerald-500/30",
-     "computed": "rgb(216, 212, 204)",
-     "srgb": "color(srgb 0.847059 0.831373 0.8)"
+     "computed": "oklab(0.696 -0.162114 0.0511766 / 0.3)",
+     "srgb": "color(srgb -0.216949 0.73882 0.489317 / 0.3)"
     }
    ],
+   "pseudoBorder": {
+    "computed": "rgb(216, 212, 204)",
+    "srgb": "color(srgb 0.847059 0.831373 0.8)"
+   },
+   "tableBorder": {
+    "computed": "rgb(192, 83, 26)",
+    "srgb": "color(srgb 0.752941 0.32549 0.101961)"
+   },
    "selection": {
     "computed": "rgba(217, 119, 87, 0.35)",
     "srgb": "color(srgb 0.85098 0.466667 0.341176 / 0.34902)"
@@ -16633,26 +16659,39 @@
   "midnight": {
    "borders": [
     {
-     "class": "border border-red-500",
+     "class": "border",
      "computed": "rgb(31, 39, 71)",
      "srgb": "color(srgb 0.121569 0.152941 0.278431)"
+    },
+    {
+     "class": "border border-red-500/30",
+     "computed": "oklab(0.637 0.214213 0.1014 / 0.3)",
+     "srgb": "color(srgb 0.982613 0.171873 0.213125 / 0.3)"
     },
     {
      "class": "border border-[var(--accent)]",
-     "computed": "rgb(31, 39, 71)",
-     "srgb": "color(srgb 0.121569 0.152941 0.278431)"
+     "computed": "rgb(139, 155, 255)",
+     "srgb": "color(srgb 0.545098 0.607843 1)"
     },
     {
      "class": "border-2 border-amber-500/60",
-     "computed": "rgb(31, 39, 71)",
-     "srgb": "color(srgb 0.121569 0.152941 0.278431)"
+     "computed": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+     "srgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)"
     },
     {
      "class": "border border-emerald-500/30",
-     "computed": "rgb(31, 39, 71)",
-     "srgb": "color(srgb 0.121569 0.152941 0.278431)"
+     "computed": "oklab(0.696 -0.162114 0.0511766 / 0.3)",
+     "srgb": "color(srgb -0.216949 0.73882 0.489317 / 0.3)"
     }
    ],
+   "pseudoBorder": {
+    "computed": "rgb(31, 39, 71)",
+    "srgb": "color(srgb 0.121569 0.152941 0.278431)"
+   },
+   "tableBorder": {
+    "computed": "rgb(139, 155, 255)",
+    "srgb": "color(srgb 0.545098 0.607843 1)"
+   },
    "selection": {
     "computed": "rgba(217, 119, 87, 0.35)",
     "srgb": "color(srgb 0.85098 0.466667 0.341176 / 0.34902)"
@@ -16664,26 +16703,39 @@
   "paper": {
    "borders": [
     {
-     "class": "border border-red-500",
+     "class": "border",
      "computed": "rgb(214, 205, 184)",
      "srgb": "color(srgb 0.839216 0.803922 0.721569)"
+    },
+    {
+     "class": "border border-red-500/30",
+     "computed": "oklab(0.637 0.214213 0.1014 / 0.3)",
+     "srgb": "color(srgb 0.982613 0.171873 0.213125 / 0.3)"
     },
     {
      "class": "border border-[var(--accent)]",
-     "computed": "rgb(214, 205, 184)",
-     "srgb": "color(srgb 0.839216 0.803922 0.721569)"
+     "computed": "rgb(124, 74, 42)",
+     "srgb": "color(srgb 0.486275 0.290196 0.164706)"
     },
     {
      "class": "border-2 border-amber-500/60",
-     "computed": "rgb(214, 205, 184)",
-     "srgb": "color(srgb 0.839216 0.803922 0.721569)"
+     "computed": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+     "srgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)"
     },
     {
      "class": "border border-emerald-500/30",
-     "computed": "rgb(214, 205, 184)",
-     "srgb": "color(srgb 0.839216 0.803922 0.721569)"
+     "computed": "oklab(0.696 -0.162114 0.0511766 / 0.3)",
+     "srgb": "color(srgb -0.216949 0.73882 0.489317 / 0.3)"
     }
    ],
+   "pseudoBorder": {
+    "computed": "rgb(214, 205, 184)",
+    "srgb": "color(srgb 0.839216 0.803922 0.721569)"
+   },
+   "tableBorder": {
+    "computed": "rgb(124, 74, 42)",
+    "srgb": "color(srgb 0.486275 0.290196 0.164706)"
+   },
    "selection": {
     "computed": "rgba(217, 119, 87, 0.35)",
     "srgb": "color(srgb 0.85098 0.466667 0.341176 / 0.34902)"
@@ -16695,26 +16747,39 @@
   "tui": {
    "borders": [
     {
-     "class": "border border-red-500",
+     "class": "border",
      "computed": "rgb(45, 45, 45)",
      "srgb": "color(srgb 0.176471 0.176471 0.176471)"
+    },
+    {
+     "class": "border border-red-500/30",
+     "computed": "oklab(0.637 0.214213 0.1014 / 0.3)",
+     "srgb": "color(srgb 0.982613 0.171873 0.213125 / 0.3)"
     },
     {
      "class": "border border-[var(--accent)]",
-     "computed": "rgb(45, 45, 45)",
-     "srgb": "color(srgb 0.176471 0.176471 0.176471)"
+     "computed": "rgb(245, 165, 36)",
+     "srgb": "color(srgb 0.960784 0.647059 0.141176)"
     },
     {
      "class": "border-2 border-amber-500/60",
-     "computed": "rgb(45, 45, 45)",
-     "srgb": "color(srgb 0.176471 0.176471 0.176471)"
+     "computed": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+     "srgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)"
     },
     {
      "class": "border border-emerald-500/30",
-     "computed": "rgb(45, 45, 45)",
-     "srgb": "color(srgb 0.176471 0.176471 0.176471)"
+     "computed": "oklab(0.696 -0.162114 0.0511766 / 0.3)",
+     "srgb": "color(srgb -0.216949 0.73882 0.489317 / 0.3)"
     }
    ],
+   "pseudoBorder": {
+    "computed": "rgb(45, 45, 45)",
+    "srgb": "color(srgb 0.176471 0.176471 0.176471)"
+   },
+   "tableBorder": {
+    "computed": "rgb(245, 165, 36)",
+    "srgb": "color(srgb 0.960784 0.647059 0.141176)"
+   },
    "selection": {
     "computed": "rgba(217, 119, 87, 0.35)",
     "srgb": "color(srgb 0.85098 0.466667 0.341176 / 0.34902)"
@@ -16726,26 +16791,39 @@
   "tui-light": {
    "borders": [
     {
-     "class": "border border-red-500",
+     "class": "border",
      "computed": "rgb(212, 208, 196)",
      "srgb": "color(srgb 0.831373 0.815686 0.768627)"
+    },
+    {
+     "class": "border border-red-500/30",
+     "computed": "oklab(0.637 0.214213 0.1014 / 0.3)",
+     "srgb": "color(srgb 0.982613 0.171873 0.213125 / 0.3)"
     },
     {
      "class": "border border-[var(--accent)]",
-     "computed": "rgb(212, 208, 196)",
-     "srgb": "color(srgb 0.831373 0.815686 0.768627)"
+     "computed": "rgb(180, 83, 9)",
+     "srgb": "color(srgb 0.705882 0.32549 0.0352941)"
     },
     {
      "class": "border-2 border-amber-500/60",
-     "computed": "rgb(212, 208, 196)",
-     "srgb": "color(srgb 0.831373 0.815686 0.768627)"
+     "computed": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+     "srgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)"
     },
     {
      "class": "border border-emerald-500/30",
-     "computed": "rgb(212, 208, 196)",
-     "srgb": "color(srgb 0.831373 0.815686 0.768627)"
+     "computed": "oklab(0.696 -0.162114 0.0511766 / 0.3)",
+     "srgb": "color(srgb -0.216949 0.73882 0.489317 / 0.3)"
     }
    ],
+   "pseudoBorder": {
+    "computed": "rgb(212, 208, 196)",
+    "srgb": "color(srgb 0.831373 0.815686 0.768627)"
+   },
+   "tableBorder": {
+    "computed": "rgb(180, 83, 9)",
+    "srgb": "color(srgb 0.705882 0.32549 0.0352941)"
+   },
    "selection": {
     "computed": "rgba(217, 119, 87, 0.35)",
     "srgb": "color(srgb 0.85098 0.466667 0.341176 / 0.34902)"
@@ -16757,26 +16835,39 @@
   "synthwave": {
    "borders": [
     {
-     "class": "border border-red-500",
+     "class": "border",
      "computed": "rgb(74, 45, 122)",
      "srgb": "color(srgb 0.290196 0.176471 0.478431)"
+    },
+    {
+     "class": "border border-red-500/30",
+     "computed": "oklab(0.637 0.214213 0.1014 / 0.3)",
+     "srgb": "color(srgb 0.982613 0.171873 0.213125 / 0.3)"
     },
     {
      "class": "border border-[var(--accent)]",
-     "computed": "rgb(74, 45, 122)",
-     "srgb": "color(srgb 0.290196 0.176471 0.478431)"
+     "computed": "rgb(255, 106, 213)",
+     "srgb": "color(srgb 1 0.415686 0.835294)"
     },
     {
      "class": "border-2 border-amber-500/60",
-     "computed": "rgb(74, 45, 122)",
-     "srgb": "color(srgb 0.290196 0.176471 0.478431)"
+     "computed": "oklab(0.769 0.0640531 0.176752 / 0.6)",
+     "srgb": "color(srgb 0.994198 0.602133 -0.217476 / 0.6)"
     },
     {
      "class": "border border-emerald-500/30",
-     "computed": "rgb(74, 45, 122)",
-     "srgb": "color(srgb 0.290196 0.176471 0.478431)"
+     "computed": "oklab(0.696 -0.162114 0.0511766 / 0.3)",
+     "srgb": "color(srgb -0.216949 0.73882 0.489317 / 0.3)"
     }
    ],
+   "pseudoBorder": {
+    "computed": "rgb(74, 45, 122)",
+    "srgb": "color(srgb 0.290196 0.176471 0.478431)"
+   },
+   "tableBorder": {
+    "computed": "rgb(255, 106, 213)",
+    "srgb": "color(srgb 1 0.415686 0.835294)"
+   },
    "selection": {
     "computed": "rgba(255, 106, 213, 0.4)",
     "srgb": "color(srgb 1 0.415686 0.835294 / 0.4)"

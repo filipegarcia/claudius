@@ -5,8 +5,10 @@
 //! globals.css: every custom property it declares, anywhere, must be one
 //! the crate has, with the same text in the same selector (a new token, a
 //! new theme or a moved block fails too), plus the chrome rules the crate
-//! reads (selection, find highlight, scrollbar, font stacks, the unlayered
-//! `* { border-color }`). theme.css: each ported default's text.
+//! reads (selection, find highlight, scrollbar, font stacks, the default
+//! border color, which must stay the one `border-color` and stay in
+//! `@layer base` so Tailwind's border color utilities beat it). theme.css:
+//! each ported default's text.
 //!
 //! The Rust CI job checks out the repo without `node_modules`. There the
 //! Tailwind half pins the version instead: `bun.lock` must resolve the
@@ -258,12 +260,23 @@ fn expected_custom_properties() -> Vec<Decl> {
     v
 }
 
+/// globals.css's default border color: in `@layer base` (after
+/// preflight's `border: 0 solid`, below `@layer utilities`), on preflight's
+/// selector list. [`palette::Theme::border_color`] rests on it.
+fn border_default() -> Decl {
+    (
+        "@layer base > *, ::after, ::before, ::backdrop, ::file-selector-button".into(),
+        "border-color".into(),
+        "var(--border)".into(),
+    )
+}
+
 /// The non-variable declarations the crate reads.
 fn expected_chrome() -> Vec<Decl> {
     let d = |at: &str, n: &str, v: String| (at.to_string(), n.to_string(), v);
     let px = |n: f64| format!("{n}px");
     vec![
-        d("*", "border-color", "var(--border)".into()),
+        border_default(),
         d("::selection", "background", palette::SELECTION.into()),
         d(
             ":root[data-theme=\"synthwave\"] ::selection",
@@ -360,6 +373,18 @@ fn globals_mismatches(css: &str) -> Vec<String> {
             problems.push(format!("globals.css no longer has {d:?}"));
         }
     }
+    // Any other rule that can set a border color (an unlayered one beats
+    // every utility) is one the crate doesn't model.
+    for d in &decls {
+        let n = d.1.as_str();
+        let color = n.starts_with("border")
+            && !["radius", "width", "style", "image", "collapse", "spacing"]
+                .iter()
+                .any(|x| n.contains(x));
+        if color && *d != border_default() {
+            problems.push(format!("globals.css has {d:?}, the crate doesn't"));
+        }
+    }
     let mut ids: Vec<String> = Vec::new();
     for (at, _, _) in &decls {
         let mut rest = at.as_str();
@@ -411,9 +436,29 @@ fn the_globals_check_catches_changes() {
             "background: rgba(217, 119, 87, 0.35);",
             "background: rgba(217, 119, 87, 0.3);",
         ),
+        // Unlayered again: it beats every border color utility.
         (
-            "* {\n  border-color: var(--border);\n}",
-            "@layer base { * { border-color: var(--border); } }",
+            "@layer base {\n  *,\n  ::after,\n  ::before,\n  ::backdrop,\n  ::file-selector-button {\n    border-color: var(--border);\n  }\n}",
+            "*, ::after, ::before, ::backdrop, ::file-selector-button {\n  border-color: var(--border);\n}",
+        ),
+        // In a layer of its own (declared after `utilities`, so it wins).
+        (
+            "@layer base {\n  *,\n  ::after,",
+            "@layer overrides {\n  *,\n  ::after,",
+        ),
+        // Elements only: pseudo-elements would keep currentcolor.
+        (
+            "  *,\n  ::after,\n  ::before,\n  ::backdrop,\n  ::file-selector-button {",
+            "  * {",
+        ),
+        // A second, unlayered rule next to the layered one.
+        (
+            "\n::selection {",
+            "\n* { border-color: var(--border); }\n::selection {",
+        ),
+        (
+            "    border-color: var(--border);",
+            "    border-color: var(--panel);",
         ),
         ("--titlebar-height: 32px;", "--titlebar-height: 28px;"),
         ("\"Segoe UI\", Roboto", "Roboto"),

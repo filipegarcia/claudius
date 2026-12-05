@@ -44,6 +44,7 @@ import { registerPermissionPrimingHandlers } from "./ipc/permission-priming";
 import { registerUpdaterHandlers } from "./ipc/updater";
 import { installAppMenu, type MenuAccelerators } from "./menu";
 import { startHttp2Proxy, type EmbeddedProxy } from "./proxy";
+import { backendChoice, startEmbeddedBackend, type BackendOptions } from "./rust-server";
 import {
   defaultAppDir,
   startEmbeddedNextServer,
@@ -160,9 +161,20 @@ if (!userDataOverride) {
   app.setPath("userData", dataRoot);
 }
 
+// The backend (N08): the Rust `claudius` binary in front of Next with
+// `CLAUDIUS_BACKEND=rust` or `--backend=rust`; otherwise the Next standalone
+// server alone, exactly as before. Opt-in until T02 (electron/rust-server.ts).
+const BACKEND = backendChoice(process.env, process.argv);
+if (BACKEND.warning) console.warn(`[electron/main] ${BACKEND.warning}`);
+
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
+// The embedded backend: the Next standalone server, or with the Rust backend
+// the `claudius` binary (and the Next behind it) — the same `{url, port,
+// close}` either way.
 let nextServer: EmbeddedNextServer | null = null;
+// Quit with the Rust backend waits for it to stop (see `before-quit`).
+let backendStop: "running" | "stopping" | "stopped" = "running";
 // The HTTP/2 TLS proxy that fronts the standalone Next server in packaged
 // builds (electron/proxy.ts). Null in dev / remote-backend / proxy-fallback
 // modes, where the renderer talks to an http origin directly.
@@ -341,6 +353,19 @@ function resolveRemoteUrl(): string | undefined {
   return undefined;
 }
 
+/** electron/rust-server.ts's inputs for this launch. */
+function backendOptions(devStartUrl?: string): BackendOptions {
+  return {
+    env: process.env,
+    packaged: process.env.CLAUDIUS_PACKAGED === "1",
+    devStartUrl,
+    appDir: defaultAppDir(),
+    resourcesPath: process.resourcesPath,
+    // This file compiles to dist-electron/main.js, one level below the repo.
+    repoRoot: path.resolve(__dirname, ".."),
+  };
+}
+
 async function resolveStartUrl(): Promise<string> {
   // Remote backend (container / devbox / VM) — works in packaged builds too.
   // Skips the embedded-Next bootstrap entirely.
@@ -354,7 +379,14 @@ async function resolveStartUrl(): Promise<string> {
   // pipeline in `bun run electron:dev` set ELECTRON_START_URL before
   // launching us.
   if (DEV_START_URL && !IS_PACKAGED) {
-    return DEV_START_URL;
+    if (BACKEND.kind !== "rust") return DEV_START_URL;
+    // N08: the Rust front door in front of that `next dev` (plain http, as
+    // dev is; it falls back to DEV_START_URL itself when it can't start).
+    const backend = await startEmbeddedBackend(backendOptions(DEV_START_URL));
+    console.log(`[electron/main] backend (dev): ${backend.describe}`);
+    nextServer = backend;
+    appOrigin = new URL(backend.url).origin;
+    return backend.url;
   }
 
   // Packaged: standalone Next on an EPHEMERAL internal loopback port (the
@@ -362,7 +394,16 @@ async function resolveStartUrl(): Promise<string> {
   // port. HTTP/2 multiplexes every request + SSE stream over one connection,
   // eliminating Chromium's 6-connections-per-origin limit that stalled
   // navigations for 10-17s once the pool saturated. See electron/proxy.ts.
-  nextServer = await startEmbeddedNextServer(defaultAppDir());
+  if (BACKEND.kind === "rust") {
+    // N08: the `claudius` binary, with the standalone Next behind it, on the
+    // internal port the proxy below fronts (it falls back to the Next
+    // standalone server alone when the binary is missing or unhealthy).
+    const backend = await startEmbeddedBackend(backendOptions());
+    console.log(`[electron/main] backend: ${backend.describe}`);
+    nextServer = backend;
+  } else {
+    nextServer = await startEmbeddedNextServer(defaultAppDir());
+  }
   console.log(`[electron/main] embedded server listening at ${nextServer.url} (internal)`);
 
   // Why the PUBLIC (proxy) port must be stable: Chromium keys localStorage /
@@ -772,6 +813,9 @@ app.whenReady().then(async () => {
     // macOS: re-create a window when the dock icon is clicked and
     // there are no other windows open.
     app.on("activate", () => {
+      // Not while a quit waits for the Rust backend to stop (N08): that
+      // would start a second backend on the way out.
+      if (backendStop !== "running") return;
       if (BrowserWindow.getAllWindows().length === 0 && mainWindow === null) {
         void resolveStartUrl().then((url) => {
           mainWindow = createWindow(url);
@@ -801,11 +845,41 @@ app.on("window-all-closed", () => {
   app.quit();
 });
 
-app.on("before-quit", async () => {
+/**
+ * With the Rust backend, the longest quit waits for the backend before
+ * exiting anyway (the binary's own shutdown is bounded at ~5 s, its SIGKILL
+ * fallback at 8 s; the Next behind it then gets 3 s).
+ */
+const BACKEND_QUIT_DEADLINE_MS = 15_000;
+
+app.on("before-quit", (event) => {
   // Best-effort splash teardown in case quit fires before the main
   // window's `ready-to-show` (e.g. user Cmd+Q during startup).
   destroySplashWindow(splashWindow);
   splashWindow = null;
+  // N08: the Rust backend owns live sessions and their CLIs. Hold the quit
+  // until it (and the Next behind it) stopped, then quit again; the second
+  // pass finds nothing left to close. Electron doesn't await an async
+  // handler, so without this the app could exit before the children were
+  // signalled. (A crash still can't run this: the binary's stdin lifeline
+  // stops it then.) The TS server keeps the old fire-and-forget teardown.
+  if (BACKEND.kind === "rust" && backendStop !== "stopped" && (proxy || nextServer)) {
+    event.preventDefault();
+    if (backendStop === "running") {
+      backendStop = "stopping";
+      for (const w of BrowserWindow.getAllWindows()) w.hide();
+      const deadline = new Promise<void>((r) => setTimeout(r, BACKEND_QUIT_DEADLINE_MS));
+      void Promise.race([closeEmbeddedServers(), deadline]).finally(() => {
+        backendStop = "stopped";
+        app.quit();
+      });
+    }
+    return;
+  }
+  void closeEmbeddedServers();
+});
+
+async function closeEmbeddedServers(): Promise<void> {
   // Tear down the proxy BEFORE the Next server: the proxy holds upstream
   // sockets to it, and closing the proxy destroys live SSE sessions.
   if (proxy) {
@@ -824,4 +898,4 @@ app.on("before-quit", async () => {
     }
     nextServer = null;
   }
-});
+}

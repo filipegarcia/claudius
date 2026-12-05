@@ -5,6 +5,7 @@
 use crate::color::{self, Rgba};
 use crate::js;
 use crate::palette::Theme;
+use crate::tailwind;
 
 /// `PROMPT_COLORS`, in its key order (`PROMPT_COLOR_NAMES`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -218,19 +219,36 @@ pub fn inline_border(s: &ComposerState) -> Option<PromptColor> {
     s.prompt_color.filter(|_| !dragging_here && !s.bash_mode)
 }
 
-/// The frame as Chromium paints it. The TS's border classes (accent on
-/// drag-over, amber in bash mode, accent/60 on focus) lose to globals.css's
-/// unlayered `* { border-color: var(--border) }` (see
-/// [`Theme::border_color`]), so only the inline session color changes the
-/// border. The drag-over background (`bg-[var(--accent)]/5`, which
-/// tailwind-merge keeps over the base `bg-[var(--panel-2)]`) does show.
-/// `focused` changes nothing.
+/// The frame as Chromium paints it. The border is PromptInput's class for
+/// the state (see [`Theme::border_color`]): `border-[var(--accent)]` on a
+/// drag over the composer, `border-amber-500/60
+/// focus-within:border-amber-500` in bash mode, else
+/// `border-[var(--border)] focus-within:border-[var(--accent)]/60`, with the
+/// inline session color over the last. The drag-over background
+/// (`bg-[var(--accent)]/5`, which tailwind-merge keeps over the base
+/// `bg-[var(--panel-2)]`) replaces `--panel-2`.
 pub fn composer_frame(theme: &Theme, s: &ComposerState) -> ComposerFrame {
-    let border = theme.border_color(inline_border(s).map(PromptColor::rgba));
-    let background = if !s.wide_drop_target && s.drag_over {
-        color::with_opacity(theme.palette.accent, 5.0)
+    let p = &theme.palette;
+    let dragging_here = !s.wide_drop_target && s.drag_over;
+    let class = if dragging_here {
+        p.accent
+    } else if s.bash_mode {
+        let amber = tailwind::color("amber-500").unwrap_or(p.border);
+        if s.focused {
+            amber
+        } else {
+            color::with_opacity(amber, 60.0)
+        }
+    } else if s.focused {
+        color::with_opacity(p.accent, 60.0)
     } else {
-        theme.palette.panel_2
+        p.border
+    };
+    let border = theme.border_color(Some(class), inline_border(s).map(PromptColor::rgba));
+    let background = if dragging_here {
+        color::with_opacity(p.accent, 5.0)
+    } else {
+        p.panel_2
     };
     ComposerFrame { border, background }
 }

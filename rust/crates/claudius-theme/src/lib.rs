@@ -39,8 +39,9 @@
 //!   composer frame ([`prompt::composer_frame`]).
 //!
 //! Two browser facts to keep in mind there: an element's border color is
-//! always `--border` unless set inline ([`Theme::border_color`]), and a
-//! `data-theme` that isn't one of the seven shows the dark values
+//! its inline color, else its Tailwind border color class, else `--border`
+//! ([`Theme::border_color`]; globals.css's default sits in `@layer base`),
+//! and a `data-theme` that isn't one of the seven shows the dark values
 //! ([`ThemeName::for_attribute`]).
 
 pub mod chat;

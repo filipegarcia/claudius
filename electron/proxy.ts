@@ -1,5 +1,10 @@
 /**
- * HTTP/2 TLS reverse proxy that fronts the embedded Next standalone server.
+ * HTTP/2 TLS reverse proxy that fronts the embedded backend: the Next
+ * standalone server, or, with the Rust backend opted in (`CLAUDIUS_BACKEND=rust`,
+ * N08, electron/rust-server.ts), the `claudius` binary, which serves the API
+ * itself and proxies pages to the Next standalone server behind it (or serves
+ * a static export alone). The proxy is the same for both: it only needs an
+ * http://127.0.0.1:<port> upstream.
  *
  * WHY THIS EXISTS
  * Chromium enforces a hard limit of 6 concurrent TCP connections per origin on
@@ -16,7 +21,18 @@
  * (node_modules/next/dist/docs/01-app/02-guides/custom-server.md), and the
  * packaged build depends on standalone. So we leave the standalone server
  * untouched on an internal HTTP/1.1 loopback port and put this h2 server in
- * front of it. Browser <-h2/TLS-> proxy <-http/1.1 keep-alive-> Next.
+ * front of it. Browser <-h2/TLS-> proxy <-http/1.1 keep-alive-> Next (with
+ * the Rust backend: -> claudius -> Next, two internal loopback ports).
+ *
+ * WITH THE RUST BACKEND
+ * The binary's request guard (rust/crates/claudius-server/src/request_guard.rs,
+ * the mirror of the TS proxy.ts guard) needs a loopback `Host` and compares a
+ * cross-origin `Origin` by hostname only, so the rewritten `Host`
+ * (127.0.0.1:<internal port>) and the browser's `Origin`
+ * (https://127.0.0.1:<public port>) both pass. Its redirects send relative
+ * `Location`s, so they stay on the public origin. Its SSE streams end when
+ * this proxy destroys the upstream request (abort propagation, below), as
+ * Next's do.
  *
  * WHY IN THE MAIN PROCESS
  * This is async stream I/O (microseconds per chunk), not the multi-second
@@ -100,8 +116,9 @@ function pickEphemeralPort(): Promise<number> {
 }
 
 /**
- * Start the h2 proxy in front of `internalOrigin` (the standalone Next server's
- * http://127.0.0.1:<port>). Binds `publicPort` if given and free, else a random
+ * Start the h2 proxy in front of `internalOrigin` (the embedded backend's
+ * http://127.0.0.1:<port>: the standalone Next server, or the `claudius` binary
+ * with the Rust backend). Binds `publicPort` if given and free, else a random
  * loopback port. `key`/`cert` are the self-signed loopback cert
  * (scripts/electron-gen-cert.mjs); main trusts it by fingerprint.
  */

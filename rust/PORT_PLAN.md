@@ -195,6 +195,8 @@ cd rust && cargo run -p claudius-server -- --port 3100 --next http://127.0.0.1:3
 
 `make up` / `make run` (`bin/claudiusd`, N12) run the release binary as the front door on HOST:PORT (default 127.0.0.1:3000) with `bun start` behind it on a free loopback port; `CLAUDIUS_BACKEND=ts` runs Next alone (kept until T03).
 
+The desktop app can run it too (N08, opt-in until T02): `CLAUDIUS_BACKEND=rust` / `--backend=rust` makes Electron start the binary (`electron/rust-server.ts`): in front of `next dev` on `localhost:3100` in dev; in front of the standalone Next (`--next <port> --no-ui --no-boot-tasks`, with `CLAUDIUS_RUST_SCHEDULER=1`) when packaged; alone with `--ui-dir` or an embedded UI (`--no-next --boot-tasks`). The binary is `CLAUDIUS_RS_BIN`, else `<Resources>/bin/claudius`, else `rust/target/release/claudius`. It must answer `/api/rust/health` with its own `pid` within 30 s; any failure logs why and falls back to the TS server.
+
 Flags and environment variables:
 - `--host` / `CLAUDIUS_RS_HOST` (default `127.0.0.1`). A non-loopback host needs `--token` / `CLAUDIUS_ACCESS_TOKEN` (16+ characters); the server logs the `?token=` link to open once per device (U02e).
 - `--token` / `CLAUDIUS_ACCESS_TOKEN`: token mode. Every request needs `Authorization: Bearer <token>` or the `claudius.access` cookie that opening any page with `?token=<token>` sets. Without a token, requests must name a loopback `Host`. Either way, cross-site `/api` requests are refused (`request_guard.rs`, the same rules as the TS `proxy.ts`).
@@ -202,6 +204,7 @@ Flags and environment variables:
 - `--next URL` / `CLAUDIUS_NEXT_URL` (default `http://127.0.0.1:3000`), or `--no-next` to run without a proxy
 - `--claude-bin PATH` / `CLAUDIUS_CLAUDE_BIN`. Otherwise the binary is found the same way the SDK finds it: `node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude`, searched upward from the session's cwd, the process cwd and the binary's own folder, then `claude` on `PATH`. The packaged app should pass it explicitly (N08 / N09).
 - `--ui-dir DIR` / `CLAUDIUS_UI_DIR` serves Next's static export (N04's `out/`) from disk; the `embed-ui` cargo feature builds it into the binary (`CLAUDIUS_UI_EMBED_DIR`, default the repo's `out/`); `--no-ui` turns an embedded UI off (N05). `--boot-tasks` / `--no-boot-tasks` / `CLAUDIUS_BOOT_TASKS` run the boot tasks Next's `instrumentation.ts` would, for a server with no Next behind it. See [`README.md`](README.md#serve-the-ui-without-next).
+- `--exit-on-stdin-eof`: shut down as on SIGTERM when stdin closes. Electron holds the pipe, so the binary dies with it (N08).
 - `CLAUDIUS_DEV=1|0` forces the dev-only `dev-*` test routes on or off. Without it they follow TS: off when `NODE_ENV=production`, otherwise on in debug builds and off in release builds. The parity e2e config sets `CLAUDIUS_DEV=1`.
 - `CLAUDIUS_DEV_FETCH_BASE=URL` (only with the dev routes on): every outbound request of the server's HTTPS client (`claudius_core::fetch`) goes to `URL/<host>/<path>` instead, for a local fake of the Anthropic endpoints. Outbound requests use `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` only with `NODE_USE_ENV_PROXY=1`, as node 22's fetch does.
 - `CLAUDIUS_STATE_HOME=DIR` moves Claudius's own state (`~/.claude/.claudius`, per-project DBs, workspaces) to `DIR` while the CLI keeps the real `$HOME` and login. Use it for an isolated test world that still talks to the real model.
@@ -644,6 +647,14 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 **`bin/claudiusd` (N12)**
 - Bash-mode shells (`shell.rs`, `bash_mode.rs`) run in their own sessions (`setsid`), so claudiusd's group sweep can't reach them: only the binary's own shutdown stops them, and a SIGKILLed binary leaves them behind. The CLI children share the binary's group and are swept.
 - A machine without cargo now gets a clear error from `make up` (install rustup, set `CLAUDIUS_RS_BIN`, or use `CLAUDIUS_BACKEND=ts`) instead of silently falling back to Next alone.
+
+**Desktop backend (N08)**
+- Opt-in only, and Electron itself hasn't run it yet (N08a, runbook step 7).
+- In standalone mode the Next behind the binary has no stdin lifeline, so an Electron crash orphans it, as on the TS path today (goes with N10 / T03).
+- A binary older than `--exit-on-stdin-eof` refuses the flag: that shows as an early exit, and Electron falls back to TS.
+- No auto-restart when the binary crashes mid-session; it's only logged.
+- The dev origin `localhost:3100` has its own localStorage, apart from `localhost:3000`'s.
+- CLIs and bash-mode shells stop only through the binary's own shutdown.
 
 **Session engine (`session.rs`)**
 - Permission-mode record (R14n): at parity with CC 2.1.317's writers and resume pick. A refused switch stays in memory and in `mode_changed` and answers 200 until R14s (it is no longer recorded). The record is written under the session lock (TS fires it and moves on; same order).
@@ -1391,7 +1402,7 @@ Without a script, control requests still get realistic canned answers:
 `$FAKE_CLAUDE_CONTROL_LOG` records every host→CLI `control_request` / `control_cancel_request` as JSON lines. Raw-output steps: `$stdout_bytes` / `$stderr_bytes` (byte arrays, no newline added) and `$kill` (a signal name or number). Existing env hooks: `$FAKE_CLAUDE_ARGV`, `$FAKE_CLAUDE_LOG` (all stdin), `$FAKE_CLAUDE_PID`, `$FAKE_CLAUDE_EVENTS` (`$mark` labels and stdin EOF, in order), `$FAKE_CLAUDE_FDS` (the descriptors it inherited) and `$FAKE_CLAUDE_TIMES` (Unix ms of stdin's EOF and of each trapped SIGTERM; R13). Each log line goes out in one `O_APPEND` write, so every fake a server spawns can share one log file without splicing lines (I22). The Session layer passes these through, so `claudius --claude-bin <fake>` with `FAKE_CLAUDE_SCRIPT` set scripts UI e2e runs too. Stdin lines are read like the CLI's `JSON.parse` (`js::parse_line`, I17): a lone-surrogate escape a TS SDK writes reads as U+FFFD (the real CLI keeps it), so the request still gets its reply; the control log shows U+FFFD, `$FAKE_CLAUDE_LOG` the line as sent.
 
 **Design tokens (U03a)**
-- Mirrored browser behavior: globals.css's unlayered `* { border-color: var(--border) }` beats every Tailwind border-color utility. So the composer's drag / bash / focus borders, and every `border-*` color class, never show in the React UI; `composer_frame` paints what Chromium paints. Fixing it is a TS change (TODO T08c: move the rule into `@layer base`); the drift test and a re-record then update the crate.
+- Border colours: globals.css's default (`--border`) sits in `@layer base` since T08c, so a Tailwind border colour class beats it and an inline `borderColor` beats both (`Theme::border_color`). `composer_frame` paints PromptInput's class for each state. A `<table>` takes its parent's border colour (preflight's `table { border-color: inherit }`). The other native views still paint `--border` where the TS has a class (U03f).
 - Not ported: ChatSizeSection's slider bounds and hints, arbitrary class values (`text-[11px]`, …), the unused Tailwind tokens, next/font's fallback face metrics, and `data-reduced-motion`.
 - The drift test doesn't run on a change to `app/globals.css` or `bun.lock` alone, because `rust.yml`'s `paths:` filters lack them (TODO I28).
 

@@ -23,6 +23,12 @@
 //! export built into the binary unless `--ui-dir` names another or
 //! `--no-ui` turns it off. Either way `/api/**` that no route takes still
 //! goes to `--next`.
+//!
+//! `--exit-on-stdin-eof` is for a parent that owns this process (the
+//! Electron shell, N08): it holds the write end of a pipe on our stdin and
+//! never writes to it, so when the parent exits for any reason, a crash
+//! included, the pipe reaches EOF and the server shuts down as on SIGTERM,
+//! ending its sessions instead of outliving the app with their CLIs.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -50,6 +56,8 @@ struct Args {
     ui_dir: Option<PathBuf>,
     /// `--no-ui`: proxy pages to Next even with an embedded UI.
     no_ui: bool,
+    /// `--exit-on-stdin-eof`: shut down when stdin reaches EOF.
+    exit_on_stdin_eof: bool,
 }
 
 /// `CLAUDIUS_BOOT_TASKS`: `1` / `true` / `yes` / `on` (trimmed, any case)
@@ -78,6 +86,7 @@ fn parse_args() -> anyhow::Result<Args> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from),
         no_ui: false,
+        exit_on_stdin_eof: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -98,9 +107,10 @@ fn parse_args() -> anyhow::Result<Args> {
             "--no-boot-tasks" => a.boot_tasks = false,
             "--ui-dir" => a.ui_dir = Some(PathBuf::from(val("--ui-dir")?)),
             "--no-ui" => a.no_ui = true,
+            "--exit-on-stdin-eof" => a.exit_on_stdin_eof = true,
             "-h" | "--help" => {
                 println!(
-                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--no-scheduler] [--boot-tasks]"
+                    "claudius [--host 127.0.0.1] [--port 3100] [--token TOKEN] [--next http://127.0.0.1:3000 | --no-next] [--ui-dir OUT | --no-ui] [--claude-bin PATH] [--no-scheduler] [--boot-tasks] [--exit-on-stdin-eof]"
                 );
                 std::process::exit(0);
             }
@@ -146,6 +156,13 @@ fn access_token_for(addr: &SocketAddr, raw: Option<&str>) -> anyhow::Result<Opti
 async fn main() -> anyhow::Result<()> {
     claudius_server::logging::init();
     let args = parse_args()?;
+    // Watched from the start, so an EOF during the boot below still stops
+    // the server as soon as it listens.
+    let stdin_closed = if args.exit_on_stdin_eof {
+        watch_stdin_eof()
+    } else {
+        None
+    };
     // Pin Claudius's own state (~/.claude/.claudius, per-project DBs) to a
     // different home while the spawned CLI keeps the real $HOME — e.g. an
     // isolated test world that still uses the user's Claude login. The CLI's
@@ -261,6 +278,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::select! {
         res = &mut server => return res?.map_err(Into::into),
         sig = shutdown_signal() => tracing::info!("{sig}: shutting down"),
+        () = closed(stdin_closed) => tracing::info!("stdin closed: shutting down"),
     }
     // As a TS host's exit SIGTERMs its CLIs at once: from here on a closed
     // CLI gets SIGTERM without the 2 s close grace, SIGKILL 2 s later.
@@ -306,9 +324,56 @@ async fn shutdown_signal() -> &'static str {
     }
 }
 
+/// `--exit-on-stdin-eof`: a receiver that fires once stdin reaches EOF
+/// (or can't be read). Read on a plain thread, not `tokio::io::stdin`, whose
+/// blocking read can't be cancelled and would hold the runtime's shutdown
+/// open after a SIGTERM while the parent's pipe is still open. The thread
+/// ends with the process. Whatever the parent writes is read and dropped.
+/// `None` (and a warning) when the thread can't start: keep serving.
+fn watch_stdin_eof() -> Option<tokio::sync::oneshot::Receiver<()>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let spawned = std::thread::Builder::new()
+        .name("stdin-eof".into())
+        .spawn(move || {
+            drain_to_eof(&mut std::io::stdin().lock());
+            let _ = tx.send(());
+        });
+    match spawned {
+        Ok(_) => Some(rx),
+        Err(e) => {
+            tracing::warn!("--exit-on-stdin-eof: can't watch stdin ({e})");
+            None
+        }
+    }
+}
+
+/// Read `r` until EOF or a read error (an interrupted read is retried).
+fn drain_to_eof(r: &mut impl std::io::Read) {
+    let mut buf = [0u8; 1024];
+    loop {
+        match r.read(&mut buf) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return,
+        }
+    }
+}
+
+/// Resolves when the watched stdin closed; never without a watcher.
+async fn closed(watch: Option<tokio::sync::oneshot::Receiver<()>>) {
+    match watch {
+        // A dropped sender (the watcher thread gone) counts as closed.
+        Some(rx) => {
+            let _ = rx.await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Args, access_token_for, boot_tasks_by_env, static_ui_for};
+    use super::{Args, access_token_for, boot_tasks_by_env, drain_to_eof, static_ui_for};
 
     #[test]
     fn the_ui_comes_from_ui_dir_unless_no_ui() {
@@ -322,6 +387,7 @@ mod tests {
             token: None,
             ui_dir: ui_dir.map(Into::into),
             no_ui,
+            exit_on_stdin_eof: false,
         };
         let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/static-export");
         let ui = static_ui_for(&args(Some(fixture), false)).unwrap().unwrap();
@@ -353,6 +419,27 @@ mod tests {
             access_token_for(&local, Some(good)).unwrap().as_deref(),
             Some(good)
         );
+    }
+
+    /// The stdin watcher returns at EOF or on a read error, and only then:
+    /// input and an interrupted read keep it reading.
+    #[test]
+    fn the_stdin_watch_ends_at_eof_or_an_error() {
+        use std::io::{Error, ErrorKind, Read};
+        struct Script(Vec<std::io::Result<usize>>, usize);
+        impl Read for Script {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                self.1 += 1;
+                self.0.remove(0)
+            }
+        }
+        let interrupted = || Err(Error::from(ErrorKind::Interrupted));
+        let mut eof = Script(vec![Ok(5), interrupted(), Ok(1), Ok(0)], 0);
+        drain_to_eof(&mut eof);
+        assert_eq!(eof.1, 4, "read past input and an interrupted read to EOF");
+        let mut broken = Script(vec![Ok(3), Err(Error::from(ErrorKind::BrokenPipe))], 0);
+        drain_to_eof(&mut broken);
+        assert_eq!(broken.1, 2);
     }
 
     #[test]

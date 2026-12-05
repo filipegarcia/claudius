@@ -123,10 +123,16 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route(
             "/api/rust/health",
+            // `pid` lets a parent that spawned the binary (the Electron
+            // shell, N08) tell its own child from another server that took
+            // the port.
             get(|| async {
-                axum::Json(
-                    json!({"ok": true, "backend": "rust", "version": env!("CARGO_PKG_VERSION")}),
-                )
+                axum::Json(json!({
+                    "ok": true,
+                    "backend": "rust",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "pid": std::process::id(),
+                }))
             }),
         )
         .merge(sessions::router())

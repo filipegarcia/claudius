@@ -30,7 +30,8 @@
 //    - `--chat-col` / `--chat-text` (as `max-width` / `font-size`) at a range
 //      of viewport widths;
 //    - the composer frame in each state (PromptInput's `cn(...)` classes and
-//      inline `borderColor`), a few border color utilities, `::selection` and
+//      inline `borderColor`), a few border color utilities, the default
+//      border color on a pseudo-element and a <table>, `::selection` and
 //      `--titlebar-height` with and without `data-electron`.
 // 3. Imports the real lib/client/theme.ts, lib/client/chat-size.ts and
 //    lib/shared/prompt-colors.ts (a load hook appends one `export { ... }`
@@ -219,9 +220,11 @@ for (const promptColor of [null, "#8b5cf6"]) {
     }
   }
 }
-// Border color utilities elsewhere in the UI, against globals.css's
-// unlayered `* { border-color: var(--border) }`.
-const BORDER_UTILITIES = ["border border-red-500", "border border-[var(--accent)]", "border-2 border-amber-500/60", "border border-emerald-500/30"];
+// Border color utilities elsewhere in the UI (`@layer utilities`), and a
+// bare `border` that only globals.css's `@layer base` default colors (it
+// must come after preflight's `border: 0 solid`, which resets the color to
+// currentcolor).
+const BORDER_UTILITIES = ["border", "border border-red-500/30", "border border-[var(--accent)]", "border-2 border-amber-500/60", "border border-emerald-500/30"];
 // `null`: no data-theme attribute; "toString": the value layout.tsx's
 // bootstrap lets through (see the client section).
 for (const t of [...THEMES, null, "toString"]) {
@@ -280,6 +283,14 @@ for (const t of [...THEMES, null, "toString"]) {
       host.innerHTML = "";
       return { class: cls, computed: c, srgb: srgb(c) };
     });
+    // The default's other targets: a pseudo-element (preflight's selector
+    // list; a plain `*` would leave it at currentcolor, here red), and a
+    // <table>, which preflight's `table { border-color: inherit }` outranks
+    // the default on: it takes its parent's color (here the accent).
+    host.innerHTML = `<div style="color: red"></div><div class="border border-[var(--accent)]"><table class="border"></table></div>`;
+    const before = getComputedStyle(host.firstChild, "::before").borderTopColor;
+    const table = getComputedStyle(host.querySelector("table")).borderTopColor;
+    host.innerHTML = "";
     const sel = getComputedStyle(probe, "::selection").backgroundColor;
     const root = document.documentElement;
     const titlebar = getComputedStyle(root).getPropertyValue("--titlebar-height").trim();
@@ -289,6 +300,8 @@ for (const t of [...THEMES, null, "toString"]) {
     delete root.dataset.electron;
     return {
       borders,
+      pseudoBorder: { computed: before, srgb: srgb(before) },
+      tableBorder: { computed: table, srgb: srgb(table) },
       selection: { computed: sel, srgb: srgb(sel) },
       titlebar,
       titlebarElectron,

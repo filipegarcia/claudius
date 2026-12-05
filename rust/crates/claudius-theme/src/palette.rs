@@ -373,12 +373,15 @@ impl Theme {
         self.name.is_dark()
     }
 
-    /// The color of any element's border. globals.css's unlayered
-    /// `* { border-color: var(--border) }` beats every Tailwind border
-    /// color utility (they sit in `@layer utilities`), so in Chromium a
-    /// `border-red-500` / `border-[var(--accent)]` / `focus-within:` border
-    /// class never shows: only an inline `style={{ borderColor }}` does.
-    pub fn border_color(&self, inline: Option<Rgba>) -> Rgba {
-        inline.unwrap_or(self.palette.border)
+    /// An element's border color, by the cascade: an inline
+    /// `style={{ borderColor }}`, else its Tailwind border color class
+    /// (`border-amber-500/60`, `border-[var(--accent)]`, a matching
+    /// `focus-within:` one; they sit in `@layer utilities`), else
+    /// globals.css's `@layer base` default, `--border`. Pseudo-elements
+    /// take the default too. A `<table>` with no class of its own takes
+    /// its parent's color instead (preflight's `table { border-color:
+    /// inherit }` outranks the default).
+    pub fn border_color(&self, class: Option<Rgba>, inline: Option<Rgba>) -> Rgba {
+        inline.or(class).unwrap_or(self.palette.border)
     }
 }

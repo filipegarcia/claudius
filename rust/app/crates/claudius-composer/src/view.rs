@@ -1301,7 +1301,7 @@ impl ComposerView {
                 .py(px(4.))
                 .text_size(px(text * 0.86))
                 .text_color(h(c.foreground))
-                .hover(|d| d.bg(h(c.panel)))
+                .hover(|d| d.border_color(a(c.accent, 60.)).bg(h(c.panel)))
                 .cursor_pointer()
                 .child(s.clone())
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1683,7 +1683,7 @@ impl ComposerView {
                                 .py(px(4.))
                                 .rounded(px(6.))
                                 .border_1()
-                                .border_color(h(c.border))
+                                .border_color(a(step("amber-500"), 40.))
                                 .bg(a(step("amber-500"), 15.))
                                 .text_size(px(14.))
                                 .text_color(h(step("amber-300")))
@@ -1716,15 +1716,14 @@ impl ComposerView {
         };
         let frame = composer_frame(&tokens, &state);
         // `!wideDropTarget && dragOver` (PromptInput.tsx:2078): the frame's
-        // drag-over background.
-        let drag_bg = composer_frame(
+        // drag-over border and background.
+        let drag = composer_frame(
             &tokens,
             &ComposerState {
                 drag_over: true,
                 ..state
             },
-        )
-        .background;
+        );
         let wide = self.wide_drop_target;
         let pending = self.view.pending;
         let send_disabled = self.model.send_button_disabled(&self.view);
@@ -1739,7 +1738,7 @@ impl ComposerView {
                 .gap(px(4.))
                 .rounded(px(6.))
                 .border_1()
-                .border_color(h(c.border))
+                .border_color(a(step("amber-500"), 40.))
                 .bg(a(step("amber-500"), 10.))
                 .px(px(8.))
                 .font_family(fonts::MONO)
@@ -1775,7 +1774,7 @@ impl ComposerView {
                 .gap(px(4.))
                 .rounded_full()
                 .border_1()
-                .border_color(h(c.border))
+                .border_color(a(c.accent, 40.))
                 .bg(a(c.accent, 15.))
                 .px(px(12.))
                 .text_size(px(12.))
@@ -1833,7 +1832,9 @@ impl ComposerView {
             .border_color(h(frame.border))
             .bg(h(frame.background))
             .when(!wide, |d| {
-                d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(h(drag_bg)))
+                d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                    s.border_color(h(drag.border)).bg(h(drag.background))
+                })
             })
             .px(px(12.))
             .py(px(8.))

@@ -366,15 +366,41 @@ fn composer_frame_matches_chromium() {
 #[test]
 fn chrome_colors_match_chromium() {
     let f = fixture();
+    let tw = |name: &str, pct: f64| color::with_opacity(tailwind::color(name).unwrap(), pct);
     for (key, c) in f["chrome"].as_object().unwrap() {
         let theme = theme_for(key);
-        for b in c["borders"].as_array().unwrap() {
+        let accent = theme.palette.accent;
+        let classes = c["borders"].as_array().unwrap();
+        assert_eq!(classes.len(), 5);
+        for b in classes {
+            // The utility's color (`@layer utilities`), over the
+            // `@layer base` default.
+            let class = match s(&b["class"]) {
+                "border" => None,
+                "border border-red-500/30" => Some(tw("red-500", 30.0)),
+                "border border-[var(--accent)]" => Some(accent),
+                "border-2 border-amber-500/60" => Some(tw("amber-500", 60.0)),
+                "border border-emerald-500/30" => Some(tw("emerald-500", 30.0)),
+                other => panic!("{other}: no expected color"),
+            };
             assert_srgb(
                 &format!("{key} {}", s(&b["class"])),
-                theme.border_color(None),
+                theme.border_color(class, None),
                 s(&b["srgb"]),
             );
         }
+        // The default reaches pseudo-elements; a <table> takes its
+        // parent's color (a `border-[var(--accent)]` div).
+        assert_srgb(
+            &format!("{key} ::before"),
+            theme.border_color(None, None),
+            s(&c["pseudoBorder"]["srgb"]),
+        );
+        assert_srgb(
+            &format!("{key} <table>"),
+            theme.border_color(Some(accent), None),
+            s(&c["tableBorder"]["srgb"]),
+        );
         assert_srgb(
             &format!("{key} ::selection"),
             theme.selection,
@@ -390,12 +416,16 @@ fn chrome_colors_match_chromium() {
             px(palette::TITLEBAR_HEIGHT_ELECTRON_PX)
         );
     }
-    // The inline color is the only way to change a border.
+    // An inline color beats the class, which beats the default.
     let t = Theme::of(ThemeName::Paper);
+    let red = PromptColor::Red.rgba();
+    assert_eq!(t.border_color(Some(t.palette.accent), Some(red)), red);
+    assert_eq!(t.border_color(None, Some(red)), red);
     assert_eq!(
-        t.border_color(Some(PromptColor::Red.rgba())),
-        PromptColor::Red.rgba()
+        t.border_color(Some(t.palette.accent), None),
+        t.palette.accent
     );
+    assert_eq!(t.border_color(None, None), t.palette.border);
 }
 
 /// Chromium's `font-family` serialization: a name that isn't one CSS
