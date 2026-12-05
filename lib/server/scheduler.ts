@@ -5,6 +5,7 @@ import { nextFireAfter } from "@/lib/shared/cron";
 import {
   RUN_ENDED_WITHOUT_RESULT,
   RUN_INTERRUPTED,
+  resultRunNote,
   runNoteText,
   SKIP_FOLDER_MISSING,
   SKIP_PREVIOUS_RUN,
@@ -333,17 +334,19 @@ class Scheduler {
         this.broadcastRun(runId, env);
         if (msg.type === "result") {
           sawResult = true;
-          const r = msg as {
-            subtype?: string;
+          const r = msg as Parameters<typeof resultRunNote>[0] & {
             total_cost_usd?: number;
             usage?: { input_tokens?: number; output_tokens?: number };
           };
           costUsd += r.total_cost_usd ?? 0;
           inputTokens += r.usage?.input_tokens ?? 0;
           outputTokens += r.usage?.output_tokens ?? 0;
-          if (r.subtype && r.subtype !== "success") {
+          // CC 2.1.337 — `success` + `is_error: true` (an API error, or an
+          // action auto mode couldn't check) is a failed run, not Completed.
+          const failure = resultRunNote(r);
+          if (failure) {
             finalStatus = "error";
-            note = r.subtype;
+            note = failure;
           }
         }
       }
@@ -354,9 +357,12 @@ class Scheduler {
         note = RUN_ENDED_WITHOUT_RESULT;
       }
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // CC 2.1.337 — after an `is_error` result the SDK also throws (the CLI
+      // exits 1). Keep the result's reason; the exit message says less.
+      if (finalStatus !== "error" || !note) note = message;
       finalStatus = "error";
-      note = err instanceof Error ? err.message : String(err);
-      const errEv: ServerEvent = { type: "error", message: note };
+      const errEv: ServerEvent = { type: "error", message };
       transcript.push(errEv);
       this.broadcastRun(runId, errEv);
     } finally {
