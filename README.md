@@ -72,32 +72,35 @@ bun run dev      # http://localhost:3000
 
 After install, just type `claudius` from any shell — it starts the dev server and opens your browser.
 
-For something you want kept running between shell sessions, use the Make targets. They wrap `bin/claudiusd`, a small PID-file daemon — no PM2, no systemd, no Docker. Both modes auto-run `bun run build` the first time.
+For something you want kept running between shell sessions, use the Make targets. They wrap `bin/claudiusd`, a small PID-file supervisor — no PM2, no systemd, no Docker. It runs two processes: the Rust `claudius` binary is the front door on `HOST:PORT`, and the Next.js server (`bun start`) runs behind it on a free loopback port (`PORT+1` and up). The front door answers the API routes already ported to Rust and proxies pages, assets and everything else to Next. The two start, stop and restart together: if either one exits, the supervisor stops the other, and `make status` says which one went and why.
+
+Both modes build what's missing first: `bun run build` for Next, and `cargo build --release -p claudius-server` for the front door (needs [Rust](https://rustup.rs); it rebuilds when `rust/` changes, and the first build takes a few minutes). `CLAUDIUS_RS_BIN=/path/to/claudius` runs a binary you built elsewhere instead.
 
 | Target | Mode | Behaviour |
 | --- | --- | --- |
-| `make run` | Foreground | Logs stream to terminal; Ctrl-C stops it. |
-| `make up` | Background | Detached, logs append to `.claudius/logs/claudius.log`. Survives shell exit. |
-| `make down` | — | Stop. SIGTERM, SIGKILL fallback after 10s. |
+| `make run` | Foreground | Both logs stream to the terminal; Ctrl-C stops both. |
+| `make up` | Background | Detached; logs append to `.claudius/logs/claudius.log` (front door) and `.claudius/logs/next.log`. Survives shell exit. |
+| `make down` | — | Stop both and whatever they spawned. SIGTERM, SIGKILL fallback after 10s. |
 | `make restart` | — | `down` then `up`. |
-| `make status` | — | Pid, port, last 10 log lines. |
-| `make logs` | — | `tail -F` the log file. |
+| `make status` | — | Both pids and ports, the Rust health check (`/api/rust/health`), last 10 lines of each log; when it's down, why it stopped. |
+| `make logs` | — | `tail -F` both logs (`bin/claudiusd logs rust` or `bin/claudiusd logs next` for one). |
 
-Both bind to **`127.0.0.1:3000`** by default — Claudius drives the SDK with filesystem and tool access, so LAN exposure is opt-in:
+Both bind to **`127.0.0.1:3000`** by default — Claudius drives the SDK with filesystem and tool access, so LAN exposure is opt-in. The internal Next port is always loopback-only (`CLAUDIUS_NEXT_PORT` pins it).
 
 ```bash
 PORT=8080 make up                  # different port, still loopback
-HOST=0.0.0.0 PORT=8080 make up     # reachable from your LAN (be careful)
+HOST=0.0.0.0 PORT=8080 make up     # reachable from your LAN, token required
 ```
 
-To make the override stick, drop it in `.env.local`:
+Set `HOST`/`PORT` in your shell (or export them from your profile); `claudiusd` reads its environment, not `.env.local`.
 
-```
-PORT=8080
-HOST=127.0.0.1
-```
+**LAN access needs a token.** With a non-loopback `HOST`, every request must carry `CLAUDIUS_ACCESS_TOKEN` (16+ characters); the Rust front door won't even listen beyond loopback without one. If you don't set one, `make up` generates it into `.claudius/access-token` and prints a one-time login link — open `http://<this-machine>:<port>/?token=<token>` once on each device and a cookie takes over. Scripts can send `Authorization: Bearer <token>` instead. Independently of the token, the front door refuses requests whose `Host` isn't this machine (DNS rebinding) and cross-site requests to `/api` (another tab driving Claudius).
 
-Runtime state lives in `./.claudius/` (gitignored): PID file and `logs/claudius.log`.
+**Next alone.** `CLAUDIUS_BACKEND=ts make up` runs only the Next.js server on `HOST:PORT`, as before the Rust front door. It stays supported until the Rust backend serves alone.
+
+Started from inside the Claudius desktop app or a Claude Code session, `claudiusd` doesn't pass that parent's own environment on (`CLAUDE_*`, `CLAUDECODE`, the packaged app's `__NEXT_PRIVATE_*` config) — otherwise every Claude Code process the daemon spawns would run under that session and its profile. From a plain terminal your `CLAUDE_*` settings (for example `CLAUDE_CODE_USE_VERTEX`) pass through as usual; `CLAUDIUSD_KEEP_ENV=1` keeps them in the other case too.
+
+Runtime state lives in `./.claudius/` (gitignored): `claudiusd.state` (pids, ports), `claudius.pid`, `claudiusd.last` (why it last stopped), `access-token` (LAN mode) and `logs/`.
 
 **Sandboxing.** Want the agent's `Bash`, edits, dev servers, and MCP calls boxed in? Run Claudius inside a container, devcontainer, or VM — the SDK spawns `claude` as a local subprocess, so keep Claudius and Claude in the same box, mount your workspace, and expose only `:3000`.
 
@@ -224,7 +227,7 @@ Claudius checks upstream for new commits on **boot** (a few seconds after the se
 
 The banner at the top of every page surfaces pending updates and in-progress runs. Manual "Check now" / "Apply" / "Apply with Claude merge" buttons live on **`/updater`** regardless of mode.
 
-**Restart behaviour.** When running via `make up` / `bin/claudiusd up` (the production daemon), the updater spawns a detached child that waits for the current process to exit, then re-runs `bin/claudiusd up`. You'll see the connection drop briefly and reconnect on the new build. When running via `bun run dev` / the `claudius` launcher (foreground terminal), the updater applies the changes but won't kill your tty — Ctrl-C and re-run `claudius` to pick up the new build.
+**Restart behaviour.** When running via `make up` / `bin/claudiusd up` (the production daemon), the updater spawns a detached child that waits for the current process to exit, then re-runs `bin/claudiusd up`, which stops the other process and starts both again (rebuilding the Rust front door first when the update changed `rust/`). You'll see the connection drop briefly and reconnect on the new build. When running via `bun run dev` / the `claudius` launcher (foreground terminal), the updater applies the changes but won't kill your tty — Ctrl-C and re-run `claudius` to pick up the new build.
 
 **Customizations + auto-update.** This is the use-case the Claude-merge mode is designed for: you've published one or more customizations (which means the source tree has your edits in it, not just upstream's), and you want upstream bug fixes without losing them. Each Claude merge run is bounded (~10 min, no MCP, no sub-agents, no network beyond `git`) and writes a transcript to `.claudius/logs/updater.log`. If anything fails (merge conflicts unresolved, build fails) the apply aborts cleanly and the previous build keeps serving. Settings live at `~/.claude/.claudius/updater.json`.
 

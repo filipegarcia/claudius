@@ -1,31 +1,86 @@
 #!/usr/bin/env bash
 # claudiusd — local process manager for Claudius.
 #
-# Wraps `bun start` with two modes:
-#   • run         — foreground, logs to your terminal (Ctrl-C stops it)
-#   • up          — detached background, logs to ./.claudius/logs/claudius.log
+# Two backends:
+#   • rust (default) — the Rust `claudius` binary is the front door on
+#     HOST:PORT. It serves the ported API itself and proxies pages, assets and
+#     the routes it doesn't serve yet to a Next.js server (`bun start`) on an
+#     internal loopback port: `claudius --next http://127.0.0.1:<NEXT_PORT>`.
+#   • ts — `CLAUDIUS_BACKEND=ts`: the old Next-only mode, `bun start` on
+#     HOST:PORT. Kept until the Rust port serves alone.
 #
+# Two modes:
+#   • run — foreground, logs to your terminal (Ctrl-C stops everything)
+#   • up  — detached background, logs under ./.claudius/logs/
 # And the usual lifecycle: down, restart, status, logs.
 #
-# No external deps beyond bun + bash. State lives in the repo:
-#   ./.claudius/claudius.pid   — pid of the running `bun start`
-#   ./.claudius/logs/claudius.log
+# `run` and `up` hand the processes to a small supervisor (this script's
+# hidden `_supervise` command). It starts each one in its own process group
+# and watches them; when either exits it logs why, stops the other and exits,
+# so a crash never leaves half a server running unnoticed. `down` signals the
+# supervisor, then sweeps both process groups, so nothing is orphaned.
+#
+# Builds on demand: `bun run build` when `.next` has no production build, and
+# `cargo build --release -p claudius-server` when rust/target/release/claudius
+# is missing or older than its sources (`CLAUDIUS_RS_BIN=/path/to/claudius`
+# uses a prebuilt binary instead).
+#
+# No external deps beyond bun + bash (+ cargo for the Rust build, curl for the
+# health check). State lives in the repo, in ./.claudius/ (gitignored):
+#   claudiusd.state    — pids with their start times, backend, mode, ports
+#   claudius.pid       — the front door's pid while `up` runs (the
+#                        self-updater reads it to tell daemon mode from dev)
+#   claudiusd.last     — why the last run stopped
+#   access-token       — the generated LAN token (0600), LAN mode only
+#   logs/claudius.log  — the supervisor and the front door (Next too, in ts)
+#   logs/next.log      — the Next server behind the Rust front door
 #
 # Defaults to binding 127.0.0.1:3000 so the agent (which has filesystem +
 # tool access) isn't reachable from your LAN. Override with PORT/HOST env
-# vars: `HOST=0.0.0.0 PORT=8080 make up`.
+# vars: `HOST=0.0.0.0 PORT=8080 make up`. A non-loopback HOST turns on token
+# mode: every request must carry CLAUDIUS_ACCESS_TOKEN (generated into
+# ./.claudius/access-token when you don't set one), and the login link is
+# printed on start. The Rust front door refuses to listen beyond loopback
+# without one (claudius-server's request_guard.rs). The internal Next port is
+# always 127.0.0.1-only.
+#
+# Environment hygiene: a shell inside the Claudius desktop app or a Claude
+# Code session leaks that parent's private env. Dropped here before anything
+# starts:
+#   • always: __NEXT_PRIVATE_* / TURBOPACK / NEXT_DEPLOYMENT_ID (a Next
+#     standalone parent's frozen config: `next build` then dies with
+#     "Invalid distDirRoot" and `next start` runs a foreign config) and
+#     CLAUDIUS_PACKAGED / CLAUDIUS_ELECTRON (they turn next.config into the
+#     desktop app's standalone build; a checkout is never the packaged app).
+#     NODE_ENV is forced to `production` for the servers (`next start` does
+#     that anyway; for the Rust binary it keeps the dev-only routes off).
+#   • only when started from inside such a parent (CLAUDECODE, AI_AGENT,
+#     CLAUDIUS_ELECTRON or CLAUDIUS_PACKAGED set): every CLAUDE_* variable,
+#     CLAUDECODE and AI_AGENT. There they are the parent session's: its
+#     messaging socket, session id and child-session flags, its account pins
+#     and its per-profile CLAUDE_CONFIG_DIR. Inherited, every CLI the daemon
+#     spawns would cross-talk with that session and use its profile instead
+#     of yours. From a plain terminal they are your settings (e.g.
+#     CLAUDE_CODE_USE_VERTEX, CLAUDE_CONFIG_DIR) and are kept.
+#     CLAUDIUSD_KEEP_ENV=1 keeps them anyway.
 
 set -euo pipefail
 
 # Repo root = parent of this script's directory. Lets you call from anywhere.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SELF="$ROOT/bin/$(basename "${BASH_SOURCE[0]}")"
 STATE_DIR="$ROOT/.claudius"
 LOG_DIR="$STATE_DIR/logs"
 LOG_FILE="$LOG_DIR/claudius.log"
+NEXT_LOG="$LOG_DIR/next.log"
 PID_FILE="$STATE_DIR/claudius.pid"
+STATE_FILE="$STATE_DIR/claudiusd.state"
+LAST_FILE="$STATE_DIR/claudiusd.last"
+RS_DIR="$ROOT/rust"
+RS_RELEASE_BIN="$RS_DIR/target/release/claudius"
 
-HOST="${HOST:-127.0.0.1}"
-PORT="${PORT:-3000}"
+# Seconds of SIGTERM before SIGKILL, per process.
+STOP_GRACE=10
 
 # ── ANSI helpers ──────────────────────────────────────────────────────────
 if [ -t 1 ]; then
@@ -39,7 +94,46 @@ fi
 log()  { printf '%s%s%s\n' "$C_DIM" "$1" "$C_RST"; }
 ok()   { printf '%s✓%s %s\n' "$C_OK" "$C_RST" "$1"; }
 warn() { printf '%s!%s %s\n' "$C_ACC" "$C_RST" "$1"; }
+bad()  { printf '%s✗%s %s\n' "$C_ERR" "$C_RST" "$1"; }
 fail() { printf '%s✗%s %s\n' "$C_ERR" "$C_RST" "$1" >&2; exit 1; }
+# The supervisor's own lines, timestamped (they land in claudius.log).
+slog() { printf '[claudiusd %s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1"; }
+
+# ── Configuration ─────────────────────────────────────────────────────────
+
+HOST="${HOST:-127.0.0.1}"
+PORT="${PORT:-3000}"
+BACKEND="${CLAUDIUS_BACKEND:-rust}"
+
+check_config() {
+  case "$PORT" in ''|*[!0-9]*) fail "PORT must be a number (got '$PORT')" ;; esac
+  case "$BACKEND" in
+    rust|ts) ;;
+    *) fail "CLAUDIUS_BACKEND must be rust or ts (got '$BACKEND')" ;;
+  esac
+}
+
+sanitize_env() {
+  local v parent=""
+  if [ -n "${CLAUDECODE:-}${AI_AGENT:-}" ]; then parent="an agent session"; fi
+  if [ -n "${CLAUDIUS_ELECTRON:-}${CLAUDIUS_PACKAGED:-}" ]; then parent="the Claudius desktop app"; fi
+  for v in $(compgen -e); do
+    case "$v" in __NEXT_PRIVATE_*) unset "$v" ;; esac
+  done
+  unset TURBOPACK NEXT_DEPLOYMENT_ID CLAUDIUS_PACKAGED CLAUDIUS_ELECTRON
+  if [ -n "$parent" ] && [ "${CLAUDIUSD_KEEP_ENV:-}" != 1 ]; then
+    local dropped=""
+    for v in $(compgen -e); do
+      case "$v" in
+        CLAUDE_*|CLAUDECODE|AI_AGENT) unset "$v"; dropped="$dropped $v" ;;
+      esac
+    done
+    if [ -n "$dropped" ]; then
+      log "started from inside $parent — not passing on its env:$dropped"
+      log "  (CLAUDIUSD_KEEP_ENV=1 keeps them; a plain terminal never drops them)"
+    fi
+  fi
+}
 
 # ── Helpers ───────────────────────────────────────────────────────────────
 ensure_bun() {
@@ -62,104 +156,602 @@ ensure_build() {
   ok "build complete"
 }
 
+# How Next is started: `bun start` (+ `--hostname H --port P`), or
+# CLAUDIUS_NEXT_CMD, a shell command that gets the same arguments (tests swap
+# in a stub server this way).
+NEXT_ARGV=()
+next_argv() {
+  if [ -n "${CLAUDIUS_NEXT_CMD:-}" ]; then
+    NEXT_ARGV=(bash -c "$CLAUDIUS_NEXT_CMD"' "$@"' claudius-next)
+  else
+    NEXT_ARGV=(bun start)
+  fi
+}
+
+resolve_next() {
+  if [ -z "${CLAUDIUS_NEXT_CMD:-}" ]; then
+    ensure_bun
+    ensure_build
+  fi
+  next_argv
+}
+
+CARGO=""
+find_cargo() {
+  CARGO="$(command -v cargo 2>/dev/null || true)"
+  # The self-updater restarts us with a PATH that has no ~/.cargo/bin.
+  if [ -z "$CARGO" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then CARGO="$HOME/.cargo/bin/cargo"; fi
+  [ -n "$CARGO" ]
+}
+
+# The first input of the release binary that is newer than it: the workspace
+# manifests and lockfile, every crate's sources (not tests / benches /
+# examples), and the two files outside rust/ that the binary embeds.
+rs_newer_source() {
+  find "$RS_DIR/Cargo.toml" "$RS_DIR/Cargo.lock" "$RS_DIR/crates" \
+    "$ROOT/package.json" "$ROOT/lib/server/litellm-prices.json" \
+    \( -name tests -o -name benches -o -name examples -o -name target \) -prune \
+    -o -type f -newer "$1" -print 2>/dev/null | head -n 1 || true
+}
+
+RS_BIN=""
+ensure_rs_bin() {
+  if [ -n "${CLAUDIUS_RS_BIN:-}" ]; then
+    case "$CLAUDIUS_RS_BIN" in
+      /*) RS_BIN="$CLAUDIUS_RS_BIN" ;;
+      *) RS_BIN="$PWD/$CLAUDIUS_RS_BIN" ;;
+    esac
+    [ -f "$RS_BIN" ] && [ -x "$RS_BIN" ] || fail "CLAUDIUS_RS_BIN=$CLAUDIUS_RS_BIN is not an executable file"
+    return
+  fi
+  RS_BIN="$RS_RELEASE_BIN"
+  local why="" newer=""
+  if [ ! -x "$RS_BIN" ]; then
+    why="No release build of the Rust front door yet"
+  else
+    newer="$(rs_newer_source "$RS_BIN")"
+    if [ -n "$newer" ]; then why="Rust sources changed since the last build (${newer#"$ROOT"/})"; fi
+  fi
+  [ -n "$why" ] || return 0
+  find_cargo || fail "$why, and cargo isn't installed — get it from https://rustup.rs, point CLAUDIUS_RS_BIN at a built claudius, or run Next alone with CLAUDIUS_BACKEND=ts"
+  local first=""
+  if [ -z "$newer" ]; then first=" (the first build takes a few minutes)"; fi
+  log "$why — running \`cargo build --release -p claudius-server\`$first"
+  ( cd "$RS_DIR" && CARGO_TARGET_DIR="$RS_DIR/target" "$CARGO" build --release -p claudius-server ) \
+    || fail "cargo build failed — fix the errors above and re-run (or CLAUDIUS_BACKEND=ts for Next alone)"
+  [ -x "$RS_BIN" ] || fail "cargo build finished but $RS_BIN is missing"
+  # A build with nothing to do leaves the old mtime; mark the binary current
+  # so the next start doesn't run cargo again.
+  touch "$RS_BIN"
+  ok "rust build complete"
+}
+
+# The Rust binary wants an IP literal: `localhost` → 127.0.0.1, IPv6 bracketed.
+rs_host() {
+  case "$1" in
+    localhost|*.localhost) printf '127.0.0.1' ;;
+    \[*) printf '%s' "$1" ;;
+    *:*) printf '[%s]' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# True when HOST can only be reached from this machine.
+is_loopback_host() {
+  case "$1" in
+    127.*|localhost|*.localhost|::1|"[::1]") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# LAN mode needs an access token (the server refuses non-loopback requests
+# without one). Use CLAUDIUS_ACCESS_TOKEN when set, else a token persisted in
+# the state dir (0600), generated on first use. Exported for both servers.
+ensure_access_token() {
+  is_loopback_host "$HOST" && return 0
+  if [ -z "${CLAUDIUS_ACCESS_TOKEN:-}" ]; then
+    local token_file="$STATE_DIR/access-token"
+    if [ ! -s "$token_file" ]; then
+      mkdir -p "$STATE_DIR"
+      ( umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$token_file" ) \
+        || fail "couldn't write $token_file"
+    fi
+    CLAUDIUS_ACCESS_TOKEN="$(cat "$token_file")"
+  fi
+  [ "${#CLAUDIUS_ACCESS_TOKEN}" -ge 16 ] || fail "CLAUDIUS_ACCESS_TOKEN must be at least 16 characters"
+  export CLAUDIUS_ACCESS_TOKEN
+}
+
+# The token a request to the front door needs: the env's, else the generated one.
+access_token() {
+  local tok="${CLAUDIUS_ACCESS_TOKEN:-}"
+  if [ -z "$tok" ] && [ -s "$STATE_DIR/access-token" ]; then tok="$(cat "$STATE_DIR/access-token")"; fi
+  printf '%s' "$tok" | tr -d '[:space:]'
+}
+
+# Where to point a browser on another device, plus the one-time login link.
+print_lan_login() {
+  is_loopback_host "$HOST" && return 0
+  local shown="$HOST"
+  case "$HOST" in 0.0.0.0|::|"[::]")
+    shown="$( (ipconfig getifaddr en0 || hostname -I 2>/dev/null | awk '{print $1}') 2>/dev/null || true)"
+    [ -n "$shown" ] || shown="<this-computer>"
+  ;; esac
+  warn "LAN mode: requests need the access token. Open once on each device:"
+  printf '    http://%s:%s/?token=%s\n' "$shown" "$PORT" "$CLAUDIUS_ACCESS_TOKEN"
+}
+
+# The address to reach a server bound to $1 (a wildcard bind → loopback).
+reach_host() {
+  case "$1" in
+    ''|0.0.0.0) printf '127.0.0.1' ;;
+    ::|'[::]') printf '[::1]' ;;
+    \[*) printf '%s' "$1" ;;
+    *:*) printf '[%s]' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# Something accepts connections on host $1, port $2.
+listening() {
+  local h; h="$(reach_host "$1")"; h="${h#\[}"; h="${h%\]}"
+  (exec 3<>"/dev/tcp/$h/$2") 2>/dev/null
+}
+
+# Print what's listening on port $1 (if anything). Best-effort; on Linux
+# `lsof` may not be installed, in which case we fall through silently.
+port_owner() {
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 { print $2,$1; exit }'
+  fi
+}
+
+port_busy() {
+  listening 127.0.0.1 "$1" || [ -n "$(port_owner "$1" || true)" ]
+}
+
+# The internal Next port: CLAUDIUS_NEXT_PORT, else the first free port after
+# PORT, so two checkouts on different PORTs never collide.
+NEXT_PORT=""
+pick_next_port() {
+  if [ -n "${CLAUDIUS_NEXT_PORT:-}" ]; then
+    case "$CLAUDIUS_NEXT_PORT" in ''|*[!0-9]*) fail "CLAUDIUS_NEXT_PORT must be a number" ;; esac
+    [ "$CLAUDIUS_NEXT_PORT" != "$PORT" ] || fail "CLAUDIUS_NEXT_PORT can't be PORT ($PORT)"
+    port_busy "$CLAUDIUS_NEXT_PORT" && fail "CLAUDIUS_NEXT_PORT=$CLAUDIUS_NEXT_PORT is already in use"
+    NEXT_PORT="$CLAUDIUS_NEXT_PORT"
+    return
+  fi
+  local p=$((PORT + 1)) last=$((PORT + 50))
+  while [ "$p" -le "$last" ] && [ "$p" -le 65535 ]; do
+    if ! port_busy "$p"; then NEXT_PORT="$p"; return; fi
+    p=$((p + 1))
+  done
+  fail "no free port for Next in $((PORT + 1))-$last — set CLAUDIUS_NEXT_PORT"
+}
+
+# `CLAUDIUS_SCHEDULER=0|false|no|off` turns the Rust scheduler off (as the
+# binary reads it); then Next must keep its own.
+rs_scheduler_on() {
+  local v
+  v="$(printf '%s' "${CLAUDIUS_SCHEDULER:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "$v" in 0|false|no|off) return 1 ;; *) return 0 ;; esac
+}
+
+# GET /api/rust/health on the front door; prints the body. Token mode needs
+# the token, passed on stdin so it never shows up in `ps`.
+rs_health() {
+  command -v curl >/dev/null 2>&1 || return 2
+  local url tok
+  url="http://$(reach_host "$1"):$2/api/rust/health"
+  tok="$(access_token)"
+  if [ -n "$tok" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -fsS -m 3 -K - "$url" 2>/dev/null
+  else
+    curl -fsS -m 3 "$url" 2>/dev/null
+  fi
+}
+
 mkstate() {
   mkdir -p "$STATE_DIR" "$LOG_DIR"
 }
 
-# Read the PID file and return 0 if a live process exists, 1 otherwise. Sets
-# the global PID variable on success.
-PID=""
-read_pid() {
-  PID=""
-  [ -f "$PID_FILE" ] || return 1
-  local p
-  p="$(cat "$PID_FILE" 2>/dev/null || true)"
-  [ -n "$p" ] || return 1
-  if kill -0 "$p" 2>/dev/null; then
-    PID="$p"
+# sleep that neither trips `set -e` when a signal cuts it short (Ctrl-C in
+# `run`: the trap must get to stop things in order) nor lets bash print job
+# notices ("Terminated: 15 …") for the children it reaps meanwhile.
+nap() {
+  { sleep "$1"; } 2>/dev/null || true
+}
+
+# A process's start time; with the pid it names one process for good (pids
+# get recycled, start times don't).
+proc_start() {
+  ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//' || true
+}
+
+# alive PID START — the process is running and is the one we started.
+alive() {
+  [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+  [ -z "$2" ] || [ "$(proc_start "$1")" = "$2" ]
+}
+
+describe_exit() {
+  local c="$1" sig
+  if [ "$c" -gt 128 ] && [ "$c" -lt 160 ]; then
+    sig="$(kill -l $((c - 128)) 2>/dev/null || true)"
+    printf 'was killed by SIG%s' "${sig:-$((c - 128))}"
+  else
+    printf 'exited with status %s' "$c"
+  fi
+}
+
+# Stop one process we started as a group leader: SIGTERM to it (so it can
+# shut down its own children: the Rust binary ends every session), SIGKILL
+# after STOP_GRACE, then sweep whatever is left in its process group.
+stop_proc() {
+  local label="$1" pid="$2" i=0
+  [ -n "$pid" ] || return 0
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt $((STOP_GRACE * 2)) ]; do
+      nap 0.5; i=$((i + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      slog "$label (pid $pid) still alive after ${STOP_GRACE}s of SIGTERM — SIGKILL"
+      kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    fi
+  fi
+  if kill -0 -- "-$pid" 2>/dev/null; then
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    i=0
+    while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 6 ]; do
+      nap 0.5; i=$((i + 1))
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  fi
+}
+
+# ── State ─────────────────────────────────────────────────────────────────
+
+S_MODE=""; S_BACKEND=""; S_HOST=""; S_PORT=""; S_NEXT_PORT=""; S_RS_BIN=""; S_STARTED=""
+S_SUP_PID=""; S_SUP_START=""; S_FRONT_PID=""; S_FRONT_START=""; S_NEXT_PID=""; S_NEXT_START=""
+load_state() {
+  S_MODE=""; S_BACKEND=""; S_HOST=""; S_PORT=""; S_NEXT_PORT=""; S_RS_BIN=""; S_STARTED=""
+  S_SUP_PID=""; S_SUP_START=""; S_FRONT_PID=""; S_FRONT_START=""; S_NEXT_PID=""; S_NEXT_START=""
+  [ -f "$STATE_FILE" ] || return 1
+  local k v
+  while IFS='=' read -r k v; do
+    case "$k" in
+      MODE) S_MODE="$v" ;;
+      BACKEND) S_BACKEND="$v" ;;
+      HOST) S_HOST="$v" ;;
+      PORT) S_PORT="$v" ;;
+      NEXT_PORT) S_NEXT_PORT="$v" ;;
+      RS_BIN) S_RS_BIN="$v" ;;
+      STARTED) S_STARTED="$v" ;;
+      SUP_PID) S_SUP_PID="$v" ;;
+      SUP_START) S_SUP_START="$v" ;;
+      FRONT_PID) S_FRONT_PID="$v" ;;
+      FRONT_START) S_FRONT_START="$v" ;;
+      NEXT_PID) S_NEXT_PID="$v" ;;
+      NEXT_START) S_NEXT_START="$v" ;;
+    esac
+  done < "$STATE_FILE"
+}
+
+# What's alive. SUP_UP / FRONT_UP / NEXT_UP are 1 or empty; LEGACY_PID is a
+# daemon from the claudiusd before the Rust front door (pid file, no state).
+SUP_UP=""; FRONT_UP=""; NEXT_UP=""; LEGACY_PID=""
+probe() {
+  SUP_UP=""; FRONT_UP=""; NEXT_UP=""; LEGACY_PID=""
+  if load_state; then
+    if alive "$S_SUP_PID" "$S_SUP_START"; then SUP_UP=1; fi
+    if alive "$S_FRONT_PID" "$S_FRONT_START"; then FRONT_UP=1; fi
+    if alive "$S_NEXT_PID" "$S_NEXT_START"; then NEXT_UP=1; fi
     return 0
   fi
-  # Stale pid file — clean it.
-  rm -f "$PID_FILE"
+  if [ -f "$PID_FILE" ]; then
+    local p
+    p="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then LEGACY_PID="$p"; else rm -f "$PID_FILE"; fi
+  fi
   return 1
 }
 
-# Print what's listening on $HOST:$PORT (if anything). Best-effort; on Linux
-# `lsof` may not be installed, in which case we fall through silently.
-port_owner() {
-  if command -v lsof >/dev/null 2>&1; then
-    lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 { print $2,$1; exit }'
+# Everything that should run is running.
+healthy() {
+  [ -n "$SUP_UP" ] && [ -n "$FRONT_UP" ] && { [ "$S_BACKEND" = ts ] || [ -n "$NEXT_UP" ]; }
+}
+
+any_up() {
+  [ -n "$SUP_UP$FRONT_UP$NEXT_UP$LEGACY_PID" ]
+}
+
+clear_state() {
+  rm -f "$STATE_FILE" "$PID_FILE"
+}
+
+# ── The supervisor ────────────────────────────────────────────────────────
+
+# If the supervisor dies of anything but its own stop path (a bug, `set -e`),
+# it still takes its children down with it.
+SUP_FRONT_PID=""; SUP_NEXT_PID=""; SUP_DONE=""
+sup_on_exit() {
+  [ -z "$SUP_DONE" ] || return 0
+  SUP_DONE=1
+  slog "supervisor exiting unexpectedly — stopping what it started"
+  stop_proc "front door" "$SUP_FRONT_PID"
+  stop_proc next "$SUP_NEXT_PID"
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "the supervisor exited unexpectedly (see the log)" > "$LAST_FILE"
+  clear_state
+}
+
+# _supervise MODE BACKEND HOST PORT NEXT_PORT RS_BIN RS_SCHED
+cmd_supervise() {
+  local mode="$1" backend="$2" host="$3" port="$4" next_port="$5" rs_bin="$6" rs_sched="$7"
+  local front_pid="" next_pid="" front_start="" next_start="" stop_req="" reason="" code=0
+  local front_label next_label="next"
+  trap 'stop_req=SIGTERM' TERM
+  trap 'stop_req=SIGINT' INT
+  trap 'stop_req=SIGHUP' HUP
+  trap sup_on_exit EXIT
+  cd "$ROOT"
+  rm -f "$LAST_FILE"
+
+  # `set -m`: each child leads its own process group, so `down` can sweep
+  # whatever it spawns, and a terminal's Ctrl-C reaches only this script,
+  # which then stops them in order.
+  set -m
+  if [ "$backend" = rust ]; then
+    front_label="the front door (claudius)"
+    local sched_env=(-u CLAUDIUS_RUST_SCHEDULER) sched_flag=--no-scheduler
+    if [ "$rs_sched" = on ]; then sched_env=(CLAUDIUS_RUST_SCHEDULER=1); sched_flag=--scheduler; fi
+    exec 4>&1
+    if [ "$mode" = up ]; then
+      exec 4>>"$NEXT_LOG"
+      slog "starting next on 127.0.0.1:$next_port behind the front door on $host:$port" >&4
+    fi
+    # Next behind the front door: loopback only, and its scheduler off when
+    # the Rust one runs (two on one jobs.json would fire every job twice).
+    env "${sched_env[@]}" NODE_ENV=production \
+      "${NEXT_ARGV[@]}" --hostname 127.0.0.1 --port "$next_port" >&4 2>&4 4>&- </dev/null &
+    next_pid=$!
+    exec 4>&-
+    # The boot tasks (customization upgrade check, workspace reconcile, the
+    # updater) stay with Next while it runs beside the binary.
+    env NODE_ENV=production "$rs_bin" --host "$(rs_host "$host")" --port "$port" \
+      --next "http://127.0.0.1:$next_port" --no-boot-tasks "$sched_flag" </dev/null &
+    front_pid=$!
+  else
+    front_label="next"
+    env -u CLAUDIUS_RUST_SCHEDULER NODE_ENV=production \
+      "${NEXT_ARGV[@]}" --hostname "$host" --port "$port" </dev/null &
+    front_pid=$!
   fi
+  set +m
+  SUP_FRONT_PID="$front_pid"; SUP_NEXT_PID="$next_pid"
+  front_start="$(proc_start "$front_pid")"
+  if [ -n "$next_pid" ]; then next_start="$(proc_start "$next_pid")"; fi
+
+  local tmp="$STATE_FILE.$$"
+  {
+    printf 'MODE=%s\nBACKEND=%s\nHOST=%s\nPORT=%s\n' "$mode" "$backend" "$host" "$port"
+    printf 'NEXT_PORT=%s\nRS_BIN=%s\nSTARTED=%s\n' "$next_port" "$rs_bin" "$(date '+%Y-%m-%d %H:%M:%S')"
+    printf 'SUP_PID=%s\nSUP_START=%s\n' "$$" "$(proc_start $$)"
+    printf 'FRONT_PID=%s\nFRONT_START=%s\n' "$front_pid" "$front_start"
+    printf 'NEXT_PID=%s\nNEXT_START=%s\n' "$next_pid" "$next_start"
+  } > "$tmp"
+  mv -f "$tmp" "$STATE_FILE"
+  # The updaters' daemon-mode marker; a foreground `run` has none, as before.
+  if [ "$mode" = up ]; then echo "$front_pid" > "$PID_FILE"; fi
+  if [ "$backend" = rust ]; then
+    slog "started: front door pid $front_pid on $host:$port → next pid $next_pid on 127.0.0.1:$next_port"
+  else
+    slog "started: next pid $front_pid on $host:$port (CLAUDIUS_BACKEND=ts)"
+  fi
+
+  # A child's own exit is checked before a stop request, so the log names
+  # the real cause when both happen at once (the self-updater exits one
+  # process and its restarter runs `up`, which stops us, right after).
+  local exited=""
+  while :; do
+    if ! kill -0 "$front_pid" 2>/dev/null; then
+      code=0; wait "$front_pid" 2>/dev/null || code=$?
+      reason="$front_label (pid $front_pid) $(describe_exit "$code")"; exited=1
+      break
+    fi
+    if [ -n "$next_pid" ] && ! kill -0 "$next_pid" 2>/dev/null; then
+      code=0; wait "$next_pid" 2>/dev/null || code=$?
+      reason="$next_label (pid $next_pid) $(describe_exit "$code")"; exited=1
+      break
+    fi
+    if [ -n "$stop_req" ]; then reason="stop requested ($stop_req)"; break; fi
+    nap 1
+  done
+
+  if [ -z "$exited" ]; then
+    slog "$reason — stopping"
+  elif [ -n "$next_pid" ]; then
+    slog "$reason — stopping the other one"
+    reason="$reason; the other one was stopped with it"
+  else
+    slog "$reason"
+  fi
+  stop_proc "$front_label" "$front_pid"
+  if [ -n "$next_pid" ]; then stop_proc "$next_label" "$next_pid"; fi
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$reason" > "$LAST_FILE"
+  clear_state
+  SUP_DONE=1
+  slog "stopped"
+  # `run` exits non-zero when a process died on its own.
+  if [ -n "$exited" ] && [ -z "$stop_req" ]; then exit 1; fi
+  exit 0
+}
+
+# Everything `run` and `up` check and build before anything starts.
+prepare() {
+  check_config
+  sanitize_env
+  ensure_access_token
+  resolve_next
+  if [ "$BACKEND" = rust ]; then ensure_rs_bin; fi
+  local owner
+  owner="$(port_owner "$PORT" || true)"
+  if [ -n "$owner" ] || listening "$HOST" "$PORT"; then
+    fail "$HOST:$PORT is already in use${owner:+ by $owner} — stop it or pick a different PORT"
+  fi
+  if [ "$BACKEND" = rust ]; then pick_next_port; else NEXT_PORT="-"; RS_BIN="-"; fi
+}
+
+rs_sched_arg() {
+  if rs_scheduler_on; then printf 'on'; else printf 'off'; fi
 }
 
 # ── Subcommands ───────────────────────────────────────────────────────────
 
 cmd_run() {
-  ensure_bun
-  ensure_build
-  if read_pid; then
-    fail "claudius already running in the background (pid $PID) — \`make down\` first"
+  probe || true
+  if any_up; then
+    fail "claudius already running in the background (pid ${S_SUP_PID:-$LEGACY_PID}) — \`make down\` first"
   fi
-  printf '%s𐌂 claudius%s — foreground on http://%s:%s  (Ctrl-C to stop)\n\n' \
-    "$C_ACC" "$C_RST" "$HOST" "$PORT"
-  exec env -C "$ROOT" PORT="$PORT" HOSTNAME="$HOST" bun start
+  clear_state
+  prepare
+  mkstate
+  if [ "$BACKEND" = rust ]; then
+    printf '%s𐌂 claudius%s — foreground on http://%s:%s, Next on 127.0.0.1:%s  (Ctrl-C to stop)\n\n' \
+      "$C_ACC" "$C_RST" "$HOST" "$PORT" "$NEXT_PORT"
+  else
+    printf '%s𐌂 claudius%s — foreground on http://%s:%s, Next only  (Ctrl-C to stop)\n\n' \
+      "$C_ACC" "$C_RST" "$HOST" "$PORT"
+  fi
+  print_lan_login
+  cmd_supervise run "$BACKEND" "$HOST" "$PORT" "$NEXT_PORT" "$RS_BIN" "$(rs_sched_arg)"
 }
 
 cmd_up() {
-  ensure_bun
-  ensure_build
-  mkstate
-  if read_pid; then
-    warn "claudius already running (pid $PID) — \`make logs\` to follow, \`make restart\` to bounce"
+  probe || true
+  if healthy && [ "$S_MODE" = run ]; then
+    fail "claudius is running in the foreground (\`make run\`, pid $S_SUP_PID) — stop it there first"
+  fi
+  if healthy; then
+    warn "claudius already running (pid $S_FRONT_PID) — \`make logs\` to follow, \`make restart\` to bounce"
     exit 0
   fi
-  # If something else is bound to the port, surface it instead of just
-  # letting `bun start` die a couple of seconds later.
-  local owner
-  owner="$(port_owner || true)"
-  if [ -n "$owner" ]; then
-    fail "$HOST:$PORT is already in use by $owner — stop it or pick a different PORT"
+  if [ -n "$LEGACY_PID" ]; then
+    warn "claudius already running (pid $LEGACY_PID, started by an older claudiusd) — \`make restart\` to switch over"
+    exit 0
   fi
-  # Detached spawn. setsid (Linux) or just nohup (macOS) lets the child
-  # outlive this shell. Append to the log so prior runs aren't clobbered.
-  (
-    cd "$ROOT"
-    if command -v setsid >/dev/null 2>&1; then
-      setsid env PORT="$PORT" HOSTNAME="$HOST" bun start >>"$LOG_FILE" 2>&1 < /dev/null &
-    else
-      nohup env PORT="$PORT" HOSTNAME="$HOST" bun start >>"$LOG_FILE" 2>&1 < /dev/null &
+  if any_up; then
+    # Half a server: one side crashed and the supervisor is still stopping
+    # the other, or the supervisor itself was killed. (The self-updater's
+    # restart lands here: it runs `up` as soon as the process it was
+    # waiting on exits.) Finish the stop, then start clean.
+    log "found a partly stopped claudius — finishing the stop first"
+    cmd_down
+  fi
+  clear_state
+  prepare
+  mkstate
+  # Detached spawn in its own process group (`set -m`), immune to the
+  # terminal's hangup (nohup). Append to the logs so prior runs aren't
+  # clobbered. (The `2>/dev/null` only hides bash 3.2's rare, harmless
+  # "child setpgid … Operation not permitted" race notice; the supervisor's
+  # own output goes to the log.)
+  local sup sched
+  sched="$(rs_sched_arg)"
+  rm -f "$LAST_FILE"
+  {
+    set -m
+    nohup "$SELF" _supervise up "$BACKEND" "$HOST" "$PORT" "$NEXT_PORT" "$RS_BIN" "$sched" \
+      >>"$LOG_FILE" 2>&1 </dev/null &
+    sup=$!
+    set +m
+  } 2>/dev/null
+
+  # Wait for the front door (and Next) to answer.
+  local i=0 front_ok="" next_ok="" body=""
+  while [ "$i" -lt 120 ]; do
+    if ! kill -0 "$sup" 2>/dev/null; then
+      bad "claudius failed to start — $(cut -d' ' -f3- "$LAST_FILE" 2>/dev/null || echo "see $LOG_FILE")"
+      printf '\n%s── last 15 lines of %s ──%s\n' "$C_DIM" "${LOG_FILE#"$ROOT"/}" "$C_RST"
+      tail -n 15 "$LOG_FILE" 2>/dev/null || true
+      if [ "$BACKEND" = rust ] && [ -f "$NEXT_LOG" ]; then
+        printf '\n%s── last 15 lines of %s ──%s\n' "$C_DIM" "${NEXT_LOG#"$ROOT"/}" "$C_RST"
+        tail -n 15 "$NEXT_LOG"
+      fi
+      exit 1
     fi
-    echo "$!" > "$PID_FILE"
-    disown || true
-  )
-  # Give Next a beat to bind so status reflects reality.
-  sleep 1
-  if read_pid; then
-    ok "claudius started (pid $PID) — http://$HOST:$PORT"
-    printf '  logs: %s\n  tail: make logs\n  stop: make down\n' "$LOG_FILE"
+    if [ "$BACKEND" = rust ]; then
+      if [ -z "$front_ok" ] && body="$(rs_health "$HOST" "$PORT")"; then front_ok=1; fi
+      if [ -z "$next_ok" ] && listening 127.0.0.1 "$NEXT_PORT"; then next_ok=1; fi
+    else
+      if [ -z "$front_ok" ] && listening "$HOST" "$PORT"; then front_ok=1; fi
+      next_ok=1
+    fi
+    if [ -n "$front_ok" ] && [ -n "$next_ok" ]; then break; fi
+    nap 0.5; i=$((i + 1))
+  done
+  load_state || true
+  if [ -n "$front_ok" ] && [ -n "$next_ok" ]; then
+    ok "claudius started — http://$HOST:$PORT"
   else
-    fail "claudius failed to start — check $LOG_FILE"
+    warn "claudius started but isn't answering yet — \`make status\` in a bit, \`make logs\` to see why"
   fi
+  if [ "$BACKEND" = rust ]; then
+    printf '  front door: claudius (rust), pid %s — %s\n' "${S_FRONT_PID:-?}" "${body:-not answering yet}"
+    printf '  next:       127.0.0.1:%s, pid %s\n' "$NEXT_PORT" "${S_NEXT_PID:-?}"
+    printf '  logs: %s (front door), %s (next)\n' "$LOG_FILE" "$NEXT_LOG"
+  else
+    printf '  next only (CLAUDIUS_BACKEND=ts), pid %s\n  logs: %s\n' "${S_FRONT_PID:-?}" "$LOG_FILE"
+  fi
+  print_lan_login
+  printf '  tail: make logs\n  stop: make down\n'
 }
 
 cmd_down() {
-  if ! read_pid; then
+  probe || true
+  if [ -n "$LEGACY_PID" ]; then
+    log "stopping claudius (pid $LEGACY_PID, started by an older claudiusd)…"
+    kill -TERM "$LEGACY_PID" 2>/dev/null || true
+    local waited=0
+    while kill -0 "$LEGACY_PID" 2>/dev/null && [ "$waited" -lt "$STOP_GRACE" ]; do
+      nap 1; waited=$((waited + 1))
+    done
+    if kill -0 "$LEGACY_PID" 2>/dev/null; then
+      warn "still alive after SIGTERM — sending SIGKILL"
+      kill -KILL "$LEGACY_PID" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE"
+    ok "stopped"
+    return 0
+  fi
+  if ! any_up; then
+    clear_state
     log "claudius is not running"
     return 0
   fi
-  log "stopping claudius (pid $PID)…"
-  kill -TERM "$PID" 2>/dev/null || true
-  # Give the SDK a moment to flush state; escalate if it doesn't budge.
-  local waited=0
-  while kill -0 "$PID" 2>/dev/null && [ "$waited" -lt 10 ]; do
-    sleep 1
-    waited=$((waited + 1))
-  done
-  if kill -0 "$PID" 2>/dev/null; then
-    warn "still alive after SIGTERM — sending SIGKILL"
-    kill -KILL "$PID" 2>/dev/null || true
+  # Only the processes we verified as ours (pid + start time) are touched.
+  local sup="" front="" next="" i=0
+  if [ -n "$SUP_UP" ]; then sup="$S_SUP_PID"; fi
+  if [ -n "$FRONT_UP" ]; then front="$S_FRONT_PID"; fi
+  if [ -n "$NEXT_UP" ]; then next="$S_NEXT_PID"; fi
+  if [ -n "$sup" ]; then
+    log "stopping claudius (supervisor pid $sup)…"
+    kill -TERM "$sup" 2>/dev/null || true
+    # It stops the front door, then Next, each within STOP_GRACE + a sweep.
+    while kill -0 "$sup" 2>/dev/null && [ "$i" -lt $(((STOP_GRACE * 2 + 8) * 2)) ]; do
+      nap 0.5; i=$((i + 1))
+    done
+    if kill -0 "$sup" 2>/dev/null; then
+      warn "supervisor still alive — SIGKILL"
+      kill -KILL "$sup" 2>/dev/null || true
+    fi
+  else
+    log "stopping claudius (its supervisor is gone)…"
   fi
-  rm -f "$PID_FILE"
+  # Whatever the supervisor didn't get to: it was gone, or it timed out.
+  if [ -n "$front" ]; then stop_proc "front door" "$front"; fi
+  if [ -n "$next" ]; then stop_proc "next" "$next"; fi
+  clear_state
   ok "stopped"
 }
 
@@ -168,30 +760,88 @@ cmd_restart() {
   cmd_up
 }
 
-cmd_status() {
-  if read_pid; then
-    ok "claudius running — pid $PID, http://$HOST:$PORT"
-    local owner
-    owner="$(port_owner || true)"
-    if [ -z "$owner" ]; then
-      warn "port $PORT does not appear to be bound yet (still starting?)"
-    fi
-    printf '\n%s── last 10 log lines ──%s\n' "$C_DIM" "$C_RST"
-    [ -f "$LOG_FILE" ] && tail -n 10 "$LOG_FILE" || printf '  (no log file)\n'
+status_row() {
+  # label pid up detail
+  if [ -n "$3" ]; then
+    printf '  %s●%s %-11s pid %-7s %s\n' "$C_OK" "$C_RST" "$1" "$2" "$4"
   else
+    printf '  %s●%s %-11s pid %-7s %s\n' "$C_ERR" "$C_RST" "$1" "$2" "gone"
+  fi
+}
+
+log_tail() {
+  [ -f "$1" ] || return 0
+  printf '\n%s── last 10 lines of %s ──%s\n' "$C_DIM" "${1#"$ROOT"/}" "$C_RST"
+  tail -n 10 "$1"
+}
+
+cmd_status() {
+  probe || true
+  if [ -n "$LEGACY_PID" ]; then
+    ok "claudius running — pid $LEGACY_PID (started by an older claudiusd: Next only, http://$HOST:$PORT)"
+    log_tail "$LOG_FILE"
+    return 0
+  fi
+  if ! any_up; then
+    clear_state
     printf '%s○%s claudius not running\n' "$C_DIM" "$C_RST"
+    if [ -f "$LAST_FILE" ]; then printf '  last stop: %s\n' "$(cat "$LAST_FILE")"; fi
     local owner
-    owner="$(port_owner || true)"
+    owner="$(port_owner "$PORT" || true)"
     if [ -n "$owner" ]; then
       warn "but something else owns :$PORT — $owner"
     fi
     return 1
   fi
+  local url="http://$S_HOST:$S_PORT" health="" rc=0
+  if healthy; then
+    ok "claudius running — $url ($S_BACKEND backend, $S_MODE, since $S_STARTED)"
+  elif [ -n "$SUP_UP" ]; then
+    bad "claudius is going down — one of its processes exited and the supervisor is stopping the rest"
+    rc=1
+  else
+    bad "claudius is broken — its supervisor (pid $S_SUP_PID) is gone; \`make down\` stops what's left"
+    rc=1
+  fi
+  status_row supervisor "$S_SUP_PID" "$SUP_UP" "running"
+  if [ "$S_BACKEND" = rust ]; then
+    if [ -n "$FRONT_UP" ]; then
+      if health="$(rs_health "$S_HOST" "$S_PORT")"; then
+        health="/api/rust/health: $health"
+      else
+        health="/api/rust/health: no answer"
+        if healthy; then rc=1; fi
+      fi
+    fi
+    status_row "front door" "$S_FRONT_PID" "$FRONT_UP" "claudius (rust) on $S_HOST:$S_PORT — $health"
+    local nl="not listening yet (still starting?)"
+    if [ -n "$NEXT_UP" ] && listening 127.0.0.1 "$S_NEXT_PORT"; then nl="listening"; fi
+    status_row next "$S_NEXT_PID" "$NEXT_UP" "127.0.0.1:$S_NEXT_PORT — $nl"
+  else
+    local fl="not listening yet (still starting?)"
+    if [ -n "$FRONT_UP" ] && listening "$S_HOST" "$S_PORT"; then fl="listening"; fi
+    status_row next "$S_FRONT_PID" "$FRONT_UP" "$S_HOST:$S_PORT — $fl"
+  fi
+  log_tail "$LOG_FILE"
+  if [ "$S_BACKEND" = rust ]; then log_tail "$NEXT_LOG"; fi
+  return "$rc"
 }
 
 cmd_logs() {
-  [ -f "$LOG_FILE" ] || fail "no log file at $LOG_FILE — start claudius with \`make up\` first"
-  exec tail -F "$LOG_FILE"
+  local which="${1:-all}" files=()
+  case "$which" in
+    all)
+      # Next has its own log only behind the Rust front door.
+      load_state || true
+      files=("$LOG_FILE")
+      if [ "${S_BACKEND:-$BACKEND}" = rust ] && [ -f "$NEXT_LOG" ]; then files=("$LOG_FILE" "$NEXT_LOG"); fi
+      ;;
+    rust|front|claudius) files=("$LOG_FILE") ;;
+    next) files=("$NEXT_LOG") ;;
+    *) fail "unknown log '$which' — all (default), rust or next" ;;
+  esac
+  [ -f "${files[0]}" ] || fail "no log file at ${files[0]} — start claudius with \`make up\` first"
+  exec tail -F "${files[@]}"
 }
 
 cmd_help() {
@@ -204,19 +854,35 @@ Usage:
 Commands:
   run        foreground, logs to terminal (Ctrl-C stops)
   up         start detached in the background
-  down       stop the background process
+  down       stop everything it started
   restart    down + up
-  status     show pid/port/last log lines
-  logs       tail -F the log file
+  status     pids, ports, the Rust health check, last log lines
+  logs       tail -F both logs (\`logs rust\` / \`logs next\` for one)
   help       this message
 
+By default the Rust \`claudius\` binary is the front door on HOST:PORT and
+Next (\`bun start\`) runs behind it on 127.0.0.1:<NEXT_PORT>.
+
 Env overrides:
-  PORT       default 3000
-  HOST       default 127.0.0.1 (use 0.0.0.0 for LAN access — see caveat)
+  PORT                 default 3000
+  HOST                 default 127.0.0.1 (0.0.0.0 for LAN access turns on
+                       token mode — see the README)
+  CLAUDIUS_ACCESS_TOKEN  LAN token (default: generated into
+                       $STATE_DIR/access-token)
+  CLAUDIUS_BACKEND     rust (default) | ts — ts runs Next alone on HOST:PORT
+  CLAUDIUS_NEXT_PORT   Next's internal port (default: first free after PORT)
+  CLAUDIUS_RS_BIN      a prebuilt claudius binary (default: builds and runs
+                       rust/target/release/claudius)
+  CLAUDIUS_NEXT_CMD    replaces \`bun start\`; gets --hostname H --port P
+  CLAUDIUSD_KEEP_ENV   1 = keep CLAUDE_* when started inside Claude Code or
+                       the desktop app (see the header of this script)
 
 State:
-  $STATE_DIR/claudius.pid
+  $STATE_FILE
+  $STATE_DIR/access-token (LAN mode)
+  $PID_FILE
   $LOG_FILE
+  $NEXT_LOG
 EOF
 }
 
@@ -226,7 +892,13 @@ case "${1:-help}" in
   down)    cmd_down ;;
   restart) cmd_restart ;;
   status)  cmd_status ;;
-  logs)    cmd_logs ;;
+  logs)    cmd_logs "${2:-all}" ;;
+  _supervise)
+    shift
+    [ "$#" -eq 7 ] || fail "_supervise needs 7 arguments"
+    next_argv
+    cmd_supervise "$@"
+    ;;
   help|-h|--help) cmd_help ;;
   *) fail "unknown command: $1 (try \`bin/claudiusd help\`)" ;;
 esac

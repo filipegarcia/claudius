@@ -145,13 +145,26 @@ test-setup: test-setup-local test-setup-docker
 ci: install lint unit test
 
 # ── Production runtime ─────────────────────────────────────────────────
-# `run` runs the production build in the foreground, logs to your terminal,
-# Ctrl-C stops it. `up` runs it detached in the background, logs to
-# .claudius/logs/claudius.log. Both bind to 127.0.0.1:3000 by default —
-# override with PORT / HOST env vars (e.g. `HOST=0.0.0.0 make up` to expose
-# on the LAN).
+# The Rust `claudius` binary is the front door on 127.0.0.1:3000; Next
+# (`bun start`) runs behind it on a free loopback port (PORT+1 up). Both are
+# started, supervised and stopped together by bin/claudiusd: if either exits,
+# the other is stopped too and `make status` says why.
 #
-# Both auto-run `bun run build` first if no `.next` exists.
+# `run` runs both in the foreground, logs to your terminal, Ctrl-C stops
+# them. `up` runs them detached in the background; logs go to
+# .claudius/logs/claudius.log (front door) and .claudius/logs/next.log.
+# `status` shows both pids, the Rust health check (/api/rust/health) and the
+# last log lines; `logs` tails both (`bin/claudiusd logs next` for one).
+#
+# Override with PORT / HOST env vars. `HOST=0.0.0.0 make up` exposes it on
+# the LAN and needs CLAUDIUS_ACCESS_TOKEN (16+ characters). The internal Next
+# port is always loopback-only.
+#
+# Both build what's missing first: `bun run build` when `.next` has no
+# production build, `cargo build --release -p claudius-server` when
+# rust/target/release/claudius is missing or older than its sources
+# (CLAUDIUS_RS_BIN=/path/to/claudius uses a prebuilt binary instead).
+# CLAUDIUS_BACKEND=ts runs the old Next-only server on HOST:PORT.
 
 run:
 	@bin/claudiusd run

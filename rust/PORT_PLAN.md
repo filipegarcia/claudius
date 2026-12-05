@@ -191,6 +191,8 @@ bun run dev                                  # :3000
 cd rust && cargo run -p claudius-server -- --port 3100 --next http://127.0.0.1:3000
 ```
 
+`make up` / `make run` (`bin/claudiusd`, N12) run the release binary as the front door on HOST:PORT (default 127.0.0.1:3000) with `bun start` behind it on a free loopback port; `CLAUDIUS_BACKEND=ts` runs Next alone (kept until T03).
+
 Flags and environment variables:
 - `--host` / `CLAUDIUS_RS_HOST` (default `127.0.0.1`). A non-loopback host needs `--token` / `CLAUDIUS_ACCESS_TOKEN` (16+ characters); the server logs the `?token=` link to open once per device (U02e).
 - `--token` / `CLAUDIUS_ACCESS_TOKEN`: token mode. Every request needs `Authorization: Bearer <token>` or the `claudius.access` cookie that opening any page with `?token=<token>` sets. Without a token, requests must name a loopback `Host`. Either way, cross-site `/api` requests are refused (`request_guard.rs`, the same rules as the TS `proxy.ts`).
@@ -623,6 +625,10 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - **2026-10-26, after S25:** re-ran the 7 affected spec files on Rust, 20 of 21 pass. The one left is `notifications` › "Session.broadcast still calls the bus", which needs the notification bus (S31). I11 (2026-10-26) fixed rate-limit-options in the shared client: 5/5 on Rust.
 
 ## Known gaps (parity debt)
+
+**`bin/claudiusd` (N12)**
+- Bash-mode shells (`shell.rs`, `bash_mode.rs`) run in their own sessions (`setsid`), so claudiusd's group sweep can't reach them: only the binary's own shutdown stops them, and a SIGKILLed binary leaves them behind. The CLI children share the binary's group and are swept.
+- A machine without cargo now gets a clear error from `make up` (install rustup, set `CLAUDIUS_RS_BIN`, or use `CLAUDIUS_BACKEND=ts`) instead of silently falling back to Next alone.
 
 **Session engine (`session.rs`)**
 - JSONL watcher (S01): turns another client writes to the transcript reach open streams live. Differences from TS:
