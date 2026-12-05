@@ -19,17 +19,19 @@
 
 use std::sync::{Arc, Mutex};
 
+use claudius_chat::verbose::Verbose;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
 use claudius_status::notify::Permission;
 use claudius_status::seams::{Focus, Mark, WorkspaceEntry};
 use claudius_status::target::closed;
+use claudius_status::verbose;
 use claudius_status::{Act, FixtureStatus, StatusEvent, StatusHost, StatusTarget};
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
-use gpui_kit::{Context, Focusable as _, Window};
+use gpui_kit::{App, Context, Focusable as _, Window};
 use serde_json::{Value, json};
 
 use crate::chat::LiveChat;
@@ -177,7 +179,61 @@ pub fn host(shell: &Shell) -> StatusHost {
                 .map(str::to_owned)
         }),
         tab: shell.chat_tab(),
+        card_shown: card_shown(shell),
     }
+}
+
+/// The rail's SessionCard is on screen (`with_rail`'s rule: a live chat
+/// on the shown workspace with a tab open, focus off, the rail made), so
+/// the model picker opens under its header (U09p).
+pub fn card_shown(shell: &Shell) -> bool {
+    let state = shell.state();
+    let ws = state.active_workspace().map(|w| w.id.as_str());
+    shell
+        .live_chat()
+        .is_some_and(|l| Some(l.workspace_id()) == ws)
+        && shell.chat_tab().is_some()
+        && state.effective_focus() == FocusLevel::Off
+        && shell.rail_view().is_some()
+}
+
+/// The level the transcript draws at (ChatSurface.tsx:420,
+/// `effectiveVerbose = isFocus ? "ultra-compact" : verbose.verbose`):
+/// focus and zen (`isFocus` is true for both) force ultra-compact over the
+/// stored level, which leaving focus restores.
+pub fn effective_verbose(focus: FocusLevel, level: Verbose) -> Verbose {
+    match focus {
+        FocusLevel::Off => level,
+        FocusLevel::Focus | FocusLevel::Zen => Verbose::UltraCompact,
+    }
+}
+
+/// The verbosity the page holds (`useVerbose(contextId).verbose`): the
+/// status line's (its selector's level, reconciled with the server), else
+/// the route workspace's cached level (`readCache`, else the default).
+pub fn page_verbose(shell: &Shell, cx: &App) -> Verbose {
+    if let Some(v) = shell.status_view() {
+        return v.read(cx).verbose_level();
+    }
+    let cached = shell
+        .state()
+        .route()
+        .workspace()
+        .and_then(|id| shell.store().get(&verbose::cache_key(id)));
+    verbose::read_cache(cached).unwrap_or_default()
+}
+
+/// The shown transcript follows the level (U09k): `MessageList`'s
+/// `verbose={effectiveVerbose}` (ChatSurface.tsx:2739), set on the bound
+/// tab's view before it draws, live and over the fixture. Each shell
+/// render does it: a change in the status line (a pick, the server's
+/// level) re-renders the shell around it, as a focus change does.
+pub(crate) fn sync_transcript_verbose(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(view) = shell.chat_tab().and_then(|t| shell.chat_view(&t)) else {
+        return;
+    };
+    let level = effective_verbose(shell.state().focus(), page_verbose(shell, cx));
+    view.update(cx, |v, cx| v.set_verbose(level, cx));
 }
 
 impl Shell {

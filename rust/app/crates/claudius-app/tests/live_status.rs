@@ -9,7 +9,10 @@
 //! picker leaves the old session's model list out of a bare `/fast`'s claim.
 //! U09d / U09h: an advisor from the open model picker reaches the server,
 //! Escape closes the picker, a bare `/advisor` opens it, and the header's
-//! Compact runs `/compact`.
+//! Compact runs `/compact`. U09n: the context banner shows "Compacting…"
+//! while it's latched, then settles. U09k: the transcript follows the
+//! verbosity and focus. U09p: a bare `/advisor` opens the picker under the
+//! rail card's header, at the chip once focus hides the card.
 //! U04l: the user's `prefersReducedMotion` is read for the chat's cwd.
 //! macOS (the CoreText text system). One test: one world per process.
 
@@ -25,14 +28,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_app::chat_banners;
 use claudius_app::data::ShellData;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
+use claudius_chat::verbose::Verbose;
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::data::TransportSettingsData;
 use claudius_settings::{Scope, SettingsData};
 use claudius_status::line::{Status, StatusLineModel};
-use claudius_status::view::Popup;
+use claudius_status::view::{PickerAnchor, Popup};
 use claudius_transport::CookieJar;
 use claudius_transport::Request;
 use gpui::{
@@ -208,6 +213,12 @@ fn the_status_line_runs_over_the_in_process_engine() {
         Some("fake-model".into()),
         "the chip"
     );
+    // Beside the rail at 1440 px the row is narrower than its content and
+    // the model label has truncated away (U09l); a wider window shows it.
+    let m = cx.debug_bounds("status-line-model").unwrap();
+    assert!(f32::from(m.size.width) < 1., "{m:?}");
+    cx.simulate_resize(size(px(1920.), px(900.)));
+    settle(cx);
     click(cx, "status-line-model");
     wait(cx, &shell, "the model list", |s, cx| {
         let v = s.status_view()?;
@@ -265,6 +276,55 @@ fn the_status_line_runs_over_the_in_process_engine() {
         (s.status_view()?.read(cx).open() == Some(Popup::Model)).then_some(())
     });
     assert!(cx.debug_bounds("model-picker-advisor-section").is_some());
+    // U09p: the card is on screen, so it opens under the card's header
+    // (SessionCard hosts the picker, `anchorRef={modelButtonRef}`,
+    // SessionCard.tsx:311; ModelPicker.tsx:209-211), and the list that
+    // loads into it redraws the (cached) rail.
+    assert_eq!(
+        status.read_with(cx, |v, _| v.picker_anchor()),
+        PickerAnchor::Card
+    );
+    wait(cx, &shell, "the list in the card's picker", |s, cx| {
+        let v = s.status_view()?;
+        matches!(
+            v.read(cx).models(),
+            claudius_status::picker::ModelList::Loaded(_)
+        )
+        .then_some(())
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("model-picker-option-fake-model").is_some());
+    let head = cx
+        .debug_bounds("model-picker-trigger")
+        .expect("the card header");
+    let panel = cx.debug_bounds("model-picker-panel").expect("the picker");
+    assert_eq!(panel.top(), head.bottom() + px(4.), "{panel:?} {head:?}");
+    assert_eq!(panel.right(), head.right(), "{panel:?} {head:?}");
+    // The list loading into the open card picker redraws the cached rail
+    // by itself: reopened, it loads afresh, and frames drawn without a
+    // window refresh (which re-renders every cached view) show it.
+    status.update(cx, |v, cx| v.close(cx));
+    settle(cx);
+    status.update(cx, |v, cx| v.toggle(Popup::Model, cx));
+    let t0 = Instant::now();
+    loop {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let loaded = cx.read(|cx| {
+            matches!(
+                status.read(cx).models(),
+                claudius_status::picker::ModelList::Loaded(_)
+            )
+        });
+        if loaded {
+            break;
+        }
+        assert!(t0.elapsed() < LIMIT, "timed out waiting for the list");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("model-picker-option-fake-model").is_some());
     // Again with it open: `setPickerOpen(true)` leaves it open.
     cx.simulate_input("/advisor");
     settle(cx);
@@ -291,16 +351,27 @@ fn the_status_line_runs_over_the_in_process_engine() {
     // latch) inside that, so a read after the click races it.
     let latched = Rc::new(Cell::new(false));
     let seen = latched.clone();
+    // U09n: while latched, ContextWarningBanner shows "Compacting…" (under
+    // the threshold: no reading yet).
+    let banner_on = Rc::new(Cell::new(false));
+    let banner_seen = banner_on.clone();
+    let sh = shell.clone();
     let watch = cx.update(|_, cx| {
         cx.observe(&status, move |v, cx| {
             if v.read(cx).compacting() {
                 seen.set(true);
+                let b = chat_banners::banner_inputs(sh.read(cx), cx)
+                    .and_then(|i| chat_banners::context_banner(&i));
+                if b.is_some_and(|b| b.compacting && b.disabled) {
+                    banner_seen.set(true);
+                }
             }
         })
     });
     let b = cx.debug_bounds("status-line-compact").expect("Compact");
     cx.simulate_click(b.center(), Modifiers::none());
     assert!(latched.get(), "latched on the press");
+    assert!(banner_on.get(), "the banner compacting");
     drop(watch);
     wait(cx, &shell, "the compaction ran and ended", |s, cx| {
         let st = s.live_chat()?.state();
@@ -308,6 +379,21 @@ fn the_status_line_runs_over_the_in_process_engine() {
         let echoed = format!("{:?}", st.messages).contains("echo:/compact");
         let done = !s.status_view()?.read(cx).compacting();
         (pill && echoed && !st.pending && done).then_some(())
+    });
+    // The turn ended without a boundary (the fake CLI echoes): the settle
+    // runs, the banner hidden, until a fresh reading or 4 s (the fake CLI
+    // reports no context usage).
+    let settling = |cx: &mut VisualTestContext| {
+        cx.read(|cx| shell.read(cx).status_view().unwrap().read(cx).settling())
+    };
+    assert!(settling(cx));
+    assert!(
+        cx.debug_bounds("context-warning-banner-compacting")
+            .is_none()
+    );
+    cx.executor().advance_clock(Duration::from_millis(4_000));
+    wait(cx, &shell, "the settle over", |s, cx| {
+        (!s.status_view()?.read(cx).settling()).then_some(())
     });
 
     // ── U09c: copy session ID writes the (test platform's) clipboard
@@ -348,6 +434,33 @@ fn the_status_line_runs_over_the_in_process_engine() {
             .map(str::to_owned)
     });
     assert_eq!(cached.as_deref(), Some("compact"));
+    // U09k: the transcript follows it; focus forces ultra-compact, and
+    // leaving focus (off → focus → zen → off) restores it.
+    let transcript = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let tab = s.chat_tab()?;
+            Some(s.chat_view(&tab)?.read(cx).verbose())
+        })
+    };
+    assert_eq!(transcript(cx), Some(Verbose::Compact));
+    click(cx, "focus-toggle");
+    assert_eq!(transcript(cx), Some(Verbose::UltraCompact));
+    // U09p: focus hides the rail, so a bare toggle anchors at the chip.
+    assert!(cx.debug_bounds("model-picker-trigger").is_none());
+    status.update(cx, |v, cx| v.toggle(Popup::Model, cx));
+    settle(cx);
+    assert_eq!(
+        status.read_with(cx, |v, _| v.picker_anchor()),
+        PickerAnchor::Chip
+    );
+    assert!(cx.debug_bounds("model-picker-panel").is_some());
+    status.update(cx, |v, cx| v.close(cx));
+    settle(cx);
+    click(cx, "focus-toggle");
+    assert_eq!(transcript(cx), Some(Verbose::UltraCompact));
+    click(cx, "focus-toggle");
+    assert_eq!(transcript(cx), Some(Verbose::Compact));
 
     // ── the agent picker lists the session's agents over the transport
     click(cx, "status-line-agent");

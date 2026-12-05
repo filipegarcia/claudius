@@ -6,7 +6,8 @@
 //! (from rust/app) writes `<theme>-<scene>.png` at 2x: the rail with
 //! to-dos, a running task and a shell, scheduled loops and the plan usage
 //! card beside a chat whose goal is set; the goal banner once achieved;
-//! the empty goal prompt with the usage card minimized. macOS only.
+//! the empty goal prompt with the usage card minimized; the card header's
+//! model picker before the chat knows its model. macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -76,6 +77,8 @@ mod shots {
         height: f32,
         setup: fn(&mut ChatState),
         prefs: &'static [(&'static str, &'static str)],
+        /// The card header's click: its model picker open (U09p).
+        picker: bool,
     }
 
     fn scenes() -> Vec<Scene> {
@@ -86,6 +89,7 @@ mod shots {
                 height: 1180.,
                 setup: busy,
                 prefs: &[],
+                picker: false,
             },
             Scene {
                 name: "goal-achieved",
@@ -93,6 +97,7 @@ mod shots {
                 height: 520.,
                 setup: achieved,
                 prefs: &[],
+                picker: false,
             },
             Scene {
                 name: "goal-empty",
@@ -100,6 +105,17 @@ mod shots {
                 height: 520.,
                 setup: quiet,
                 prefs: &[("claudius.activity.plan-usage.collapsed", "1")],
+                picker: false,
+            },
+            // U09p: before the chat knows its model, the card header's
+            // picker, under the header (SessionCard.tsx:311).
+            Scene {
+                name: "card-picker-no-model",
+                width: 1280.,
+                height: 760.,
+                setup: no_model,
+                prefs: &[],
+                picker: true,
             },
         ]
     }
@@ -212,6 +228,11 @@ mod shots {
         });
     }
 
+    fn no_model(s: &mut ChatState) {
+        base(s);
+        s.model = Value::Null;
+    }
+
     fn quiet(s: &mut ChatState) {
         base(s);
         s.permission_mode = Some(json!("default"));
@@ -248,6 +269,32 @@ mod shots {
             200,
             json!({ "settings": {} }),
         );
+        chat.status.reply(
+            &picker::models_url(Some("s1")).unwrap(),
+            200,
+            json!({ "models": [
+                {
+                    "value": "claude-opus-4-5",
+                    "displayName": "Opus 4.5",
+                    "description": "Most capable for complex work",
+                    "supportsEffort": true,
+                    "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+                    "supportsFastMode": true,
+                },
+                {
+                    "value": "claude-sonnet-4-5",
+                    "displayName": "Sonnet 4.5",
+                    "description": "Best for everyday tasks",
+                    "supportsEffort": true,
+                    "supportedEffortLevels": ["low", "medium", "high"],
+                },
+                {
+                    "value": "claude-haiku-4-5",
+                    "displayName": "Haiku 4.5",
+                    "description": "Fastest for quick answers",
+                },
+            ] }),
+        );
         let prefs: Prefs = scene
             .prefs
             .iter()
@@ -255,7 +302,7 @@ mod shots {
             .collect();
         let target: Arc<dyn RailTarget> = chat.clone();
         let status_target: Arc<dyn StatusTarget> = chat.clone();
-        let (handle, _frame): (AnyWindowHandle, Entity<Frame>) = cx.update(|cx| {
+        let (handle, frame): (AnyWindowHandle, Entity<Frame>) = cx.update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -293,6 +340,13 @@ mod shots {
         // The context poll's first reading.
         cx.advance_clock(Duration::from_millis(picker::CONTEXT_FIRST_POLL_MS));
         draw(&mut cx, handle)?;
+        if scene.picker {
+            cx.update(|cx| {
+                let rail = frame.read(cx).rail.clone();
+                rail.update(cx, |r, cx| r.toggle_picker(cx));
+            });
+            draw(&mut cx, handle)?;
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-{}.png", theme.id(), scene.name));
         image.save(&path)?;

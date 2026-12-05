@@ -13,10 +13,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_gpui_theme::ThemeName;
-use claudius_status::more;
 use claudius_status::picker::{self, ModelList};
 use claudius_status::view::Popup;
 use claudius_status::{FixtureStatus, StatusHost, StatusLineView, StatusTarget};
+use claudius_status::{compact, more};
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -671,4 +671,99 @@ fn compacting_ends_with_a_turn_that_ran_or_after_two_minutes() {
     cx.executor().advance_clock(Duration::from_millis(60_000));
     settle(cx);
     assert!(compacting(&view, cx));
+}
+
+// -------------------------------------------- the post-compact settle (U09n)
+
+fn settling(view: &Entity<StatusLineView>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |v, _| v.settling())
+}
+
+fn context(view: &Entity<StatusLineView>, cx: &mut VisualTestContext) -> Option<f64> {
+    view.read_with(cx, |v, _| v.context_percent())
+}
+
+#[gpui::test]
+fn a_finished_compaction_settles_until_a_fresh_reading() {
+    // The completion effect's tail (ChatSurface.tsx:2171): the reading it
+    // finished on is the baseline; the watcher re-polls 1.5 s in
+    // (`setCtxRefreshSignal`), and the settle ends when that lands.
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.reply(&picker::context_url("s1"), 200, json!({ "percentage": 91 }));
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    cx.executor()
+        .advance_clock(Duration::from_millis(picker::CONTEXT_FIRST_POLL_MS));
+    settle(cx);
+    assert_eq!(context(&view, cx), Some(91.));
+    on_compact(&view, cx);
+    click(cx, "status-line-compact");
+    assert!(compacting(&view, cx) && !settling(&view, cx));
+    // The same percent again still counts: each poll is a new reading.
+    boundary(&chat, 1);
+    settle(cx);
+    assert!(!compacting(&view, cx));
+    assert!(settling(&view, cx));
+    cx.executor().advance_clock(Duration::from_millis(1_400));
+    settle(cx);
+    assert!(settling(&view, cx));
+    cx.executor().advance_clock(Duration::from_millis(100));
+    settle(cx);
+    assert!(!settling(&view, cx));
+    assert_eq!(context(&view, cx), Some(91.));
+}
+
+#[gpui::test]
+fn the_settle_lets_go_after_4_s_without_a_reading_and_the_safety_net_never_settles() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.reply(&picker::context_url("s1"), 200, json!({ "percentage": 91 }));
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    cx.executor()
+        .advance_clock(Duration::from_millis(picker::CONTEXT_FIRST_POLL_MS));
+    settle(cx);
+    on_compact(&view, cx);
+    click(cx, "status-line-compact");
+    // The re-poll fails: the old reading stays, so the cap ends it.
+    chat.reply(&picker::context_url("s1"), 500, json!({}));
+    boundary(&chat, 1);
+    settle(cx);
+    assert!(settling(&view, cx));
+    cx.executor().advance_clock(Duration::from_millis(3_999));
+    settle(cx);
+    assert!(settling(&view, cx));
+    cx.executor().advance_clock(Duration::from_millis(1));
+    settle(cx);
+    assert!(!settling(&view, cx));
+    assert_eq!(compact::SETTLE_CAP_MS, 4_000);
+    // `setTimeout(() => setCompacting(false), 120_000)` only drops the
+    // latch (:2181): no settle, no re-poll.
+    click(cx, "status-line-compact");
+    assert!(compacting(&view, cx));
+    cx.executor().advance_clock(Duration::from_millis(120_000));
+    settle(cx);
+    assert!(!compacting(&view, cx));
+    assert!(!settling(&view, cx));
+}
+
+#[gpui::test]
+fn a_session_switch_ends_the_settle() {
+    // `ctxSummary` reads null for the new session (`stored.sid ===
+    // sessionId`), which isn't the baseline.
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.reply(&picker::context_url("s1"), 200, json!({ "percentage": 91 }));
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    cx.executor()
+        .advance_clock(Duration::from_millis(picker::CONTEXT_FIRST_POLL_MS));
+    settle(cx);
+    on_compact(&view, cx);
+    click(cx, "status-line-compact");
+    boundary(&chat, 1);
+    settle(cx);
+    assert!(settling(&view, cx));
+    chat.update(|s| s.session_id = Some("s2".into()));
+    settle(cx);
+    assert!(!settling(&view, cx));
+    assert_eq!(context(&view, cx), None);
 }

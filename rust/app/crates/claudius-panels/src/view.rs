@@ -33,7 +33,7 @@ use claudius_client::state::ChatState;
 use claudius_core::js_string::{from_units, units};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_status::StatusLineView;
-use claudius_status::view::Popup;
+use claudius_status::view::{PickerAnchor, Popup};
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -297,10 +297,11 @@ impl RailPanel {
     }
 
     /// The card's header (`setPickerOpen((o) => !o)`): the status line's
-    /// model popover.
+    /// model popover, drawn under the header (U09p: `anchorRef=
+    /// {modelButtonRef}`), with or without a model.
     pub fn toggle_picker(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = &self.status {
-            s.update(cx, |s, cx| s.toggle(Popup::Model, cx));
+            s.update(cx, |s, cx| s.toggle_from_card(cx));
         }
     }
 
@@ -625,9 +626,11 @@ impl RailPanel {
             self.usage_now = now;
         }
         let mut picker_open = false;
+        let mut picker_here = false;
         if let Some(st) = &self.status {
             let v = st.read(cx);
             picker_open = v.open() == Some(Popup::Model);
+            picker_here = picker_open && v.picker_anchor() == PickerAnchor::Card;
             self.context =
                 v.props()
                     .and_then(|p| p.context_percent)
@@ -669,7 +672,9 @@ impl RailPanel {
         if next.as_ref().is_none_or(|m| m.header.stop_all.is_none()) {
             self.confirm_stop_all = false;
         }
-        if next != self.model || picker_open != self.picker_open {
+        // The picker under the header draws the status line's state: any
+        // change of it redraws the (cached) rail.
+        if next != self.model || picker_open != self.picker_open || picker_here {
             self.model = next;
             self.picker_open = picker_open;
             cx.notify();
@@ -1375,7 +1380,14 @@ fn session_card(this: &RailPanel, k: &Card, c: &Colors, cx: &mut Context<RailPan
             .cursor_pointer()
             .when(open, |d| d.bg(c.at(Paint::Panel2, 80.)))
             .hover(|d| d.bg(c.at(Paint::Panel2, 80.)))
+            .relative()
             .child(head)
+            // The picker it opened (U09p), under it.
+            .children(
+                this.status
+                    .clone()
+                    .and_then(|s| s.update(cx, |s, cx| s.card_picker(cx))),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.picker_pressed()),

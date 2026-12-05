@@ -30,9 +30,9 @@
 
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use claudius_agent::js::{prop, truthy};
+use claudius_agent::js::{parse_int, prop, truthy};
 use claudius_client::ClientEnv;
 use claudius_client::effect::Effect;
 use claudius_client::state::ChatState;
@@ -868,6 +868,9 @@ pub(crate) struct Notices {
     /// The viewport's width at the last render.
     width: Pixels,
     sink: Option<NoticeSink>,
+    /// ContextWarningBanner's elapsed clock while compacting (U09n): when
+    /// the status line's `compacting` turned on, and the 150 ms tick.
+    compact_clock: Option<(Instant, Task<()>)>,
 }
 
 /// Before each render: the window width, and the fades of the bound
@@ -876,6 +879,7 @@ pub(crate) struct Notices {
 /// route none runs, and a panel shown again starts anew, as a remount.
 pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     this.notices.width = window.viewport_size().width;
+    sync_compact_clock(this, cx);
     let current: Vec<(NoticeKind, Value)> = this
         .chat_tab()
         .and_then(|tab| {
@@ -1148,6 +1152,424 @@ impl Shell {
             self.notice_act(NoticeAct::Dismiss(kind), cx);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// ContextWarningBanner (U09n)
+
+/// The threshold's `localStorage` key (useContextWarning.ts:26).
+pub const CONTEXT_WARNING_KEY: &str = "claudius.contextWarningPct";
+/// `DEFAULT_PCT` (useContextWarning.ts:30).
+pub const CONTEXT_WARNING_DEFAULT_PCT: f64 = 90.0;
+/// The marquee's cells and its filled window (ContextWarningBanner.tsx:20).
+pub const MARQUEE_SEGMENTS: u64 = 30;
+pub const MARQUEE_WINDOW: u64 = 6;
+/// The elapsed clock's interval (`setInterval(…, 150)`, :78).
+pub const COMPACT_TICK_MS: u64 = 150;
+/// `COMPACTION_STALL_HINT_SEC` (compaction-stall.ts:11).
+pub const COMPACTION_STALL_HINT_SEC: u64 = 20;
+/// `compactionStallHint`'s line.
+pub const COMPACTION_STALL_HINT: &str =
+    "Still compacting \u{2014} larger conversations take longer to summarize.";
+/// The button's `title` mid-turn, and otherwise (:131).
+pub const COMPACT_BLOCKED_TITLE: &str = "Wait for the current turn to finish";
+pub const COMPACT_TITLE: &str = "Summarize earlier turns to free up context";
+
+/// `readSnapshot()` (useContextWarning.ts:55): `parseInt(raw, 10)`; no key
+/// or not a finite number is the default; else clamped to 0..=100 and
+/// rounded.
+pub fn context_warning_pct(raw: Option<&str>) -> f64 {
+    let Some(raw) = raw else {
+        return CONTEXT_WARNING_DEFAULT_PCT;
+    };
+    let n = parse_int(raw);
+    if !n.is_finite() {
+        return CONTEXT_WARNING_DEFAULT_PCT;
+    }
+    claudius_core::image_size::js_round(n.clamp(0.0, 100.0))
+}
+
+/// `shouldShowContextWarning(percentage, thresholdPct)`
+/// (useContextWarning.ts:109): over the window always; a threshold of 100
+/// ("Never") silences the soft nudge; else at or past the threshold.
+pub fn should_show_context_warning(percentage: Option<f64>, threshold: f64) -> bool {
+    let Some(p) = percentage.filter(|p| p.is_finite()) else {
+        return false;
+    };
+    if p > 100.0 {
+        return true;
+    }
+    if threshold >= 100.0 {
+        return false;
+    }
+    p >= threshold
+}
+
+/// `isContextWindowExceeded` (context-overflow.ts:23): strictly over 100%,
+/// on the raw percentage.
+pub fn context_window_exceeded(percentage: f64) -> bool {
+    percentage.is_finite() && percentage > 100.0
+}
+
+/// `compactionStallHint(elapsedSec)` (compaction-stall.ts:13).
+pub fn compaction_stall_hint(elapsed_sec: u64) -> Option<&'static str> {
+    (elapsed_sec >= COMPACTION_STALL_HINT_SEC).then_some(COMPACTION_STALL_HINT)
+}
+
+/// `formatElapsed(totalSec)` (ContextWarningBanner.tsx:23): `m:ss`.
+pub fn format_compact_elapsed(total_sec: u64) -> String {
+    format!("{}:{:02}", total_sec / 60, total_sec % 60)
+}
+
+/// The indeterminate bar (:89): 30 cells, a 6-cell filled window whose
+/// head moves one cell per 150 ms.
+pub fn compact_marquee(elapsed_ms: u64) -> String {
+    let head = (elapsed_ms / COMPACT_TICK_MS) % MARQUEE_SEGMENTS;
+    (0..MARQUEE_SEGMENTS)
+        .map(|i| {
+            if (i + MARQUEE_SEGMENTS - head) % MARQUEE_SEGMENTS < MARQUEE_WINDOW {
+                '\u{25b0}'
+            } else {
+                '\u{25b1}'
+            }
+        })
+        .collect()
+}
+
+/// What ChatSurface reads to mount the banner (:2895) and what the banner
+/// reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BannerInputs {
+    /// `ctxSummary?.percentage` (`None`: no reading for this session).
+    pub percentage: Option<f64>,
+    /// `useContextWarningPct().value`.
+    pub threshold: f64,
+    /// The status line's `compacting` (U09h's latch).
+    pub compacting: bool,
+    /// `ctxSettling`.
+    pub settling: bool,
+    /// `session.pending`.
+    pub pending: bool,
+    /// The "Resume from summary" offer shows (it carries its own Compact).
+    pub resume_offer: bool,
+    /// Milliseconds since `compacting` turned on.
+    pub elapsed_ms: u64,
+}
+
+/// The banner's tone: amber, red from 95% (`pct >= 95`, :62).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BannerTone {
+    Amber,
+    Red,
+}
+
+/// The banner as it draws.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContextBanner {
+    /// `Math.round(percentage)`.
+    pub pct: i64,
+    pub tone: BannerTone,
+    pub compacting: bool,
+    /// The bold line and the lighter text after it.
+    pub headline: String,
+    pub note: Option<String>,
+    /// The exceeded state's note (`context-exceeded-note`).
+    pub exceeded: bool,
+    /// The button: disabled (`compacting || blocked`), its label and title.
+    pub disabled: bool,
+    pub button: &'static str,
+    pub title: &'static str,
+    /// While compacting: the elapsed `m:ss`, the bar and the stall hint.
+    pub elapsed: Option<String>,
+    pub marquee: Option<String>,
+    pub stall: Option<&'static str>,
+}
+
+/// `(showContextWarning || compacting) && <ContextWarningBanner …/>`
+/// (ChatSurface.tsx:2232, :2895), and what it shows (ContextWarningBanner.tsx).
+pub fn context_banner(i: &BannerInputs) -> Option<ContextBanner> {
+    let show =
+        !i.settling && !i.resume_offer && should_show_context_warning(i.percentage, i.threshold);
+    if !show && !i.compacting {
+        return None;
+    }
+    // `percentage={ctxSummary?.percentage ?? 0}`.
+    let percentage = i.percentage.unwrap_or(0.0);
+    let pct = claudius_core::image_size::js_round(percentage) as i64;
+    let exceeded = context_window_exceeded(percentage);
+    let tone = if pct >= 95 {
+        BannerTone::Red
+    } else {
+        BannerTone::Amber
+    };
+    let blocked = i.pending && !i.compacting;
+    let (headline, note) = if i.compacting {
+        ("Compacting conversation\u{2026}".to_owned(), None)
+    } else if exceeded {
+        (
+            format!("Context window exceeded \u{2014} {pct}% full"),
+            Some("\u{2014} over the model's context limit; compact now to continue.".to_owned()),
+        )
+    } else {
+        (
+            format!("Context window is {pct}% full"),
+            Some("\u{2014} compact to free up space before auto-compaction kicks in.".to_owned()),
+        )
+    };
+    let elapsed_sec = i.elapsed_ms / 1000;
+    Some(ContextBanner {
+        pct,
+        tone,
+        compacting: i.compacting,
+        headline,
+        note,
+        exceeded: exceeded && !i.compacting,
+        disabled: i.compacting || blocked,
+        button: if i.compacting {
+            "Compacting\u{2026}"
+        } else {
+            "Compact"
+        },
+        title: if blocked {
+            COMPACT_BLOCKED_TITLE
+        } else {
+            COMPACT_TITLE
+        },
+        elapsed: i.compacting.then(|| format_compact_elapsed(elapsed_sec)),
+        marquee: i.compacting.then(|| compact_marquee(i.elapsed_ms)),
+        stall: i
+            .compacting
+            .then(|| compaction_stall_hint(elapsed_sec))
+            .flatten(),
+    })
+}
+
+/// The banner's inputs over the chat route's status line (none off the
+/// chat route or without a status line).
+pub fn banner_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<BannerInputs> {
+    this.chat_tab()?;
+    let v = this.status_view()?;
+    let v = v.read(cx);
+    let props = v.props()?;
+    let elapsed_ms = match &this.notices.compact_clock {
+        Some((since, _)) if v.compacting() => {
+            let now = cx.background_executor().now();
+            now.saturating_duration_since(*since).as_millis() as u64
+        }
+        _ => 0,
+    };
+    Some(BannerInputs {
+        percentage: v.context_percent(),
+        threshold: context_warning_pct(this.store().get(CONTEXT_WARNING_KEY)),
+        compacting: v.compacting(),
+        settling: v.settling(),
+        pending: props.pending,
+        // ResumeFromSummaryBanner isn't ported yet (U09r).
+        resume_offer: false,
+        elapsed_ms,
+    })
+}
+
+/// The elapsed clock (the banner's `useEffect` on `[compacting]`): it
+/// starts when `compacting` turns on and ticks every 150 ms; off, it
+/// stops, so the next compaction opens at 0:00.
+fn sync_compact_clock(this: &mut Shell, cx: &mut Context<Shell>) {
+    let compacting =
+        this.chat_tab().is_some() && this.status_view().is_some_and(|v| v.read(cx).compacting());
+    if !compacting {
+        this.notices.compact_clock = None;
+        return;
+    }
+    if this.notices.compact_clock.is_some() {
+        return;
+    }
+    let since = cx.background_executor().now();
+    let tick = cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(COMPACT_TICK_MS))
+                .await;
+            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                break;
+            }
+        }
+    });
+    this.notices.compact_clock = Some((since, tick));
+}
+
+/// ContextWarningBanner (ChatSurface.tsx:2895) over the chat route's
+/// status line: `mx-auto w-full max-w-[var(--chat-col)] px-4 pb-2`, the
+/// box `rounded-md border px-3 py-2 text-[11px] leading-5`.
+pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<AnyElement> {
+    let b = context_banner(&banner_inputs(this, cx)?)?;
+    let (border, bg, text) = match b.tone {
+        BannerTone::Amber => (
+            step_alpha("amber-500", 0.3),
+            step_alpha("amber-500", 0.1),
+            Colors::step("amber-200"),
+        ),
+        BannerTone::Red => (
+            step_alpha("red-500", 0.3),
+            step_alpha("red-500", 0.1),
+            Colors::step("red-200"),
+        ),
+    };
+    let current = |a: f32| Hsla {
+        a: text.a * a,
+        ..text
+    };
+    let (col, _) = density::chat_column(this.notices.width, ChatSize::default());
+    let sans = font(fonts::SANS);
+    let medium = gpui_kit::Font {
+        weight: FontWeight::MEDIUM,
+        ..sans.clone()
+    };
+    let run = |len: usize, f: gpui_kit::Font, color: Hsla| TextRun {
+        len,
+        font: f,
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    // The bold line, then (`ml-1 font-normal opacity-80`) the note, or
+    // (`ml-1.5 font-mono font-normal tabular-nums opacity-80`) the clock.
+    let mut line = b.headline.clone();
+    let mut runs = vec![run(line.len(), medium.clone(), text)];
+    if let Some(rest) = b.note.as_ref().or(b.elapsed.as_ref()) {
+        let f = if b.compacting {
+            font(fonts::MONO)
+        } else {
+            sans.clone()
+        };
+        let tail = format!(" {rest}");
+        runs.push(run(tail.len(), f, current(0.8)));
+        line.push_str(&tail);
+    }
+    let disabled = b.disabled;
+    let button = div()
+        .id("context-warning-compact")
+        .debug_selector(move || {
+            if disabled {
+                "context-warning-compact-disabled".into()
+            } else {
+                "context-warning-compact".into()
+            }
+        })
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(current(0.4))
+        .bg(current(0.1))
+        .px(px(8.))
+        .py(px(2.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .child(icon(
+            if b.compacting {
+                IconName::LoaderCircle
+            } else {
+                IconName::Shrink
+            },
+            12.,
+            text,
+        ))
+        .child(b.button)
+        .tooltip(tooltip(b.title.to_owned()))
+        .map(|d| {
+            if disabled {
+                d.opacity(0.5)
+            } else {
+                let hover = current(0.2);
+                // `onCompact={startCompaction}`: the status line's latch
+                // and the page's `/compact`, as the header's button. Not a
+                // shell listener: the send comes back through the shell.
+                let status = this.status_view();
+                d.cursor_pointer()
+                    .hover(move |d| d.bg(hover))
+                    .on_click(move |_, window, cx| {
+                        if let Some(v) = &status {
+                            v.update(cx, |v, cx| v.start_compaction(window, cx));
+                        }
+                    })
+            }
+        });
+    let bar = b.marquee.clone().map(|m| {
+        div()
+            .debug_selector(|| "context-warning-progress".into())
+            .mt(px(8.))
+            .font_family(fonts::MONO)
+            .text_size(px(11.))
+            .line_height(px(11.))
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .debug_selector(|| "context-warning-marquee".into())
+                    .child(m),
+            )
+            .children(b.stall.map(|hint| {
+                div()
+                    .debug_selector(|| "compaction-stall-hint".into())
+                    .mt(px(4.))
+                    .font_family(fonts::SANS)
+                    .line_height(px(16.))
+                    .text_color(current(0.7))
+                    .child(hint)
+            }))
+    });
+    let name = if b.compacting {
+        "context-warning-banner-compacting"
+    } else if b.exceeded {
+        "context-warning-banner-exceeded"
+    } else {
+        "context-warning-banner"
+    };
+    Some(
+        div()
+            .debug_selector(move || name.into())
+            .flex_none()
+            .w_full()
+            .max_w(col)
+            .mx_auto()
+            .px(px(16.))
+            .pb(px(8.))
+            .child(
+                div()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(11.))
+                    .line_height(px(20.))
+                    .text_color(text)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().flex_none().child(icon(
+                                IconName::TriangleAlert,
+                                14.,
+                                text,
+                            )))
+                            .child(
+                                div()
+                                    .debug_selector(|| "context-warning-text".into())
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(StyledText::new(line).with_runs(runs)),
+                            )
+                            .child(button),
+                    )
+                    .children(bar),
+            )
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]

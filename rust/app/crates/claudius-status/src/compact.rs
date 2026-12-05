@@ -17,6 +17,11 @@ pub const COMPACT_TEXT: &str = "/compact";
 /// (`setTimeout(() => setCompacting(false), 120_000)`).
 pub const COMPACTING_TIMEOUT_MS: u64 = 120_000;
 
+/// The post-compact settle's cap: the banner comes back after this even
+/// if no fresh reading landed (`setTimeout(() => setCtxSettling(false),
+/// 4_000)`, ChatSurface.tsx:2193).
+pub const SETTLE_CAP_MS: u64 = 4_000;
+
 /// `disabled={!ready || pending === true}` (StatusLine.tsx:605).
 pub fn compact_disabled(ready: bool, pending: bool) -> bool {
     !ready || pending

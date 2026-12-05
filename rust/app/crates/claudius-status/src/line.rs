@@ -26,6 +26,62 @@ use crate::modes::{self, ModeMeta};
 use crate::seams::ClockOptions;
 use crate::tone::{Chip, Tone};
 
+// ------------------------------------------------- the row's layout (U09l)
+
+/// Tailwind's `sm:`: a viewport breakpoint (40rem), not the row's.
+pub const SM_VIEWPORT_PX: f32 = 640.;
+
+/// The workspace chip's and the plain model label's cap: `max-w-[10rem]
+/// sm:max-w-[14rem]` (StatusLine.tsx:768 and :448).
+pub fn label_max_w(viewport_px: f32) -> f32 {
+    if viewport_px >= SM_VIEWPORT_PX {
+        224.
+    } else {
+        160.
+    }
+}
+
+/// The narrowest the workspace chip gets: its icon in the button's
+/// padding (`px-1`, the 16 px icon, `gap-1.5`), the name truncated away.
+pub const WORKSPACE_CHIP_MIN_PX: f32 = 4. + 16. + 6. + 4.;
+
+/// A flex item of the status line's row (StatusLine.tsx:321), left to
+/// right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowItem {
+    Workspace,
+    Separator,
+    Dot,
+    SessionPicker,
+    Worktree,
+    Reconnecting,
+    Label,
+    /// The plain model label.
+    Model,
+    /// The model's end-of-life chip.
+    DeprecatedModel,
+    Agent,
+    Account,
+    /// The right cluster (`ml-auto flex shrink-0`, :535).
+    Right,
+}
+
+impl RowItem {
+    /// Whether the item gives up width when the row is narrower than its
+    /// content. Every flex item keeps `min-width: auto`, its content's
+    /// width, unless it says otherwise: the workspace chip's `min-w-0`
+    /// (:755, its name `truncate`s, :772) and the plain model label's
+    /// `truncate` (:448: `overflow: hidden` makes its automatic minimum
+    /// 0). The chips with a truncating span inside (the worktree, the
+    /// deprecated model, the agent, the account) keep the span's capped
+    /// width; the right cluster is `shrink-0`. What still doesn't fit runs
+    /// off the row's right edge, clipped (`[clip-path:inset(-100vh_0_
+    /// -100vh_0)]`).
+    pub fn shrinks(self) -> bool {
+        matches!(self, RowItem::Workspace | RowItem::Model)
+    }
+}
+
 /// `DEEP_IN_THOUGHT_THRESHOLD_SEC` (turn-status-label.ts:23).
 pub const DEEP_IN_THOUGHT_THRESHOLD_SEC: f64 = 45.0;
 

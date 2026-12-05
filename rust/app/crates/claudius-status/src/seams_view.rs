@@ -32,7 +32,7 @@ use crate::notify::{self, Patch, Permission, Prefs};
 use crate::seams::{self, AgentEntry, Focus, Mark, WorkspaceEntry};
 use crate::target::get;
 use crate::verbose;
-use crate::view::{Colors, Popup, StatusLineView, a, icon, id, sel, step, tip};
+use crate::view::{Colors, PickerAnchor, Popup, StatusLineView, a, icon, id, sel, step, tip};
 
 /// What the page around the status line holds (ChatSurface's props).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,6 +55,9 @@ pub struct StatusHost {
     pub verbose_cache: Option<String>,
     /// The tab the chat route shows (a fixture target follows it).
     pub tab: Option<String>,
+    /// The rail's SessionCard is on screen: the model picker it hosts in
+    /// the TS opens under its header (U09p), not under the model chip.
+    pub card_shown: bool,
 }
 
 /// What the status line asks of the page.
@@ -211,7 +214,8 @@ impl StatusLineView {
         if self.seams.downed_out.take() == Some(popup) {
             return;
         }
-        self.toggle(popup, cx);
+        // The model chip's own press: its picker hangs off the chip.
+        self.toggle_at(popup, Some(PickerAnchor::Chip), cx);
     }
 
     pub(crate) fn down_out(&mut self, popup: Popup, cx: &mut Context<Self>) {
@@ -719,12 +723,14 @@ pub(crate) fn workspace_chip(
 ) -> AnyElement {
     let open = this.open == Some(Popup::Workspace);
     let panel_2 = hsla(c.panel_2);
+    // `flex min-w-0 max-w-[10rem] … sm:max-w-[14rem]` (StatusLine.tsx:768):
+    // the name truncates as the row narrows.
     let trigger = div()
         .id("status-line-workspace")
         .debug_selector(|| "status-line-workspace".into())
         .flex()
         .min_w_0()
-        .max_w(px(224.))
+        .max_w(px(crate::line::label_max_w(this.viewport)))
         .items_center()
         .gap(px(6.))
         .rounded(px(6.))
@@ -736,6 +742,7 @@ pub(crate) fn workspace_chip(
         .child(mark(w, &this.seams.host, 16., c))
         .child(
             div()
+                .debug_selector(|| "status-line-workspace-name".into())
                 .truncate()
                 .text_color(hsla(c.foreground))
                 .child(w.name.clone()),
@@ -776,10 +783,24 @@ pub(crate) fn workspace_chip(
             cx,
         )
     });
+    // `relative flex min-w-0` (:755): the chip's root shrinks with the
+    // row, and its button with it (no `flex_none` wrapper between them),
+    // down to its icon: past the point where the name has truncated away,
+    // the TS's chip keeps shrinking and its icon spills over the `·` after
+    // it; here the icon stays whole.
+    let shrinks = crate::line::RowItem::Workspace.shrinks();
     div()
+        .relative()
         .flex()
-        .min_w_0()
-        .child(wrap_menu(trigger, menu))
+        .map(|d| {
+            if shrinks {
+                d.min_w(px(crate::line::WORKSPACE_CHIP_MIN_PX))
+            } else {
+                d.flex_none()
+            }
+        })
+        .child(trigger)
+        .children(menu.map(|m| deferred(m).with_priority(1)))
         .into_any_element()
 }
 

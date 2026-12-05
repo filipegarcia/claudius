@@ -8,7 +8,9 @@
 //! their menus open (the workspace switcher, the session picker, the
 //! agent picker, the notification menu, the verbosity selector); the
 //! model picker's advisor section and "More models" expanded (U09d); the
-//! line with Compact and Clear, idle and mid-turn (U09h). macOS only.
+//! line with Compact and Clear, idle and mid-turn (U09h), and at 1440 and
+//! 1024 px (U09l). A second argument keeps the scenes whose name starts
+//! with it. macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -152,9 +154,30 @@ mod shots {
             Scene {
                 name: "compact-clear",
                 seams: true,
-                // The seams' row with both buttons needs more than 1440
-                // (narrower, the left cluster overlaps: a U09c layout gap).
                 width: 1600.,
+                height: 72.,
+                running: false,
+                at_sec: 0.,
+                open: None,
+                extra: Extra::Buttons,
+            },
+            // U09l: narrower than its content, the workspace name and the
+            // model label give up width first (truncating), and what still
+            // doesn't fit runs off the row's right edge, clipped.
+            Scene {
+                name: "compact-clear-1440",
+                seams: true,
+                width: 1440.,
+                height: 72.,
+                running: false,
+                at_sec: 0.,
+                open: None,
+                extra: Extra::Buttons,
+            },
+            Scene {
+                name: "compact-clear-1024",
+                seams: true,
+                width: 1024.,
                 height: 72.,
                 running: false,
                 at_sec: 0.,
@@ -470,9 +493,12 @@ mod shots {
             .nth(1)
             .map(PathBuf::from)
             .ok_or_else(|| anyhow::anyhow!("usage: status_shots <out-dir>"))?;
+        // An optional second argument keeps the scenes whose name starts
+        // with it.
+        let only = std::env::args().nth(2).unwrap_or_default();
         std::fs::create_dir_all(&out)?;
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            for scene in scenes() {
+            for scene in scenes().into_iter().filter(|s| s.name.starts_with(&only)) {
                 let path = shoot(theme, &scene, &out)?;
                 println!("{}", path.display());
             }

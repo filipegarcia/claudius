@@ -50,7 +50,7 @@ use gpui_kit::{
 
 use crate::advisor::{self, AdvisorBadge};
 use crate::compact::{self, Compaction};
-use crate::line::{CtxLevel, StatusLineModel, StatusProps, status_line};
+use crate::line::{CtxLevel, RowItem, StatusLineModel, StatusProps, label_max_w, status_line};
 use crate::modes;
 use crate::more::{self, Probe};
 use crate::picker::{
@@ -64,6 +64,31 @@ use crate::tone::{Chip, Tone};
 
 /// `@3xl/statusline`: 48rem of the row.
 pub const WIDE_PX: f32 = 768.;
+
+/// What the model picker hangs off (U09p).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PickerAnchor {
+    /// The status line's model chip (native: the TS's chip is a label).
+    #[default]
+    Chip,
+    /// The rail's SessionCard header (`anchorRef={modelButtonRef}`,
+    /// SessionCard.tsx:311): drawn by the rail ([`StatusLineView::card_picker`]).
+    Card,
+}
+
+impl PickerAnchor {
+    /// The anchor a picker opened by `opener` draws at: the card header's
+    /// and the chip's own (SessionCard.tsx:311 hosts its ModelPicker under
+    /// the header); a toggle from elsewhere (a bare `/model`) under the card
+    /// while it's on screen, else the chip.
+    pub fn for_opener(opener: Option<PickerAnchor>, card_shown: bool) -> PickerAnchor {
+        opener.unwrap_or(if card_shown {
+            PickerAnchor::Card
+        } else {
+            PickerAnchor::Chip
+        })
+    }
+}
 
 /// The popover that's open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,8 +207,13 @@ fn chip(c: &Colors, look: Chip, name: &str) -> gpui_kit::Stateful<Div> {
         .text_color(text)
 }
 
-fn sep() -> Div {
-    div().flex_none().opacity(0.5).child("\u{b7}")
+/// `<span className="opacity-50">·</span>`, named for what it follows.
+fn sep(after: &'static str) -> Div {
+    div()
+        .debug_selector(move || format!("status-line-sep-{after}"))
+        .flex_none()
+        .opacity(0.5)
+        .child("\u{b7}")
 }
 
 /// The status line of one chat.
@@ -194,7 +224,11 @@ pub struct StatusLineView {
     pub(crate) utc: bool,
     pub(crate) props: Option<StatusProps>,
     width: f32,
+    /// The window's width at the last render (Tailwind's `sm:`).
+    pub(crate) viewport: f32,
     pub(crate) open: Option<Popup>,
+    /// Where the model picker draws while it's open.
+    picker_anchor: PickerAnchor,
     /// The seams' state and the page's parts (U09c).
     pub(crate) seams: Seams,
     models: ModelList,
@@ -207,6 +241,12 @@ pub struct StatusLineView {
     settings_task: Option<Task<()>>,
     /// The last context reading and its session.
     context: Option<(String, Option<f64>)>,
+    /// Each reading's number: every poll lands a new `ctxSummary` object,
+    /// whatever it reads.
+    context_seq: u64,
+    /// `ctxSettling` (U09n): since a compaction finished, the reading it
+    /// finished on (`ctxSettleBaselineRef`) and the 4 s cap.
+    settle: Option<(Option<u64>, Task<()>)>,
     /// The poll and the `(session, pending)` it runs for.
     context_task: Option<((String, bool), Task<()>)>,
     ticker: Option<Task<()>>,
@@ -261,13 +301,17 @@ impl StatusLineView {
             utc: false,
             props: None,
             width: 0.,
+            viewport: 0.,
             open: None,
+            picker_anchor: PickerAnchor::Chip,
             models: ModelList::Loading,
             models_task: None,
             fast_models: None,
             settings: (None, StatusSettings::default()),
             settings_task: None,
             context: None,
+            context_seq: 0,
+            settle: None,
             context_task: None,
             ticker: None,
             ticks: 0,
@@ -331,11 +375,22 @@ impl StatusLineView {
     /// already compacting does nothing; else `compacting` latches and the
     /// page sends `/compact`. `false` when nothing was sent.
     pub fn compact(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(p) = &self.props else { return false };
+        if compact::compact_disabled(p.ready, p.pending) {
+            return false;
+        }
+        self.start_compaction(window, cx)
+    }
+
+    /// `startCompaction` itself, which the context banner's button runs
+    /// too (ContextWarningBanner's `onCompact`, U09n): nothing while one
+    /// runs or mid-turn; else `compacting` latches and the page sends
+    /// `/compact`. `false` when nothing was sent.
+    pub fn start_compaction(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(on_compact) = self.on_compact.clone() else {
             return false;
         };
-        let Some(p) = &self.props else { return false };
-        if compact::compact_disabled(p.ready, p.pending) || !self.compaction.start(self.turn) {
+        if self.props.is_none() || !self.compaction.start(self.turn) {
             return false;
         }
         self.compact_timer = Some(cx.spawn(async move |this, cx| {
@@ -356,6 +411,51 @@ impl StatusLineView {
     /// `compacting` (the context banner's "Compacting…").
     pub fn compacting(&self) -> bool {
         self.compaction.compacting()
+    }
+
+    /// `ctxSettling` (ChatSurface.tsx:371): from a compaction's end until
+    /// a fresh context reading lands (or [`compact::SETTLE_CAP_MS`]), the
+    /// context banner stays hidden so it doesn't flash the old percent.
+    pub fn settling(&self) -> bool {
+        self.settle.is_some()
+    }
+
+    /// `ctxSummary?.percentage` for the shown session: `None` before its
+    /// first reading (or after a switch), and for a reading whose
+    /// `percentage` isn't a number.
+    pub fn context_percent(&self) -> Option<f64> {
+        self.props.as_ref().and_then(|p| p.context_percent)
+    }
+
+    /// The shown session's reading, by number (`None`: no reading for this
+    /// session, `ctxSummary === null`).
+    fn context_reading(&self) -> Option<u64> {
+        match (&self.context, self.props.as_ref()) {
+            (Some((sid, _)), Some(p)) if p.session_id.as_deref() == Some(sid.as_str()) => {
+                Some(self.context_seq)
+            }
+            _ => None,
+        }
+    }
+
+    /// The completion effect's tail (ChatSurface.tsx:2171): the reading it
+    /// finished on is the baseline, the banner hides until another lands
+    /// (or 4 s), and the watcher re-polls (`setCtxRefreshSignal`: a new
+    /// loop whose first poll is 1.5 s in).
+    fn start_settle(&mut self, cx: &mut Context<Self>) {
+        let base = self.context_reading();
+        let cap = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(compact::SETTLE_CAP_MS))
+                .await;
+            this.update(cx, |this, cx| {
+                this.settle = None;
+                cx.notify();
+            })
+            .ok();
+        });
+        self.settle = Some((base, cap));
+        self.context_task = None;
     }
 
     /// The view's clock: the fixed one, else the wall clock.
@@ -408,7 +508,31 @@ impl StatusLineView {
     }
 
     /// Opens a popover, or closes the one open (`setOpen((o) => !o)`).
+    /// The model picker opens under the rail card's header while the card
+    /// is on screen (the TS's only picker is the card's: a bare `/model`
+    /// or `/advisor` opens it there), else under the model chip.
     pub fn toggle(&mut self, popup: Popup, cx: &mut Context<Self>) {
+        self.toggle_at(popup, None, cx);
+    }
+
+    /// The rail card's header (`setPickerOpen((o) => !o)`,
+    /// SessionCard.tsx:247): the picker opens under the header, whether or
+    /// not the chat knows its model yet.
+    pub fn toggle_from_card(&mut self, cx: &mut Context<Self>) {
+        self.toggle_at(Popup::Model, Some(PickerAnchor::Card), cx);
+    }
+
+    /// Where the open picker draws.
+    pub fn picker_anchor(&self) -> PickerAnchor {
+        self.picker_anchor
+    }
+
+    pub(crate) fn toggle_at(
+        &mut self,
+        popup: Popup,
+        anchor: Option<PickerAnchor>,
+        cx: &mut Context<Self>,
+    ) {
         if self.open == Some(popup) {
             self.open = None;
             self.closed(popup);
@@ -418,6 +542,7 @@ impl StatusLineView {
             }
             self.open = Some(popup);
             if popup == Popup::Model {
+                self.picker_anchor = PickerAnchor::for_opener(anchor, self.seams.host.card_shown);
                 // The picker mounts afresh: no probe yet.
                 self.probe = Probe::default();
                 self.probe_task = None;
@@ -656,6 +781,14 @@ impl StatusLineView {
         // `startCompaction`'s completion effect.
         if self.compaction.observe(turn) {
             self.compact_timer = None;
+            self.start_settle(cx);
+        }
+        // The settle ends once another reading replaces its baseline
+        // (`ctxSummary !== ctxSettleBaselineRef.current`).
+        if let Some((base, _)) = &self.settle
+            && self.context_reading() != *base
+        {
+            self.settle = None;
         }
         // The open picker's `fetchUrl` follows the session (U09j).
         if self.open == Some(Popup::Model) {
@@ -723,6 +856,7 @@ impl StatusLineView {
                     let sid = sid.clone();
                     let alive = this.update(cx, |this, cx| {
                         this.context = Some((sid, pct));
+                        this.context_seq += 1;
                         this.refresh(cx);
                     });
                     if alive.is_err() {
@@ -769,9 +903,10 @@ impl StatusLineView {
 }
 
 impl Render for StatusLineView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // A press's click-outside and its trigger have both run by now.
         self.seams.downed_out = None;
+        self.viewport = f32::from(window.viewport_size().width);
         let c = Colors::of(self.theme);
         let Some(m) = self.model() else {
             return div().into_any_element();
@@ -805,6 +940,10 @@ impl Render for StatusLineView {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(hsla(c.muted))
+                    // The `clip-path` backstop (StatusLine.tsx:321): what
+                    // runs past the row's edge is cut off; the popovers
+                    // are deferred and paint whole.
+                    .overflow_x_hidden()
                     .children(left)
                     .child(right),
             )
@@ -822,7 +961,7 @@ fn left_cluster(
     // The workspace breadcrumb and switcher (StatusLine.tsx:302).
     if let Some(w) = &this.seams.host.workspace {
         out.push(sv::workspace_chip(this, w, c, cx));
-        out.push(sep().into_any_element());
+        out.push(sep("workspace").into_any_element());
     }
     let tone = c.tone(m.status.tone());
     let status = m.status.as_str();
@@ -873,7 +1012,7 @@ fn left_cluster(
                 .into_any_element(),
         );
     }
-    out.push(sep().into_any_element());
+    out.push(sep("session").into_any_element());
     out.push(
         div()
             .id("status-line-text")
@@ -885,21 +1024,26 @@ fn left_cluster(
             .into_any_element(),
     );
     if let Some(model) = &m.model {
-        out.push(sep().into_any_element());
+        out.push(sep("label").into_any_element());
         let open = this.open == Some(Popup::Model);
+        let item = if model.deprecated {
+            RowItem::DeprecatedModel
+        } else {
+            RowItem::Model
+        };
         let trigger = if model.deprecated {
             chip(c, Chip::Amber, "status-line-model-deprecated")
                 .children(icon("AlertTriangle", 12., step("amber-200")))
                 .child(div().max_w(px(224.)).truncate().child(model.text.clone()))
         } else {
+            // `max-w-[10rem] truncate … sm:max-w-[14rem]` (:448):
+            // `truncate`'s `overflow: hidden` makes its automatic minimum
+            // 0, so it gives up width before the chips beside it.
             div()
                 .id("status-line-model")
                 .debug_selector(|| "status-line-model".into())
-                .flex_none()
-                .max_w(px(224.))
+                .max_w(px(label_max_w(this.viewport)))
                 .truncate()
-                .rounded(px(4.))
-                .px(px(2.))
                 .font_family(fonts::MONO)
                 .opacity(if open { 1. } else { 0.8 })
                 .hover(|d| d.opacity(1.))
@@ -915,13 +1059,22 @@ fn left_cluster(
         out.push(
             div()
                 .relative()
-                .flex_none()
+                .flex()
+                .map(|d| {
+                    if item.shrinks() {
+                        d.min_w_0()
+                    } else {
+                        d.flex_none()
+                    }
+                })
                 .child(trigger)
-                .when(open, |d| d.child(model_panel(this, c, cx)))
+                .when(open && this.picker_anchor == PickerAnchor::Chip, |d| {
+                    d.child(model_panel(this, c, PickerAnchor::Chip, cx))
+                })
                 .into_any_element(),
         );
     }
-    out.push(sep().into_any_element());
+    out.push(sep("model").into_any_element());
     let agent = &m.agent;
     let pill = chip(c, Chip::Panel, "status-line-agent")
         .px(px(4.))
@@ -931,7 +1084,7 @@ fn left_cluster(
         .tooltip(tip(agent.title.clone()));
     out.push(sv::agent_picker(this, pill, c, cx));
     if let Some(acct) = &m.account {
-        out.push(sep().into_any_element());
+        out.push(sep("agent").into_any_element());
         let name = if acct.drift {
             "status-line-account-drift"
         } else {
@@ -971,6 +1124,7 @@ fn right_cluster(
     cx: &mut Context<StatusLineView>,
 ) -> AnyElement {
     let mut row = div()
+        .debug_selector(|| "status-line-right".into())
         .ml_auto()
         .flex()
         .flex_none()
@@ -1284,8 +1438,32 @@ fn mode_menu(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineView>
     .into_any_element()
 }
 
-/// The model picker's panel (`ModelPicker.tsx`), under the model chip.
-fn model_panel(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineView>) -> AnyElement {
+impl StatusLineView {
+    /// The model picker as the rail card draws it under its header, while
+    /// it's open there (U09p). The card's header is the containing block:
+    /// the panel is `fixed` at `top: rect.bottom + 4`, `width:
+    /// max(rect.width, 280)`, its right edge on the header's
+    /// (ModelPicker.tsx:206–214).
+    pub fn card_picker(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.open != Some(Popup::Model) || self.picker_anchor != PickerAnchor::Card {
+            return None;
+        }
+        let c = Colors::of(self.theme);
+        Some(model_panel(self, &c, PickerAnchor::Card, cx))
+    }
+}
+
+/// The card's picker: at least 280 px wide (`Math.max(rect.width, 280)`).
+pub const CARD_PICKER_MIN_W: f32 = 280.;
+
+/// The model picker's panel (`ModelPicker.tsx`), under the model chip or
+/// the rail card's header.
+fn model_panel(
+    this: &StatusLineView,
+    c: &Colors,
+    anchor: PickerAnchor,
+    cx: &mut Context<StatusLineView>,
+) -> AnyElement {
     let header = |icon_name: &str, label: &str| {
         div()
             .flex()
@@ -1302,30 +1480,32 @@ fn model_panel(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineVie
                     .child(label.to_uppercase()),
             )
     };
-    let mut panel = div()
+    let panel = div()
         .id("model-picker-panel")
         .debug_selector(|| "model-picker-panel".into())
         .occlude()
         .absolute()
-        .left_0()
         .top_full()
-        .mt(px(4.))
-        .w(px(320.))
-        .max_h(px(560.))
-        .overflow_y_scroll()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(hsla(c.border))
-        .bg(hsla(c.panel))
-        .shadow_lg()
-        .py(px(4.))
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .child(
-            header("Cpu", "Model")
-                .border_b_1()
-                .border_color(a(c.border, 60.)),
-        );
+        .mt(px(4.));
+    let mut panel = match anchor {
+        PickerAnchor::Chip => panel.left_0().w(px(320.)),
+        PickerAnchor::Card => panel.right_0().w_full().min_w(px(CARD_PICKER_MIN_W)),
+    }
+    .max_h(px(560.))
+    .overflow_y_scroll()
+    .rounded(px(6.))
+    .border_1()
+    .border_color(hsla(c.border))
+    .bg(hsla(c.panel))
+    .shadow_lg()
+    .py(px(4.))
+    .text_size(px(12.))
+    .line_height(px(16.))
+    .child(
+        header("Cpu", "Model")
+            .border_b_1()
+            .border_color(a(c.border, 60.)),
+    );
     let mut loaded: Option<picker::PickerModel> = None;
     match &this.models {
         ModelList::Loading => {

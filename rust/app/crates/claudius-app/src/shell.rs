@@ -1629,6 +1629,7 @@ impl Render for Shell {
         self.refit();
         self.sync_chat_view(cx);
         self.sync_status_view(cx);
+        crate::status::sync_transcript_verbose(self, cx);
         self.sync_rail_view(window, cx);
         self.sync_composer(window, cx);
         crate::chat_banners::sync_notices(self, window, cx);

@@ -20,8 +20,8 @@ use claudius_panels::goal::Banner;
 use claudius_panels::rail::Prefs;
 use claudius_panels::usage::PlanCard;
 use claudius_panels::{FixtureRail, GoalBannerView, RailEvent, RailPanel, RailTarget};
-use claudius_status::view::Popup;
-use claudius_status::{FixtureStatus, StatusLineView, StatusTarget};
+use claudius_status::view::{CARD_PICKER_MIN_W, PickerAnchor, Popup};
+use claudius_status::{FixtureStatus, StatusHost, StatusLineView, StatusTarget};
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
     Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, div, px, size,
@@ -734,20 +734,126 @@ fn a_press_on_the_card_header_with_the_picker_open_closes_it_and_the_next_opens_
     assert_eq!(picker(&mut o), Some(Popup::Model));
 }
 
-/// Before the chat knows its model the status line draws no model chip,
-/// so the picker it hosts isn't drawn and nothing closes it on the press:
-/// the header's click is the toggle (SessionCard.tsx:247), both ways.
+/// The picker's panel sits where ModelPicker.tsx:209-211 puts it for the
+/// card header (`anchorRef={modelButtonRef}`, SessionCard.tsx:311):
+/// `top: rect.bottom + 4`, its right edge on the header's (`left:
+/// rect.right - width`), `Math.max(rect.width, 280)` wide.
+fn assert_under_the_header(cx: &mut VisualTestContext) {
+    let head = cx.debug_bounds("model-picker-trigger").expect("the header");
+    let panel = cx
+        .debug_bounds("model-picker-panel")
+        .expect("the picker is drawn");
+    assert_eq!(panel.top(), head.bottom() + px(4.), "{panel:?} {head:?}");
+    assert_eq!(panel.right(), head.right(), "{panel:?} {head:?}");
+    assert_eq!(CARD_PICKER_MIN_W, 280.);
+    assert_eq!(
+        panel.size.width,
+        head.size.width.max(px(280.)),
+        "{panel:?} {head:?}"
+    );
+}
+
+/// U09p. Before the chat knows its model the status line draws no model
+/// chip, yet the card's header opens its picker: the TS SessionCard hosts
+/// its own ModelPicker anchored to the header (SessionCard.tsx:311), so it
+/// draws under the header whatever the status line shows; the header's
+/// click toggles it both ways (:247).
 #[gpui::test]
-fn without_a_model_the_card_header_still_toggles_the_picker() {
+fn without_a_model_the_card_header_draws_the_picker_under_itself() {
     let mut app = app();
     let chat = chat();
     let mut o = open(&mut app, &chat, Prefs::new());
     assert_eq!(model(&mut o).card.model, "\u{2014}");
+    assert!(!drawn(o.cx, "status-line-model"));
     press_then_release(o.cx, "model-picker-trigger");
     assert_eq!(picker(&mut o), Some(Popup::Model));
-    assert!(!drawn(o.cx, "model-picker-panel"));
+    assert_eq!(
+        o.status.read_with(o.cx, |s, _| s.picker_anchor()),
+        PickerAnchor::Card
+    );
+    assert_under_the_header(o.cx);
+    // The list loads into it (the fixture's models).
+    assert!(drawn(o.cx, "model-picker-panel"));
     press_then_release(o.cx, "model-picker-trigger");
     assert_eq!(picker(&mut o), None);
+    assert!(!drawn(o.cx, "model-picker-panel"));
+    // A press outside it closes it (`onClose()` on the document's
+    // mousedown, ModelPicker.tsx:226-232).
+    press_then_release(o.cx, "model-picker-trigger");
+    assert!(drawn(o.cx, "model-picker-panel"));
+    // (Left of the rail: the panel covers the sections under the card.)
+    o.cx.simulate_click(gpui::point(px(10.), px(400.)), Modifiers::default());
+    settle(o.cx);
+    assert_eq!(picker(&mut o), None);
+    assert!(!drawn(o.cx, "model-picker-panel"));
+}
+
+/// U09p. Each opener anchors the picker it opens: the card's header under
+/// the header (SessionCard.tsx:311), the status line's chip under the
+/// chip (StatusLine.tsx's own popover); a toggle from elsewhere (a bare
+/// `/model`) under the card while it's on screen (`card_shown`), else the
+/// chip.
+#[gpui::test]
+fn each_opener_anchors_the_picker() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| s.model = json!("claude-opus-4-5"));
+    let mut o = open(&mut app, &chat, Prefs::new());
+    let anchor = |o: &mut Opened<'_>| o.status.read_with(o.cx, |s, _| s.picker_anchor());
+
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(anchor(&mut o), PickerAnchor::Card);
+    assert_under_the_header(o.cx);
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), None);
+
+    // The chip: under the chip, 320 px wide (its own popover).
+    o.cx.simulate_resize(size(px(1920.), px(900.)));
+    settle(o.cx);
+    click(o.cx, "status-line-model");
+    assert_eq!(picker(&mut o), Some(Popup::Model));
+    assert_eq!(anchor(&mut o), PickerAnchor::Chip);
+    let chip = o.cx.debug_bounds("status-line-model").expect("the chip");
+    let panel = o.cx.debug_bounds("model-picker-panel").expect("drawn");
+    assert_eq!(panel.top(), chip.bottom() + px(4.));
+    assert_eq!(panel.left(), chip.left());
+    assert_eq!(panel.size.width, px(320.));
+    click(o.cx, "status-line-model");
+    assert_eq!(picker(&mut o), None);
+
+    // A bare toggle: the chip without the card on screen…
+    o.status.update(o.cx, |s, cx| s.toggle(Popup::Model, cx));
+    settle(o.cx);
+    assert_eq!(anchor(&mut o), PickerAnchor::Chip);
+    o.status.update(o.cx, |s, cx| s.toggle(Popup::Model, cx));
+    settle(o.cx);
+    assert_eq!(picker(&mut o), None);
+    // …the card with it.
+    o.status.update(o.cx, |s, cx| {
+        s.set_host(
+            StatusHost {
+                card_shown: true,
+                ..StatusHost::default()
+            },
+            cx,
+        )
+    });
+    settle(o.cx);
+    o.status.update(o.cx, |s, cx| s.toggle(Popup::Model, cx));
+    settle(o.cx);
+    assert_eq!(anchor(&mut o), PickerAnchor::Card);
+    assert_under_the_header(o.cx);
+    // The header's press closes the open picker whoever opened it, and its
+    // click doesn't reopen it (U09m).
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), None);
+    // The chip's own press anchors at the chip, card or not.
+    click(o.cx, "status-line-model");
+    assert_eq!(picker(&mut o), Some(Popup::Model));
+    assert_eq!(anchor(&mut o), PickerAnchor::Chip);
+    let chip = o.cx.debug_bounds("status-line-model").expect("the chip");
+    let panel = o.cx.debug_bounds("model-picker-panel").expect("drawn");
+    assert_eq!(panel.left(), chip.left());
 }
 
 /// U09m. The cached picker state is the model popover's, not any status

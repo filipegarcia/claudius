@@ -331,8 +331,10 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                     .children(transcript),
             )
             .children(prompts.as_ref().map(|p| p.inline.clone()))
-            // CapBreachBanner (U07g) over the composer.
+            // CapBreachBanner (U07g) over the composer, then
+            // ContextWarningBanner (U09n).
             .children(crate::limits::cap_banner_el(this, cx))
+            .children(crate::chat_banners::context_banner_el(this, cx))
             .children(this.composer())
             .children(prompts.map(|p| p.overlays))
             // The whole chat is the composer's drop zone (U07c4).
