@@ -642,8 +642,11 @@ impl RailPanel {
         let mut bound = self.bound_at;
         let mut next = None;
         target.read(&mut |s: &ChatState| {
-            // `boundAt`: when a session first showed, then kept.
-            if bound.is_none() && s.session_id.as_deref().is_some_and(|x| !x.is_empty()) {
+            // `boundAt`: when a session first showed, then kept; reset on
+            // unbind, so a rebind starts it again (SessionCard.tsx:136-151).
+            if !s.session_id.as_deref().is_some_and(|x| !x.is_empty()) {
+                bound = None;
+            } else if bound.is_none() {
                 bound = Some(now);
             }
             let v = RailView {
@@ -662,11 +665,8 @@ impl RailPanel {
             });
         });
         self.bound_at = bound;
-        if self
-            .model
-            .as_ref()
-            .is_none_or(|m| m.header.stop_all.is_none())
-        {
+        // Nothing left to stop: the ask goes with the button.
+        if next.as_ref().is_none_or(|m| m.header.stop_all.is_none()) {
             self.confirm_stop_all = false;
         }
         if next != self.model || picker_open != self.picker_open {

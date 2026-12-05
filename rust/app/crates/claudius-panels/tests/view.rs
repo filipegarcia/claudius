@@ -658,6 +658,318 @@ fn the_card_opens_the_status_lines_model_picker() {
     assert_eq!(o.status.read_with(o.cx, |s, _| s.open()), None);
 }
 
+/// A press and its release on `selector`, with a frame drawn between them
+/// (as a real click has: the status line redraws when the press closes its
+/// popover, before the release lands).
+fn press_then_release(cx: &mut VisualTestContext, selector: &str) {
+    let at = cx
+        .debug_bounds(leak(selector.to_owned()))
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::default());
+    settle(cx);
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, Modifiers::default());
+    settle(cx);
+}
+
+fn picker(o: &mut Opened<'_>) -> Option<Popup> {
+    o.status.read_with(o.cx, |s, _| s.open())
+}
+
+/// U09m. The header is the ModelPicker's anchor (`anchorRef` is the
+/// header button, SessionCard.tsx:311), so its outside press skips it
+/// (`anchorRef.current?.contains(t)`, ModelPicker.tsx:230) and the
+/// header's own click toggles (`setPickerOpen((o) => !o)`, :247): with the
+/// picker open, a press on the header leaves it closed, and the next press
+/// opens it. Here the popover's outside press closes it on the press and
+/// the header swallows that press's click; the picker opened another way
+/// (a bare `/model`) is the same picker.
+#[gpui::test]
+fn a_press_on_the_card_header_with_the_picker_open_closes_it_and_the_next_opens_it() {
+    let mut app = app();
+    let chat = chat();
+    // With a model, so the status line draws its chip and the popover.
+    update(&chat, |s| s.model = json!("claude-opus-4-5"));
+    let mut o = open(&mut app, &chat, Prefs::new());
+    assert!(!drawn(o.cx, "model-picker-panel"));
+    // Opened as the composer's bare `/model` opens it.
+    o.status.update(o.cx, |s, cx| s.toggle(Popup::Model, cx));
+    settle(o.cx);
+    assert_eq!(picker(&mut o), Some(Popup::Model));
+    assert!(drawn(o.cx, "model-picker-panel"));
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(
+        picker(&mut o),
+        None,
+        "the press closes it, the click doesn't reopen it"
+    );
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(
+        picker(&mut o),
+        Some(Popup::Model),
+        "the next press toggles it open"
+    );
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), None);
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), Some(Popup::Model));
+
+    // A press on the header that's released elsewhere is no click: the
+    // press still closes the picker, and the header's next click opens it
+    // (each press reads the picker afresh).
+    let at =
+        o.cx.debug_bounds("model-picker-trigger")
+            .expect("the header")
+            .center();
+    o.cx.simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::default());
+    settle(o.cx);
+    let away =
+        o.cx.debug_bounds("activity-section-toggle-todos")
+            .expect("the to-dos' toggle")
+            .center();
+    o.cx.simulate_mouse_up(away, gpui::MouseButton::Left, Modifiers::default());
+    settle(o.cx);
+    assert_eq!(picker(&mut o), None);
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), Some(Popup::Model));
+}
+
+/// Before the chat knows its model the status line draws no model chip,
+/// so the picker it hosts isn't drawn and nothing closes it on the press:
+/// the header's click is the toggle (SessionCard.tsx:247), both ways.
+#[gpui::test]
+fn without_a_model_the_card_header_still_toggles_the_picker() {
+    let mut app = app();
+    let chat = chat();
+    let mut o = open(&mut app, &chat, Prefs::new());
+    assert_eq!(model(&mut o).card.model, "\u{2014}");
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), Some(Popup::Model));
+    assert!(!drawn(o.cx, "model-picker-panel"));
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), None);
+}
+
+/// U09m. The cached picker state is the model popover's, not any status
+/// line popover's: with the mode menu open, a press on the header opens
+/// the model picker (the menu's outside press closes the menu; the header
+/// toggles, SessionCard.tsx:247).
+#[gpui::test]
+fn with_another_popover_open_the_card_header_opens_the_model_picker() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| s.model = json!("claude-opus-4-5"));
+    let mut o = open(&mut app, &chat, Prefs::new());
+    o.status.update(o.cx, |s, cx| s.toggle(Popup::Mode, cx));
+    settle(o.cx);
+    assert_eq!(picker(&mut o), Some(Popup::Mode));
+    press_then_release(o.cx, "model-picker-trigger");
+    assert_eq!(picker(&mut o), Some(Popup::Model));
+}
+
+/// The header's "N running" cue opens the section holding the work
+/// (`reveal(..)` writes `collapsed` "0", BackgroundTasksPanel.tsx:494,
+/// :506-509): Tasks for a subagent, Running for a shell alone.
+#[gpui::test]
+fn the_running_cue_opens_the_section_that_holds_the_work() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, running_work);
+    let mut prefs = Prefs::new();
+    prefs.insert("claudius.activity.tasks.collapsed".into(), "1".into());
+    prefs.insert("claudius.activity.running.collapsed".into(), "1".into());
+    let mut o = open(&mut app, &chat, prefs.clone());
+    assert!(model(&mut o).tasks.as_ref().unwrap().collapsed);
+    click(o.cx, "activity-running-cue");
+    assert!(!model(&mut o).tasks.as_ref().unwrap().collapsed);
+    assert_eq!(
+        o.events.lock().unwrap().last(),
+        Some(&RailEvent::Pref {
+            key: "claudius.activity.tasks.collapsed".into(),
+            value: "0".into()
+        })
+    );
+    assert!(model(&mut o).running.as_ref().unwrap().collapsed);
+
+    // Only a shell: Running.
+    let chat2 = self::chat();
+    update(&chat2, |s| {
+        running_work(s);
+        s.tasks.shift_remove("a1");
+    });
+    let mut app2 = self::app();
+    let mut o2 = open(&mut app2, &chat2, prefs);
+    click(o2.cx, "activity-running-cue");
+    assert!(!model(&mut o2).running.as_ref().unwrap().collapsed);
+    assert_eq!(
+        o2.events.lock().unwrap().last(),
+        Some(&RailEvent::Pref {
+            key: "claudius.activity.running.collapsed".into(),
+            value: "0".into()
+        })
+    );
+}
+
+/// The hot card's levers: "/model sonnet"
+/// (`onChangeModel(OPUS_OVERLOAD_NUDGE_SONNET_TARGET)`, PlanUsageCard.tsx:326,
+/// the target "sonnet" at OpusOverloadNudgePanel.tsx:23) and "/effort
+/// medium" (`onChangeEffort("medium")`, PlanUsageCard.tsx:336).
+#[gpui::test]
+fn the_usage_levers_switch_to_sonnet_and_to_medium_effort() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| {
+        plan(s);
+        s.effort = json!("high");
+    });
+    let o = open(&mut app, &chat, Prefs::new());
+    click(o.cx, "plan-usage-sonnet");
+    let model = posted(&chat, "model");
+    assert_eq!(model.len(), 1);
+    assert_eq!(model[0]["model"], json!("sonnet"));
+    click(o.cx, "plan-usage-effort");
+    let effort = posted(&chat, "effort");
+    assert_eq!(effort.len(), 1);
+    assert_eq!(effort[0]["level"], json!("medium"));
+}
+
+/// An add row takes 200 UTF-16 units (`maxLength={200}`,
+/// AddTodosForm.tsx:122).
+#[gpui::test]
+fn an_add_row_is_capped_at_two_hundred_utf16_units() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    click(o.cx, "todos-add-button");
+    for (typed, kept) in [
+        ("x".repeat(250), "x".repeat(200)),
+        // An emoji is two units.
+        ("\u{1f600}".repeat(101), "\u{1f600}".repeat(100)),
+        ("y".repeat(200), "y".repeat(200)),
+    ] {
+        o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(0, &typed, w, cx)));
+        let row = rail.read_with(o.cx, |r, _| r.add_form().unwrap().rows[0].clone());
+        assert_eq!(row, kept);
+    }
+}
+
+/// While the prompt is on its way the form can't send again (the Add
+/// button and ⌘/Ctrl+Enter are `disabled={submitting}`,
+/// AddTodosForm.tsx:168).
+#[gpui::test]
+fn a_second_add_while_one_is_in_flight_sends_nothing() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    click(o.cx, "todos-add-button");
+    o.cx.update(|w, cx| rail.update(cx, |r, cx| r.set_add_row(0, "Ship", w, cx)));
+    rail.update(o.cx, |r, cx| r.submit_add(cx));
+    rail.update(o.cx, |r, cx| r.submit_add(cx));
+    settle(o.cx);
+    assert_eq!(chat.held().len(), 1);
+}
+
+/// Stop all only asks with something to stop
+/// (`if (!sessionId || stoppableTaskIds.size === 0) return;`,
+/// BackgroundTasksPanel.tsx:443), stops only once asked (the `confirm`,
+/// :444-449), and an ask left open drops once nothing is left to stop.
+#[gpui::test]
+fn stop_all_asks_only_with_something_to_stop_and_stops_only_once_asked() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    rail.update(o.cx, |r, cx| r.ask_stop_all(cx));
+    assert!(!rail.read_with(o.cx, |r, _| r.confirming_stop_all()));
+
+    update(&chat, running_work);
+    settle(o.cx);
+    // Not asked: nothing stops.
+    rail.update(o.cx, |r, cx| r.confirm_stop_all(cx));
+    assert!(requested(&chat, "stop-task").is_empty());
+
+    click(o.cx, "stop-all-tasks");
+    assert!(drawn(o.cx, "stop-all-confirm"));
+    // The work ends while the ask is open: the ask goes with the button.
+    update(&chat, |s| {
+        s.tasks.get_mut("a1").unwrap().status = "completed".into();
+        s.tasks.get_mut("b1").unwrap().status = "completed".into();
+    });
+    settle(o.cx);
+    assert!(!rail.read_with(o.cx, |r, _| r.confirming_stop_all()));
+    assert!(!drawn(o.cx, "stop-all-confirm"));
+}
+
+/// The usage card reads a minute clock (`useNowMs(60_000)`,
+/// PlanUsageCard.tsx:187): a window whose reset passed half a minute ago
+/// still shows until the minute turns (usage-windows.ts:93 drops it then).
+#[gpui::test]
+fn the_usage_card_drops_a_passed_window_on_its_minute_clock() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| {
+        s.plan_usage = json!({
+            "rateLimitsAvailable": true,
+            "rateLimits": {
+                "fiveHour": { "utilization": 12, "resetsAt": "2026-11-26T09:00:30.000Z" },
+                "sevenDay": { "utilization": 40, "resetsAt": "2026-11-30T09:00:00.000Z" }
+            }
+        });
+    });
+    let o = open(&mut app, &chat, Prefs::new());
+    assert!(drawn(o.cx, "plan-usage-window-fiveHour"));
+    for _ in 0..45 {
+        advance(o.cx, 1000);
+    }
+    assert_eq!(o.rail.read_with(o.cx, |r, _| r.clock_ms()), T0 + 45_000.0);
+    assert!(
+        drawn(o.cx, "plan-usage-window-fiveHour"),
+        "the minute clock hasn't turned"
+    );
+    for _ in 0..15 {
+        advance(o.cx, 1000);
+    }
+    assert!(!drawn(o.cx, "plan-usage-window-fiveHour"));
+    assert!(drawn(o.cx, "plan-usage-window-sevenDay"));
+}
+
+/// The card's session time counts from when it first saw a session
+/// (`boundAt`, seeded once, SessionCard.tsx:146-151); an unbind clears it
+/// (:136-140) and a rebind starts it again.
+#[gpui::test]
+fn the_cards_time_counts_from_the_bind_and_restarts_on_a_rebind() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| s.session_id = None);
+    let mut o = open(&mut app, &chat, Prefs::new());
+    assert_eq!(o.rail.read_with(o.cx, |r, _| r.bound_at()), None);
+    update(&chat, |s| s.session_id = Some("s1".into()));
+    settle(o.cx);
+    assert_eq!(o.rail.read_with(o.cx, |r, _| r.bound_at()), Some(T0));
+    for _ in 0..3 {
+        advance(o.cx, 1000);
+    }
+    assert_eq!(o.rail.read_with(o.cx, |r, _| r.bound_at()), Some(T0));
+    assert_eq!(model(&mut o).card.elapsed, "3s");
+
+    update(&chat, |s| s.session_id = None);
+    settle(o.cx);
+    assert_eq!(o.rail.read_with(o.cx, |r, _| r.bound_at()), None);
+    assert_eq!(model(&mut o).card.elapsed, "0s");
+
+    update(&chat, |s| s.session_id = Some("s2".into()));
+    settle(o.cx);
+    assert_eq!(
+        o.rail.read_with(o.cx, |r, _| r.bound_at()),
+        Some(T0 + 3000.0)
+    );
+    advance(o.cx, 1000);
+    advance(o.cx, 1000);
+    assert_eq!(model(&mut o).card.elapsed, "2s");
+}
+
 #[gpui::test]
 fn the_rail_redraws_only_when_what_it_shows_changes() {
     let mut app = app();
@@ -783,6 +1095,40 @@ fn the_goal_banner_shows_hides_edits_and_clears() {
     // Clear.
     click(o.cx, "goal-banner-clear");
     assert_eq!(posted(&chat, "goal").len(), 2);
+}
+
+/// The goal row lives in the session header, drawn only on a bound session
+/// (`{session.sessionId && !isZen && (..)}`, ChatSurface.tsx:2527).
+#[gpui::test]
+fn the_goal_row_draws_only_on_a_bound_session() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| s.session_id = None);
+    let o = open(&mut app, &chat, Prefs::new());
+    assert!(!drawn(o.cx, "goal-banner-empty"));
+    assert!(o.goal.read_with(o.cx, |g, _| g.banner().is_none()));
+    update(&chat, |s| s.session_id = Some("s1".into()));
+    settle(o.cx);
+    assert!(drawn(o.cx, "goal-banner-empty"));
+}
+
+/// The goal editor submits on Enter, not on Shift+Enter (the composer's
+/// "Enter submits, Shift+Enter inserts a plain newline",
+/// PromptInput.tsx:1554-1556).
+#[gpui::test]
+fn shift_enter_in_the_goal_editor_does_not_submit() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    click(o.cx, "goal-banner-set");
+    o.cx.update(|w, cx| goal.update(cx, |g, cx| g.set_draft("Ship", w, cx)));
+    o.cx.simulate_keystrokes("shift-enter");
+    settle(o.cx);
+    assert!(chat.held().is_empty());
+    o.cx.simulate_keystrokes("enter");
+    settle(o.cx);
+    assert_eq!(chat.held(), vec![("setGoal", "Ship".to_owned())]);
 }
 
 #[gpui::test]

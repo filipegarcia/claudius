@@ -332,8 +332,8 @@ pub fn tool_row(
             };
             format!("~{n} tok")
         });
-    // `rejected` (CC 2.1.323) isn't in the client's ToolHistoryEntry yet.
-    let rejected = false;
+    // CC 2.1.323: the user rejected it (BackgroundTasksPanel.tsx:892).
+    let rejected = e.rejected == Some(true);
     let title = if thinking {
         None
     } else if not_run {
@@ -405,11 +405,16 @@ pub fn edit_row(r: &RecentEdit) -> EditRow {
     } else {
         (Ink::of(Paint::Step("sky-300")), false)
     };
-    // `rejected` (CC 2.1.323) isn't in the client's RecentEdit yet.
+    // RecentEdits.tsx:29 (`rejected`: CC 2.1.323).
     let title = if not_run {
         format!(
-            "{} \u{2014} not run (auto mode's check had no usable answer)",
-            r.file_path
+            "{} \u{2014} {}",
+            r.file_path,
+            if r.rejected == Some(true) {
+                "not run \u{b7} rejected"
+            } else {
+                "not run (auto mode's check had no usable answer)"
+            }
         )
     } else {
         r.file_path.clone()

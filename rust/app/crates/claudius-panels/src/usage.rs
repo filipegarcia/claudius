@@ -1,8 +1,10 @@
 //! `PlanUsageCard.tsx`: the plan's rate-limit windows
 //! (`lib/client/usage-windows.ts`: `collectUsageWindows`,
 //! `shortUsageLabel`, `displayUsagePct`, `usageTone`), the live reset
-//! countdown (`use-countdown.ts`'s `formatRemaining`, `limitHasReset`),
-//! the minimized row and the "Slow your burn" levers.
+//! countdown (`useCountdownSeconds`: `use-countdown.ts`'s `formatRemaining`
+//! and rate-limit-cta.ts's `limitHasReset`, the chat's
+//! [`claudius_chat::rate_limit`] ports, U06e), the minimized row and the
+//! "Slow your burn" levers.
 
 use claudius_agent::js;
 use claudius_client::types::RateLimitInfo;
@@ -212,57 +214,18 @@ pub fn usage_tone(w: &UsageWindow, threshold_pct: f64) -> UsageTone {
     }
 }
 
-/// `limitHasReset(resetsAtSec, nowMs)` (rate-limit-cta.ts:67).
-pub fn limit_has_reset(resets_at_sec: Option<f64>, now_ms: f64) -> bool {
-    match resets_at_sec {
-        Some(r) if r.is_finite() && r > 0.0 => (r - now_ms / 1000.0).floor() <= 0.0,
-        _ => false,
-    }
-}
+/// `limitHasReset(resetsAtSec, nowMs)` (rate-limit-cta.ts:67) and
+/// `formatRemaining(totalSec)` (use-countdown.ts:48): the chat's, the
+/// same TS functions the pill and the limit panels read (U06e).
+pub use claudius_chat::rate_limit::{format_remaining, limit_has_reset};
 
-fn pad2(n: f64) -> String {
-    let s = crate::format::number_to_string(n);
-    if s.encode_utf16().count() < 2 {
-        format!("0{s}")
-    } else {
-        s
-    }
-}
-
-/// `formatRemaining(totalSec)` (use-countdown.ts:48): `05m 09s`,
-/// `2h 05m 09s`, `3d 4h 05m`.
-pub fn format_remaining(total_sec: f64) -> String {
-    let h = (total_sec / 3600.0).floor();
-    let m = ((total_sec % 3600.0) / 60.0).floor();
-    let s = total_sec % 60.0;
-    if h > 0.0 {
-        if h >= 24.0 {
-            let d = (h / 24.0).floor();
-            let hh = h % 24.0;
-            return format!(
-                "{}d {}h {}m",
-                crate::format::number_to_string(d),
-                crate::format::number_to_string(hh),
-                pad2(m)
-            );
-        }
-        return format!(
-            "{}h {}m {}s",
-            crate::format::number_to_string(h),
-            pad2(m),
-            pad2(s)
-        );
-    }
-    format!("{}m {}s", pad2(m), pad2(s))
-}
-
-/// `useCountdownSeconds(resetsAtSec)` at `now_ms`.
+/// `useCountdownSeconds(resetsAtSec)` at `now_ms` (use-countdown.ts:20):
+/// `useResetCountdown`'s countdown (the chat's [`reset_countdown`]):
+/// none without a reset, "Available now" once it passed.
+///
+/// [`reset_countdown`]: claudius_chat::rate_limit::reset_countdown
 pub fn countdown(resets_at_sec: Option<f64>, now_ms: f64) -> Option<String> {
-    let r = resets_at_sec.filter(|r| crate::tasks::num_truthy(Some(*r)))?;
-    if limit_has_reset(Some(r), now_ms) {
-        return Some("Available now".into());
-    }
-    Some(format_remaining((r - now_ms / 1000.0).floor()))
+    claudius_chat::rate_limit::reset_countdown(resets_at_sec, now_ms).countdown
 }
 
 /// `formatReset(sec)` (PlanUsageCard.tsx:101): `toLocaleString` with a
@@ -543,16 +506,6 @@ mod tests {
         assert!(w[1].rejected);
         assert_eq!(usage_tone(&w[0], 50.0), UsageTone::Ok);
         assert_eq!(usage_tone(&w[1], 50.0), UsageTone::Rejected);
-    }
-
-    #[test]
-    fn format_remaining_pads_and_switches_to_days() {
-        assert_eq!(format_remaining(309.0), "05m 09s");
-        assert_eq!(format_remaining(7509.0), "2h 05m 09s");
-        assert_eq!(
-            format_remaining(3.0 * 86400.0 + 4.0 * 3600.0 + 300.0),
-            "3d 4h 05m"
-        );
     }
 
     #[test]
