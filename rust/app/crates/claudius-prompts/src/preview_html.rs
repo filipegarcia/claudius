@@ -21,24 +21,32 @@
 //! - Never drawn, content and all: `<script>`, `<style>`, `<template>`,
 //!   embeds and frames, media, `<head>`-only elements, comments, anything
 //!   `hidden` or `display: none`.
-//! - Attributes are an allowlist: no `on*` handler, `id`, `class` or
-//!   `style` survives, except the sizes and colors the text view reads.
+//! - Attributes are an allowlist: no `on*` handler, `id` or `class`
+//!   survives. A `style` survives as the declarations of the native
+//!   renderer's subset that parse ([`crate::preview_css::sanitize_style`],
+//!   U08g); an element this pass would unwrap (`<span>`, an unknown tag)
+//!   becomes a `<span>` when such a style survives on it.
 //! - Links keep only an absolute http, https or mailto URL ([`safe_link`]);
 //!   any other `<a>` is plain text. The card opens a kept link outside the
 //!   app, so a preview never navigates it.
-//! - Images keep only a `data:image/…` source ([`safe_image`]): the preview
-//!   fetches nothing. Another image shows its alt text, as a browser does
-//!   for an image that didn't load.
+//! - Images keep only a `data:image/…` source whose bytes are a PNG, JPEG,
+//!   GIF, WebP or BMP image ([`image_data`]): the preview fetches nothing,
+//!   and no image goes through an SVG renderer that could follow an
+//!   `href`. Another image shows its alt text, as a browser does for an
+//!   image that didn't load.
 //! - Form controls become text: a field or button is an inline code span
 //!   with its value, placeholder or label, a checkbox / radio a glyph, a
-//!   `<select>` its chosen option. An `<svg>` becomes a note.
+//!   `<select>` its chosen option; a styled button or field keeps its style
+//!   as an inline block with that text. An `<svg>` is written back through
+//!   [`crate::preview_svg::write`]'s allowlist (U08h), or becomes a note
+//!   when it's too big to draw.
 //! - `<details>` without `open` shows only its summary; `<caption>`,
 //!   `<dt>` / `<dd>` and `<q>` get the shape a browser gives them.
 //! - Elements nested past [`MAX_DEPTH`] keep only their text.
 //!
-//! What the text view can't draw degrades: inline `style=` layout (flex
-//! rows, boxes, borders, backgrounds, colors, font sizes) is dropped, so a
-//! layout mockup reads as its text in source order; `<hr>` draws nothing.
+//! The output feeds the native renderer ([`crate::preview_layout`], U08g),
+//! which draws the style subset and hands tables, lists and `<pre>` to the
+//! text view. `<hr>` draws nothing.
 
 use std::fmt::Write as _;
 
@@ -46,7 +54,9 @@ use html5ever::tendril::TendrilSink as _;
 use html5ever::{Attribute, ParseOpts, QualName, local_name, namespace_url, ns, parse_fragment};
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 
-/// The note an inline `<svg>` leaves.
+use crate::preview_css::{Display, parse_style, sanitize_style};
+
+/// The note an inline `<svg>` leaves when it isn't drawn.
 pub const SVG_NOTE: &str = "(SVG graphic not shown)";
 
 /// Elements nested deeper than this keep only their text. The walk below
@@ -54,10 +64,15 @@ pub const SVG_NOTE: &str = "(SVG graphic not shown)";
 /// so a hostile nesting (tens of thousands of `<div>`s) must not reach them.
 pub const MAX_DEPTH: usize = 128;
 
-/// `raw` as the HTML the preview's text view draws (see the module doc).
-pub fn sanitize(raw: &str) -> String {
+/// `raw` parsed as the `innerHTML` of a `<div>`.
+pub fn parse(raw: &str) -> RcDom {
     let context = QualName::new(None, ns!(html), local_name!("div"));
-    let dom = parse_fragment(RcDom::default(), ParseOpts::default(), context, Vec::new()).one(raw);
+    parse_fragment(RcDom::default(), ParseOpts::default(), context, Vec::new()).one(raw)
+}
+
+/// `raw` as the HTML the preview draws (see the module doc).
+pub fn sanitize(raw: &str) -> String {
+    let dom = parse(raw);
     let mut out = String::new();
     // The fragment's nodes sit under the parser's `<html>` root.
     for root in dom.document.children.borrow().iter() {
@@ -77,11 +92,34 @@ pub fn safe_link(href: &str) -> Option<String> {
 
 /// An image the preview may draw: a `data:image/…` URL, decoded in-process.
 /// Anything else would be a fetch (or a file read), which a preview never
-/// does.
+/// does. [`image_data`] also checks the bytes.
 pub fn safe_image(src: &str) -> bool {
     let src = src.trim_start();
     src.get(..11)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:image/"))
+}
+
+/// The bytes of a [`safe_image`] source and their raster format, when they
+/// are a PNG, JPEG, GIF, WebP or BMP image (sniffed from the bytes, not the
+/// declared type). An SVG (`data:image/svg+xml`, or SVG bytes behind any
+/// type) is `None`: gpui would draw it with a renderer that follows an
+/// `<image href>` to a local file.
+pub fn image_data(src: &str) -> Option<(image::ImageFormat, Vec<u8>)> {
+    if !safe_image(src) {
+        return None;
+    }
+    let url = data_url::DataUrl::process(src.trim()).ok()?;
+    let (bytes, _) = url.decode_to_vec().ok()?;
+    let format = image::guess_format(&bytes).ok()?;
+    matches!(
+        format,
+        image::ImageFormat::Png
+            | image::ImageFormat::Jpeg
+            | image::ImageFormat::Gif
+            | image::ImageFormat::WebP
+            | image::ImageFormat::Bmp
+    )
+    .then_some((format, bytes))
 }
 
 /// What becomes of an element.
@@ -170,22 +208,18 @@ fn has_attr(attrs: &[Attribute], name: &str) -> bool {
     attr(attrs, name).is_some()
 }
 
-/// `hidden`, or an inline `display: none`: a browser draws nothing.
+/// `hidden`, or an inline `display: none` (the last valid `display` wins,
+/// as in a browser): a browser draws nothing.
 fn is_hidden(attrs: &[Attribute]) -> bool {
     if has_attr(attrs, "hidden") {
         return true;
     }
-    attr(attrs, "style").is_some_and(|css| {
-        css.split(';').any(|decl| {
-            decl.split_once(':').is_some_and(|(k, v)| {
-                k.trim().eq_ignore_ascii_case("display")
-                    && v.trim()
-                        .trim_end_matches("!important")
-                        .trim()
-                        .eq_ignore_ascii_case("none")
-            })
-        })
-    })
+    attr(attrs, "style").is_some_and(|css| parse_style(css).display == Some(Display::None))
+}
+
+/// The element's `style`, reduced to the renderer's subset (may be empty).
+fn style_of(attrs: &[Attribute]) -> String {
+    attr(attrs, "style").map(sanitize_style).unwrap_or_default()
 }
 
 fn escape_text(s: &str, out: &mut String) {
@@ -211,12 +245,12 @@ fn escape_attr(s: &str, out: &mut String) {
     }
 }
 
-fn open(tag: &str, attrs: &[(&str, &str)], out: &mut String) {
+fn open<V: AsRef<str>>(tag: &str, attrs: &[(&str, V)], out: &mut String) {
     out.push('<');
     out.push_str(tag);
     for (k, v) in attrs {
         let _ = write!(out, " {k}=\"");
-        escape_attr(v, out);
+        escape_attr(v.as_ref(), out);
         out.push('"');
     }
     out.push('>');
@@ -226,17 +260,23 @@ fn close(tag: &str, out: &mut String) {
     let _ = write!(out, "</{tag}>");
 }
 
-/// The attributes a kept element carries: only what the text view reads.
-fn kept_attrs<'a>(tag: &str, attrs: &'a [Attribute]) -> Vec<(&'static str, &'a str)> {
+/// The attributes a kept element carries: what the text view reads (a
+/// cell's `width`, a mark's `color`) and the sanitized `style`.
+fn kept_attrs(tag: &str, attrs: &[Attribute]) -> Vec<(&'static str, String)> {
     let names: &[&'static str] = match tag {
-        "td" | "th" => &["width", "style"],
-        "mark" => &["color", "style"],
+        "td" | "th" => &["width"],
+        "mark" => &["color"],
         _ => &[],
     };
-    names
+    let mut kept: Vec<(&'static str, String)> = names
         .iter()
-        .filter_map(|n| attr(attrs, n).map(|v| (*n, v)))
-        .collect()
+        .filter_map(|n| attr(attrs, n).map(|v| (*n, v.to_owned())))
+        .collect();
+    let style = style_of(attrs);
+    if !style.is_empty() {
+        kept.push(("style", style));
+    }
+    kept
 }
 
 /// The text a browser shows under `node`, in order: its descendants' text,
@@ -267,17 +307,28 @@ fn text_of(node: &Handle) -> String {
 }
 
 /// An inline code span holding `text`: how a control reads in the preview.
-fn chip(text: &str, out: &mut String) {
-    out.push_str("<code>");
-    escape_text(
-        if text.is_empty() {
-            "\u{a0}\u{a0}\u{a0}"
-        } else {
-            text
-        },
-        out,
-    );
-    out.push_str("</code>");
+/// A control with a style that survives is an inline block with that
+/// style instead (a mockup's styled button or field).
+fn chip(text: &str, attrs: &[Attribute], out: &mut String) {
+    let text = if text.is_empty() {
+        "\u{a0}\u{a0}\u{a0}"
+    } else {
+        text
+    };
+    let style = style_of(attrs);
+    if style.is_empty() {
+        out.push_str("<code>");
+        escape_text(text, out);
+        out.push_str("</code>");
+    } else {
+        open(
+            "span",
+            &[("style", format!("display:inline-block;{style}"))],
+            out,
+        );
+        escape_text(text, out);
+        out.push_str("</span>");
+    }
 }
 
 fn children(node: &Handle, depth: usize, out: &mut String) {
@@ -311,7 +362,7 @@ fn write_node(node: &Handle, depth: usize, out: &mut String) {
         // SVG and MathML: the tree under an `<svg>` is handled at its root
         // (a foreign `<a>` or `<script>` never gets here); MathML's text shows.
         return if &*name.local == "svg" {
-            note(out)
+            svg(node, depth, out)
         } else {
             children(node, depth + 1, out)
         };
@@ -319,7 +370,17 @@ fn write_node(node: &Handle, depth: usize, out: &mut String) {
     let local = &*name.local;
     match kind(local) {
         Kind::Drop => {}
-        Kind::Unwrap => children(node, depth + 1, out),
+        Kind::Unwrap => {
+            // A styled span (or unknown element) keeps its style.
+            let style = style_of(&attrs);
+            if style.is_empty() {
+                children(node, depth + 1, out)
+            } else {
+                open("span", &[("style", style)], out);
+                children(node, depth + 1, out);
+                close("span", out);
+            }
+        }
         Kind::Keep(tag) => {
             // A browser draws a table's caption above it; the text view
             // draws rows only.
@@ -359,6 +420,13 @@ fn note(out: &mut String) {
     out.push_str("</em>");
 }
 
+/// An inline `<svg>`: its allowlisted copy, or the note.
+fn svg(node: &Handle, depth: usize, out: &mut String) {
+    if !crate::preview_svg::write(node, depth, MAX_DEPTH, out) {
+        note(out);
+    }
+}
+
 fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &mut String) {
     let depth = depth + 1;
     match local {
@@ -374,13 +442,17 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
             }
             None => children(node, depth, out),
         },
-        "img" => match attr(attrs, "src").filter(|s| safe_image(s)) {
+        "img" => match attr(attrs, "src").filter(|s| image_data(s).is_some()) {
             Some(src) => {
-                let mut kept = vec![("src", src)];
-                for n in ["alt", "title", "width", "height", "style"] {
+                let mut kept = vec![("src", src.to_owned())];
+                for n in ["alt", "title", "width", "height"] {
                     if let Some(v) = attr(attrs, n) {
-                        kept.push((n, v));
+                        kept.push((n, v.to_owned()));
                     }
+                }
+                let style = style_of(attrs);
+                if !style.is_empty() {
+                    kept.push(("style", style));
                 }
                 open("img", &kept, out);
             }
@@ -407,7 +479,7 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
                         "reset" => "Reset",
                         _ => "",
                     };
-                    chip(if value.is_empty() { fallback } else { value }, out);
+                    chip(if value.is_empty() { fallback } else { value }, attrs, out);
                 }
                 _ => {
                     let shown = if value.is_empty() {
@@ -415,11 +487,11 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
                     } else {
                         value
                     };
-                    chip(shown, out);
+                    chip(shown, attrs, out);
                 }
             }
         }
-        "button" => chip(&text_of(node), out),
+        "button" => chip(&text_of(node), attrs, out),
         "textarea" => {
             let text = text_of(node);
             let shown = if text.is_empty() {
@@ -427,7 +499,7 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
             } else {
                 text
             };
-            chip(&shown, out);
+            chip(&shown, attrs, out);
         }
         "select" => {
             let mut options = Vec::new();
@@ -438,7 +510,7 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
                 .or(options.first())
                 .map(|(label, _)| label.as_str())
                 .unwrap_or_default();
-            chip(&format!("{chosen} \u{25be}"), out);
+            chip(&format!("{chosen} \u{25be}"), attrs, out);
         }
         "details" => {
             let open_ = has_attr(attrs, "open");
@@ -483,7 +555,7 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
             children(node, depth, out);
             out.push('\u{201d}');
         }
-        "svg" => note(out),
+        "svg" => svg(node, depth - 1, out),
         _ => children(node, depth, out),
     }
 }
@@ -564,8 +636,13 @@ mod tests {
             "<ul><li>m</li></ul><s>a</s><u>b</u><code>c</code><code>d</code><i>e</i><i>f</i>",
         );
         same(
-            "<span style=\"color:red\">a</span><font color=red>b</font><my-card>c</my-card><small>d</small>",
+            "<span>a</span><font color=red>b</font><my-card>c</my-card><small>d</small>",
             "abcd",
+        );
+        // A style that survives keeps an unwrapped element as a span.
+        same(
+            "<span style=\"color:red\" class=\"c\">a</span><my-card style=\"padding:2px; position:fixed\">c</my-card><small style=\"bogus:1\">d</small>",
+            "<span style=\"color:red\">a</span><span style=\"padding:2px\">c</span>d",
         );
     }
 
@@ -594,12 +671,25 @@ mod tests {
     }
 
     #[test]
-    fn handlers_ids_classes_and_styles_are_dropped() {
+    fn handlers_ids_and_classes_are_dropped_and_styles_reduced() {
         same(
             "<div onclick=\"x()\" id=\"i\" class=\"c\" style=\"color:red\" data-x=\"1\">t</div>",
-            "<div>t</div>",
+            "<div style=\"color:red\">t</div>",
         );
         same("<p onmouseover=\"steal()\">p</p>", "<p>p</p>");
+        // Only the renderer's subset survives, re-written.
+        same(
+            "<div style=\"background:url(https://evil.example/x.png); color: red !important; position: fixed; behavior: url(x.htc)\">t</div>",
+            "<div style=\"color:red\">t</div>",
+        );
+        same(
+            "<div style=\"background:url(https://evil.example/x.png)\">t</div>",
+            "<div>t</div>",
+        );
+        same(
+            "<p style=\"font-family: &quot;Evil&quot;, monospace; font-size: 12px\">t</p>",
+            "<p style=\"font-family:monospace;font-size:12px\">t</p>",
+        );
     }
 
     #[test]
@@ -610,7 +700,16 @@ mod tests {
             "<p style=\"color: red; DISPLAY : NONE !important\">a</p>",
             "",
         );
-        same("<p style=\"display:block\">a</p>", "<p>a</p>");
+        same(
+            "<p style=\"display:block\">a</p>",
+            "<p style=\"display:block\">a</p>",
+        );
+        // The last valid `display` wins, as in a browser.
+        same(
+            "<p style=\"display:none; display:block\">a</p>",
+            "<p style=\"display:none;display:block\">a</p>",
+        );
+        same("<p style=\"display:block; display:none\">a</p>", "");
         same("<p style=\"displayed:none\">a</p>", "<p>a</p>");
         same("<p style=\"display\">a</p>", "<p>a</p>");
         same(
@@ -681,12 +780,46 @@ mod tests {
         }
     }
 
+    /// A 1x1 PNG.
+    const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+
     #[test]
     fn only_data_images_are_drawn() {
         same(
-            "<img src=\"data:image/png;base64,AA==\" alt=\"dot\" title=\"t\" width=\"8\" height=\"9\" style=\"width:8px\" onerror=\"x\" class=\"c\">",
-            "<img src=\"data:image/png;base64,AA==\" alt=\"dot\" title=\"t\" width=\"8\" height=\"9\" style=\"width:8px\">",
+            &format!(
+                "<img src=\"{PNG}\" alt=\"dot\" title=\"t\" width=\"8\" height=\"9\" style=\"width:8px\" onerror=\"x\" class=\"c\">"
+            ),
+            &format!(
+                "<img src=\"{PNG}\" alt=\"dot\" title=\"t\" width=\"8\" height=\"9\" style=\"width:8px\">"
+            ),
         );
+        // A data URL whose bytes aren't a raster image, or an SVG (which
+        // gpui's renderer would follow to a local file), shows its alt.
+        same(
+            "<img src=\"data:image/png;base64,AA==\" alt=\"dot\">",
+            "[dot]",
+        );
+        same(
+            "<img src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><image href='/etc/passwd'/></svg>\" alt=\"s\">",
+            "[s]",
+        );
+        same(
+            "<img src=\"data:image/png;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnLz4=\" alt=\"svg bytes\">",
+            "[svg bytes]",
+        );
+        assert_eq!(
+            image_data(PNG).map(|(f, _)| f),
+            Some(image::ImageFormat::Png)
+        );
+        assert_eq!(image_data("https://e.test/a.png"), None);
+        // Only the five raster formats, whatever else a decoder knows.
+        for other in [
+            "data:image/x-icon;base64,AAABAAEAEBAAAAEAIAAAAAAAAAAAAAAAAAAAAAAA",
+            "data:image/tiff;base64,SUkqAAAAAAAAAAAAAAAAAAAAAAA=",
+        ] {
+            assert!(safe_image(other));
+            assert_eq!(image_data(other), None, "{other}");
+        }
         same("<img src=x onerror=alert(1)>", "");
         same(
             "<img src=\"https://e.test/a.png\" alt=\" Logo \">",
@@ -762,12 +895,34 @@ mod tests {
     }
 
     #[test]
-    fn svg_becomes_a_note_and_mathml_its_text() {
+    fn svg_goes_through_its_allowlist_and_mathml_shows_its_text() {
         same(
-            "<svg viewBox=\"0 0 10 10\"><a href=\"javascript:alert(1)\"><text>x</text></a><script>alert(1)</script></svg>",
-            &format!("<em>{SVG_NOTE}</em>"),
+            "<svg viewBox=\"0 0 10 10\" onload=\"alert(0)\"><a href=\"javascript:alert(1)\"><text>x</text></a><script>alert(1)</script><image href=\"file:///etc/passwd\"/></svg>",
+            "<svg viewBox=\"0 0 10 10\"><g><text>x</text></g></svg>",
         );
+        // Too big to draw: the note.
+        let huge = format!(
+            "<svg><path d=\"{}\"/></svg>",
+            "M0 0L1 1".repeat(crate::preview_svg::MAX_BYTES / 8 + 1)
+        );
+        same(&huge, &format!("<em>{SVG_NOTE}</em>"));
         same("<math><mi>x</mi><mn>2</mn></math>", "x2");
+    }
+
+    #[test]
+    fn styled_controls_keep_their_style_as_inline_blocks() {
+        same(
+            "<button style=\"background:#2563eb;color:white;padding:6px 12px;border-radius:6px\" onclick=\"x()\">Save</button>",
+            "<span style=\"display:inline-block;background:#2563eb;color:white;padding:6px 12px;border-radius:6px\">Save</span>",
+        );
+        same(
+            "<input placeholder=\"Email\" style=\"border:1px solid #ccc;width:100%\">",
+            "<span style=\"display:inline-block;border:1px solid #ccc;width:100%\">Email</span>",
+        );
+        same(
+            "<button style=\"position:fixed\">Go</button>",
+            "<code>Go</code>",
+        );
     }
 
     #[test]

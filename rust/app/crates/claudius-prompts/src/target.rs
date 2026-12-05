@@ -317,7 +317,7 @@ pub mod samples {
     use super::FixturePrompts;
 
     /// The sample kinds [`seed`] knows.
-    pub const KINDS: [&str; 9] = [
+    pub const KINDS: [&str; 10] = [
         "permission",
         "permission-queue",
         "plan",
@@ -327,6 +327,7 @@ pub mod samples {
         "ask",
         "ask-preview",
         "ask-hostile",
+        "ask-mockup",
     ];
 
     /// Sets the samples `kinds` names (comma-separated [`KINDS`]) on a
@@ -348,6 +349,7 @@ pub mod samples {
                 "ask" => target.event(ask_two("ask-1")),
                 "ask-preview" => target.event(ask_preview("ask-2")),
                 "ask-hostile" => target.event(ask_hostile("ask-3")),
+                "ask-mockup" => target.event(ask_mockup("ask-4")),
                 other => unknown.push(other.to_owned()),
             }
         }
@@ -440,7 +442,7 @@ pub mod samples {
   <p>Sorted by <b>last activity</b>; see <a href="https://example.com/docs/sessions">the docs</a>.</p>
 </div>"#;
 
-    /// A layout mockup in inline styles: what the native preview degrades.
+    /// A layout mockup in inline styles (drawn natively since U08g).
     pub const PREVIEW_CARDS: &str = r#"<div style="display: flex; gap: 8px">
   <div style="border: 1px solid #ddd; border-radius: 8px; padding: 8px; width: 120px">
     <div style="height: 48px; background: #eef2ff; border-radius: 4px"></div>
@@ -468,6 +470,83 @@ pub mod samples {
 <svg onload="alert(5)"><circle r="4"/></svg>
 <p hidden>A hidden paragraph.</p>
 <p><a href="https://example.com/help">A safe link</a> opens in the browser.</p>"#;
+
+    /// An inline SVG chart in a styled frame (U08h).
+    pub const PREVIEW_CHART: &str = r##"<div style="font-family: system-ui, sans-serif">
+  <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px">
+    <strong style="font-size: 15px">Cost per day</strong>
+    <span style="color: #6b7280; font-size: 12px">last 7 days</span>
+  </div>
+  <svg viewBox="0 0 320 140" width="320" height="140" role="img">
+    <defs>
+      <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#c7d2fe"/>
+      </linearGradient>
+    </defs>
+    <line x1="34" y1="10" x2="34" y2="115" stroke="#d1d5db"/>
+    <line x1="34" y1="115" x2="314" y2="115" stroke="#d1d5db"/>
+    <line x1="34" y1="62" x2="314" y2="62" stroke="#e5e7eb" stroke-dasharray="4 3"/>
+    <g fill="url(#bar)">
+      <rect x="44" y="70" width="28" height="45" rx="3"/>
+      <rect x="84" y="52" width="28" height="63" rx="3"/>
+      <rect x="124" y="80" width="28" height="35" rx="3"/>
+      <rect x="164" y="18" width="28" height="97" rx="3"/>
+      <rect x="204" y="44" width="28" height="71" rx="3"/>
+      <rect x="244" y="90" width="28" height="25" rx="3"/>
+      <rect x="284" y="96" width="28" height="19" rx="3"/>
+    </g>
+    <polyline points="58,64 98,48 138,72 178,14 218,40 258,84 298,90" fill="none" stroke="#f59e0b" stroke-width="2"/>
+    <g font-size="10" fill="#6b7280" text-anchor="middle">
+      <text x="58" y="130">Mon</text><text x="98" y="130">Tue</text><text x="138" y="130">Wed</text>
+      <text x="178" y="130">Thu</text><text x="218" y="130">Fri</text><text x="258" y="130">Sat</text>
+      <text x="298" y="130">Sun</text>
+    </g>
+    <g font-size="10" fill="#6b7280" text-anchor="end">
+      <text x="28" y="18">$2</text><text x="28" y="66">$1</text><text x="28" y="118">$0</text>
+    </g>
+  </svg>
+  <p style="margin: 6px 0 0; font-size: 12px; color: #374151">Peak: <b>$1.92</b> on Thursday</p>
+</div>"##;
+
+    /// A styled form mockup: a header bar, a pill, a field, tags, inline
+    /// code and buttons, all inline styles (U08g).
+    pub const PREVIEW_FORM: &str = r##"<div style="border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; max-width: 420px">
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #f9fafb; border-bottom: 1px solid #e5e7eb">
+    <span style="font-weight: 600">Workspace settings</span>
+    <span style="background: #dcfce7; color: #166534; font-size: 11px; padding: 2px 8px; border-radius: 9999px">Saved</span>
+  </div>
+  <div style="padding: 14px; display: flex; flex-direction: column; gap: 10px">
+    <label style="font-size: 12px; color: #6b7280">Project name</label>
+    <input value="claudius" style="border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px">
+    <div style="display: flex; gap: 6px; flex-wrap: wrap">
+      <span style="background: #eef2ff; color: #3730a3; padding: 2px 8px; border-radius: 4px; font-size: 12px">rust</span>
+      <span style="background: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 4px; font-size: 12px">gpui</span>
+      <span style="background: #fce7f3; color: #9d174d; padding: 2px 8px; border-radius: 4px; font-size: 12px">port</span>
+    </div>
+    <p style="margin: 0; font-size: 13px">Model: <code style="background: #f3f4f6; padding: 1px 4px; border-radius: 4px">opus</code> &middot; <em>auto-compact</em> is <span style="color: #16a34a; font-weight: 600">on</span></p>
+    <div style="display: flex; justify-content: flex-end; gap: 8px">
+      <button style="padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: white">Cancel</button>
+      <button style="padding: 6px 12px; border-radius: 6px; background: #2563eb; color: white; font-weight: 600">Save</button>
+    </div>
+  </div>
+</div>"##;
+
+    pub fn ask_mockup(id: &str) -> Value {
+        json!({
+            "type": "ask_user_question",
+            "requestId": id,
+            "toolUseId": format!("toolu_{id}"),
+            "questions": [{
+                "question": "Which view should land first?",
+                "header": "Mockups",
+                "options": [
+                    { "label": "Chart", "description": "Cost per day, inline SVG", "preview": PREVIEW_CHART },
+                    { "label": "Settings", "description": "A styled form", "preview": PREVIEW_FORM }
+                ],
+                "multiSelect": false
+            }]
+        })
+    }
 
     pub fn ask_preview(id: &str) -> Value {
         json!({

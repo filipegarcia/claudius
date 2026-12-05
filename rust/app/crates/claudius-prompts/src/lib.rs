@@ -9,8 +9,10 @@
 //!   `McpElicitationPrompt.tsx` (the schema-driven form, the sign-in link).
 //! - [`ask`]: `AskUserQuestionPrompt.tsx`, `formatAskAsPrompt` and the
 //!   resurrected modal.
-//! - [`preview_html`]: the HTML preview (U08b), sanitized for the native
-//!   rich text view (no WebView: the TS never runs its scripts either).
+//! - [`preview_html`]: the HTML preview (U08b), sanitized (no WebView: the
+//!   TS never runs its scripts either); [`preview_css`] its inline-style
+//!   subset, [`preview_layout`] the tree the native renderer draws (U08g),
+//!   [`preview_svg`] its inline SVG (U08h).
 //! - [`unicode`], [`arm`]: the shared guards (hidden characters, the arm
 //!   window, typing focus).
 //! - [`target`]: [`target::PromptTarget`], what the cards read and call.
@@ -21,7 +23,10 @@ pub mod ask;
 pub mod elicitation;
 pub mod permission;
 pub mod plan;
+pub mod preview_css;
 pub mod preview_html;
+pub mod preview_layout;
+pub mod preview_svg;
 pub mod target;
 pub mod unicode;
 pub mod view;

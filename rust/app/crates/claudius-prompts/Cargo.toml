@@ -22,17 +22,28 @@ gpui-kit.workspace = true
 # The HTML preview's sanitizer (U08b): the parser gpui-base's text view uses
 # (same versions, already in the lock), so both read the same tree.
 html5ever = "0.27"
+# A preview's `data:image/` sources (servo's parser; in the lock through usvg).
+data-url = "0.3"
+# Sniffing a data image's bytes (only raster formats are drawn), their
+# size, and the rasterized SVG's frame; in the lock through gpui (which
+# builds these decoders already).
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 markup5ever_rcdom = "0.3"
+# Inline `<svg>` previews (U08h): the parser and renderer gpui draws SVG
+# with (same versions, in the lock), run with options that resolve no
+# `href` and load fonts from memory.
+resvg = { version = "0.46", default-features = false }
 serde_json.workspace = true
+# CSS colors for the preview's style subset (U08g): resvg's parser.
+svgtypes = "0.16"
 # `new URL(raw)` (WHATWG), for the elicitation link.
 url = "2"
+usvg = { version = "0.46", default-features = false, features = ["text"] }
 
 [dev-dependencies]
 anyhow = "1"
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
-# The screenshot example's PNGs.
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # CoreText (real glyph widths) and the offscreen Metal renderer.

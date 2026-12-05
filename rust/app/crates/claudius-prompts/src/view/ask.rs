@@ -95,9 +95,9 @@ impl AskView {
         self.session_label = session_label;
     }
 
-    /// The HTML preview's text view state, once an HTML preview showed.
-    pub fn html_preview(&self) -> Option<&Entity<gpui_kit::base::text::TextViewState>> {
-        self.html_preview.as_ref().map(HtmlPreview::state)
+    /// The HTML preview as last built, once an HTML preview showed.
+    pub fn html_preview(&self) -> Option<&HtmlPreview> {
+        self.html_preview.as_ref()
     }
 
     pub fn other_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
@@ -221,13 +221,13 @@ impl AskView {
         }
     }
 
-    /// Parses the focused option's HTML preview when it changed.
-    fn sync_preview(&mut self, cx: &mut Context<Self>) {
+    /// Builds the focused option's HTML preview when it changed.
+    fn sync_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.form.right_pane() != RightPane::Preview {
             return;
         }
         if let (PreviewContent::Html(raw), _) = self.form.preview() {
-            HtmlPreview::sync(&mut self.html_preview, &raw, cx);
+            HtmlPreview::sync(&mut self.html_preview, &raw, window, cx);
         }
     }
 
@@ -684,7 +684,7 @@ impl Render for AskView {
             return div().into_any_element();
         };
         self.sync_other(window, cx);
-        self.sync_preview(cx);
+        self.sync_preview(window, cx);
         let c = self.colors;
         let inline = self.mode == AskMode::Inline;
         let pane = self.form.right_pane();

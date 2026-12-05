@@ -2,7 +2,8 @@
 //! option draws as rich text (not its tags) on the light canvas, the
 //! options keep their focus, picks and keys around it, and hostile markup
 //! draws inert. A host stands in for the chat route, as in
-//! `prompts_view.rs`. macOS (the CoreText text system).
+//! `prompts_view.rs`. macOS (the CoreText text system). The native
+//! layout itself (U08g / U08h) is `ask_preview_layout.rs`.
 
 #![cfg(target_os = "macos")]
 
@@ -132,16 +133,19 @@ fn inline_view(host: &Entity<Host>, cx: &mut VisualTestContext) -> Entity<AskVie
         .expect("the live ask")
 }
 
-/// The text the HTML preview's text view renders (its plain copy).
+/// The text the HTML preview draws (its plain copy).
 fn rendered(view: &Entity<AskView>, cx: &mut VisualTestContext) -> String {
     cx.read(|cx| {
-        let state = view
-            .read(cx)
+        view.read(cx)
             .html_preview()
             .expect("an HTML preview")
-            .clone();
-        state.read(cx).rendered_text().as_str().to_owned()
+            .text()
     })
+}
+
+/// How many times the view built its HTML preview.
+fn builds(view: &Entity<AskView>, cx: &mut VisualTestContext) -> usize {
+    cx.read(|cx| view.read(cx).html_preview().map_or(0, |p| p.builds()))
 }
 
 fn one_question(preview: &str) -> Value {
@@ -191,14 +195,20 @@ fn an_html_preview_draws_as_rich_text_not_tags() {
 }
 
 #[test]
-fn the_preview_follows_hover_and_picks_and_reuses_its_text_view() {
+fn the_preview_follows_hover_and_picks_and_rebuilds_only_on_change() {
     let t = FixturePrompts::new("s1");
     t.event(samples::ask_preview("a1"));
     let mut app = app();
     let (host, cx) = open(&mut app, t.clone());
     let view = inline_view(&host, cx);
-    let state = cx.read(|cx| view.read(cx).html_preview().cloned()).unwrap();
+    let state = cx
+        .read(|cx| view.read(cx).html_preview().map(|p| p.islands()[0].clone()))
+        .unwrap();
     assert!(rendered(&view, cx).contains("Sessions table"));
+    // Frames that change nothing don't rebuild it.
+    let built = builds(&view, cx);
+    settle(cx);
+    assert_eq!(builds(&view, cx), built);
     // Hovering the second option shows its (HTML) preview in the same view.
     let b = cx.debug_bounds("ask-option-1").expect("drawn");
     cx.simulate_mouse_move(b.center(), None, Modifiers::none());
@@ -209,8 +219,19 @@ fn the_preview_follows_hover_and_picks_and_reuses_its_text_view() {
         text.contains("Fix CI") && !text.contains("Sessions table"),
         "{text:?}"
     );
-    let same = cx.read(|cx| view.read(cx).html_preview().cloned()).unwrap();
-    assert_eq!(same.entity_id(), state.entity_id());
+    assert_eq!(builds(&view, cx), built + 1);
+    // Back to the table: its text views are reused, not recreated.
+    let b = cx.debug_bounds("ask-option-0").expect("drawn");
+    cx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    settle(cx);
+    let again = cx
+        .read(|cx| view.read(cx).html_preview().map(|p| p.islands()[0].clone()))
+        .unwrap();
+    assert_eq!(again.entity_id(), state.entity_id());
+    assert_eq!(builds(&view, cx), built + 2);
+    let b = cx.debug_bounds("ask-option-1").expect("drawn");
+    cx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    settle(cx);
     // A text preview: the monospaced box, not the canvas.
     click(cx, "ask-option-2");
     assert!(drawn(cx, "ask-preview-text"));
@@ -303,11 +324,23 @@ fn a_hostile_preview_draws_inert() {
         "A javascript: link and another are text.",
         "Password",
         "\u{2611} Remember me",
-        "(SVG graphic not shown)",
         "A safe link opens in the browser.",
     ] {
         assert!(text.contains(shown), "{shown:?} in {text:?}");
     }
+    // The inline SVG draws (as an image, its `onload` gone).
+    assert!(drawn(cx, "ask-preview-svg-0"));
+    let doc = cx.read(|cx| {
+        let p = view.read(cx).html_preview().expect("built");
+        let mut doc = String::new();
+        p.tree().walk(&mut |n| {
+            if let claudius_prompts::preview_layout::Node::Svg(s) = n {
+                doc = s.doc.clone();
+            }
+        });
+        doc
+    });
+    assert!(doc.contains("<circle") && !doc.contains("onload"), "{doc}");
     for gone in [
         "alert",
         "cookie",
@@ -364,4 +397,5 @@ fn a_markup_free_preview_stays_the_text_box() {
     assert!(!drawn(cx, "ask-preview-html"));
     let view = inline_view(&host, cx);
     assert!(cx.read(|cx| view.read(cx).html_preview().is_none()));
+    assert_eq!(builds(&view, cx), 0);
 }
