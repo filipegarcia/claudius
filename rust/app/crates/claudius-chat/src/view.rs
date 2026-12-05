@@ -22,7 +22,7 @@
 //! when nothing it draws changes any more).
 
 mod card_view;
-mod lightbox;
+pub mod lightbox;
 mod limit_panels;
 mod math_view;
 mod pill_view;
@@ -326,12 +326,8 @@ impl TranscriptView {
         // Escape closes it, and goes no further.
         let weak = cx.entity().downgrade();
         let escape = cx.intercept_keystrokes(move |ev, window, cx| {
-            if ev.keystroke.key != "escape" {
-                return;
-            }
             let Some(view) = weak.upgrade() else { return };
-            let v = view.read(cx);
-            if v.lightbox.is_some() && v.window == Some(window.window_handle()) {
+            if view.read(cx).lightbox_closes_on(&ev.keystroke.key, window) {
                 view.update(cx, |v, cx| v.close_lightbox(cx));
                 cx.stop_propagation();
             }

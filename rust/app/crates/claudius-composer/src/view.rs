@@ -48,9 +48,10 @@
 //! dialog, `prompt_for_paths`). The files are read off the UI thread and go
 //! to [`Composer::ingest`]; the attached images show as chips over the box
 //! (a thumbnail, `#N`, and an X that removes it and its tokens); a click
-//! on one opens it over the window (`ImageLightbox`: Escape, the X or a
-//! click outside it closes it). Voice dictation is a seam: no mic button
-//! until U07c3.
+//! on one opens it over the window: claudius-chat's
+//! [`image_lightbox`], the transcript's lightbox too (U05n: Escape, the X
+//! or a click outside it closes it). Voice dictation is a seam: no mic
+//! button until U07c3.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -58,6 +59,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::effect::{FetchOutcome, TimerId};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -69,12 +71,12 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, AnyView, App, AppContext as _, ClipboardEntry, ClipboardItem,
+    AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClipboardEntry, ClipboardItem,
     Context, Div, Entity, EntityInputHandler as _, ExternalPaths, FocusHandle, Focusable as _,
     FontWeight, HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
     Keystroke, ObjectFit, ParentElement as _, PathPromptOptions, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription, Task,
-    Window, anchored, deferred, div, img, point, px,
+    Window, deferred, div, img, px,
 };
 use serde_json::json;
 
@@ -276,6 +278,11 @@ pub struct ComposerView {
     thumbs: HashMap<String, Option<Arc<Image>>>,
     /// The chip open in the lightbox (its image id).
     lightbox: Option<String>,
+    /// The lightbox's focus (a chip's click moves the window's there, as
+    /// the clicked `<button>` takes it in the TS), and the window it was
+    /// last drawn in (its Escape is that window's).
+    lightbox_focus: FocusHandle,
+    lightbox_window: Option<AnyWindowHandle>,
     /// The chat page the composer is on ([`Self::set_page`], U07n).
     page: Option<String>,
     /// `wideDropTarget` (U07c4): the host's chat container takes the file
@@ -332,8 +339,9 @@ impl ComposerView {
         let weak = cx.entity().downgrade();
         let intercept = cx.intercept_keystrokes(move |ev, window, cx| {
             let Some(view) = weak.upgrade() else { return };
-            // The lightbox's window `keydown` listener: Escape closes it.
-            if ev.keystroke.key == "escape" && view.read(cx).lightbox.is_some() {
+            // The lightbox's window `keydown` listener (ImageLightbox.tsx:34):
+            // Escape closes it, and goes no further.
+            if view.read(cx).lightbox_closes_on(&ev.keystroke.key, window) {
                 view.update(cx, |v, cx| v.close_lightbox(cx));
                 cx.stop_propagation();
                 return;
@@ -409,6 +417,8 @@ impl ComposerView {
             send_paused: false,
             thumbs: HashMap::new(),
             lightbox: None,
+            lightbox_focus: cx.focus_handle(),
+            lightbox_window: None,
             page: None,
             wide_drop_target: false,
             wide_drop: WideDrop::default(),
@@ -490,17 +500,34 @@ impl ComposerView {
 
     /// The chat page the composer is drawn on (U07n): the workspace whose
     /// chat route shows it, `None` on any other route. ChatSurface is the
-    /// page of `app/[workspaceId]/page.tsx`, keyed by the workspace (Next
-    /// remounts a page whose dynamic segment changes), so leaving it for
-    /// another route or another workspace unmounts PromptInput, and coming
-    /// back mounts a new one: a change away from a page is
+    /// page of `app/[workspaceId]/page.tsx`, so leaving it for another
+    /// route unmounts PromptInput, and coming back mounts a new one;
+    /// another workspace is a new document (the switcher sets
+    /// `window.location.href`, useWorkspaces.ts:166-179; Next 16 alone
+    /// would keep the page, its state key leaving out the segment's value,
+    /// create-segment-key.js:24-29). A change away from a page is
     /// [`Self::remount`]. The host calls it before [`Self::set_session`].
     pub fn set_page(&mut self, page: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         if self.page.as_deref() == page {
             return;
         }
-        let left = std::mem::replace(&mut self.page, page.map(str::to_owned));
-        if left.is_some() {
+        self.leave_page(window, cx);
+        self.page = page.map(str::to_owned);
+    }
+
+    /// The page went away under the composer while the route may stay
+    /// (U07o): a document load (`location.assign`; React runs no unmount
+    /// cleanups, `pagehide` flushes the pending draft, PromptInput.tsx:789)
+    /// or a push through `RootPage` (`/rewind`, `/resume <id>`, the
+    /// cleared-from banner's Rewind: the chat page unmounts while `/`
+    /// renders, then `RootRedirect` mounts it again). Either way the page
+    /// that follows mounts a new PromptInput: [`Self::remount`] if the
+    /// composer was on a page (off any page it already is a new mount), and
+    /// no page until the host's next [`Self::set_page`]. The draft goes out
+    /// once either way: the remount's flush is `pagehide`'s but for
+    /// `keepalive`, which a native fetch has no use for.
+    pub fn leave_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.take().is_some() {
             self.remount(window, cx);
         }
     }
@@ -911,6 +938,18 @@ impl ComposerView {
     /// The image id the lightbox shows.
     pub fn lightbox(&self) -> Option<&str> {
         self.lightbox.as_deref()
+    }
+
+    /// The lightbox's focus (a chip's click moves the window's there).
+    pub fn lightbox_focus(&self) -> &FocusHandle {
+        &self.lightbox_focus
+    }
+
+    /// Whether `key` pressed in `window` closes the open lightbox
+    /// ([`lightbox::closes_on`]).
+    fn lightbox_closes_on(&self, key: &str, window: &Window) -> bool {
+        self.lightbox.is_some()
+            && lightbox::closes_on(key, self.lightbox_window, window.window_handle())
     }
 
     /// A chip's X.
@@ -2265,8 +2304,9 @@ impl ComposerView {
                         // PromptInput.tsx:1979.
                         .tooltip(tip(format!("Click to zoom \u{b7} [Image #{ordinal}]")))
                         .child(picture)
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_lightbox(&zoom, cx);
+                            window.focus(&this.lightbox_focus, cx);
                         })),
                 )
                 .child(
@@ -2340,9 +2380,9 @@ impl ComposerView {
 }
 
 impl ComposerView {
-    /// `ImageLightbox` (ImageLightbox.tsx:33) over the window: the image
-    /// at up to 92% x 86% of it, its `Image #N` label top left, the X top
-    /// right; a click outside the image closes it.
+    /// The open chip's image over the window: claudius-chat's
+    /// [`image_lightbox`] (ImageLightbox.tsx:33), as the transcript's
+    /// thumbnails open it (U05n).
     fn lightbox_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = self.lightbox.clone()?;
         let Some(im) = self.model.images().iter().find(|im| im.id == id).cloned() else {
@@ -2350,83 +2390,19 @@ impl ComposerView {
             self.lightbox = None;
             return None;
         };
+        self.lightbox_window = Some(window.window_handle());
         let thumb = self.thumbs.get(&id).cloned().flatten();
-        let vp = window.viewport_size();
-        let label = format!("Image #{}", rules::num_text(im.ordinal));
-        let white80 = gpui_kit::white().opacity(0.8);
-        let black = |pct: f32| gpui_kit::black().opacity(pct / 100.);
-        let close = cx.listener(|this, _, _, cx| this.close_lightbox(cx));
-        let close_x = cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.close_lightbox(cx);
-        });
-        Some(
-            deferred(
-                anchored()
-                    .position_mode(AnchoredPositionMode::Window)
-                    .position(point(px(0.), px(0.)))
-                    .child(
-                        div()
-                            .id("composer-lightbox")
-                            .debug_selector(|| "composer-lightbox".into())
-                            .occlude()
-                            .w(vp.width)
-                            .h(vp.height)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(black(85.))
-                            .p(px(16.))
-                            .on_click(close)
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px(16.))
-                                    .top(px(16.))
-                                    .rounded(px(6.))
-                                    .bg(black(60.))
-                                    .px(px(8.))
-                                    .py(px(4.))
-                                    .font_family(fonts::MONO)
-                                    .text_size(px(12.))
-                                    .text_color(white80)
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .id("composer-lightbox-close")
-                                    .debug_selector(|| "composer-lightbox-close".into())
-                                    .absolute()
-                                    .right(px(16.))
-                                    .top(px(16.))
-                                    .rounded_full()
-                                    .bg(black(60.))
-                                    .p(px(6.))
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(black(80.)))
-                                    .children(icon("X", 20., white80))
-                                    .on_click(close_x),
-                            )
-                            .child(
-                                div()
-                                    .id("composer-lightbox-image")
-                                    .debug_selector(|| "composer-lightbox-image".into())
-                                    .rounded(px(8.))
-                                    .overflow_hidden()
-                                    .shadow_2xl()
-                                    .on_click(|_, _, cx| cx.stop_propagation())
-                                    .children(thumb.map(|t| {
-                                        img(t)
-                                            .max_w(vp.width * 0.92)
-                                            .max_h(vp.height * 0.86)
-                                            .object_fit(ObjectFit::Contain)
-                                    })),
-                            ),
-                    ),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+        let this = cx.entity().downgrade();
+        Some(image_lightbox(
+            "composer-lightbox",
+            thumb,
+            Some(lightbox::label(im.ordinal).into()),
+            &self.lightbox_focus,
+            window,
+            move |_, cx| {
+                let _ = this.update(cx, |v, cx| v.close_lightbox(cx));
+            },
+        ))
     }
 }
 

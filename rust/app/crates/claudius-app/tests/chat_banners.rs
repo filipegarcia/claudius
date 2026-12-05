@@ -330,8 +330,10 @@ fn clear_leaves_the_banner_whose_rewind_goes_back() {
     assert!(drawn(cx, "cleared-from-banner-dismiss").is_some());
     assert!(below(banner, drawn(cx, "composer").unwrap()));
 
-    // Rewind: back to the old session through the router, forgotten, the
-    // toast.
+    // Rewind: back to the old session through the router, forgotten; the
+    // toast it shows (ChatSurface.tsx:2681) is ChatSurface's state
+    // (`setToast`, :1156), which the push through `RootPage` unmounts
+    // (U07o): a new composer, no toast.
     click(cx, "cleared-from-banner-rewind");
     let route = cx.read(|cx| shell.read(cx).state().route().clone());
     assert_eq!(
@@ -345,10 +347,7 @@ fn clear_leaves_the_banner_whose_rewind_goes_back() {
     );
     assert_eq!(bound_tab(&shell, cx), old);
     assert_eq!(composer_on(&shell, cx), (Some(old.clone()), None));
-    assert_eq!(
-        toast(&shell, cx).as_deref(),
-        Some("Resuming previous session\u{2026}")
-    );
+    assert_eq!(toast(&shell, cx), None);
     assert!(drawn(cx, "cleared-from-banner").is_none());
     // Back on the new session: still forgotten.
     shell.update(cx, |s, cx| {
@@ -358,6 +357,120 @@ fn clear_leaves_the_banner_whose_rewind_goes_back() {
     assert_eq!(composer_on(&shell, cx), (Some("fresh-1".into()), None));
     assert!(drawn(cx, "cleared-from-banner").is_none());
     assert_eq!(target.creates(), 1, "nothing more reached the session");
+}
+
+fn focus_box(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        let f = c.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+}
+
+fn keys(cx: &mut VisualTestContext, k: &str) {
+    cx.simulate_keystrokes(k);
+    settle(cx);
+}
+
+fn box_text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
+    cx.read(|cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        c.read(cx).model().value().to_owned()
+    })
+}
+
+#[test]
+fn the_banner_s_rewind_remounts_the_composer_after_flushing_its_draft() {
+    // U07o: `router.push("/?session=…")` (ChatSurface.tsx:2680) renders
+    // `RootPage` (app/page.tsx), so the chat page unmounts (another
+    // segment at the root, layout-router.js:385; no router bfcache
+    // without `cacheComponents`) and `RootRedirect` mounts a new one.
+    // PromptInput's unmount cleanup flushes the draft still debouncing to
+    // the session it was typed for (PromptInput.tsx:780-783); the new
+    // mount seeds the bound session's draft (:690) on a new textarea and
+    // a new Escape clock (:420); ChatSurface's toast (:1156) is gone.
+    let mut app = app();
+    let (shell, _src, target, cx) = open_clearing(&mut app);
+    let ws = workspace(&shell, cx);
+    let old = bound_tab(&shell, cx);
+    send(&shell, cx, "/clear");
+    chat_binds(&shell, cx, &ws, "fresh-1");
+    focus_box(&shell, cx);
+    cx.simulate_input("half a thought");
+    keys(cx, "escape");
+    assert_eq!(box_text(&shell, cx), "half a thought", "the first Escape");
+    assert_eq!(target.inner.draft("fresh-1"), None, "still debouncing");
+
+    click(cx, "cleared-from-banner-rewind");
+    assert_eq!(
+        target.inner.draft("fresh-1"),
+        Some(json!({"text": "half a thought", "images": []}))
+    );
+    assert_eq!(composer_on(&shell, cx), (Some(old.clone()), None));
+    assert_eq!(toast(&shell, cx), None);
+    assert_eq!(box_text(&shell, cx), "", "the old session has no draft");
+    focus_box(&shell, cx);
+    keys(cx, "cmd-z");
+    assert_eq!(box_text(&shell, cx), "", "a new textarea: nothing to undo");
+    cx.simulate_input("x");
+    keys(cx, "escape");
+    assert_eq!(box_text(&shell, cx), "x", "a new clock: not a double");
+
+    // Back on the new session: its flushed draft seeds the box.
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.select_tab("fresh-1"))
+    });
+    settle(cx);
+    assert_eq!(box_text(&shell, cx), "half a thought");
+}
+
+#[test]
+fn a_resume_push_remounts_the_composer_and_a_tab_switch_keeps_it() {
+    // `/resume <id>` is `router.push(`/?session=${args.trim()}`)`
+    // (ChatSurface.tsx:1261), through `RootPage` as the Rewind; a tab
+    // switch on the page keeps PromptInput (PromptInput.tsx:352).
+    let mut app = app();
+    let (shell, _src, _target, cx) = open_clearing(&mut app);
+    let ws = workspace(&shell, cx);
+    let old = bound_tab(&shell, cx);
+    send(&shell, cx, "/clear");
+    chat_binds(&shell, cx, &ws, "fresh-1");
+    let composer = cx.read(|cx| shell.read(cx).composer().unwrap());
+    composer.update(cx, |v, cx| v.show_toast("kept", cx));
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_tab(&old)));
+    settle(cx);
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.select_tab("fresh-1"))
+    });
+    settle(cx);
+    assert_eq!(toast(&shell, cx).as_deref(), Some("kept"), "the same mount");
+    let same = cx.read(|cx| shell.read(cx).composer().unwrap());
+    assert_eq!(same, composer);
+
+    // An Escape the old mount's clock keeps, then `/resume`.
+    focus_box(&shell, cx);
+    cx.simulate_input("z");
+    keys(cx, "escape");
+    keys(cx, "cmd-a backspace");
+    send(&shell, cx, &format!("/resume {old}"));
+    let route = cx.read(|cx| shell.read(cx).state().route().clone());
+    assert_eq!(
+        route,
+        Route::page(
+            &ws,
+            WorkspacePage::Chat {
+                session: Some(old.clone())
+            }
+        )
+    );
+    assert_eq!(composer_on(&shell, cx), (Some(old.clone()), None));
+    focus_box(&shell, cx);
+    cx.simulate_input("y");
+    keys(cx, "escape");
+    assert_eq!(box_text(&shell, cx), "y", "a new clock: not a double");
+    keys(cx, "escape");
+    assert_eq!(box_text(&shell, cx), "", "the clock runs");
 }
 
 #[test]

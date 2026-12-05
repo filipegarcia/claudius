@@ -7,8 +7,11 @@
 //! banner's Rewind goes back to it (the chat mounts anew there); after
 //! `/clear` its × forgets it; a boot the guard skips shows the
 //! skipped-session notice, whose × hides it and whose "Open anyway" loads
-//! the page at the skipped session, which resumes. macOS (the CoreText
-//! text system). One test: one world per process.
+//! the page at the skipped session, which resumes. The Rewind's push
+//! through `RootPage` and the page load each remount the composer (U07o):
+//! the draft still debouncing reaches its session's stored draft, the
+//! toast goes. macOS (the CoreText text system). One test: one world per
+//! process.
 
 #![cfg(target_os = "macos")]
 
@@ -127,6 +130,40 @@ fn send(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) {
     let c = cx.read(|cx| shell.read(cx).composer().expect("the composer"));
     c.update_in(cx, |v, window, cx| v.submit(window, cx));
     settle(cx);
+}
+
+/// Types `text` into the composer, not sent (its draft debounces: the
+/// test's clock stands still).
+fn type_draft(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) {
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        let f = c.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+    cx.simulate_input(text);
+    settle(cx);
+}
+
+fn box_text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
+    cx.read(|cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        c.read(cx).model().value().to_owned()
+    })
+}
+
+/// The session's stored draft text (`GET /api/sessions/<id>/prompt-draft`).
+fn stored_draft(w: &world::World, ws: &str, id: &str) -> String {
+    let page = w.data.page(ws);
+    let url = format!("/api/sessions/{id}/prompt-draft");
+    let res = w
+        .backend
+        .handle()
+        .block_on(async move { page.fetch(Request::get(url)).await })
+        .unwrap();
+    assert_eq!(res.status, 200);
+    let v: serde_json::Value = serde_json::from_slice(&res.body).unwrap();
+    v["text"].as_str().unwrap_or_default().to_owned()
 }
 
 fn toast(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
@@ -283,7 +320,10 @@ fn the_banners_and_export_over_the_live_chat() {
         assert!(tabs.contains(&s2), "{tabs:?}");
     });
 
-    // ── Rewind: the chat mounts anew on the old session
+    // ── Rewind: the chat mounts anew on the old session, and so does the
+    // composer, its draft on s2 still debouncing
+    type_draft(&shell, cx, "a thought on s2");
+    assert_eq!(stored_draft(&w, &w1.id, &s2), "");
     let before = live(&shell, cx);
     click(cx, "cleared-from-banner-rewind");
     let (m2, on) = wait(cx, &shell, "the rewind's mount", |cx| {
@@ -293,12 +333,17 @@ fn the_banners_and_export_over_the_live_chat() {
     assert!(!m2.ptr_eq(&m1));
     wait(cx, &shell, "the composer back on s1", |cx| {
         let from = composer_on(&shell, cx, &s1)?;
-        assert_eq!(
-            toast(&shell, cx).as_deref(),
-            Some("Resuming previous session\u{2026}")
-        );
+        // A new composer (U07o): ChatSurface's "Resuming previous
+        // session…" toast (ChatSurface.tsx:2681) went with the page the
+        // push through `RootPage` unmounted.
+        assert_eq!(toast(&shell, cx), None);
         from.is_none().then_some(())
     });
+    // The unmount's flush (PromptInput.tsx:780-783) reached s2.
+    wait(cx, &shell, "s2's draft stored", |_| {
+        (stored_draft(&w, &w1.id, &s2) == "a thought on s2").then_some(())
+    });
+    assert_eq!(box_text(&shell, cx), "", "s1 has no draft");
     assert!(!drawn(cx, "cleared-from-banner"));
     assert_eq!(
         cx.read(|cx| shell
@@ -380,11 +425,27 @@ fn the_banners_and_export_over_the_live_chat() {
     wait(cx, &shell, "the notice again", |cx| {
         drawn(cx, "skipped-session-notice").then_some(())
     });
+    // The composer before the page load: a toast and a draft on s5 still
+    // debouncing.
+    let composer = cx.read(|cx| shell.read(cx).composer().unwrap());
+    composer.update(cx, |v, cx| v.show_toast("before the load", cx));
+    type_draft(&shell, cx, "a thought on s5");
     click(cx, "skipped-session-open-anyway");
     let (_, on) = wait(cx, &shell, "the forced mount", |cx| {
         mounted(&shell, cx, &w1.id, Some(&m5))
     });
     assert_eq!(on, s4);
+    // U07o: a new document mounts a new PromptInput: `pagehide`'s flush
+    // (PromptInput.tsx:789) stored s5's draft, ChatSurface's toast is
+    // gone, and s4's (empty) draft seeds the box.
+    wait(cx, &shell, "the composer on s4", |cx| {
+        composer_on(&shell, cx, &s4).map(|_| ())
+    });
+    assert_eq!(toast(&shell, cx), None);
+    wait(cx, &shell, "s5's draft stored", |_| {
+        (stored_draft(&w, &w1.id, &s5) == "a thought on s5").then_some(())
+    });
+    assert_eq!(box_text(&shell, cx), "", "s4 has no draft");
     wait(cx, &shell, "no notice on the forced session", |cx| {
         let st = live(&shell, cx).state();
         (st.skipped_boot.is_none() && !drawn(cx, "skipped-session-notice")).then_some(())

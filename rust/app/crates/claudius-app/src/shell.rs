@@ -729,10 +729,15 @@ impl Shell {
         let tab = self.chat_tab();
         let host = self.composer_host_facts(cx);
         let page = self.chat_page();
+        let gone = self.take_page_gone();
         composer.update(cx, |v, cx| {
             v.set_theme(theme, cx);
             v.set_host_facts(host);
-            // Leaving ChatSurface's page remounts PromptInput (U07n).
+            // A page load or a `RootPage` push remounts PromptInput (U07o),
+            // as leaving ChatSurface's page does (U07n).
+            if gone {
+                v.leave_page(window, cx);
+            }
             v.set_page(page.as_deref(), window, cx);
             v.set_session(tab.as_deref(), window, cx);
         });
@@ -1368,9 +1373,11 @@ impl Shell {
             }
             Some(ChatEffect::AssignUrl { url }) => {
                 // A page load: the chat mounts again at the new URL, on a
-                // new page of the window (U04f).
+                // new page of the window (U04f), and so does the composer
+                // (U07o).
                 if let Some(path) = url.strip_prefix(PAGE_ORIGIN) {
                     self.chat = None;
+                    self.page_gone();
                     self.tab.reload();
                     let effects = self.state.open_url(path);
                     self.run(effects, cx);

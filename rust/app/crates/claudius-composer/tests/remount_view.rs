@@ -254,8 +254,9 @@ fn the_sudo_step_does_not_survive_a_remount() {
 #[test]
 fn a_tab_switch_on_the_page_keeps_the_mount_and_another_workspace_remounts() {
     // PromptInput stays mounted across tab switches (the TS's own comment
-    // at :352); the page of another workspace is another mount (Next keys
-    // the page by its dynamic segment).
+    // at :352); another workspace's page is another mount (a new
+    // document: the switcher sets `window.location.href`,
+    // useWorkspaces.ts:166-179).
     let mut app = app();
     let fx = fixture();
     let (view, cx) = open(&mut app, &fx);

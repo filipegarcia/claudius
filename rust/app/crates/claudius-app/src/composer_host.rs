@@ -20,11 +20,13 @@
 //!
 //! The composer is PromptInput on ChatSurface's page: the shell tells it
 //! which chat page it is on ([`Shell::chat_page`]), and leaving that page
-//! (another route, another workspace) remounts it (U07n). A push through
-//! `RootPage` (`/rewind`, `/resume`, the cleared-from banner's Rewind)
-//! comes straight back to the same page here, so the composer stays (a
-//! session switch) and keeps ChatSurface's "Resuming previous session…"
-//! toast, which the TS's remount loses once its navigation commits.
+//! (another route, another workspace) remounts it (U07n). So does the page
+//! itself going away under the same route (U07o, [`Shell::page_gone`]): a
+//! page load (the chat's `location.assign`) or a push through `RootPage`
+//! (`/rewind`, `/resume <id>`, the cleared-from banner's Rewind), which
+//! the TS unmounts while `/` renders and mounts again from
+//! `RootRedirect`; ChatSurface's "Resuming previous session…" toast goes
+//! with it.
 //!
 //! The chat container is PromptInput's whole-chat drop zone (U07c4,
 //! `wideDropTarget`, [`drop_zone`]): a file drag over it shows the
@@ -97,6 +99,9 @@ pub(crate) struct SlashHost {
     audio: Option<Arc<dyn AudioSource>>,
     audio_rev: u64,
     wired: Option<u64>,
+    /// The page went away since the composer's last sync (U07o,
+    /// [`Shell::page_gone`]).
+    page_gone: bool,
 }
 
 /// The voice routes over the mounted chat's transport, on its runtime, as
@@ -342,6 +347,21 @@ impl Shell {
         cx.notify();
     }
 
+    /// The page itself went away (U07o): a document load (the chat's
+    /// `location.assign`, `ChatEffect::AssignUrl`) or a push through
+    /// `RootPage`, both landing back on the chat page. PromptInput goes
+    /// with it: the composer remounts on the next frame, before it binds
+    /// (shell.rs's `sync_composer`, which has the window;
+    /// [`claudius_composer::ComposerView::leave_page`]).
+    pub(crate) fn page_gone(&mut self) {
+        self.slash.page_gone = true;
+    }
+
+    /// Whether the page went away since the last call.
+    pub(crate) fn take_page_gone(&mut self) -> bool {
+        std::mem::take(&mut self.slash.page_gone)
+    }
+
     /// The chat page on screen (U07n): its workspace while the route is
     /// the workspace chat, `None` on any other route
     /// ([`claudius_composer::ComposerView::set_page`]).
@@ -419,9 +439,12 @@ impl Shell {
                 // cleared-from banner's Rewind) leaves the chat page for
                 // `RootPage`, which sends the browser back to the workspace
                 // (R1): the chat mounts anew and boots from the URL's
-                // `?session=`. The same page load (a client navigation).
+                // `?session=`, and so does the composer (U07o: the push
+                // unmounts PromptInput and ChatSurface with its toast). The
+                // same page load (a client navigation).
                 if leaves_for_the_root(&url) {
                     self.chat = None;
+                    self.page_gone();
                 }
                 self.open_url(&url, cx)
             }

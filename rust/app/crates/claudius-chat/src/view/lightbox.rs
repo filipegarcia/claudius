@@ -1,28 +1,37 @@
-//! The prompt thumbnails' lightbox (U05h): `ImageLightbox`
-//! (`components/chat/ImageLightbox.tsx:33`), which `InlineUserText` opens
-//! when a `[Image #N]` thumbnail is clicked (`UserMessage.tsx:273-278`,
-//! `:325-331`). The image shows over the whole window at up to 92% × 86%
-//! of it (`max-w-[92vw] max-h-[86vh] object-contain`), its `Image #N`
-//! label top left and an X top right; Escape, the X or a click outside
-//! the image closes it.
+//! One lightbox for the transcript and the composer (U05h, U05n):
+//! `ImageLightbox` (`components/chat/ImageLightbox.tsx:33`). The TS mounts
+//! the same component from a prompt's `[Image #N]` thumbnail
+//! (`UserMessage.tsx:273-278`, `:325-331`) and from the composer's
+//! attached-image chip (`PromptInput.tsx:1978`, `:2006-2011`), both with
+//! `src` (the image), `label` (`Image #N`) and `onClose`.
+//! [`image_lightbox`] is that element, and claudius-composer draws it too.
 //!
-//! The composer has its own (U07c, `claudius-composer`'s `lightbox_view`):
-//! the two crates don't depend on each other, so this is a second small
-//! copy of the same element.
+//! The image shows over the whole window (`fixed inset-0`, portaled to the
+//! body: a deferred element anchored at the window's origin) at up to
+//! 92% × 86% of it ([`image_max`]), its label top left and an X top right.
+//! The X or a click outside the image closes it; a click on the image
+//! doesn't. Escape closes it in the window it is drawn in, and goes no
+//! further ([`closes_on`]). Each caller moves the window's focus to the
+//! element on the click that opens it, as the clicked `<button>` takes it
+//! in the TS (so a focused composer box doesn't see the keys meanwhile).
 
+use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::{fonts, icons};
+use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, Context, FocusHandle, Image, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, anchored, deferred, div, img, point, px,
+    AnchoredPositionMode, AnyElement, App, Context, FocusHandle, Image, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString, Size,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored, deferred,
+    div, img, point, px, size,
 };
 
-use super::{TranscriptView, icon};
+use super::TranscriptView;
 use crate::rows::{Row, Thumb};
 
-/// What the lightbox shows: a prompt's attached image.
+/// What the transcript's lightbox shows: a prompt's attached image.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Zoom {
     /// The prompt's message uuid (the lightbox is `InlineUserText`'s state:
@@ -31,9 +40,169 @@ pub(super) struct Zoom {
     pub thumb: Thumb,
 }
 
-/// `Image #N` (`label={`Image #${lightbox.ordinal}`}`).
+/// `Image #N`: both callers' `label={`Image #${lightbox.ordinal}`}`
+/// (`UserMessage.tsx:328`, `PromptInput.tsx:2009`), the number as JS
+/// prints it.
 pub fn label(ordinal: f64) -> String {
-    format!("Image #{}", claudius_core::js_num(ordinal))
+    let n = if ordinal.is_nan() {
+        "NaN".to_owned()
+    } else if ordinal.is_infinite() {
+        if ordinal > 0.0 {
+            "Infinity"
+        } else {
+            "-Infinity"
+        }
+        .to_owned()
+    } else {
+        claudius_agent::js::number_to_string(ordinal)
+    };
+    format!("Image #{n}")
+}
+
+/// The corner label (`{label && …}`, ImageLightbox.tsx:55): none for a
+/// missing or empty one.
+pub fn corner_label(label: Option<&str>) -> Option<&str> {
+    label.filter(|l| !l.is_empty())
+}
+
+/// The image's largest size in a `viewport`: `max-w-[92vw] max-h-[86vh]`
+/// (ImageLightbox.tsx:76), its aspect kept (`object-contain`).
+pub fn image_max(viewport: Size<Pixels>) -> Size<Pixels> {
+    size(viewport.width * 0.92, viewport.height * 0.86)
+}
+
+/// The picture's size for its `intrinsic` one: `max-w-[92vw] max-h-[86vh]`
+/// on an `<img>` (ImageLightbox.tsx:76) scale a replaced element down with
+/// its aspect kept, and never up (CSS 2.1 §10.4). GPUI's `img` would keep
+/// its intrinsic height under a narrower `max_w`, leaving a letterboxed
+/// box (its shadow, its click) bigger than the picture.
+pub fn picture_size(intrinsic: Size<Pixels>, viewport: Size<Pixels>) -> Size<Pixels> {
+    let max = image_max(viewport);
+    let scale = (max.width / intrinsic.width)
+        .min(max.height / intrinsic.height)
+        .min(1.0);
+    size(intrinsic.width * scale, intrinsic.height * scale)
+}
+
+/// An image's intrinsic size from its bytes (claudius-core's `image-size`
+/// port), `None` when it can't tell or a side isn't a positive number.
+fn intrinsic(image: &Image) -> Option<Size<Pixels>> {
+    let s = claudius_core::image_size::image_size(image.bytes()).ok()?;
+    let (w, h) = (s.width?, s.height?);
+    (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then(|| size(px(w as f32), px(h as f32)))
+}
+
+/// The lightbox's window `keydown` listener (ImageLightbox.tsx:34-39):
+/// `e.key === "Escape"` closes it, in the window that listener is on: the
+/// one the lightbox is drawn in (`drawn_in`; `None` before its first frame,
+/// as the listener is an effect registered after the first commit).
+pub fn closes_on<W: PartialEq>(key: &str, drawn_in: Option<W>, pressed_in: W) -> bool {
+    key == "escape" && drawn_in == Some(pressed_in)
+}
+
+/// `ImageLightbox` (ImageLightbox.tsx:47-80): the backdrop
+/// (`fixed inset-0 z-[60] flex items-center justify-center bg-black/85
+/// p-4`) over everything in the window, which closes on a click
+/// (`onClick={onClose}`); the label (`absolute left-4 top-4 rounded-md
+/// bg-black/60 px-2 py-1 font-mono text-xs text-white/80`, clicks pass
+/// through it); the X (`absolute right-4 top-4 rounded-full bg-black/60
+/// p-1.5 text-white/80 hover:bg-black/80 hover:text-white`, a 20 px icon,
+/// its click going no further); the image (`rounded-lg shadow-2xl`, a
+/// click on it kept from the backdrop). `image` is `None` until it decodes
+/// (a backdrop with no picture). `id` names the element and its parts for
+/// tests (`<id>`, `<id>-label`, `<id>-close`, `<id>-image`); `focus` is
+/// the handle the opening click moved the window's focus to.
+pub fn image_lightbox(
+    id: &'static str,
+    image: Option<Arc<Image>>,
+    label: Option<SharedString>,
+    focus: &FocusHandle,
+    window: &Window,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let vp = window.viewport_size();
+    let max = image_max(vp);
+    let white = gpui_kit::white();
+    let white80 = white.opacity(0.8);
+    let black = |pct: f32| gpui_kit::black().opacity(pct / 100.);
+    let on_close = Rc::new(on_close);
+    let close = on_close.clone();
+    let label = corner_label(label.as_deref()).map(str::to_owned);
+    deferred(
+        anchored()
+            .position_mode(AnchoredPositionMode::Window)
+            .position(point(px(0.), px(0.)))
+            .child(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .track_focus(focus)
+                    .occlude()
+                    .w(vp.width)
+                    .h(vp.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(black(85.))
+                    .p(px(16.))
+                    .on_click(move |_, window, cx| close(window, cx))
+                    .children(label.map(|l| {
+                        div()
+                            .debug_selector(move || format!("{id}-label"))
+                            .absolute()
+                            .left(px(16.))
+                            .top(px(16.))
+                            .rounded(px(6.))
+                            .bg(black(60.))
+                            .px(px(8.))
+                            .py(px(4.))
+                            .font_family(fonts::MONO)
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .text_color(white80)
+                            .child(l)
+                    }))
+                    .child(
+                        div()
+                            .id((id, 1usize))
+                            .debug_selector(move || format!("{id}-close"))
+                            .absolute()
+                            .right(px(16.))
+                            .top(px(16.))
+                            .rounded_full()
+                            .bg(black(60.))
+                            .p(px(6.))
+                            // The icon takes the text colour, so the hover
+                            // whitens it.
+                            .text_color(white80)
+                            .hover(move |d| d.bg(black(80.)).text_color(white))
+                            .children(icons::icon("X").map(|i| Icon::new(i).size(px(20.))))
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                on_close(window, cx);
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id((id, 2usize))
+                            .debug_selector(move || format!("{id}-image"))
+                            .rounded(px(8.))
+                            .overflow_hidden()
+                            .shadow_2xl()
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .children(image.map(|i| {
+                                let fit = intrinsic(&i).map(|n| picture_size(n, vp));
+                                img(i)
+                                    .max_w(max.width)
+                                    .max_h(max.height)
+                                    .when_some(fit, |img, s| img.w(s.width).h(s.height))
+                                    .object_fit(ObjectFit::Contain)
+                            })),
+                    ),
+            ),
+    )
+    .with_priority(2)
+    .into_any_element()
 }
 
 impl TranscriptView {
@@ -62,6 +231,12 @@ impl TranscriptView {
         &self.lightbox_focus
     }
 
+    /// Whether `key` pressed in `window` closes the open lightbox
+    /// ([`closes_on`]).
+    pub(super) fn lightbox_closes_on(&self, key: &str, window: &Window) -> bool {
+        self.lightbox.is_some() && closes_on(key, self.window, window.window_handle())
+    }
+
     /// Whether the prompt that opened the lightbox is still in the rows
     /// (else the React component holding it unmounted). Like that state,
     /// the image is the one clicked, whatever the prompt shows later.
@@ -75,91 +250,95 @@ impl TranscriptView {
             .any(|r| matches!(r, Row::User(u) if u.uuid == z.uuid))
     }
 
-    /// The overlay (`fixed inset-0 z-[60] bg-black/85 p-4`, portaled to
-    /// the body), over everything else in the window.
+    /// The open lightbox ([`image_lightbox`]).
     pub(super) fn lightbox_view(
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let zoom = self.lightbox.clone()?;
-        let image: Option<Arc<Image>> = self.thumb_image(&zoom.thumb);
-        let vp = window.viewport_size();
-        let white80 = gpui_kit::white().opacity(0.8);
-        let black = |pct: f32| gpui_kit::black().opacity(pct / 100.);
-        let close = cx.listener(|this, _, _, cx| this.close_lightbox(cx));
-        let close_x = cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.close_lightbox(cx);
-        });
-        Some(
-            deferred(
-                anchored()
-                    .position_mode(AnchoredPositionMode::Window)
-                    .position(point(px(0.), px(0.)))
-                    .child(
-                        div()
-                            .id("transcript-lightbox")
-                            .debug_selector(|| "transcript-lightbox".into())
-                            .track_focus(&self.lightbox_focus)
-                            .occlude()
-                            .w(vp.width)
-                            .h(vp.height)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(black(85.))
-                            .p(px(16.))
-                            .on_click(close)
-                            .child(
-                                div()
-                                    .debug_selector(|| "transcript-lightbox-label".into())
-                                    .absolute()
-                                    .left(px(16.))
-                                    .top(px(16.))
-                                    .rounded(px(6.))
-                                    .bg(black(60.))
-                                    .px(px(8.))
-                                    .py(px(4.))
-                                    .font_family(fonts::MONO)
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
-                                    .text_color(white80)
-                                    .child(label(zoom.thumb.ordinal)),
-                            )
-                            .child(
-                                div()
-                                    .id("transcript-lightbox-close")
-                                    .debug_selector(|| "transcript-lightbox-close".into())
-                                    .absolute()
-                                    .right(px(16.))
-                                    .top(px(16.))
-                                    .rounded_full()
-                                    .bg(black(60.))
-                                    .p(px(6.))
-                                    .hover(|d| d.bg(black(80.)))
-                                    .children(icon("X", 20., white80))
-                                    .on_click(close_x),
-                            )
-                            .child(
-                                div()
-                                    .id("transcript-lightbox-image")
-                                    .debug_selector(|| "transcript-lightbox-image".into())
-                                    .rounded(px(8.))
-                                    .overflow_hidden()
-                                    .shadow_2xl()
-                                    .on_click(|_, _, cx| cx.stop_propagation())
-                                    .children(image.map(|i| {
-                                        img(i)
-                                            .max_w(vp.width * 0.92)
-                                            .max_h(vp.height * 0.86)
-                                            .object_fit(ObjectFit::Contain)
-                                    })),
-                            ),
-                    ),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+        let image = self.thumb_image(&zoom.thumb);
+        let this = cx.entity().downgrade();
+        Some(image_lightbox(
+            "transcript-lightbox",
+            image,
+            Some(label(zoom.thumb.ordinal).into()),
+            &self.lightbox_focus,
+            window,
+            move |_, cx| {
+                let _ = this.update(cx, |v, cx| v.close_lightbox(cx));
+            },
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_label_is_image_and_the_ordinal_as_js_prints_it() {
+        // `label={`Image #${lightbox.ordinal}`}` (UserMessage.tsx:328,
+        // PromptInput.tsx:2009).
+        assert_eq!(label(1.0), "Image #1");
+        assert_eq!(label(12.0), "Image #12");
+        assert_eq!(label(-0.0), "Image #0");
+        assert_eq!(label(1.5), "Image #1.5");
+        assert_eq!(label(1e21), "Image #1e+21");
+        assert_eq!(label(f64::NAN), "Image #NaN");
+        assert_eq!(label(f64::INFINITY), "Image #Infinity");
+        assert_eq!(label(f64::NEG_INFINITY), "Image #-Infinity");
+    }
+
+    #[test]
+    fn the_corner_label_shows_only_a_non_empty_label() {
+        // `{label && <span …>{label}</span>}` (ImageLightbox.tsx:55).
+        assert_eq!(corner_label(Some("Image #3")), Some("Image #3"));
+        assert_eq!(corner_label(Some("")), None);
+        assert_eq!(corner_label(None), None);
+    }
+
+    #[test]
+    fn the_picture_scales_down_with_its_aspect_and_never_up() {
+        // An `<img>` under `max-w-[92vw] max-h-[86vh]` (ImageLightbox.tsx:76):
+        // 920 x 430 at most in a 1000 x 500 viewport.
+        let vp = size(px(1000.), px(500.));
+        let fit = |w: f32, h: f32| picture_size(size(px(w), px(h)), vp);
+        assert_eq!(fit(400., 300.), size(px(400.), px(300.)), "fits: as is");
+        assert_eq!(fit(1840., 460.), size(px(920.), px(230.)), "too wide");
+        assert_eq!(fit(500., 1000.), size(px(215.), px(430.)), "too tall");
+        assert_eq!(
+            fit(2000., 1000.),
+            size(px(860.), px(430.)),
+            "both, the height wins"
+        );
+        assert_eq!(
+            fit(4600., 1000.),
+            size(px(920.), px(200.)),
+            "both, the width wins"
+        );
+    }
+
+    #[test]
+    fn escape_closes_it_in_the_window_it_is_drawn_in() {
+        // `if (e.key === "Escape") onClose()` on that window's `keydown`
+        // (ImageLightbox.tsx:35-38), registered once it has committed.
+        assert!(closes_on("escape", Some(1), 1));
+        assert!(!closes_on("escape", Some(1), 2), "another window's key");
+        assert!(!closes_on("escape", None, 1), "not drawn yet");
+        assert!(!closes_on("enter", Some(1), 1));
+        assert!(
+            !closes_on("Escape", Some(1), 1),
+            "GPUI's key names are lower case"
+        );
+    }
+
+    #[test]
+    fn the_image_is_at_most_92_by_86_percent_of_the_viewport() {
+        // `max-h-[86vh] max-w-[92vw]` (ImageLightbox.tsx:76).
+        assert_eq!(
+            image_max(size(px(1000.), px(500.))),
+            size(px(920.), px(430.))
+        );
     }
 }
