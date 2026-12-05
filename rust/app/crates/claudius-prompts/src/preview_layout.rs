@@ -7,11 +7,11 @@
 //! - [`Node::Box`]: a block (or a flex item, or an inline block inside a
 //!   line) with its box, its children laid out as blocks or as flex items.
 //! - [`Node::Para`]: a run of inline content (text, `<b>`, `<a>`, a styled
-//!   `<span>`, `<br>`, inline blocks), whitespace collapsed as CSS does;
-//!   the renderer wraps it as one paragraph.
-//! - [`Node::Island`]: a table, a list or a `<pre>`, handed to the rich
-//!   text view as sanitized HTML (its tables, bullets and code blocks; the
-//!   TS under Tailwind's preflight shows them unstyled).
+//!   `<span>`, `<br>`, inline blocks), whitespace collapsed as CSS does
+//!   (or kept, `white-space: pre` and a `<pre>`'s); the renderer wraps it
+//!   as one paragraph.
+//! - [`Node::Table`]: a `<table>`'s cells on its grid (U08m). Lists are
+//!   blocks: preflight takes their bullets and indent.
 //! - [`Node::Svg`] and [`Node::Image`]: an inline SVG (U08h) and a raster
 //!   data image, blocks as preflight makes them.
 //!
@@ -20,26 +20,81 @@
 //! don't. Inline content inside a flex container becomes anonymous items
 //! (whitespace-only text is dropped), as in a browser.
 
-use std::fmt::Write as _;
-
 use html5ever::{namespace_url, ns};
 use markup5ever_rcdom::{Handle, NodeData};
 
 use crate::preview_css::{
-    Computed, Decls, Decoration, Display, PxSize, Rgba, Text, parse_style, tag_defaults,
-    transform_text,
+    Computed, Decls, Decoration, Display, Line, Px, PxSize, Rgba, Space, Text, parse_style,
+    tag_defaults, transform_text,
 };
-use crate::preview_html::{MAX_DEPTH, SVG_NOTE, image_data, parse, safe_link};
+use crate::preview_html::{MAX_DEPTH, SVG_NOTE, image_data, parse, safe_link, svg_data};
 use crate::preview_svg::{self, SvgSize};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Box(BoxNode),
     Para(Para),
-    Island(Island),
     Svg(SvgNode),
     Image(ImageNode),
+    Table(TableNode),
 }
+
+/// A `<table>` (U08m), as Chromium lays one out under preflight
+/// (`table { border-collapse: collapse }`, cells without padding or
+/// borders unless styled, `th` bold and centred): rows of cells on a grid
+/// of `columns`, the borders collapsed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableNode {
+    /// The table's box: margins, width, background. Its border collapsed
+    /// into the edge cells, and a collapsing table has no padding or radius.
+    pub style: Computed,
+    pub columns: usize,
+    /// In drawing order: the first `<thead>`'s rows first, the first
+    /// `<tfoot>`'s last.
+    pub rows: Vec<TableRow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableRow {
+    /// In column order, with a placeholder where a cell above spans down.
+    pub cells: Vec<TableCell>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableCell {
+    pub col: usize,
+    pub colspan: usize,
+    pub rowspan: usize,
+    /// The cell (`th` / `td`): its style, with the row's (or row group's)
+    /// background under it, its collapsed borders (its right and bottom
+    /// edges, its top / left on the table's edge), and its content.
+    pub cell: BoxNode,
+    /// Its CSS or `width` attribute width (px or percent).
+    pub width: PxSize,
+    /// Where a cell of an earlier row spans down: no content of its own.
+    pub placeholder: bool,
+    /// Each collapsed edge's line and colour (top, right, bottom, left;
+    /// the widths are the cell style's): the edges between cells come
+    /// from different boxes, so unlike a box's border they may differ.
+    pub edges: [Edge; 4],
+}
+
+/// A collapsed table border edge's line and colour (`None`: the page's
+/// border colour).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edge {
+    pub line: Line,
+    pub color: Option<Rgba>,
+}
+
+/// The most columns a cell spans, and a table may have (as HTML's
+/// `colspan` cap).
+pub const MAX_COLSPAN: usize = 1000;
+/// The most rows a cell spans (HTML's `rowspan` cap).
+pub const MAX_ROWSPAN: usize = 65_534;
+/// A table's grid (rows x columns) stops growing past this: later rows
+/// are left out.
+pub const MAX_TABLE_SLOTS: usize = 100_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoxNode {
@@ -90,15 +145,6 @@ pub struct RunStyle {
     pub link: Option<String>,
 }
 
-/// A table, list or `<pre>`, drawn by the rich text view.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Island {
-    /// Sanitized HTML of the element.
-    pub html: String,
-    /// Its box (margins, padding, border, background, width).
-    pub style: Computed,
-}
-
 /// How a replaced element (SVG, image) sizes: a px width (capped to the
 /// line, the height from its ratio) or the line's whole width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,6 +191,63 @@ pub fn svg_box(size: SvgSize, st: &Computed) -> (SizeSpec, f32) {
         },
         (None, None, SvgSize::FillWidth { .. }) => (SizeSpec::Fill, ratio),
     }
+}
+
+/// What an image knows of its own size: a natural size in CSS px, or only
+/// an aspect ratio (width / height; an SVG with a `viewBox` alone).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Natural {
+    Size(f32, f32),
+    Ratio(f32),
+}
+
+/// An `<img>`'s box: its width rule and aspect ratio, as Chromium sizes it
+/// under Tailwind's preflight (`img { max-width: 100%; height: auto }`).
+/// The `height` attribute loses to preflight's `height: auto`, so the
+/// height always follows the ratio unless the image's own style sets a px
+/// height (CSS beats the attributes' presentational hints). The ratio is
+/// the image's own (the attributes' `aspect-ratio: auto w / h` only stands
+/// in when it has none). The width: a CSS px or percent width, else the
+/// `width` attribute, else a CSS px height times the ratio, else the
+/// natural width; an image with only a ratio fills its line. `natural`
+/// `None` (a header that didn't read) draws 16 px square, as before.
+pub fn img_box(
+    attr_w: Option<f32>,
+    attr_h: Option<f32>,
+    st: &Computed,
+    natural: Option<Natural>,
+) -> (SizeSpec, f32) {
+    let ratio = match natural {
+        Some(Natural::Size(w, h)) => w / h,
+        Some(Natural::Ratio(r)) => r,
+        None => match (attr_w, attr_h) {
+            (Some(w), Some(h)) => w / h,
+            _ => 1.0,
+        },
+    };
+    let css_h = match st.height {
+        PxSize::Px(v) => Some(v),
+        _ => None,
+    };
+    match (st.width, css_h) {
+        (PxSize::Px(w), Some(h)) => return (SizeSpec::Px(w), w / h),
+        (PxSize::Px(w), None) => return (SizeSpec::Px(w), ratio),
+        (PxSize::Pct(_), _) => return (SizeSpec::Fill, ratio),
+        (PxSize::Auto, _) => {}
+    }
+    let width = match (attr_w, css_h, natural) {
+        (Some(w), _, _) => SizeSpec::Px(w),
+        (None, Some(h), _) => SizeSpec::Px(h * ratio),
+        (None, None, Some(Natural::Size(w, _))) => SizeSpec::Px(w),
+        (None, None, Some(Natural::Ratio(_))) => SizeSpec::Fill,
+        (None, None, None) => SizeSpec::Px(16.0),
+    };
+    let ratio = match (attr_w, css_h) {
+        // A px height with the attribute's width: both given.
+        (Some(w), Some(h)) => w / h,
+        _ => ratio,
+    };
+    (width, ratio)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -201,7 +304,7 @@ fn element(node: &Handle) -> Option<(String, bool, Decls)> {
 /// What an element is in the layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Level {
-    Island,
+    Table,
     Svg,
     Image,
     Block,
@@ -230,10 +333,10 @@ fn level(node: &Handle, tag: &str, svg: bool, st: &Computed) -> Level {
     }
     match tag {
         "br" => return Level::Break,
-        "table" | "pre" => return Level::Island,
-        // A list laid out as a flex row (a nav bar, a tag list) is drawn
-        // natively, without bullets (preflight's lists have none).
-        "ul" | "ol" if !st.display.is_flex() => return Level::Island,
+        // Lists are blocks: preflight's have no bullets, numbers or
+        // indent (`list-style: none`, `padding: 0`), so a `<li>` is a
+        // block with its own style (U08m).
+        "table" => return Level::Table,
         "img" => {
             return if st.display.is_inline_level() && st.display != Display::Inline {
                 Level::Atom
@@ -302,7 +405,15 @@ struct ParaBuilder {
     items: Vec<Inline>,
     /// The last thing pushed ends in collapsible space (or nothing yet).
     after_space: bool,
+    /// The last run ends in a collapsed space (one a line end removes).
+    trailing_collapsed: bool,
+    /// Characters since the last line break (preserved tabs stop at
+    /// multiples of 8, CSS `tab-size: 8`).
+    column: usize,
 }
+
+/// CSS's initial `tab-size`.
+const TAB_SIZE: usize = 8;
 
 impl ParaBuilder {
     fn new(text: Text) -> ParaBuilder {
@@ -310,10 +421,46 @@ impl ParaBuilder {
             text,
             items: Vec::new(),
             after_space: true,
+            trailing_collapsed: false,
+            column: 0,
         }
     }
 
     fn push_text(&mut self, raw: &str, style: RunStyle, text: &Text) {
+        // CSS Text 3 §4.1.1: `pre` keeps every space, tab and newline;
+        // `pre-line` only the newlines.
+        if text.space != Space::Collapse {
+            let pre = text.space == Space::Pre;
+            for (i, line) in raw.split('\n').enumerate() {
+                if i > 0 {
+                    self.push_break();
+                }
+                if pre {
+                    let mut s = String::with_capacity(line.len());
+                    for c in line.chars().filter(|c| *c != '\r') {
+                        if c == '\t' {
+                            let n = TAB_SIZE - self.column % TAB_SIZE;
+                            s.extend(std::iter::repeat_n(' ', n));
+                            self.column += n;
+                        } else {
+                            s.push(c);
+                            self.column += 1;
+                        }
+                    }
+                    self.push_collapsed(s, style.clone(), text, false);
+                } else {
+                    // The break before trims the spaces ending a line, the
+                    // spaces starting one collapse away (§4.1.2).
+                    self.push_collapsing(line, style.clone(), text);
+                }
+            }
+            return;
+        }
+        self.push_collapsing(raw, style, text);
+    }
+
+    /// `raw` with its runs of white space collapsed to one space.
+    fn push_collapsing(&mut self, raw: &str, style: RunStyle, text: &Text) {
         let mut s = String::with_capacity(raw.len());
         for c in raw.chars() {
             // CSS's collapsible white space (not the no-break space).
@@ -327,8 +474,24 @@ impl ParaBuilder {
                 self.after_space = false;
             }
         }
+        self.column += s.chars().count();
+        self.push_collapsed(s, style, text, true);
+    }
+
+    /// Text already collapsed (`collapsible`: its spaces may still go at a
+    /// line end) or preserved, appended to the last run when it styles the
+    /// same.
+    fn push_collapsed(&mut self, s: String, style: RunStyle, text: &Text, collapsible: bool) {
         if s.is_empty() {
             return;
+        }
+        if collapsible {
+            self.trailing_collapsed = s.ends_with(' ');
+        } else {
+            // A preserved space isn't collapsible: a collapsible one after
+            // it stays (§4.1.1).
+            self.trailing_collapsed = false;
+            self.after_space = false;
         }
         let at_word_start = match self.items.last() {
             Some(Inline::Run(r)) => r.text.ends_with(' '),
@@ -344,7 +507,13 @@ impl ParaBuilder {
         self.items.push(Inline::Run(Run { text: s, style }));
     }
 
+    /// Removes a collapsed space a line end leaves dangling (CSS Text 3
+    /// §4.1.2); a preserved one stays.
     fn trim_trailing_space(&mut self) {
+        if !self.trailing_collapsed {
+            return;
+        }
+        self.trailing_collapsed = false;
         if let Some(Inline::Run(last)) = self.items.last_mut() {
             if last.text.ends_with(' ') {
                 last.text.pop();
@@ -359,21 +528,31 @@ impl ParaBuilder {
         self.trim_trailing_space();
         self.items.push(Inline::Break);
         self.after_space = true;
+        self.column = 0;
     }
 
     fn push_atom(&mut self, node: Node) {
         self.items.push(Inline::Atom(Box::new(node)));
         self.after_space = false;
+        self.trailing_collapsed = false;
+        self.column += 1;
     }
 
     /// The paragraph so far, if it holds anything; the builder starts over.
     fn take(&mut self) -> Option<Node> {
         self.trim_trailing_space();
-        // A paragraph of only breaks draws its empty lines, as a browser.
-        let items = std::mem::take(&mut self.items);
+        let mut items = std::mem::take(&mut self.items);
         self.after_space = true;
+        self.column = 0;
         if items.is_empty() {
             return None;
+        }
+        // A line break ending the block (a `<br>`, a preserved newline)
+        // opens no line of its own, as in Chromium: `a<br>` is one line,
+        // `<br><br>` two; a block of one `<br>` is one empty line.
+        // (A paragraph left empty draws one line, at the block's height.)
+        if matches!(items.last(), Some(Inline::Break)) {
+            items.pop();
         }
         Some(Node::Para(Para {
             text: self.text,
@@ -535,31 +714,24 @@ fn node_of(
     match tag {
         "img" => {
             let src = attr(c, "src")?;
-            let (format, bytes) = image_data(&src)?;
             let px = |n: &str| {
                 attr(c, n)
                     .and_then(|v| crate::preview_css::number(v.trim().trim_end_matches("px")))
                     .filter(|v| *v > 0.0 && *v <= 100_000.0)
             };
-            return Some(Node::Image(ImageNode {
-                format,
-                bytes,
-                width: px("width"),
-                height: px("height"),
-                alt: attr(c, "alt").unwrap_or_default(),
-                style: cs,
-            }));
+            if let Some((format, bytes)) = image_data(&src) {
+                return Some(Node::Image(ImageNode {
+                    format,
+                    bytes,
+                    width: px("width"),
+                    height: px("height"),
+                    alt: attr(c, "alt").unwrap_or_default(),
+                    style: cs,
+                }));
+            }
+            return svg_image(&src, px("width"), px("height"), cs);
         }
-        "table" | "pre" => {
-            let mut html = String::new();
-            serialize(c, &mut html, 0);
-            return Some(Node::Island(Island { html, style: cs }));
-        }
-        "ul" | "ol" if !cs.display.is_flex() => {
-            let mut html = String::new();
-            serialize(c, &mut html, 0);
-            return Some(Node::Island(Island { html, style: cs }));
-        }
+        "table" => return Some(Node::Table(table(c, cs, depth))),
         _ => {}
     }
     if lvl == Level::Block && cs.display.is_inline_level() {
@@ -586,6 +758,381 @@ fn node_of(
     }))
 }
 
+/// An `<img>` whose source is an SVG data URL (U08o): sized by
+/// [`img_box`] from its attributes, its style and the SVG's own size
+/// ([`SvgSize`]), drawn as an inline SVG is (U08h), through the allowlist
+/// again ([`preview_svg::standalone_image`]).
+fn svg_image(src: &str, attr_w: Option<f32>, attr_h: Option<f32>, cs: Computed) -> Option<Node> {
+    let markup = svg_data(src)?;
+    let (_dom, root) = preview_svg::image_root(&markup)?;
+    let size = SvgSize::of(
+        attr(&root, "width").as_deref(),
+        attr(&root, "height").as_deref(),
+        attr(&root, "viewBox").as_deref(),
+    );
+    let (natural, own) = match size {
+        SvgSize::Fixed { width, height } => (Natural::Size(width, height), Some((width, height))),
+        SvgSize::FillWidth { ratio } => (Natural::Ratio(ratio), None),
+    };
+    let (width, ratio) = img_box(attr_w, attr_h, &cs, Some(natural));
+    let ratio = if ratio.is_finite() && ratio > 0.0 {
+        ratio
+    } else {
+        2.0
+    };
+    let w = match width {
+        SizeSpec::Px(w) => w,
+        SizeSpec::Fill => FILL_WIDTH,
+    };
+    let logical = (w, w / ratio);
+    let doc = preview_svg::standalone_image(&root, logical.0, logical.1, own)?;
+    Some(Node::Svg(SvgNode {
+        doc,
+        width,
+        ratio,
+        logical,
+        style: cs,
+    }))
+}
+
+/// A `<table>`'s rows and cells (U08m): the row groups in drawing order,
+/// each cell placed on the grid as HTML's table model places it (spans
+/// skip the slots taken above), the text cascading table → row group →
+/// row → cell, the backgrounds layered, the borders collapsed.
+fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
+    // The row groups (the parser wraps bare rows in a `<tbody>`).
+    let mut groups: Vec<(String, Handle, Computed)> = Vec::new();
+    for c in node.children.borrow().iter() {
+        let Some((tag, false, decls)) = element(c) else {
+            continue;
+        };
+        if !matches!(tag.as_str(), "thead" | "tbody" | "tfoot" | "tr") {
+            continue;
+        }
+        let gs = Computed::of(&st.text, st.decoration, &tag, &decls);
+        if gs.display != Display::None {
+            groups.push((tag, c.clone(), gs));
+        }
+    }
+    // Drawn first and last whatever their place in the source.
+    if let Some(i) = groups.iter().position(|g| g.0 == "thead") {
+        let g = groups.remove(i);
+        groups.insert(0, g);
+    }
+    if let Some(i) = groups.iter().position(|g| g.0 == "tfoot") {
+        let g = groups.remove(i);
+        groups.push(g);
+    }
+    // Each row: its style, its group's, and its cells.
+    struct Raw {
+        cell: BoxNode,
+        own: Computed,
+        width: PxSize,
+        colspan: usize,
+        rowspan: usize,
+    }
+    let mut rows: Vec<(Computed, Computed, Vec<Raw>)> = Vec::new();
+    let mut group_of: Vec<usize> = Vec::new();
+    for (gi, (tag, g, gs)) in groups.iter().enumerate() {
+        let trs: Vec<(Handle, Computed)> = if tag == "tr" {
+            vec![(g.clone(), gs.clone())]
+        } else {
+            g.children
+                .borrow()
+                .iter()
+                .filter_map(|c| {
+                    let (t, svg, decls) = element(c)?;
+                    let rs = Computed::of(&gs.text, gs.decoration, &t, &decls);
+                    (!svg && t == "tr" && rs.display != Display::None).then(|| (c.clone(), rs))
+                })
+                .collect()
+        };
+        for (tr, rs) in trs {
+            let mut cells = Vec::new();
+            for c in tr.children.borrow().iter() {
+                let Some((t, false, decls)) = element(c) else {
+                    continue;
+                };
+                if !matches!(t.as_str(), "td" | "th") {
+                    continue;
+                }
+                let mut cs = Computed::of(&rs.text, rs.decoration, &t, &decls);
+                if cs.display == Display::None {
+                    continue;
+                }
+                cs.display = Display::Block;
+                let span = |n: &str, max: usize, zero: usize| -> usize {
+                    attr(c, n)
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .map_or(1, |v| if v == 0 { zero } else { v.min(max) })
+                };
+                let width = match cs.width {
+                    PxSize::Auto => attr(c, "width")
+                        .and_then(|v| {
+                            let v = v.trim();
+                            match v.strip_suffix('%') {
+                                Some(p) => crate::preview_css::number(p.trim()).map(PxSize::Pct),
+                                None => crate::preview_css::number(v.trim_end_matches("px"))
+                                    .map(PxSize::Px),
+                            }
+                        })
+                        .filter(|w| match w {
+                            PxSize::Px(v) | PxSize::Pct(v) => *v > 0.0 && *v <= 100_000.0,
+                            PxSize::Auto => false,
+                        })
+                        .unwrap_or(PxSize::Auto),
+                    w => w,
+                };
+                let children = block_children(c, &cs, depth + 3);
+                cells.push(Raw {
+                    own: cs.clone(),
+                    cell: BoxNode {
+                        tag: t,
+                        style: cs,
+                        children,
+                        link: None,
+                        flex_item: true,
+                    },
+                    width,
+                    colspan: span("colspan", MAX_COLSPAN, 1),
+                    // `rowspan="0"`: to the end of the row group.
+                    rowspan: span("rowspan", MAX_ROWSPAN, MAX_ROWSPAN),
+                });
+            }
+            rows.push((gs.clone(), rs, cells));
+            group_of.push(gi);
+        }
+    }
+    // Place the cells: a slot taken by a cell spanning down from above is
+    // skipped; a row span stops at its group's end. Each slot remembers
+    // the cell owning it, for the borders. Rows past MAX_TABLE_SLOTS slots
+    // are left out (a hostile table can't make the grid huge).
+    let mut owners: Vec<Vec<Option<(usize, usize)>>> = Vec::new();
+    let mut placed: Vec<Vec<(usize, Raw)>> = Vec::new();
+    let mut columns = 0;
+    let total = rows.len();
+    for r in 0..total {
+        let group_end = (r..total)
+            .take_while(|i| group_of[*i] == group_of[r])
+            .count()
+            + r;
+        let cells = std::mem::take(&mut rows[r].2);
+        if owners.len() <= r {
+            owners.push(Vec::new());
+        }
+        placed.push(Vec::new());
+        let mut col = 0;
+        for mut raw in cells {
+            while owners[r].get(col).copied().flatten().is_some() {
+                col += 1;
+            }
+            if col >= MAX_COLSPAN {
+                break;
+            }
+            raw.colspan = raw.colspan.min(MAX_COLSPAN - col);
+            raw.rowspan = raw.rowspan.min(group_end - r);
+            let wide = columns.max(col + raw.colspan);
+            if wide * (r + raw.rowspan) > MAX_TABLE_SLOTS {
+                break;
+            }
+            columns = wide;
+            while owners.len() < r + raw.rowspan {
+                owners.push(Vec::new());
+            }
+            let i = placed[r].len();
+            for row in owners.iter_mut().skip(r).take(raw.rowspan) {
+                if row.len() < col + raw.colspan {
+                    row.resize(col + raw.colspan, None);
+                }
+                row[col..col + raw.colspan].fill(Some((r, i)));
+            }
+            let span = raw.colspan;
+            placed[r].push((col, raw));
+            col += span;
+        }
+        if columns * (r + 1) >= MAX_TABLE_SLOTS {
+            break;
+        }
+    }
+    let n = placed.len();
+    rows.truncate(n);
+    group_of.truncate(n);
+    let owner = |r: usize, c: usize| -> Option<(usize, usize)> {
+        owners.get(r).and_then(|row| row.get(c)).copied().flatten()
+    };
+    // Candidates: (width, line rank, origin rank, position rank).
+    #[derive(Clone, Copy)]
+    struct Side {
+        width: f32,
+        line: Line,
+        color: Option<Rgba>,
+        origin: u8,
+        position: u8,
+    }
+    fn side(st: &Computed, i: usize, origin: u8, position: u8) -> Side {
+        Side {
+            width: st.border_width[i],
+            line: st.border_line,
+            color: st.border_color,
+            origin,
+            position,
+        }
+    }
+    fn wins(a: Side, b: Side) -> bool {
+        let rank = |l: Line| match l {
+            Line::Solid => 2,
+            Line::Dashed => 1,
+            Line::None => 0,
+        };
+        (a.width, rank(a.line), a.origin, a.position)
+            > (b.width, rank(b.line), b.origin, b.position)
+    }
+    fn best(sides: impl IntoIterator<Item = Side>) -> Option<Side> {
+        sides
+            .into_iter()
+            .filter(|s| s.width > 0.0 && s.line != Line::None)
+            .reduce(|a, b| if wins(b, a) { b } else { a })
+    }
+    const CELL: u8 = 3;
+    const ROW: u8 = 2;
+    const GROUP: u8 = 1;
+    const TABLE: u8 = 0;
+    let mut out_rows: Vec<TableRow> = (0..n).map(|_| TableRow { cells: Vec::new() }).collect();
+    for r in 0..n {
+        let (gs, rs, _) = &rows[r];
+        for i in 0..placed[r].len() {
+            let (col, raw) = &placed[r][i];
+            let (col, span) = (*col, raw.colspan);
+            let last_row = r + raw.rowspan - 1;
+            // The cells beyond each edge (by slot).
+            let below: Vec<Side> = (col..col + span)
+                .filter_map(|c| owner(last_row + 1, c).filter(|_| last_row + 1 < n))
+                .map(|(rr, ii)| side(&placed[rr][ii].1.own, 0, CELL, 0))
+                .collect();
+            let right: Vec<Side> = (r..=last_row)
+                .filter_map(|rr| owner(rr, col + span))
+                .map(|(rr, ii)| side(&placed[rr][ii].1.own, 3, CELL, 0))
+                .collect();
+            let (last_gs, last_rs, _) = &rows[last_row];
+            let top_edge = r == 0;
+            let bottom_edge = last_row + 1 == n;
+            let left_edge = col == 0;
+            let right_edge = col + span >= columns;
+            let mut bottom = vec![side(&raw.own, 2, CELL, 1), side(last_rs, 2, ROW, 1)];
+            bottom.extend(below);
+            if !bottom_edge {
+                bottom.push(side(&rows[last_row + 1].1, 0, ROW, 0));
+            }
+            if bottom_edge || group_of[last_row + 1] != group_of[last_row] {
+                bottom.push(side(last_gs, 2, GROUP, 1));
+            }
+            if bottom_edge {
+                bottom.push(side(&st, 2, TABLE, 1));
+            }
+            let mut rgt = vec![side(&raw.own, 1, CELL, 1)];
+            rgt.extend(right);
+            if right_edge {
+                rgt.push(side(rs, 1, ROW, 1));
+                rgt.push(side(gs, 1, GROUP, 1));
+                rgt.push(side(&st, 1, TABLE, 1));
+            }
+            let top = top_edge.then(|| {
+                best([
+                    side(&raw.own, 0, CELL, 1),
+                    side(rs, 0, ROW, 1),
+                    side(gs, 0, GROUP, 1),
+                    side(&st, 0, TABLE, 1),
+                ])
+            });
+            let left = left_edge.then(|| {
+                best([
+                    side(&raw.own, 3, CELL, 1),
+                    side(rs, 3, ROW, 1),
+                    side(gs, 3, GROUP, 1),
+                    side(&st, 3, TABLE, 1),
+                ])
+            });
+            let edges = [top.flatten(), best(rgt), best(bottom), left.flatten()];
+            let lines = edges.map(|e| {
+                e.map_or(
+                    Edge {
+                        line: Line::None,
+                        color: None,
+                    },
+                    |e| Edge {
+                        line: e.line,
+                        color: e.color,
+                    },
+                )
+            });
+            let mut cell = raw.cell.clone();
+            let s = &mut cell.style;
+            for (k, e) in edges.iter().enumerate() {
+                s.border_width[k] = e.map_or(0.0, |e| e.width);
+            }
+            // The box's own colour (drawn when the edges agree, see
+            // `edges`): the widest drawn edge's, the bottom first.
+            if let Some(e) = [2, 1, 0, 3]
+                .into_iter()
+                .filter_map(|k| edges[k])
+                .reduce(|a, b| if b.width > a.width { b } else { a })
+            {
+                s.border_color = e.color;
+                s.border_line = e.line;
+            }
+            s.radius = [Px::Px(0.0); 4];
+            if s.background.is_none() {
+                s.background = rs.background.or(gs.background);
+            }
+            // A placeholder in each row the cell spans down into: its
+            // background and side borders, no content.
+            let below = out_rows.iter_mut().enumerate();
+            for (rr, row) in below.take(last_row + 1).skip(r + 1) {
+                let mut ph = cell.clone();
+                ph.children.clear();
+                ph.style.border_width[0] = 0.0;
+                if rr < last_row {
+                    ph.style.border_width[2] = 0.0;
+                }
+                row.cells.push(TableCell {
+                    col,
+                    colspan: span,
+                    rowspan: 1,
+                    cell: ph,
+                    width: raw.width,
+                    placeholder: true,
+                    edges: lines,
+                });
+            }
+            if last_row > r {
+                cell.style.border_width[2] = 0.0;
+            }
+            out_rows[r].cells.push(TableCell {
+                col,
+                colspan: span,
+                rowspan: raw.rowspan,
+                cell,
+                width: raw.width,
+                placeholder: false,
+                edges: lines,
+            });
+        }
+    }
+    for row in &mut out_rows {
+        row.cells.sort_by_key(|c| c.col);
+    }
+    // The table's own border went into its edge cells; a collapsing table
+    // has no padding and no rounded corners.
+    st.border_width = [0.0; 4];
+    st.padding = [Px::Px(0.0); 4];
+    st.radius = [Px::Px(0.0); 4];
+    TableNode {
+        style: st,
+        columns,
+        rows: out_rows,
+    }
+}
+
 /// Adjacent siblings' vertical margins collapse: the gap is the larger of
 /// the upper one's bottom and the lower one's top (px margins only).
 fn collapse_margins(nodes: &mut [Node]) {
@@ -609,78 +1156,16 @@ fn collapse_margins(nodes: &mut [Node]) {
 fn style_mut(n: &mut Node) -> Option<&mut Computed> {
     match n {
         Node::Box(b) => Some(&mut b.style),
-        Node::Island(i) => Some(&mut i.style),
+        Node::Table(t) => Some(&mut t.style),
         Node::Svg(s) => Some(&mut s.style),
         Node::Image(i) => Some(&mut i.style),
         Node::Para(_) => None,
     }
 }
 
-const VOID: &[&str] = &["br", "img", "input", "hr", "wbr"];
-
-/// Sanitized markup written back (for the text view): text escaped, the
-/// attributes as they are (the sanitizer already reduced them), an inline
-/// SVG as its note (the text view doesn't draw SVG).
-fn serialize(node: &Handle, out: &mut String, depth: usize) {
-    match &node.data {
-        NodeData::Text { contents } => escape(&contents.borrow(), false, out),
-        NodeData::Element { name, attrs, .. } => {
-            if name.ns != ns!(html) {
-                if &*name.local == "svg" {
-                    let _ = write!(out, "<em>{SVG_NOTE}</em>");
-                }
-                return;
-            }
-            let tag = &*name.local;
-            out.push('<');
-            out.push_str(tag);
-            for a in attrs.borrow().iter() {
-                if a.name.ns != ns!() {
-                    continue;
-                }
-                let _ = write!(out, " {}=\"", &*a.name.local);
-                escape(&a.value, true, out);
-                out.push('"');
-            }
-            out.push('>');
-            if VOID.contains(&tag) {
-                return;
-            }
-            // The parser drops a `<pre>`'s first line feed; keep one that
-            // was content.
-            if tag == "pre"
-                && let Some(first) = node.children.borrow().first()
-                && let NodeData::Text { contents } = &first.data
-                && contents.borrow().starts_with('\n')
-            {
-                out.push('\n');
-            }
-            if depth < MAX_DEPTH + 8 {
-                for c in node.children.borrow().iter() {
-                    serialize(c, out, depth + 1);
-                }
-            }
-            let _ = write!(out, "</{tag}>");
-        }
-        _ => {}
-    }
-}
-
-fn escape(s: &str, attr: bool, out: &mut String) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' if attr => out.push_str("&quot;"),
-            c => out.push(c),
-        }
-    }
-}
-
 impl Node {
     /// The text a reader sees, blocks on their own lines (for tests and
-    /// accessibility checks; an island's text is its markup's text).
+    /// accessibility checks).
     pub fn text(&self, out: &mut String) {
         match self {
             Node::Box(b) => b.text(out),
@@ -697,45 +1182,24 @@ impl Node {
                     }
                 }
             }
-            Node::Island(i) => {
-                let dom = parse(&i.html);
-                let mut s = String::new();
-                fn walk(n: &Handle, s: &mut String) {
-                    match &n.data {
-                        NodeData::Text { contents } => s.push_str(&contents.borrow()),
-                        NodeData::Element { name, .. } => {
-                            let block = !matches!(
-                                &*name.local,
-                                "b" | "strong"
-                                    | "i"
-                                    | "em"
-                                    | "u"
-                                    | "s"
-                                    | "del"
-                                    | "code"
-                                    | "mark"
-                                    | "a"
-                                    | "span"
-                            );
-                            if block && !s.is_empty() && !s.ends_with('\n') {
-                                s.push('\n');
-                            }
-                            for c in n.children.borrow().iter() {
-                                walk(c, s);
-                            }
-                        }
-                        _ => {
-                            for c in n.children.borrow().iter() {
-                                walk(c, s);
-                            }
-                        }
-                    }
-                }
-                walk(&dom.document, &mut s);
-                out.push_str(s.trim());
-            }
             Node::Svg(_) => {}
             Node::Image(i) => out.push_str(&i.alt),
+            // As `innerText`: a tab between cells, rows on their lines.
+            Node::Table(t) => {
+                let rows: Vec<String> = t
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        r.cells
+                            .iter()
+                            .filter(|c| !c.placeholder)
+                            .map(|c| c.cell.plain_text())
+                            .collect::<Vec<_>>()
+                            .join("\t")
+                    })
+                    .collect();
+                out.push_str(&rows.join("\n"));
+            }
         }
     }
 }
@@ -769,6 +1233,13 @@ fn walk_node<'a>(n: &'a Node, f: &mut dyn FnMut(&'a Node)) {
     f(n);
     match n {
         Node::Box(b) => b.walk(f),
+        Node::Table(t) => {
+            for r in &t.rows {
+                for c in &r.cells {
+                    c.cell.walk(f);
+                }
+            }
+        }
         Node::Para(p) => {
             for i in &p.items {
                 if let Inline::Atom(a) = i {
@@ -783,7 +1254,7 @@ fn walk_node<'a>(n: &'a Node, f: &mut dyn FnMut(&'a Node)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preview_css::{Px, ROOT_TEXT};
+    use crate::preview_css::{ROOT_TEXT, parse_style};
     use crate::preview_html::sanitize;
 
     fn tree(raw: &str) -> BoxNode {
@@ -950,42 +1421,310 @@ mod tests {
     }
 
     #[test]
-    fn tables_lists_and_pre_are_islands() {
+    fn pre_keeps_its_white_space_and_lists_are_blocks() {
         let t = tree(
-            "<div><table style=\"width:100%\"><tr><td>a</td></tr></table><ul><li>b</li></ul><pre>\n  c\n</pre><svg><circle r=\"1\"/></svg></div>",
+            "<div><ul style=\"color:#00f\"><li style=\"padding:4px\">b</li><li>c</li></ul><pre>\n  c\n</pre><svg><circle r=\"1\"/></svg></div>",
         );
         let Node::Box(d) = &t.children[0] else {
             panic!()
         };
-        let kinds: Vec<_> = d
+        // Preflight's lists: `list-style: none`, no padding; an `<li>` is a
+        // block with its own style.
+        let Node::Box(ul) = &d.children[0] else {
+            panic!("{d:?}")
+        };
+        assert_eq!(ul.tag, "ul");
+        let lis: Vec<&BoxNode> = ul
             .children
             .iter()
             .map(|c| match c {
-                Node::Island(i) => i.html.clone(),
-                Node::Svg(_) => "svg".into(),
-                _ => "?".into(),
+                Node::Box(b) => b,
+                _ => panic!("{c:?}"),
             })
             .collect();
         assert_eq!(
-            kinds,
+            lis.iter().map(|b| b.tag.as_str()).collect::<Vec<_>>(),
+            ["li", "li"]
+        );
+        assert_eq!(lis[0].style.padding, [Px::Px(4.0); 4]);
+        assert_eq!(lis[1].style.text.color, [0, 0, 255, 255]);
+        assert!(lis.iter().all(|b| b.style.display == Display::Block));
+        // HTML's `pre { white-space: pre }` in preflight's monospace: a
+        // block whose spaces stay (the parser drops the line feed opening
+        // it; the one closing it opens no line).
+        let Node::Box(pre) = &d.children[1] else {
+            panic!("{d:?}")
+        };
+        assert_eq!(
+            (pre.tag.as_str(), pre.style.text.mono, pre.style.text.space),
+            ("pre", true, Space::Pre)
+        );
+        assert!(pre.style.text.nowrap);
+        let Node::Para(p) = &pre.children[0] else {
+            panic!("{pre:?}")
+        };
+        assert_eq!(p.items.len(), 1, "{p:?}");
+        assert_eq!(runs(&pre.children[0])[0].text, "  c");
+        assert!(matches!(d.children[2], Node::Svg(_)));
+        // An SVG inside a `<pre>` is drawn (preflight's `svg { display:
+        // block }`).
+        let t = tree("<pre><svg><circle r=\"1\"/></svg></pre>");
+        let Node::Box(pre) = &t.children[0] else {
+            panic!()
+        };
+        assert!(matches!(pre.children[0], Node::Svg(_)), "{pre:?}");
+    }
+
+    #[test]
+    fn white_space_pre_keeps_spaces_tabs_and_newlines() {
+        // CSS Text 3 §4.1.1: preserved tabs stop at multiples of
+        // `tab-size: 8`, a kept newline breaks the line.
+        let t = tree("<pre>a\tb\n\tc  d\n\n</pre>");
+        let Node::Box(pre) = &t.children[0] else {
+            panic!()
+        };
+        let Node::Para(p) = &pre.children[0] else {
+            panic!()
+        };
+        let kinds: Vec<String> = p
+            .items
+            .iter()
+            .map(|i| match i {
+                Inline::Run(r) => r.text.clone(),
+                Inline::Break => "\\n".into(),
+                Inline::Atom(_) => "atom".into(),
+            })
+            .collect();
+        // The last newline opens no line; the one before it an empty one.
+        assert_eq!(kinds, ["a       b", "\\n", "        c  d", "\\n"]);
+        // `pre-line`: newlines kept, spaces collapse and go at line ends.
+        let t = tree("<p style=\"white-space:pre-line\">  a   b  \n  c </p>");
+        assert_eq!(t.plain_text(), "a b\nc");
+        let Node::Box(p) = &t.children[0] else {
+            panic!()
+        };
+        assert!(!p.style.text.nowrap);
+        // `pre-wrap` keeps the spaces and wraps.
+        let t = tree("<p style=\"white-space:pre-wrap\">a  b </p>");
+        let Node::Box(p) = &t.children[0] else {
+            panic!()
+        };
+        assert_eq!(
+            (p.style.text.space, p.style.text.nowrap),
+            (Space::Pre, false)
+        );
+        assert_eq!(runs(&p.children[0])[0].text, "a  b ");
+        // A preserved space isn't collapsible: the collapsible ones beside
+        // it stay (§4.1.1, "following another collapsible space").
+        let t = tree("<p>x <span style=\"white-space:pre\"> y </span> z</p>");
+        assert_eq!(t.plain_text(), "x  y  z");
+        // `normal` collapses again inside a `<pre>`.
+        let t = tree("<pre><span style=\"white-space:normal\">a   b</span>  c</pre>");
+        assert_eq!(t.plain_text(), "a b  c");
+    }
+
+    fn table_of(t: &BoxNode) -> &TableNode {
+        let mut found = None;
+        t.walk(&mut |n| {
+            if let Node::Table(x) = n
+                && found.is_none()
+            {
+                found = Some(x);
+            }
+        });
+        found.expect("a table")
+    }
+
+    #[test]
+    fn a_table_is_rows_of_cells_on_a_grid() {
+        let t = tree(
+            "<table style=\"width:100%\"><tfoot><tr><td>f</td></tr></tfoot><tbody><tr><td colspan=\"2\">a</td><td rowspan=\"2\">r</td></tr>\
+             <tr><th>b</th><td style=\"display:none\">x</td><td>c</td></tr></tbody><thead><tr><th>h</th></tr></thead></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.style.width, PxSize::Pct(100.0));
+        assert_eq!(tb.columns, 3);
+        let shape: Vec<Vec<(usize, usize, bool, String)>> = tb
+            .rows
+            .iter()
+            .map(|r| {
+                r.cells
+                    .iter()
+                    .map(|c| (c.col, c.colspan, c.placeholder, c.cell.plain_text()))
+                    .collect()
+            })
+            .collect();
+        // The head first and the foot last, whatever the source order; the
+        // row span leaves a placeholder in the next row, the cell after it
+        // skips the taken slot.
+        assert_eq!(
+            shape,
             [
-                "<table style=\"width:100%\"><tbody><tr><td>a</td></tr></tbody></table>",
-                "<ul><li>b</li></ul>",
-                "<pre>  c\n</pre>",
-                "svg"
+                vec![(0, 1, false, "h".to_owned())],
+                vec![(0, 2, false, "a".into()), (2, 1, false, "r".into())],
+                vec![
+                    (0, 1, false, "b".into()),
+                    (1, 1, false, "c".into()),
+                    (2, 1, true, String::new())
+                ],
+                vec![(0, 1, false, "f".into())],
             ]
         );
-        let Node::Island(table) = &d.children[0] else {
-            panic!()
+        // `th`: bold and centred (the UA's, which preflight keeps).
+        let th = &tb.rows[2].cells[0].cell;
+        assert_eq!(th.tag, "th");
+        assert_eq!(
+            (th.style.text.weight, th.style.text.align),
+            (700.0, crate::preview_css::TextAlign::Center)
+        );
+        assert_eq!(tb.rows[1].cells[1].rowspan, 2);
+        // innerText: tabs between cells, rows on their lines.
+        assert_eq!(t.plain_text(), "h\na\tr\nb\tc\nf");
+        // Spans past HTML's caps, or zero, are clamped.
+        let t = tree(
+            "<table><tr><td colspan=\"5000\" rowspan=\"0\">a</td></tr><tr><td>b</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.columns, MAX_COLSPAN);
+        assert_eq!(tb.rows[0].cells[0].rowspan, 2);
+        assert!(tb.rows[1].cells.iter().any(|c| c.placeholder));
+        // A slot a cell above spans down into is skipped (HTML's table
+        // forming: a cell starts at the first slot not yet covered).
+        let t = tree(
+            "<table><tr><td rowspan=\"2\">r</td><td>a</td></tr><tr><td>b</td><td>c</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.columns, 3);
+        let cols: Vec<Vec<(usize, bool)>> = tb
+            .rows
+            .iter()
+            .map(|r| r.cells.iter().map(|c| (c.col, c.placeholder)).collect())
+            .collect();
+        assert_eq!(
+            cols,
+            [
+                vec![(0, false), (1, false)],
+                vec![(0, true), (1, false), (2, false)]
+            ]
+        );
+    }
+
+    #[test]
+    fn cell_styles_cascade_and_backgrounds_layer() {
+        let t = tree(
+            "<table style=\"color:#f00;background:#eee\"><tbody style=\"background:#ddd\"><tr style=\"font-weight:700;background:#ccc\">\
+             <td style=\"padding:4px 8px;text-align:right\">a</td><td style=\"background:#00f\">b</td></tr>\
+             <tr><td width=\"40%\">c</td><td width=\"120\" style=\"width:30px\">d</td></tr></tbody></table>",
+        );
+        let tb = table_of(&t);
+        let a = &tb.rows[0].cells[0];
+        assert_eq!(
+            a.cell.style.padding,
+            [Px::Px(4.0), Px::Px(8.0), Px::Px(4.0), Px::Px(8.0)]
+        );
+        assert_eq!(a.cell.style.text.color, [255, 0, 0, 255]);
+        assert_eq!(a.cell.style.text.weight, 700.0);
+        assert_eq!(
+            a.cell.style.text.align,
+            crate::preview_css::TextAlign::Right
+        );
+        // The row's background under a cell without one; a cell's own wins;
+        // the group's where the row has none; the table's stays on its box.
+        assert_eq!(a.cell.style.background, Some([0xcc, 0xcc, 0xcc, 255]));
+        assert_eq!(
+            tb.rows[0].cells[1].cell.style.background,
+            Some([0, 0, 255, 255])
+        );
+        assert_eq!(
+            tb.rows[1].cells[0].cell.style.background,
+            Some([0xdd, 0xdd, 0xdd, 255])
+        );
+        assert_eq!(tb.style.background, Some([0xee, 0xee, 0xee, 255]));
+        // The `width` attribute, unless CSS sets one.
+        assert_eq!(tb.rows[1].cells[0].width, PxSize::Pct(40.0));
+        assert_eq!(tb.rows[1].cells[1].width, PxSize::Px(30.0));
+    }
+
+    #[test]
+    fn borders_collapse_the_wider_winning() {
+        let t = tree(
+            "<table style=\"border:3px solid #000;padding:9px;border-radius:4px\"><tr style=\"border-bottom:2px solid #0f0\">\
+             <td style=\"border:1px solid #f00;border-radius:3px\">a</td><td>b</td></tr>\
+             <tr><td style=\"border-top:4px dashed #00f\">c</td><td style=\"border:1px solid #f00\">d</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        // The table's border and padding went into the cells.
+        assert_eq!(tb.style.border_width, [0.0; 4]);
+        assert_eq!(tb.style.padding, [Px::Px(0.0); 4]);
+        assert_eq!(tb.style.radius, [Px::Px(0.0); 4]);
+        let w = |r: usize, c: usize| tb.rows[r].cells[c].cell.style.border_width;
+        // a: top and left are the table's (3 beats 1); right is its own 1
+        // (b has none); bottom: c's dashed 4 beats the row's 2 and a's 1.
+        assert_eq!(w(0, 0), [3.0, 1.0, 4.0, 3.0]);
+        let a = &tb.rows[0].cells[0].cell.style;
+        assert_eq!(
+            (a.border_color, a.border_line),
+            (Some([0, 0, 255, 255]), Line::Dashed)
+        );
+        assert_eq!(a.radius, [Px::Px(0.0); 4]);
+        // b: top the table's, right the table's, bottom the row's 2 over d's 1.
+        assert_eq!(w(0, 1), [3.0, 3.0, 2.0, 0.0]);
+        // c: no top (a draws it), left and bottom the table's, right its
+        // neighbour's 1.
+        assert_eq!(w(1, 0), [0.0, 1.0, 3.0, 3.0]);
+        assert_eq!(w(1, 1), [0.0, 3.0, 3.0, 0.0]);
+        // Each edge keeps the winner's own line and colour (CSS 2
+        // §17.6.2.1: the winning border is drawn as declared).
+        let black = Edge {
+            line: Line::Solid,
+            color: Some([0, 0, 0, 255]),
         };
-        assert_eq!(table.style.width, PxSize::Pct(100.0));
-        assert_eq!(t.plain_text(), "a\nb\nc");
-        // An SVG inside an island is its note.
-        let t = tree("<ul><li><svg><circle r=\"1\"/></svg></li></ul>");
-        let Node::Island(i) = &t.children[0] else {
-            panic!()
+        let red = Edge {
+            line: Line::Solid,
+            color: Some([255, 0, 0, 255]),
         };
-        assert_eq!(i.html, format!("<ul><li><em>{SVG_NOTE}</em></li></ul>"));
+        let blue = Edge {
+            line: Line::Dashed,
+            color: Some([0, 0, 255, 255]),
+        };
+        assert_eq!(tb.rows[0].cells[0].edges, [black, red, blue, black]);
+        let none = Edge {
+            line: Line::None,
+            color: None,
+        };
+        let green = Edge {
+            line: Line::Solid,
+            color: Some([0, 255, 0, 255]),
+        };
+        assert_eq!(tb.rows[0].cells[1].edges, [black, black, green, none]);
+        // The same width and style, only the colour differs: the cell's
+        // wins over the row's, wherever each sits (§17.6.2.1, rule 4).
+        let t = tree(
+            "<table><tr style=\"border:2px solid #0f0\"><td>a</td></tr>\
+             <tr><td style=\"border:2px solid #f00\">b</td></tr></table>",
+        );
+        assert_eq!(table_of(&t).rows[0].cells[0].edges[2], red);
+    }
+
+    #[test]
+    fn a_hostile_table_stays_bounded() {
+        let rows = "<tr><td colspan=\"1000\">x</td></tr>".repeat(500);
+        let t = tree(&format!("<table>{rows}</table>"));
+        let tb = table_of(&t);
+        assert!(
+            tb.columns * tb.rows.len() <= MAX_TABLE_SLOTS,
+            "{}",
+            tb.rows.len()
+        );
+        assert_eq!(tb.rows.len(), MAX_TABLE_SLOTS / 1000);
+        // A cell spanning down past the cap is left out rather than given
+        // its slots; the rows after it stay.
+        let rows = "<tr><td>x</td></tr>".repeat(499);
+        let t = tree(&format!(
+            "<table><tr><td colspan=\"1000\" rowspan=\"0\">big</td></tr>{rows}</table>"
+        ));
+        let tb = table_of(&t);
+        assert_eq!((tb.columns, tb.rows.len()), (1, 500));
     }
 
     #[test]
@@ -1165,22 +1904,14 @@ mod tests {
     }
 
     #[test]
-    fn islands_stay_blocks_and_a_flex_list_is_native_inline() {
-        // An inline `<pre>` is still the text view's block (whitespace kept).
+    fn an_inline_pre_joins_its_line_and_a_flex_list_is_native_inline() {
+        // An inline `<pre>` is inline content that keeps its spaces.
         let t = tree("<div>a <pre style=\"display:inline\">x  y</pre> b</div>");
         let Node::Box(d) = &t.children[0] else {
             panic!()
         };
-        let kinds: Vec<&str> = d
-            .children
-            .iter()
-            .map(|c| match c {
-                Node::Para(_) => "para",
-                Node::Island(_) => "island",
-                _ => "?",
-            })
-            .collect();
-        assert_eq!(kinds, ["para", "island", "para"]);
+        assert_eq!(d.children.len(), 1, "{d:?}");
+        assert_eq!(t.plain_text(), "a x  y b");
         // An inline-flex list is an inline block in its line.
         let t = tree(
             "<div>tags <ul style=\"display:inline-flex;gap:4px\"><li>a</li><li>b</li></ul> end</div>",
@@ -1239,6 +1970,129 @@ mod tests {
             .map(|b| b.link.clone())
             .collect();
         assert_eq!(cards, [None, Some("https://example.com/c".to_owned())]);
+    }
+
+    fn css(style: &str) -> Computed {
+        Computed::of(
+            &Computed::root().text,
+            Decoration::default(),
+            "img",
+            &parse_style(style),
+        )
+    }
+
+    /// Chromium under preflight (`img { max-width: 100%; height: auto }`),
+    /// measured on a 20 x 10 PNG and on SVG images (U08o's side-by-side).
+    #[test]
+    fn an_img_sizes_as_chromium_does_under_preflight() {
+        let png = Some(Natural::Size(20.0, 10.0));
+        let b = |w, h, style: &str, n| img_box(w, h, &css(style), n);
+        // `width="40" height="40"`: the height attribute loses to
+        // `height: auto`, the image keeps its own ratio (40 x 20).
+        assert_eq!(
+            b(Some(40.0), Some(40.0), "", png),
+            (SizeSpec::Px(40.0), 2.0)
+        );
+        // `height="40"` alone: the natural size.
+        assert_eq!(b(None, Some(40.0), "", png), (SizeSpec::Px(20.0), 2.0));
+        // `style="height:40px"`: CSS wins, the width follows (80 x 40).
+        assert_eq!(b(None, None, "height:40px", png), (SizeSpec::Px(80.0), 2.0));
+        // A CSS width wins over the attribute; both CSS sizes set the ratio.
+        assert_eq!(
+            b(Some(9.0), None, "width:50px", png),
+            (SizeSpec::Px(50.0), 2.0)
+        );
+        assert_eq!(
+            b(None, None, "width:60px;height:20px", png),
+            (SizeSpec::Px(60.0), 3.0)
+        );
+        assert_eq!(
+            b(Some(30.0), None, "height:10px", png),
+            (SizeSpec::Px(30.0), 3.0)
+        );
+        assert_eq!(b(None, None, "width:100%", png), (SizeSpec::Fill, 2.0));
+        assert_eq!(b(None, None, "", png), (SizeSpec::Px(20.0), 2.0));
+        // An SVG with only a viewBox fills its line.
+        let ratio = Some(Natural::Ratio(4.0));
+        assert_eq!(b(None, None, "", ratio), (SizeSpec::Fill, 4.0));
+        assert_eq!(b(Some(80.0), None, "", ratio), (SizeSpec::Px(80.0), 4.0));
+        // No natural size known: the attributes' ratio, else a 16 px square.
+        assert_eq!(
+            b(Some(30.0), Some(10.0), "", None),
+            (SizeSpec::Px(30.0), 3.0)
+        );
+        assert_eq!(b(None, Some(12.0), "", None), (SizeSpec::Px(16.0), 1.0));
+    }
+
+    #[test]
+    fn an_svg_data_image_is_an_svg_node() {
+        // The x-img-sizes scene: an SVG's own size, scaled by `width`,
+        // a viewBox alone filling the line, nothing at all as 300 x 150.
+        let src = |svg: &str| format!("data:image/svg+xml,{}", svg.replace('#', "%23"));
+        let t = tree(&format!(
+            "<img src=\"{}\"><img width=\"80\" src=\"{}\"><img src=\"{}\"><img src=\"{}\"><img width=\"100\" height=\"100\" src=\"{}\">",
+            src(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20' fill='#f00'/></svg>"
+            ),
+            src(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20'/></svg>"
+            ),
+            src("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 10'/>"),
+            src("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            src(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10' width='60' height='30'/>"
+            ),
+        ));
+        let got: Vec<_> = t
+            .children
+            .iter()
+            .map(|n| match n {
+                Node::Svg(s) => (s.width, s.ratio, s.logical),
+                _ => panic!("{n:?}"),
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (SizeSpec::Px(40.0), 2.0, (40.0, 20.0)),
+                (SizeSpec::Px(80.0), 2.0, (80.0, 40.0)),
+                (SizeSpec::Fill, 4.0, (FILL_WIDTH, FILL_WIDTH / 4.0)),
+                (SizeSpec::Px(300.0), 2.0, (300.0, 150.0)),
+                (SizeSpec::Px(100.0), 2.0, (100.0, 50.0)),
+            ]
+        );
+        let Node::Svg(scaled) = &t.children[1] else {
+            panic!()
+        };
+        assert!(
+            scaled
+                .doc
+                .contains(" width=\"80\" height=\"40\" viewBox=\"0 0 40 20\""),
+            "{}",
+            scaled.doc
+        );
+        // Unsanitized markup is checked again: an SVG that isn't one draws
+        // nothing, an inline-block one is an atom in its line.
+        assert!(
+            build("<img src=\"data:image/svg+xml,<svg/>\">")
+                .children
+                .is_empty()
+        );
+        let t = tree(&format!(
+            "<p>a <img style=\"display:inline-block\" src=\"{}\"> b</p>",
+            src("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>")
+        ));
+        let Node::Box(p) = &t.children[0] else {
+            panic!()
+        };
+        let Node::Para(para) = &p.children[0] else {
+            panic!()
+        };
+        assert!(
+            para.items
+                .iter()
+                .any(|i| matches!(i, Inline::Atom(n) if matches!(**n, Node::Svg(_))))
+        );
     }
 
     #[test]

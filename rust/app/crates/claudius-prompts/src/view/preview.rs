@@ -6,11 +6,17 @@
 //! Boxes are GPUI `div`s with the inline-style subset (flex, the box model,
 //! colors, the font); a paragraph is one wrapping `StyledText` with a run
 //! per style, or, when it holds inline blocks or several font sizes, a
-//! wrapping row of words and blocks. Tables, lists and `<pre>` keep the
-//! rich text view (U08b's look), one per island, on the canvas's light
-//! style. An inline SVG is rasterized by resvg with
-//! [`crate::preview_svg::options`] (U08h) and drawn as an image; a raster
-//! data image is decoded by gpui (raster formats only).
+//! wrapping row of words and blocks; tables lay their cells out on their
+//! columns ([`super::preview_table`], U08m), lists and `<pre>` are blocks
+//! as preflight leaves them. An inline SVG, or an SVG data URL `<img>`
+//! (U08o), is rasterized by resvg with [`crate::preview_svg::options`]
+//! (U08h) and drawn as an image; a raster data image is decoded by gpui
+//! (raster formats only). Italics draw in Geist slanted as Chromium's
+//! synthetic oblique ([`crate::oblique`], U08l).
+//!
+//! The text selects and copies as in the browser (U08i): each paragraph,
+//! and each table row, takes part in the window's text selection
+//! ([`super::preview_select`]).
 //!
 //! The box keeps the TS's fixed light canvas in both themes (white, text
 //! `#1a1a1a`). Links are re-checked as they're drawn ([`safe_link`]) and
@@ -19,19 +25,19 @@
 //! the preview changes.
 
 use std::ops::Range;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use gpui_kit::base::text::{CodeBlock, Link, TextView, TextViewState, TextViewStyle};
 use gpui_kit::{
-    AbsoluteLength, AlignItems, AlignSelf, AnyElement, App, AppContext as _, DefiniteLength, Div,
-    Entity, FlexDirection, FlexWrap, Font, FontFeatures, FontStyle, FontWeight, HighlightStyle,
-    Hsla, Image, ImageFormat, ImageSource, InteractiveElement as _, InteractiveText, IntoElement,
-    JustifyContent, Length, ObjectFit, ParentElement as _, RenderImage, SharedString,
-    StatefulInteractiveElement as _, StrikethroughStyle, StyleRefinement, Styled as _,
-    StyledImage as _, StyledText, TextAlign, TextRun, UnderlineStyle, Window, div, img, px,
-    relative, rgb,
+    AbsoluteLength, AlignItems, AlignSelf, AnyElement, App, DefiniteLength, Div, FlexDirection,
+    FlexWrap, Font, FontFeatures, FontStyle, FontWeight, Hsla, Image, ImageFormat, ImageSource,
+    InteractiveElement as _, InteractiveText, IntoElement, JustifyContent, Length, ObjectFit,
+    ParentElement as _, RenderImage, SharedString, StatefulInteractiveElement as _,
+    StrikethroughStyle, Styled as _, StyledImage as _, StyledText, TextAlign, TextRun,
+    UnderlineStyle, Window, div, img, px, relative, rgb,
 };
 
+use super::preview_select::{Group, SelectDoc};
+use super::preview_table::{TableLayout, cell_flex, measure_table, table_width};
 use super::style::{Colors, h};
 use crate::preview_css::{
     Align, Computed, Direction, Justify, Line, Px, PxSize, ResolvedLineHeight, Rgba, Text,
@@ -39,44 +45,13 @@ use crate::preview_css::{
 };
 use crate::preview_html::{safe_link, sanitize};
 use crate::preview_layout::{
-    BoxNode, ImageNode, Inline, Island, Node, Para, Run, SizeSpec, SvgNode, build,
+    BoxNode, ImageNode, Inline, Natural, Node, Para, Run, SizeSpec, SvgNode, TableCell, TableNode,
+    build, img_box,
 };
 use crate::preview_svg::{raster_size, rasterize};
 
 /// The canvas's text color (`text-[#1a1a1a]`).
 pub const CANVAS_TEXT: u32 = 0x1a1a1a;
-/// The link color in the text view's islands (a browser's blue, Tailwind's
-/// blue-600). Native links inherit their color, as under preflight.
-pub const CANVAS_LINK: u32 = 0x2563eb;
-
-type Highlighter = dyn Fn(&CodeBlock) -> Vec<(Range<usize>, HighlightStyle)> + Send + Sync;
-
-/// No syntax colors, shared so the text view keeps its (empty) highlights
-/// between frames.
-fn no_highlights() -> Arc<Highlighter> {
-    static NONE: LazyLock<Arc<Highlighter>> = LazyLock::new(|| Arc::new(|_| Vec::new()));
-    NONE.clone()
-}
-
-/// The text view's style on the light canvas, whatever the app's theme.
-pub fn canvas_style() -> TextViewStyle {
-    TextViewStyle::default()
-        .with_foreground(rgb(CANVAS_TEXT).into())
-        .with_link(rgb(CANVAS_LINK).into())
-        // A table's frame falls back to the theme's surface (dark under a
-        // dark theme).
-        .with_table(StyleRefinement::default().bg(rgb(0xffffff)))
-        .with_dark(false)
-}
-
-/// The link the text view draws for `link`: its normalized URL when it is
-/// one the preview may open ([`safe_link`]), else `None` (plain text, not
-/// clickable). [`sanitize`] already dropped every other link; this holds
-/// at the draw too.
-pub fn preview_link(link: &Link) -> Option<Link> {
-    safe_link(&link.url).map(|url| link.clone().url(url))
-}
-
 fn color(c: Rgba) -> Hsla {
     gpui_kit::Rgba {
         r: f32::from(c[0]) / 255.0,
@@ -92,63 +67,92 @@ fn color(c: Rgba) -> Hsla {
 pub struct HtmlPreview {
     raw: String,
     tree: BoxNode,
-    /// The islands' text views, in tree order: the first `used`; the rest
-    /// are kept for the next preview (hovering between options reuses
-    /// them).
-    islands: Vec<Entity<TextViewState>>,
-    used: usize,
     /// The SVGs, rasterized, in tree order (`None`: didn't draw).
     svgs: Vec<Option<Arc<RenderImage>>>,
     /// The data images, in tree order.
     images: Vec<Arc<Image>>,
+    /// The tables' columns, measured (U08m), in tree order.
+    tables: Vec<TableLayout>,
+    /// The paragraphs' text selection participants (U08i).
+    select: SelectDoc,
     builds: usize,
 }
 
 /// Where the draw is in the tree's resources (they're in walk order).
 #[derive(Default)]
 struct Cursor {
-    island: usize,
     svg: usize,
     image: usize,
     id: usize,
     boxes: usize,
     paras: usize,
+    table: usize,
+    cells: usize,
+    /// The next paragraph's participant.
+    sel: usize,
+    /// The participant the paragraphs being drawn join: the paragraph
+    /// whose inline block, or the table row whose cell, holds them.
+    group: Option<Group>,
+    /// What the next joining paragraph's text copies after what's selected
+    /// before it: nothing inside a line, a tab after a cell, else a newline.
+    lead: &'static str,
 }
 
 impl HtmlPreview {
     /// Points `slot` at `raw`: rebuilt only when the raw preview changed
-    /// (the TS memoizes the content the same way). The text views are
-    /// reused; the old images leave the atlas and the asset cache.
+    /// (the TS memoizes the content the same way). The old images leave
+    /// the atlas and the asset cache.
     pub fn sync(slot: &mut Option<HtmlPreview>, raw: &str, window: &mut Window, cx: &mut App) {
         if slot.as_ref().is_some_and(|p| p.raw == raw) {
             return;
         }
         let tree = build(&sanitize(raw));
-        let mut islands = Vec::new();
+        // Italics draw in the slanted faces (U08l): in the text system
+        // before anything measures.
+        let mut italic = false;
+        tree.walk(&mut |n| {
+            if let Node::Para(p) = n {
+                italic |= p
+                    .items
+                    .iter()
+                    .any(|i| matches!(i, Inline::Run(r) if r.style.italic));
+            }
+        });
+        if italic {
+            crate::oblique::register(cx);
+        }
         let mut svg_docs = Vec::new();
         let mut images = Vec::new();
+        let mut tables = Vec::new();
+        let ts = window.text_system().clone();
+        let measure = |s: &str, r: &Run| -> f32 {
+            if s.is_empty() {
+                return 0.0;
+            }
+            let run = text_run(r, s.len());
+            f32::from(
+                ts.shape_line(
+                    SharedString::from(s.to_owned()),
+                    px(r.style.font_size),
+                    &[run],
+                    None,
+                )
+                .width,
+            )
+        };
         tree.walk(&mut |n| match n {
-            Node::Island(i) => islands.push(i.html.clone()),
             Node::Svg(s) => svg_docs.push(s.clone()),
             Node::Image(i) => images.push(Arc::new(Image::from_bytes(
                 gpui_format(i.format),
                 i.bytes.clone(),
             ))),
+            Node::Table(t) => tables.push(measure_table(t, &measure)),
             _ => {}
         });
         let scale = window.scale_factor();
         let svgs = svg_docs.iter().map(|s| svg_image(s, scale)).collect();
-        let mut old = slot.take();
-        let mut pool = old
-            .as_mut()
-            .map(|p| std::mem::take(&mut p.islands))
-            .unwrap_or_default();
-        for (i, html) in islands.iter().enumerate() {
-            match pool.get(i) {
-                Some(state) => state.update(cx, |s, cx| s.set_text(html, cx)),
-                None => pool.push(cx.new(|cx| TextViewState::html(html, cx))),
-            }
-        }
+        let old = slot.take();
+        let select = SelectDoc::new(paragraphs(&tree.children), window, cx);
         let builds = old.as_ref().map_or(0, |p| p.builds) + 1;
         if let Some(old) = old {
             old.release(window, cx);
@@ -156,10 +160,10 @@ impl HtmlPreview {
         *slot = Some(HtmlPreview {
             raw: raw.to_owned(),
             tree,
-            used: islands.len(),
-            islands: pool,
             svgs,
             images,
+            tables,
+            select,
             builds,
         });
     }
@@ -188,14 +192,14 @@ impl HtmlPreview {
         self.tree.plain_text()
     }
 
-    /// The text views of the tables, lists and code blocks.
-    pub fn islands(&self) -> &[Entity<TextViewState>] {
-        &self.islands[..self.used]
-    }
-
     /// The rasterized SVGs (`None`: one that didn't parse).
     pub fn svg_images(&self) -> &[Option<Arc<RenderImage>>] {
         &self.svgs
+    }
+
+    /// The paragraphs' text selection participants.
+    pub fn select(&self) -> &SelectDoc {
+        &self.select
     }
 
     /// How many times this slot was (re)built.
@@ -234,10 +238,172 @@ impl HtmlPreview {
         match n {
             Node::Box(b) => self.boxed(b, cur, border),
             Node::Para(p) => self.para(p, cur, border),
-            Node::Island(i) => self.island(i, cur, border),
             Node::Svg(s) => self.svg(s, cur),
             Node::Image(i) => self.image(i, cur),
+            Node::Table(t) => self.table(t, cur, border),
         }
+    }
+
+    /// A table (U08m): its box at its width rule, a flex row per row, the
+    /// cells sized by their columns ([`cell_flex`]).
+    fn table(&self, t: &TableNode, cur: &mut Cursor, border: Hsla) -> AnyElement {
+        let n = cur.table;
+        cur.table += 1;
+        let layout = self.tables.get(n).cloned().unwrap_or_default();
+        let (width, min) = table_width(t, &layout);
+        let rows: Vec<AnyElement> = t
+            .rows
+            .iter()
+            .map(|r| {
+                // A row is one participant (U08i): `Selection.toString()`
+                // puts a tab between its cells.
+                let own = cur.group.is_none();
+                let group = if own {
+                    let g = self.select.group(cur.sel);
+                    cur.sel += 1;
+                    g
+                } else {
+                    cur.group.clone()
+                };
+                let outer = std::mem::replace(&mut cur.group, group.clone());
+                let outer_lead = cur.lead;
+                let cells: Vec<AnyElement> = r
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| {
+                        cur.lead = match (i, own) {
+                            (0, true) => "",
+                            (0, false) => "\n",
+                            _ => "\t",
+                        };
+                        self.cell(c, &layout, cur, border)
+                    })
+                    .collect();
+                cur.group = outer;
+                cur.lead = outer_lead;
+                let row = div()
+                    .flex()
+                    .flex_row()
+                    .w_full()
+                    .children(cells)
+                    .into_any_element();
+                match group {
+                    Some(g) if own => g.wrap(row).into_any_element(),
+                    _ => row,
+                }
+            })
+            .collect();
+        let mut el = apply_box(div(), &t.style, border);
+        {
+            let s = el.style();
+            s.size.width = length(width);
+            s.min_size.width = Some(Length::Definite(px(min).into()));
+            if t.style.width == PxSize::Auto {
+                // As wide as its content, never wider than its line.
+                s.max_size.width = Some(Length::Definite(relative(1.0)));
+            }
+        }
+        el.debug_selector(move || format!("ask-preview-table-{n}"))
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn cell(&self, c: &TableCell, l: &TableLayout, cur: &mut Cursor, border: Hsla) -> AnyElement {
+        let k = cur.cells;
+        cur.cells += 1;
+        let f = cell_flex(l, c.col, c.colspan);
+        let children: Vec<AnyElement> = c
+            .cell
+            .children
+            .iter()
+            .map(|n| self.node(n, cur, border))
+            .collect();
+        let st = &c.cell.style;
+        let mut el = apply_box(div(), st, border);
+        {
+            let s = el.style();
+            // The column sizes the cell; a cell has no margins.
+            s.size.width = None;
+            s.max_size.width = None;
+            for m in [
+                &mut s.margin.top,
+                &mut s.margin.right,
+                &mut s.margin.bottom,
+                &mut s.margin.left,
+            ] {
+                *m = Some(Length::Definite(px(0.).into()));
+            }
+            s.flex_basis = Some(length(f.basis).unwrap_or(Length::Auto));
+            s.flex_grow = Some(f.grow);
+            // The flex algorithm shrinks in proportion to `shrink` times
+            // the content-box basis: make that what the cell can give up.
+            let inner = match f.basis {
+                PxSize::Px(b) => {
+                    b - st.border_width[1]
+                        - st.border_width[3]
+                        - match (st.padding[1], st.padding[3]) {
+                            (Px::Px(a), Px::Px(b)) => a + b,
+                            (Px::Px(a), _) | (_, Px::Px(a)) => a,
+                            _ => 0.0,
+                        }
+                }
+                _ => 0.0,
+            };
+            s.flex_shrink = Some(if inner > 0.0 { f.give / inner } else { 0.0 });
+            s.min_size.width = Some(Length::Definite(px(f.min).into()));
+            // `vertical-align: middle` (the row groups' UA default, which
+            // cells inherit).
+            s.justify_content = Some(JustifyContent::Center);
+        }
+        // Edges that differ (they come from different boxes) draw as strips
+        // over the cell's (transparent) border.
+        let w = st.border_width;
+        let drawn: Vec<usize> = (0..4).filter(|i| w[*i] > 0.0).collect();
+        let uniform = drawn.windows(2).all(|p| c.edges[p[0]] == c.edges[p[1]]);
+        let mut strips = Vec::new();
+        if !uniform {
+            el.style().border_color = Some(gpui_kit::transparent_black());
+            for i in drawn {
+                let e = c.edges[i];
+                let paint = e.color.map(color).unwrap_or(border);
+                let mut strip = div().absolute();
+                strip = match i {
+                    0 => strip
+                        .top(px(-w[0]))
+                        .left(px(-w[3]))
+                        .right(px(-w[1]))
+                        .h(px(w[0])),
+                    2 => strip
+                        .bottom(px(-w[2]))
+                        .left(px(-w[3]))
+                        .right(px(-w[1]))
+                        .h(px(w[2])),
+                    1 => strip.top_0().bottom_0().right(px(-w[1])).w(px(w[1])),
+                    _ => strip.top_0().bottom_0().left(px(-w[3])).w(px(w[3])),
+                };
+                strip = if e.line == Line::Dashed {
+                    let mut s = strip.border_color(paint);
+                    let bw = Some(AbsoluteLength::Pixels(px(w[i])));
+                    let st = s.style();
+                    st.border_style = Some(gpui_kit::BorderStyle::Dashed);
+                    match i {
+                        0 => st.border_widths.top = bw,
+                        1 => st.border_widths.right = bw,
+                        2 => st.border_widths.bottom = bw,
+                        _ => st.border_widths.left = bw,
+                    }
+                    s
+                } else {
+                    strip.bg(paint)
+                };
+                strips.push(strip.debug_selector(move || format!("ask-preview-cell-{k}-edge-{i}")));
+            }
+        }
+        el.debug_selector(move || format!("ask-preview-cell-{k}"))
+            .children(children)
+            .children(strips)
+            .into_any_element()
     }
 
     fn boxed(&self, b: &BoxNode, cur: &mut Cursor, border: Hsla) -> AnyElement {
@@ -275,25 +441,6 @@ impl HtmlPreview {
         }
     }
 
-    fn island(&self, i: &Island, cur: &mut Cursor, border: Hsla) -> AnyElement {
-        let Some(state) = self.islands().get(cur.island) else {
-            return div().into_any_element();
-        };
-        let n = cur.island;
-        cur.island += 1;
-        let style = canvas_style().with_foreground(color(i.style.text.color));
-        apply_box(div(), &i.style, border)
-            .debug_selector(move || format!("ask-preview-island-{n}"))
-            .child(
-                TextView::new(state)
-                    .style(style)
-                    .shared_code_block_highlighter(no_highlights())
-                    .link(|link, _| preview_link(link))
-                    .w_full(),
-            )
-            .into_any_element()
-    }
-
     fn svg(&self, s: &SvgNode, cur: &mut Cursor) -> AnyElement {
         let image = self.svgs.get(cur.svg).cloned().flatten();
         let n = cur.svg;
@@ -318,8 +465,9 @@ impl HtmlPreview {
         let Some(image) = image else {
             return div().into_any_element();
         };
-        let (w, ratio) = image_box(i, image_size(i));
-        sized(SizeSpec::Px(w), ratio, &i.style)
+        let natural = image_size(i).map(|(w, h)| Natural::Size(w, h));
+        let (w, ratio) = img_box(i.width, i.height, &i.style, natural);
+        sized(w, ratio, &i.style)
             .debug_selector(move || format!("ask-preview-image-{n}"))
             .child(img(image).size_full().object_fit(ObjectFit::Fill))
             .into_any_element()
@@ -331,6 +479,24 @@ impl HtmlPreview {
         let lh = line_px(p);
         let n = cur.paras;
         cur.paras += 1;
+        // Its texts go to the participant of the paragraph whose inline
+        // block holds it, else to its own (U08i).
+        let nested = cur.group.is_some();
+        let group = match &cur.group {
+            Some(g) => Some(g.clone()),
+            None => {
+                let g = self.select.group(cur.sel);
+                cur.sel += 1;
+                g
+            }
+        };
+        // The paragraphs after it in the same inline block or cell start a
+        // line.
+        let mut sep = if nested {
+            std::mem::replace(&mut cur.lead, "\n")
+        } else {
+            ""
+        };
         let base = div()
             .debug_selector(move || format!("ask-preview-para-{n}"))
             .w_full()
@@ -341,7 +507,7 @@ impl HtmlPreview {
         } else {
             base
         };
-        if simple {
+        let el = if simple {
             let font_size = sizes(p).first().copied().unwrap_or(p.text.font_size);
             let mut text = String::new();
             let mut runs = Vec::new();
@@ -365,7 +531,11 @@ impl HtmlPreview {
                 }
             }
             cur.id += 1;
-            let styled = StyledText::new(SharedString::from(text)).with_runs(runs);
+            let text = SharedString::from(text);
+            let styled = StyledText::new(text.clone()).with_runs(runs);
+            if let Some(g) = &group {
+                g.push(text, styled.layout(), sep);
+            }
             let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
             let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
             let text_el = InteractiveText::new(("ask-preview-text", cur.id), styled);
@@ -378,56 +548,94 @@ impl HtmlPreview {
                     }
                 })
             };
-            return base
-                .text_size(px(font_size))
-                .child(text_el)
-                .into_any_element();
-        }
-        // A row of words and inline blocks that wraps like a line.
-        let mut items: Vec<AnyElement> = Vec::new();
-        let mut line: Vec<AnyElement> = Vec::new();
-        let mut lines: Vec<Vec<AnyElement>> = Vec::new();
-        for item in &p.items {
-            match item {
-                Inline::Run(r) => {
-                    for word in words(&r.text) {
-                        cur.id += 1;
-                        let run = text_run(r, word.len());
-                        let el = div().flex_none().text_size(px(r.style.font_size)).child(
-                            StyledText::new(SharedString::from(word.to_owned()))
-                                .with_runs(vec![run]),
-                        );
-                        line.push(match &r.style.link {
-                            Some(url) => {
-                                let url = url.clone();
-                                el.id(("ask-preview-word", cur.id))
-                                    .cursor_pointer()
-                                    .on_click(move |_, _, cx| open(&url, cx))
-                                    .into_any_element()
+            base.text_size(px(font_size)).child(text_el)
+        } else {
+            // A row of words and inline blocks that wraps like a line.
+            let mut items: Vec<AnyElement> = Vec::new();
+            let mut line: Vec<AnyElement> = Vec::new();
+            let mut lines: Vec<Vec<AnyElement>> = Vec::new();
+            for item in &p.items {
+                match item {
+                    Inline::Run(r) => {
+                        for word in words(&r.text) {
+                            cur.id += 1;
+                            let run = text_run(r, word.len());
+                            let text = SharedString::from(word.to_owned());
+                            let styled = StyledText::new(text.clone()).with_runs(vec![run]);
+                            if let Some(g) = &group {
+                                g.push(text, styled.layout(), sep);
+                                sep = "";
                             }
-                            None => el.into_any_element(),
-                        });
+                            let el = div()
+                                .flex_none()
+                                .text_size(px(r.style.font_size))
+                                .child(styled);
+                            line.push(match &r.style.link {
+                                Some(url) => {
+                                    let url = url.clone();
+                                    el.id(("ask-preview-word", cur.id))
+                                        .cursor_pointer()
+                                        .on_click(move |_, _, cx| open(&url, cx))
+                                        .into_any_element()
+                                }
+                                None => el.into_any_element(),
+                            });
+                        }
+                    }
+                    Inline::Break => {
+                        lines.push(std::mem::take(&mut line));
+                        sep = "\n";
+                    }
+                    Inline::Atom(n) => {
+                        // Its paragraphs join this one's participant, the
+                        // first inside the line (or after its break).
+                        let outer = std::mem::replace(&mut cur.group, group.clone());
+                        let outer_lead = std::mem::replace(&mut cur.lead, sep);
+                        let el = self.node(n, cur, border);
+                        cur.group = outer;
+                        cur.lead = outer_lead;
+                        sep = "";
+                        line.push(div().flex_none().child(el).into_any_element());
                     }
                 }
-                Inline::Break => lines.push(std::mem::take(&mut line)),
-                Inline::Atom(n) => {
-                    let el = self.node(n, cur, border);
-                    line.push(div().flex_none().child(el).into_any_element());
-                }
             }
+            lines.push(line);
+            for l in lines {
+                let mut row = div().flex().items_center().min_h(px(lh));
+                row = if p.text.nowrap {
+                    row.flex_nowrap()
+                } else {
+                    row.flex_wrap()
+                };
+                row.style().justify_content = Some(match p.text.align {
+                    CssAlign::Center => JustifyContent::Center,
+                    CssAlign::Right => JustifyContent::FlexEnd,
+                    _ => JustifyContent::FlexStart,
+                });
+                items.push(row.children(l).into_any_element());
+            }
+            base.flex().flex_col().children(items)
+        };
+        match group {
+            Some(g) if !nested => g.wrap(el.into_any_element()).into_any_element(),
+            _ => el.into_any_element(),
         }
-        lines.push(line);
-        for l in lines {
-            let mut row = div().flex().flex_wrap().items_center().min_h(px(lh));
-            row.style().justify_content = Some(match p.text.align {
-                CssAlign::Center => JustifyContent::Center,
-                CssAlign::Right => JustifyContent::FlexEnd,
-                _ => JustifyContent::FlexStart,
-            });
-            items.push(row.children(l).into_any_element());
-        }
-        base.flex().flex_col().children(items).into_any_element()
     }
+}
+
+/// The text selection participants [`HtmlPreview::element`] draws: each
+/// paragraph not inside another's inline block, each table row.
+fn paragraphs(nodes: &[Node]) -> usize {
+    nodes
+        .iter()
+        .map(|n| match n {
+            Node::Para(_) => 1,
+            Node::Box(b) => paragraphs(&b.children),
+            // A participant per row.
+            Node::Table(t) => t.rows.len(),
+            Node::Svg(_) | Node::Image(_) => 0,
+        })
+        .sum()
 }
 
 /// `text`'s words, each with the (collapsed) space after it.
@@ -477,12 +685,17 @@ fn plain_run(t: Text) -> TextRun {
     }
 }
 
+/// The face a run draws in: Geist or Geist Mono, slanted as Chromium's
+/// synthetic oblique where italic (U08l, [`crate::oblique`]; upright if
+/// the slanted faces couldn't be made).
 fn font(mono: bool, weight: f32, italic: bool) -> Font {
+    let oblique = italic && crate::oblique::faces().is_some();
     Font {
-        family: if mono {
-            claudius_gpui_theme::fonts::MONO
-        } else {
-            claudius_gpui_theme::fonts::SANS
+        family: match (mono, oblique) {
+            (false, false) => claudius_gpui_theme::fonts::SANS,
+            (true, false) => claudius_gpui_theme::fonts::MONO,
+            (false, true) => crate::oblique::SANS,
+            (true, true) => crate::oblique::MONO,
         }
         .into(),
         features: FontFeatures::default(),
@@ -496,7 +709,7 @@ fn font(mono: bool, weight: f32, italic: bool) -> Font {
     }
 }
 
-fn text_run(r: &Run, len: usize) -> TextRun {
+pub(super) fn text_run(r: &Run, len: usize) -> TextRun {
     let s = &r.style;
     let c = color(s.color);
     TextRun {
@@ -687,24 +900,6 @@ fn sized(w: SizeSpec, ratio: f32, st: &Computed) -> Div {
     el
 }
 
-/// An image's box: its px width (a CSS px width wins) and its ratio, from
-/// the `width` / `height` attributes and its `natural` size.
-fn image_box(i: &ImageNode, natural: Option<(f32, f32)>) -> (f32, f32) {
-    let (w, ratio) = match (i.width, i.height, natural) {
-        (Some(w), Some(h), _) => (w, w / h),
-        (Some(w), None, Some((nw, nh))) => (w, nw / nh),
-        (None, Some(h), Some((nw, nh))) => (h * nw / nh, nw / nh),
-        (None, None, Some((nw, nh))) => (nw, nw / nh),
-        (Some(w), None, None) => (w, 1.0),
-        (None, Some(h), None) => (h, 1.0),
-        (None, None, None) => (16.0, 1.0),
-    };
-    match i.style.width {
-        PxSize::Px(v) => (v, ratio),
-        _ => (w, ratio),
-    }
-}
-
 /// An image's natural size, from its header.
 fn image_size(i: &ImageNode) -> Option<(f32, f32)> {
     let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(&i.bytes), i.format)
@@ -746,32 +941,6 @@ fn svg_image(s: &SvgNode, scale: f32) -> Option<Arc<RenderImage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_safe_links_are_drawn_as_links() {
-        let drawn = preview_link(&Link::new(" https://Example.com/a b").title("t"));
-        assert_eq!(
-            drawn,
-            Some(Link::new("https://example.com/a%20b").title("t"))
-        );
-        for bad in [
-            "javascript:alert(1)",
-            "/settings",
-            "#x",
-            "file:///etc/passwd",
-        ] {
-            assert_eq!(preview_link(&Link::new(bad)), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn the_canvas_style_is_light_whatever_the_theme() {
-        let s = canvas_style();
-        assert!(!s.is_dark());
-        assert_eq!(s.foreground(), rgb(CANVAS_TEXT).into());
-        assert_eq!(s.link(), rgb(CANVAS_LINK).into());
-        assert_eq!(s.table().background, Some(rgb(0xffffff).into()));
-    }
 
     #[test]
     fn words_keep_their_space() {
@@ -852,7 +1021,7 @@ mod tests {
         )
     }
 
-    fn boxed(css: &str) -> StyleRefinement {
+    fn boxed(css: &str) -> gpui_kit::StyleRefinement {
         let page = Hsla::from(rgb(0x123456));
         let mut el = apply_box(div(), &computed(css), page);
         el.style().clone()
@@ -1087,10 +1256,8 @@ mod tests {
         assert_eq!(t.len, 2);
         assert_eq!(t.color, red);
         assert_eq!(t.background_color, Some(Hsla::from(rgb(0x00ff00))));
-        assert_eq!(
-            t.font.family,
-            SharedString::from(claudius_gpui_theme::fonts::MONO)
-        );
+        // Italic: the slanted Geist Mono (U08l).
+        assert_eq!(t.font.family, SharedString::from(crate::oblique::MONO));
         assert_eq!(
             (t.font.weight, t.font.style),
             (FontWeight(600.0), FontStyle::Italic)
@@ -1123,7 +1290,7 @@ mod tests {
     }
 
     #[test]
-    fn an_image_sizes_from_its_attributes_and_natural_size() {
+    fn an_image_sizes_from_its_header() {
         let node = |w: Option<f32>, h: Option<f32>, css: &str| ImageNode {
             format: image::ImageFormat::Png,
             bytes: Vec::new(),
@@ -1132,25 +1299,6 @@ mod tests {
             alt: String::new(),
             style: computed(css),
         };
-        let wide = Some((200.0, 100.0));
-        assert_eq!(
-            image_box(&node(Some(8.0), Some(4.0), ""), Some((1.0, 1.0))),
-            (8.0, 2.0)
-        );
-        assert_eq!(image_box(&node(Some(40.0), None, ""), wide), (40.0, 2.0));
-        assert_eq!(image_box(&node(None, Some(10.0), ""), wide), (20.0, 2.0));
-        assert_eq!(image_box(&node(None, None, ""), wide), (200.0, 2.0));
-        assert_eq!(image_box(&node(Some(30.0), None, ""), None), (30.0, 1.0));
-        assert_eq!(image_box(&node(None, Some(12.0), ""), None), (12.0, 1.0));
-        assert_eq!(image_box(&node(None, None, ""), None), (16.0, 1.0));
-        assert_eq!(
-            image_box(&node(None, None, "width:50px"), wide),
-            (50.0, 2.0)
-        );
-        assert_eq!(
-            image_box(&node(None, None, "width:50%"), wide),
-            (200.0, 2.0)
-        );
         // The natural size comes from the header.
         let (format, bytes) = crate::preview_html::image_data(
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",

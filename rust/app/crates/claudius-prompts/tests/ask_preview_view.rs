@@ -201,9 +201,6 @@ fn the_preview_follows_hover_and_picks_and_rebuilds_only_on_change() {
     let mut app = app();
     let (host, cx) = open(&mut app, t.clone());
     let view = inline_view(&host, cx);
-    let state = cx
-        .read(|cx| view.read(cx).html_preview().map(|p| p.islands()[0].clone()))
-        .unwrap();
     assert!(rendered(&view, cx).contains("Sessions table"));
     // Frames that change nothing don't rebuild it.
     let built = builds(&view, cx);
@@ -220,14 +217,11 @@ fn the_preview_follows_hover_and_picks_and_rebuilds_only_on_change() {
         "{text:?}"
     );
     assert_eq!(builds(&view, cx), built + 1);
-    // Back to the table: its text views are reused, not recreated.
+    // Back to the table: built again.
     let b = cx.debug_bounds("ask-option-0").expect("drawn");
     cx.simulate_mouse_move(b.center(), None, Modifiers::none());
     settle(cx);
-    let again = cx
-        .read(|cx| view.read(cx).html_preview().map(|p| p.islands()[0].clone()))
-        .unwrap();
-    assert_eq!(again.entity_id(), state.entity_id());
+    assert!(rendered(&view, cx).contains("Sessions table"));
     assert_eq!(builds(&view, cx), built + 2);
     let b = cx.debug_bounds("ask-option-1").expect("drawn");
     cx.simulate_mouse_move(b.center(), None, Modifiers::none());

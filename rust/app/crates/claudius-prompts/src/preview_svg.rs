@@ -330,6 +330,19 @@ fn index(root: &Handle, depth: usize, max_depth: usize) -> Index {
     Index { ids }
 }
 
+/// How the root element is written.
+#[derive(Clone, Copy, Default)]
+struct RootOut {
+    /// Declare the namespaces (a document of its own, not markup inside
+    /// the preview's HTML).
+    ns: bool,
+    /// The root's size (px), replacing its own.
+    size: Option<(f32, f32)>,
+    /// A `viewBox` (`0 0 w h`) for a root that has none: an `<img>`'s SVG
+    /// drawn at another size than its own scales to it (U08o).
+    view_box: Option<(f32, f32)>,
+}
+
 struct Writer<'a> {
     index: &'a Index,
     elements: usize,
@@ -337,8 +350,7 @@ struct Writer<'a> {
     /// Ids already written (a duplicate id is dropped, as the first wins).
     seen: HashSet<String>,
     max_depth: usize,
-    /// A standalone document's root size (px): replaces the root's own.
-    root_size: Option<(f32, f32)>,
+    root_out: RootOut,
 }
 
 impl Writer<'_> {
@@ -380,12 +392,20 @@ impl Writer<'_> {
                 self.elements += 1;
                 out.push('<');
                 out.push_str(tag);
-                let sized = root.then_some(self.root_size).flatten();
-                if let Some((w, h)) = sized {
-                    let _ = write!(
-                        out,
-                        " xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{w}\" height=\"{h}\""
+                let doc = root.then_some(self.root_out).filter(|r| r.ns);
+                let sized = doc.and_then(|r| r.size);
+                if doc.is_some() {
+                    out.push_str(
+                        " xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"",
                     );
+                }
+                if let Some((w, h)) = sized {
+                    let _ = write!(out, " width=\"{w}\" height=\"{h}\"");
+                }
+                if let Some((w, h)) = doc.and_then(|r| r.view_box)
+                    && attr(&attrs, "viewBox").is_none()
+                {
+                    let _ = write!(out, " viewBox=\"0 0 {w} {h}\"");
                 }
                 for a in attrs.iter() {
                     if a.name.ns != ns!() {
@@ -397,7 +417,7 @@ impl Writer<'_> {
                         continue;
                     }
                     if name == "style" {
-                        let of = match (root, sized) {
+                        let of = match (root, doc) {
                             (true, Some(_)) => StyleOf::DocRoot,
                             (true, None) => StyleOf::Root,
                             _ => StyleOf::Inner,
@@ -455,7 +475,7 @@ fn use_href(attrs: &[Attribute]) -> Option<&str> {
 /// `max_depth` are left out. `false` (and nothing written) when the result
 /// is too big to draw.
 pub fn write(node: &Handle, depth: usize, max_depth: usize, out: &mut String) -> bool {
-    match copy(node, depth, max_depth, None) {
+    match copy(node, depth, max_depth, RootOut::default()) {
         Some(svg) => {
             out.push_str(&svg);
             true
@@ -475,15 +495,107 @@ pub fn standalone(
     width: f32,
     height: f32,
 ) -> Option<String> {
-    copy(node, depth, max_depth, Some((width, height)))
+    copy(
+        node,
+        depth,
+        max_depth,
+        RootOut {
+            ns: true,
+            size: Some((width, height)),
+            view_box: None,
+        },
+    )
 }
 
-fn copy(
+/// An `<img>`'s SVG (U08o) as a standalone document drawn `width` x
+/// `height` CSS px: [`standalone`], and a root without a `viewBox` gets
+/// `0 0 natural` so it scales to the box, as a browser draws an SVG image
+/// at another size than its own.
+pub fn standalone_image(
     node: &Handle,
-    depth: usize,
-    max_depth: usize,
-    root_size: Option<(f32, f32)>,
+    width: f32,
+    height: f32,
+    natural: Option<(f32, f32)>,
 ) -> Option<String> {
+    copy(
+        node,
+        0,
+        MAX_IMAGE_DEPTH,
+        RootOut {
+            ns: true,
+            size: Some((width, height)),
+            view_box: natural,
+        },
+    )
+}
+
+/// An `<img>`'s SVG (U08o), allowlisted, as a document of its own (its
+/// namespaces declared, its own size kept): what the sanitizer writes back
+/// into the image's `src` ([`data_url`]). `None` when it's too big.
+pub fn image_document(node: &Handle) -> Option<String> {
+    copy(
+        node,
+        0,
+        MAX_IMAGE_DEPTH,
+        RootOut {
+            ns: true,
+            size: None,
+            view_box: None,
+        },
+    )
+}
+
+/// How deep an `<img>`'s SVG is copied: its own document, so the
+/// preview's nesting doesn't count, with the preview's cap.
+const MAX_IMAGE_DEPTH: usize = crate::preview_html::MAX_DEPTH;
+
+/// The SVG namespace, which an SVG image's root must declare: without it
+/// the browser's XML parser makes the root an unknown element and the
+/// image doesn't load.
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
+
+/// An `<img>`'s SVG markup (U08o) parsed, and its root `<svg>`: the first
+/// element, in the SVG namespace, declaring it (`xmlns`), as an SVG
+/// image's XML parse needs. The markup is read with the HTML parser (as
+/// [`crate::preview_html::parse`]), so no DTD, entity or external
+/// reference is ever expanded or fetched. The DOM owns the tree: keep it
+/// while the root is used.
+pub fn image_root(markup: &str) -> Option<(markup5ever_rcdom::RcDom, Handle)> {
+    let dom = crate::preview_html::parse(markup);
+    let html = dom.document.children.borrow().first().cloned()?;
+    let first = html
+        .children
+        .borrow()
+        .iter()
+        .find(|n| matches!(n.data, NodeData::Element { .. }))
+        .cloned()?;
+    let NodeData::Element { name, attrs, .. } = &first.data else {
+        return None;
+    };
+    let declared = attrs
+        .borrow()
+        .iter()
+        .any(|a| a.name.ns == ns!(xmlns) && &*a.name.local == "xmlns" && a.value.trim() == SVG_NS);
+    (name.ns == ns!(svg) && &*name.local == "svg" && declared).then_some((dom, first))
+}
+
+/// `doc` as a `data:image/svg+xml` URL, percent-encoded (`#`, `%`, quotes,
+/// angle brackets, spaces and non-ASCII escaped, so the URL holds the whole
+/// document and no fragment).
+pub fn data_url(doc: &str) -> String {
+    let mut out = String::with_capacity(doc.len() + 20);
+    out.push_str("data:image/svg+xml,");
+    for b in doc.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~/:=,;!*'()@".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+fn copy(node: &Handle, depth: usize, max_depth: usize, root_out: RootOut) -> Option<String> {
     let idx = index(node, depth, max_depth);
     let mut w = Writer {
         index: &idx,
@@ -491,7 +603,7 @@ fn copy(
         use_budget: USE_BUDGET,
         seen: HashSet::new(),
         max_depth,
-        root_size,
+        root_out,
     };
     let mut svg = String::new();
     w.node(node, depth, true, &mut svg);
@@ -841,6 +953,64 @@ mod tests {
             clean("<svg>stray<g id=\"a\">x</g><g id=\"a\"></g><text>kept</text></svg>"),
             "<svg><g id=\"a\"></g><g></g><text>kept</text></svg>"
         );
+    }
+
+    #[test]
+    fn an_image_root_is_a_namespaced_svg_and_scales_to_its_box() {
+        let (_dom, root) = image_root(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE svg [<!ENTITY x \"boom\">]><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><text>&x;</text></svg>",
+        )
+        .expect("a root");
+        // No DTD entity is expanded (the HTML parser reads it).
+        let d = standalone_image(&root, 80.0, 40.0, Some((40.0, 20.0))).unwrap();
+        assert_eq!(
+            d,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"80\" height=\"40\" viewBox=\"0 0 40 20\"><text>&amp;x;</text></svg>"
+        );
+        // Its own viewBox stays.
+        let (_dom, root) = image_root(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 2\" width=\"40\"></svg>",
+        )
+        .unwrap();
+        let d = standalone_image(&root, 8.0, 4.0, Some((40.0, 20.0))).unwrap();
+        assert!(
+            d.ends_with("width=\"8\" height=\"4\" viewBox=\"0 0 4 2\"></svg>"),
+            "{d}"
+        );
+        // Kept as its own document: the namespaces and its size.
+        assert_eq!(
+            image_document(&root).unwrap(),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 4 2\" width=\"40\"></svg>"
+        );
+        for bad in [
+            "<svg width=\"1\"></svg>",
+            "<svg xmlns=\"http://www.w3.org/1999/xhtml\"></svg>",
+            "<g xmlns=\"http://www.w3.org/2000/svg\"></g>",
+            "<p>x</p><svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+            "",
+        ] {
+            assert!(image_root(bad).is_none(), "{bad}");
+        }
+        // Drawn: scaled to the box.
+        let (_dom, root) = image_root(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='1'><rect width='1' height='1' fill='#f00'/><rect x='1' width='1' height='1' fill='#00f'/></svg>",
+        )
+        .unwrap();
+        let d = standalone_image(&root, 20.0, 10.0, Some((2.0, 1.0))).unwrap();
+        let r = rasterize(&d, 20, 10).unwrap();
+        assert_eq!(pixel(&r, 5, 5), [255, 0, 0, 255]);
+        assert_eq!(pixel(&r, 15, 5), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_data_url_holds_the_whole_document() {
+        let doc = "<svg a=\"#x 100%\">\u{e9}&amp;</svg>";
+        let url = data_url(doc);
+        assert_eq!(
+            url,
+            "data:image/svg+xml,%3Csvg%20a=%22%23x%20100%25%22%3E%C3%A9%26amp;%3C/svg%3E"
+        );
+        assert_eq!(crate::preview_html::svg_data(&url).as_deref(), Some(doc));
     }
 
     #[test]

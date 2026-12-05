@@ -30,10 +30,11 @@
 //!   any other `<a>` is plain text. The card opens a kept link outside the
 //!   app, so a preview never navigates it.
 //! - Images keep only a `data:image/…` source whose bytes are a PNG, JPEG,
-//!   GIF, WebP or BMP image ([`image_data`]): the preview fetches nothing,
-//!   and no image goes through an SVG renderer that could follow an
-//!   `href`. Another image shows its alt text, as a browser does for an
-//!   image that didn't load.
+//!   GIF, WebP or BMP image ([`image_data`]), or a `data:image/svg+xml` one
+//!   (U08o) written back through the SVG allowlist ([`svg_image_src`]): the
+//!   preview fetches nothing, and no image reaches an SVG renderer that
+//!   could follow an `href`. Another image shows its alt text, as a browser
+//!   does for an image that didn't load.
 //! - Form controls become text: a field or button is an inline code span
 //!   with its value, placeholder or label, a checkbox / radio a glyph, a
 //!   `<select>` its chosen option; a styled button or field keeps its style
@@ -120,6 +121,38 @@ pub fn image_data(src: &str) -> Option<(image::ImageFormat, Vec<u8>)> {
             | image::ImageFormat::Bmp
     )
     .then_some((format, bytes))
+}
+
+/// The longest SVG an `<img>` data URL may hold, decoded (U08o).
+pub const MAX_SVG_SOURCE: usize = 2 * 1024 * 1024;
+
+/// The markup behind a [`safe_image`] source declared `image/svg+xml`
+/// (U08o), base64 or percent-encoded, as text. A browser loads such an
+/// image as SVG by its declared type (bytes behind another type are never
+/// read as SVG); `None` for any other type, a source that doesn't decode,
+/// or one past [`MAX_SVG_SOURCE`].
+pub fn svg_data(src: &str) -> Option<String> {
+    if !safe_image(src) {
+        return None;
+    }
+    let url = data_url::DataUrl::process(src.trim()).ok()?;
+    let mime = url.mime_type();
+    if !(mime.type_ == "image" && mime.subtype == "svg+xml") {
+        return None;
+    }
+    let (bytes, _) = url.decode_to_vec().ok()?;
+    (bytes.len() <= MAX_SVG_SOURCE).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// An `<img>`'s SVG source (U08o) written back: the [`svg_data`] markup's
+/// root through [`crate::preview_svg`]'s allowlist (U08h), as a new data
+/// URL. `None` (the alt text shows) when it isn't an SVG image a browser
+/// loads (no root `<svg>` declaring the SVG namespace) or it's too big.
+pub fn svg_image_src(src: &str) -> Option<String> {
+    let markup = svg_data(src)?;
+    let (_dom, root) = crate::preview_svg::image_root(&markup)?;
+    let doc = crate::preview_svg::image_document(&root)?;
+    Some(crate::preview_svg::data_url(&doc))
 }
 
 /// What becomes of an element.
@@ -264,7 +297,7 @@ fn close(tag: &str, out: &mut String) {
 /// cell's `width`, a mark's `color`) and the sanitized `style`.
 fn kept_attrs(tag: &str, attrs: &[Attribute]) -> Vec<(&'static str, String)> {
     let names: &[&'static str] = match tag {
-        "td" | "th" => &["width"],
+        "td" | "th" => &["width", "colspan", "rowspan"],
         "mark" => &["color"],
         _ => &[],
     };
@@ -442,9 +475,15 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
             }
             None => children(node, depth, out),
         },
-        "img" => match attr(attrs, "src").filter(|s| image_data(s).is_some()) {
+        "img" => match attr(attrs, "src").and_then(|s| {
+            if image_data(s).is_some() {
+                Some(s.to_owned())
+            } else {
+                svg_image_src(s)
+            }
+        }) {
             Some(src) => {
-                let mut kept = vec![("src", src.to_owned())];
+                let mut kept = vec![("src", src)];
                 for n in ["alt", "title", "width", "height"] {
                     if let Some(v) = attr(attrs, n) {
                         kept.push((n, v.to_owned()));
@@ -799,9 +838,10 @@ mod tests {
             "<img src=\"data:image/png;base64,AA==\" alt=\"dot\">",
             "[dot]",
         );
+        // An SVG one is written back through the SVG allowlist (U08o).
         same(
             "<img src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><image href='/etc/passwd'/></svg>\" alt=\"s\">",
-            "[s]",
+            "<img src=\"data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20xmlns:xlink=%22http://www.w3.org/1999/xlink%22%3E%3C/svg%3E\" alt=\"s\">",
         );
         same(
             "<img src=\"data:image/png;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnLz4=\" alt=\"svg bytes\">",
@@ -838,6 +878,87 @@ mod tests {
         ] {
             assert!(!safe_image(bad), "{bad}");
         }
+    }
+
+    /// The SVG markup behind an `<img>`'s sanitized source.
+    fn svg_src(html: &str) -> String {
+        let out = sanitize(html);
+        let src = out
+            .split("src=\"")
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap_or_else(|| panic!("an img: {out}"));
+        svg_data(&src.replace("&amp;", "&")).expect("an svg source")
+    }
+
+    #[test]
+    fn an_svg_image_source_goes_through_the_svg_allowlist() {
+        // Percent-encoded, raw (`;utf8`) and base64 sources all decode;
+        // what comes back is the allowlisted document, its own size kept.
+        let doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"10\" height=\"5\"><rect width=\"10\" height=\"5\" fill=\"magenta\"></rect></svg>";
+        for src in [
+            "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxMCcgaGVpZ2h0PSc1Jz48cmVjdCB3aWR0aD0nMTAnIGhlaWdodD0nNScgZmlsbD0nbWFnZW50YScvPjwvc3ZnPg==",
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='5'><rect width='10' height='5' fill='magenta'/></svg>",
+            "DATA:IMAGE/SVG+XML,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2210%22%20height=%225%22%3E%3Crect%20width=%2210%22%20height=%225%22%20fill=%22magenta%22/%3E%3C/svg%3E",
+        ] {
+            assert_eq!(
+                svg_src(&format!("<img src=\"{src}\" alt=\"a\">")),
+                doc,
+                "{src}"
+            );
+        }
+        // The hostile parts go, as in an inline SVG (U08h).
+        let hostile = svg_src(
+            "<img src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'>\
+             <image href='file:///etc/passwd'/><foreignObject><div>x</div></foreignObject><script>alert(2)</script>\
+             <use href='https://evil.example/s.svg%23i'/><rect fill='url(https://evil.example/p)' width='1' height='1'/></svg>\">",
+        );
+        for gone in [
+            "image",
+            "foreignObject",
+            "script",
+            "onload",
+            "evil",
+            "file:",
+            "<use",
+        ] {
+            assert!(!hostile.contains(gone), "{gone:?} in {hostile}");
+        }
+        assert!(
+            hostile.contains("<rect width=\"1\" height=\"1\">"),
+            "{hostile}"
+        );
+        // Not an SVG image a browser loads: the alt text. No namespace (the
+        // XML parse makes the root an unknown element), another root, a
+        // type that isn't SVG, a source past the cap.
+        for src in [
+            "data:image/svg+xml,<svg width='9' height='9'><rect width='9' height='9'/></svg>",
+            "data:image/svg+xml,<div xmlns='http://www.w3.org/2000/svg'><svg/></div>",
+            "data:image/svg+xml,<svg xmlns='http://www.w3.org/1999/xhtml'/>",
+            "data:image/png,<svg xmlns='http://www.w3.org/2000/svg'/>",
+            "data:text/xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+            "data:image/svg+xml;base64,%%%",
+        ] {
+            assert_eq!(
+                sanitize(&format!("<img src=\"{src}\" alt=\"no\">")),
+                "[no]",
+                "{src}"
+            );
+        }
+        let big = format!(
+            "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'>{}</svg>",
+            " ".repeat(MAX_SVG_SOURCE)
+        );
+        assert_eq!(svg_data(&big), None);
+        assert_eq!(
+            sanitize(&format!("<img src=\"{big}\" alt=\"big\">")),
+            "[big]"
+        );
+        // A comment, a prolog or white space before the root is fine.
+        assert!(svg_image_src(
+            "data:image/svg+xml,<?xml version='1.0'?><!-- c --> <svg xmlns='http://www.w3.org/2000/svg'/>"
+        )
+        .is_some());
     }
 
     #[test]

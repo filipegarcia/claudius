@@ -1,7 +1,7 @@
-//! Screenshots of the AskUserQuestion HTML preview (U08b, U08g, U08h),
-//! light and dark, drawn offscreen by gpui's headless Metal renderer: the
-//! live ask in a host that stands in for the chat route (as
-//! `tests/prompts_view.rs`).
+//! Screenshots of the AskUserQuestion HTML preview (U08b, U08g, U08h,
+//! U08i, U08l, U08m, U08o), light and dark, drawn offscreen by gpui's
+//! headless Metal renderer: the live ask in a host that stands in for the
+//! chat route (as `tests/prompts_view.rs`).
 //!
 //! `cargo run -p claudius-prompts --example ask_preview_shots -- <out-dir>
 //! [<chromium-dir>]` (from rust/app) writes `<theme>-<scene>.png` at 2x
@@ -34,8 +34,9 @@ mod shots {
     use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, IntoElement,
-        ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions, div, px,
-        size,
+        Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+        Pixels, PlatformInput, Point, Render, Styled as _, Window, WindowBounds, WindowOptions,
+        div, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -123,6 +124,76 @@ mod shots {
         },
     ];
 
+    /// Fragments shot as the preview box alone (U08l, U08m, U08o):
+    /// `(name, html)`.
+    const CANVAS_SCENES: [(&str, &str); 4] = [
+        (
+            "ask-preview-italic",
+            concat!(
+                r#"<p style="font-size:28px;line-height:36px">Upright <i>italic</i> <b><em>bold italic</em></b></p>"#,
+                r#"<p>Body text with <em>an emphasized phrase</em>, <span style="font-style:italic;font-weight:500">medium italic</span> and "#,
+                r#"<span style="font-style:italic;font-weight:600">semibold italic</span>.</p>"#,
+                r#"<p><code>mono <i>italic</i> <b><i>bold</i></b></code> and <i>an italic <a href="https://example.com">link</a> that wraps "#,
+                r#"onto a second line of the paragraph, slanted throughout</i>.</p>"#,
+                r#"<pre style="margin-top:6px">fn <i>slanted</i>(x: u8) {}</pre>"#,
+            ),
+        ),
+        (
+            "ask-preview-styled-table",
+            concat!(
+                r#"<table style="width:100%;border:1px solid #d8d4cc">"#,
+                r#"<thead><tr style="background:#f4f1ea">"#,
+                r#"<th style="padding:6px 10px;text-align:left">Plan</th>"#,
+                r#"<th style="padding:6px 10px">Seats</th>"#,
+                r#"<th style="padding:6px 10px;text-align:right">Price</th></tr></thead>"#,
+                r#"<tbody><tr><td style="padding:6px 10px;border-top:1px solid #d8d4cc">Starter</td>"#,
+                r#"<td style="padding:6px 10px;border-top:1px solid #d8d4cc;text-align:center">1</td>"#,
+                r#"<td style="padding:6px 10px;border-top:1px solid #d8d4cc;text-align:right">$0</td></tr>"#,
+                r#"<tr style="background:#eef6ff">"#,
+                r#"<td style="padding:6px 10px;border-top:1px solid #d8d4cc"><b>Team</b><br>"#,
+                r#"<span style="color:#6b6b6b;font-size:12px">most popular</span></td>"#,
+                r#"<td style="padding:6px 10px;border-top:1px solid #d8d4cc;text-align:center">5</td>"#,
+                r#"<td style="padding:6px 10px;border-top:1px solid #d8d4cc;text-align:right;color:#0a7f3f;font-weight:600">$40</td></tr>"#,
+                r#"<tr><td colspan="2" style="padding:6px 10px;border-top:2px solid #1a1a1a;font-weight:600">Total</td>"#,
+                r#"<td style="padding:6px 10px;border-top:2px solid #1a1a1a;text-align:right">$40</td></tr>"#,
+                r#"</tbody></table>"#,
+                r#"<table style="margin-top:12px;border:1px solid #c33">"#,
+                r#"<tr><td style="padding:4px;background:#fee">auto width</td>"#,
+                r#"<td style="padding:4px 12px;border-left:1px dashed #c33">shrinks to its text</td></tr></table>"#,
+            ),
+        ),
+        (
+            "ask-preview-lists",
+            concat!(
+                r#"<ul><li>A plain item (preflight: no marker, no indent)</li>"#,
+                r#"<li style="padding:4px 8px;background:#f4f1ea;border-left:3px solid #c96442;margin-top:4px">"#,
+                r#"A styled item with <b>bold</b> and <a href="https://example.com">a link</a></li>"#,
+                r#"<li style="color:#0a7f3f;text-align:right">Right-aligned, green</li></ul>"#,
+                r#"<ol style="margin-top:8px;padding-left:16px;border:1px solid #d8d4cc;border-radius:6px">"#,
+                r#"<li style="padding:2px 0">First step</li>"#,
+                r#"<li style="padding:2px 0;font-weight:600">Second step"#,
+                r#"<ul style="padding-left:12px;color:#6b6b6b"><li>nested</li><li style="background:#eef6ff">nested, blue</li></ul></li>"#,
+                r#"<li style="display:none">hidden</li></ol>"#,
+            ),
+        ),
+        (
+            "ask-preview-svg-img",
+            concat!(
+                r#"<p>Own size, then <code>width="80"</code>, then base64 with a CSS width:</p>"#,
+                r#"<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20' fill='red'/><rect x='20' width='20' height='20' fill='blue'/></svg>">"#,
+                r#"<img width="80" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20' fill='green'/><rect x='20' width='20' height='20' fill='blue'/></svg>">"#,
+                r#"<img style="width:50px" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxMCcgaGVpZ2h0PSc1Jz48cmVjdCB3aWR0aD0nMTAnIGhlaWdodD0nNScgZmlsbD0nbWFnZW50YScvPjwvc3ZnPg==">"#,
+                r#"<p>Percent-encoded, then a viewBox alone (fills the line):</p>"#,
+                r#"<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2212%22%3E%3Crect width=%2224%22 height=%2212%22 fill=%22%23f0c000%22/%3E%3C/svg%3E">"#,
+                r#"<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 4'><rect width='40' height='4' rx='2' fill='orange'/></svg>">"#,
+                r#"<p>Hostile (script, foreignObject, external image and link dropped):</p>"#,
+                r#"<img width="120" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='60' height='20'><script>alert(1)</script><rect width='60' height='20' fill='%23ddd'/><image href='https://example.com/x.png' width='60' height='20'/><foreignObject width='60' height='20'><p>html</p></foreignObject><a xlink:href='javascript:alert(1)'><circle cx='30' cy='10' r='8' fill='purple'/></a></svg>">"#,
+                r#"<p>No <code>xmlns</code>: a broken image, so its alt:</p>"#,
+                r#"<img alt="broken" src="data:image/svg+xml,<svg width='30' height='30'><rect width='30' height='30'/></svg>">"#,
+            ),
+        ),
+    ];
+
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
         for _ in 0..4 {
             cx.run_until_parked();
@@ -198,10 +269,23 @@ mod shots {
             .and_then(|o| o.preview.clone())
             .unwrap_or_default();
         std::fs::write(out.join(format!("{}.fragment.html", scene.name)), &raw)?;
-        let canvas = shoot_canvas(theme, raw)?;
+        let canvas = shoot_canvas(theme, raw, None)?;
         canvas.save(out.join(format!("{}-{}-canvas.png", theme.id(), scene.name)))?;
+        side_by_side(theme, scene.name, &canvas, out, chromium)?;
+        Ok(path)
+    }
+
+    /// `<theme>-<name>-vs-chromium.png`: `canvas` left, Chromium's shot of
+    /// the same fragment right (when `chromium` holds one).
+    fn side_by_side(
+        theme: ThemeName,
+        name: &str,
+        canvas: &image::RgbaImage,
+        out: &Path,
+        chromium: Option<&Path>,
+    ) -> anyhow::Result<()> {
         if let Some(dir) = chromium
-            && let Ok(other) = image::open(dir.join(format!("{}.png", scene.name)))
+            && let Ok(other) = image::open(dir.join(format!("{name}.png")))
         {
             let other = other.to_rgba8();
             let gap = 24;
@@ -210,15 +294,21 @@ mod shots {
                 canvas.height().max(other.height()),
                 image::Rgba(BACKDROP),
             );
-            image::imageops::overlay(&mut both, &canvas, 0, 0);
+            image::imageops::overlay(&mut both, canvas, 0, 0);
             image::imageops::overlay(&mut both, &other, i64::from(canvas.width() + gap), 0);
-            both.save(out.join(format!("{}-{}-vs-chromium.png", theme.id(), scene.name)))?;
+            both.save(out.join(format!("{}-{name}-vs-chromium.png", theme.id())))?;
         }
-        Ok(path)
+        Ok(())
     }
 
-    /// The preview box for `raw` at [`CANVAS_WIDTH`], cropped to itself.
-    fn shoot_canvas(theme: ThemeName, raw: String) -> anyhow::Result<image::RgbaImage> {
+    /// The preview box for `raw` at [`CANVAS_WIDTH`], cropped to itself;
+    /// with `drag`, after a left-button drag between those window points
+    /// (U08i's selection).
+    fn shoot_canvas(
+        theme: ThemeName,
+        raw: String,
+        drag: Option<(Point<Pixels>, Point<Pixels>)>,
+    ) -> anyhow::Result<image::RgbaImage> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(IconAssets),
@@ -251,6 +341,39 @@ mod shots {
             .map(|(h, _)| h)
         })?;
         draw(&mut cx, handle)?;
+        if let Some((from, to)) = drag {
+            let events = [
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: from,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: point((from.x + to.x) / 2., (from.y + to.y) / 2.),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Modifiers::none(),
+                }),
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: to,
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Modifiers::none(),
+                }),
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: to,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                }),
+            ];
+            for e in events {
+                cx.update_window(handle, |_, window, cx| {
+                    window.dispatch_event(e, cx);
+                })?;
+                draw(&mut cx, handle)?;
+            }
+        }
         let image = cx.capture_screenshot(handle)?;
         // The bounding box of what isn't backdrop.
         let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
@@ -266,6 +389,15 @@ mod shots {
         Ok(image::imageops::crop_imm(&image, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image())
     }
 
+    /// A selection across paragraphs (U08i): the drag starts in the first
+    /// paragraph's "native" and ends inside the second one.
+    const SELECTION: &str = concat!(
+        r#"<p>Selecting <b>native</b> text, a <a href="https://example.com">link</a> and an "#,
+        r#"<span style="display:inline-block;padding:0 6px;border:1px solid #d8d4cc;border-radius:4px;background:#f4f1ea">inline chip</span>.</p>"#,
+        r#"<p style="color:#555;margin-top:6px">A second paragraph: the drag ends inside it, past the block boundary.</p>"#,
+        r#"<p style="margin-top:6px">Untouched.</p>"#,
+    );
+
     pub fn run() -> anyhow::Result<()> {
         let out = std::env::args_os()
             .nth(1)
@@ -278,6 +410,24 @@ mod shots {
                 let path = shoot(theme, scene, &out, chromium.as_deref())?;
                 println!("{}", path.display());
             }
+            for (name, raw) in CANVAS_SCENES {
+                std::fs::write(out.join(format!("{name}.fragment.html")), raw)?;
+                let canvas = shoot_canvas(theme, raw.to_owned(), None)?;
+                let path = out.join(format!("{}-{name}-canvas.png", theme.id()));
+                canvas.save(&path)?;
+                side_by_side(theme, name, &canvas, &out, chromium.as_deref())?;
+                println!("{}", path.display());
+            }
+            // The canvas's text starts at 20 (margin) + 1 (border) + 12
+            // (padding).
+            let drag = (
+                point(px(33. + 70.), px(43.)),
+                point(px(33. + 190.), px(72.)),
+            );
+            let canvas = shoot_canvas(theme, SELECTION.to_owned(), Some(drag))?;
+            let path = out.join(format!("{}-ask-preview-selection-canvas.png", theme.id()));
+            canvas.save(&path)?;
+            println!("{}", path.display());
         }
         Ok(())
     }

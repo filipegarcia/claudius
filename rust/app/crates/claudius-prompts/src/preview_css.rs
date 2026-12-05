@@ -14,7 +14,8 @@
 //!   `height` / `min-*` / `max-*`, `opacity`, `overflow: hidden`;
 //! - text: `color`, `font-weight`, `font-size`, `font-style`,
 //!   `font-family` (monospace or not), `text-align`, `line-height`,
-//!   `text-decoration`, `text-transform`, `white-space: nowrap`.
+//!   `text-decoration`, `text-transform`, `white-space` (`nowrap`, `pre`,
+//!   `pre-wrap`, `pre-line`, `break-spaces` as `pre-wrap`).
 //!
 //! Lengths are `px`, `%`, `em` and `rem` (and a bare `0`); colors are CSS
 //! named colors, `#rgb` / `#rgba` / `#rrggbb` / `#rrggbbaa`, `rgb()` /
@@ -207,6 +208,8 @@ pub struct Decls {
     pub decoration: Option<Decoration>,
     pub transform: Option<Transform>,
     pub nowrap: Option<bool>,
+    /// `white-space`'s collapsing half (CSS Text 3 §3).
+    pub space: Option<Space>,
     pub width: Option<Size>,
     pub height: Option<Size>,
     pub min_width: Option<Size>,
@@ -981,14 +984,26 @@ pub fn apply(d: &mut Decls, name: &str, value: &str) -> bool {
                 _ => return None,
             }))
         ),
-        "white-space" => set!(
-            d.nowrap,
-            one().and_then(|v| match v.to_ascii_lowercase().as_str() {
-                "nowrap" => Some(true),
-                "normal" => Some(false),
+        "white-space" => {
+            // CSS Text 3 §3: the shorthand of how spaces collapse and
+            // whether lines wrap.
+            let ws = one().and_then(|v| match v.to_ascii_lowercase().as_str() {
+                "normal" => Some((Space::Collapse, false)),
+                "nowrap" => Some((Space::Collapse, true)),
+                "pre" => Some((Space::Pre, true)),
+                "pre-wrap" | "break-spaces" => Some((Space::Pre, false)),
+                "pre-line" => Some((Space::PreLine, false)),
                 _ => None,
-            })
-        ),
+            });
+            match ws {
+                Some((space, nowrap)) => {
+                    d.space = Some(space);
+                    d.nowrap = Some(nowrap);
+                    true
+                }
+                None => false,
+            }
+        }
         "width" => set!(d.width, one().and_then(|v| size(v, false))),
         "height" => set!(d.height, one().and_then(|v| size(v, false))),
         "min-width" => set!(d.min_width, one().and_then(|v| size(v, false))),
@@ -1109,6 +1124,20 @@ pub struct Text {
     pub line_height: ResolvedLineHeight,
     pub transform: Transform,
     pub nowrap: bool,
+    pub space: Space,
+}
+
+/// How white space collapses (`white-space`, CSS Text 3 §4.1.1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Space {
+    /// `normal` / `nowrap`: runs of spaces, tabs and newlines become one
+    /// space.
+    #[default]
+    Collapse,
+    /// `pre-line`: newlines break the line; spaces and tabs collapse.
+    PreLine,
+    /// `pre` / `pre-wrap`: every space, tab and newline kept.
+    Pre,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1129,6 +1158,7 @@ pub const ROOT_TEXT: Text = Text {
     line_height: ResolvedLineHeight::Factor(20.0 / 14.0),
     transform: Transform::None,
     nowrap: false,
+    space: Space::Collapse,
 };
 
 /// `rem`: the document's root font size (the app doesn't change it).
@@ -1197,6 +1227,10 @@ pub struct TagDefaults {
     pub line_through: bool,
     pub background: Option<Rgba>,
     pub color: Option<Rgba>,
+    /// `th`'s `text-align: -internal-center` (U08m).
+    pub align: Option<TextAlign>,
+    /// `pre`'s `white-space: pre`.
+    pub pre: bool,
 }
 
 /// The defaults of a tag the sanitizer keeps.
@@ -1208,7 +1242,20 @@ pub fn tag_defaults(tag: &str) -> TagDefaults {
     let inline = TagDefaults::default();
     match tag {
         "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol"
-        | "li" | "table" | "pre" | "svg" | "img" => block,
+        | "li" | "table" | "svg" | "img" | "thead" | "tbody" | "tfoot" | "tr" | "td" => block,
+        // The UA's `pre { white-space: pre }`, preflight's monospace font.
+        "pre" => TagDefaults {
+            mono: true,
+            pre: true,
+            ..block
+        },
+        // The UA's `th { font-weight: bold; text-align: -internal-center }`
+        // (preflight leaves both).
+        "th" => TagDefaults {
+            bold: true,
+            align: Some(TextAlign::Center),
+            ..block
+        },
         "b" | "strong" => TagDefaults {
             bold: true,
             ..inline
@@ -1293,6 +1340,13 @@ impl Computed {
         if let Some(c) = tag_d.color {
             text.color = c;
         }
+        if let Some(a) = tag_d.align {
+            text.align = a;
+        }
+        if tag_d.pre {
+            text.space = Space::Pre;
+            text.nowrap = true;
+        }
         if let Some(c) = d.color {
             text.color = c;
         }
@@ -1337,6 +1391,9 @@ impl Computed {
         }
         if let Some(n) = d.nowrap {
             text.nowrap = n;
+        }
+        if let Some(sp) = d.space {
+            text.space = sp;
         }
 
         let em = text.font_size;
@@ -1870,6 +1927,28 @@ mod tests {
             Some(Transform::Upper)
         );
         assert_eq!(p("white-space: nowrap").nowrap, Some(true));
+        // CSS Text 3 §3: `white-space` is how spaces collapse and whether
+        // lines wrap.
+        for (v, space, nowrap) in [
+            ("normal", Space::Collapse, false),
+            ("nowrap", Space::Collapse, true),
+            ("pre", Space::Pre, true),
+            ("pre-wrap", Space::Pre, false),
+            ("break-spaces", Space::Pre, false),
+            ("PRE-LINE", Space::PreLine, false),
+        ] {
+            let d = p(&format!("white-space: {v}"));
+            assert_eq!((d.space, d.nowrap), (Some(space), Some(nowrap)), "{v}");
+        }
+        assert_eq!(p("white-space: bogus").space, None);
+        // HTML's `pre { white-space: pre }`, inherited.
+        let pre = Computed::of(&ROOT_TEXT, Decoration::default(), "pre", &Decls::default());
+        assert_eq!(
+            (pre.text.space, pre.text.nowrap, pre.text.mono),
+            (Space::Pre, true, true)
+        );
+        let span = Computed::of(&pre.text, Decoration::default(), "span", &Decls::default());
+        assert_eq!(span.text.space, Space::Pre);
         assert_eq!(p("width: 120px").width, Some(Size::Len(Len::Px(120.0))));
         assert_eq!(p("width: 50%").width, Some(Size::Len(Len::Pct(50.0))));
         assert_eq!(p("height: 3em").height, Some(Size::Len(Len::Em(3.0))));

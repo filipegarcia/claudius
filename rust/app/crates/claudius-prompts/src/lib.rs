@@ -21,6 +21,7 @@
 pub mod arm;
 pub mod ask;
 pub mod elicitation;
+pub mod oblique;
 pub mod permission;
 pub mod plan;
 pub mod preview_css;

@@ -9,6 +9,8 @@ mod overlays;
 mod permission;
 mod plan;
 pub mod preview;
+pub mod preview_select;
+pub mod preview_table;
 pub mod style;
 
 use std::sync::Arc;
