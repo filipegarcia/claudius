@@ -126,11 +126,22 @@ cd ..
 
 ## 9. Packaging dry run (N09)
 
-Needs N09 merged. Start the release workflow by hand with the new input switched on. A manual
-dispatch builds without attaching to a release. Then check the two smoke jobs, which confirm
-`Resources/bin/claudius` exists, passes `codesign --verify`, and runs.
+Start the release workflow by hand on this branch with the new input on. A manual dispatch builds
+without attaching to a release. `--ref` is required: `main`'s `release.yml` has no such input, and
+GitHub refuses it there (422).
 
 ```sh
-gh workflow run release.yml -f bundle_rust_backend=true   # input name per N09's change
-gh run watch
+gh workflow run release.yml --ref feat/rust-port-2026-11-16 -f bundle_rust_backend=true
+sleep 10; RUN=$(gh run list --workflow release.yml --branch feat/rust-port-2026-11-16 --event workflow_dispatch \
+  --limit 1 --json databaseId --jq '.[0].databaseId')
+gh run watch "$RUN" --exit-status 2>&1 | tee rust/target/runbook/9-n09-dispatch.log
+gh run view "$RUN" --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"' | tee -a rust/target/runbook/9-n09-dispatch.log
+gh run view "$RUN" --log | grep -E 'Rust backend' | grep -E 'health:|flags=| bytes$|::warning|::error|valid on disk' \
+  | tee -a rust/target/runbook/9-n09-dispatch.log
 ```
+
+What passes: both mac jobs green within 75 minutes; "Sign and stage" shows the right arch, `valid on disk`, and `claudius`
+plus `licenses/jemalloc-COPYING`; the "with the Rust backend" package step ran and the plain one was skipped; each smoke's
+"Check the bundled Rust backend" shows `flags=0x10002(adhoc,runtime)`, `valid on disk` and `health: {"ok":true,"backend":"rust",…}`
+(report any `App seal` warning); the Playwright smokes still green; `macos-manifest-merge` and `release-latest` skipped, no
+release touched; the zips about 12–15 MB bigger; Linux unchanged.

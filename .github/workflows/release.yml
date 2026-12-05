@@ -31,6 +31,17 @@
 #   • push of a v* tag  — also attaches the artifacts to the GitHub Release
 #     for that tag (create the release first, or this step will create one).
 #
+# Rust backend (N09), OFF unless a manual dispatch sets `bundle_rust_backend`:
+# each mac job then also builds the `claudius` binary
+# (rust/crates/claudius-server) for its own arch (arm64 natively, x64
+# cross-compiled on the same arm64 runner, so no lipo), signs it adhoc like
+# the app, and ships it at `Claudius.app/Contents/Resources/bin/claudius`,
+# where electron/rust-server.ts (N08) looks for it. Both smoke jobs then
+# check it. Every N09 step is gated on the input, so tag pushes and
+# auto-tag's dispatch (which never passes it) build exactly what they did
+# before, and the input is refused on a tag ref, so a Rust build can't be
+# attached to a release before T02. Linux and Windows don't ship it yet.
+#
 # "Latest": every attach step below passes `make_latest: "false"`; only the
 # final `release-latest` job marks the release latest, once every build and
 # both update manifests are attached. electron-updater resolves the release
@@ -56,6 +67,15 @@ on:
         required: false
         type: string
         default: ""
+      bundle_rust_backend:
+        description: >
+          Also build the Rust backend (`claudius`) in both macOS jobs and
+          ship it at Claudius.app/Contents/Resources/bin/claudius (N09). The
+          app runs it only when opted in (CLAUDIUS_BACKEND=rust, N08). For
+          branch dispatches only: refused on a tag ref until T02.
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - "v*"
@@ -68,12 +88,22 @@ jobs:
   macos-arm64:
     name: macOS (Apple Silicon arm64, native)
     runs-on: macos-15
-    timeout-minutes: 45
+    # +30 min for the Rust release build when `bundle_rust_backend` is on
+    # (a cold cargo cache); 45 otherwise, as before.
+    timeout-minutes: ${{ inputs.bundle_rust_backend && 75 || 45 }}
     permissions:
       contents: write
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
+      # N09 guard: until T02, a Rust-bundled build must never reach a GitHub
+      # Release, and on a tag ref the attach steps below would upload it.
+      - name: Refuse bundle_rust_backend on a tag ref (until T02)
+        if: inputs.bundle_rust_backend && startsWith(github.ref, 'refs/tags/')
+        run: |
+          echo "::error::bundle_rust_backend is for branch dispatches until T02; $GITHUB_REF would attach the build to a release"
+          exit 1
+
       # Full history + tags (commits/trees only — `blob:none` skips old file
       # contents, so this costs seconds, not the repo's ~100 MB). `next build`
       # runs scripts/release-notes.mjs, which bundles every release's changelog
@@ -161,6 +191,78 @@ jobs:
       - name: Install create-dmg (for branded DMG)
         run: brew install create-dmg
 
+      # ── Rust backend (N09): these steps run only with bundle_rust_backend ──
+      # dtolnay + rust-cache as in rust.yml. rust-cache keys on the job, so the
+      # arm64 and x64 release targets never share a cache entry.
+      - name: Install Rust (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      # MACOSX_DEPLOYMENT_TARGET pins the Rust code and the C it compiles
+      # (jemalloc, bundled SQLite) to the app's own floor: Electron 42's
+      # LSMinimumSystemVersion.
+      - name: Build the Rust backend (arm64, bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        working-directory: rust
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: cargo build --release --locked -p claudius-server
+
+      # Stage `claudius` + jemalloc's licence in $RUNNER_TEMP/rust-backend,
+      # which the package step copies to Contents/Resources/bin.
+      #
+      # Signing: build/after-pack.js's adhoc `codesign --deep` seals files
+      # under Contents/Resources as resources but doesn't sign the Mach-O
+      # files among them (checked locally on a test bundle), and
+      # electron-builder's own signing is off here. Without this step the
+      # arm64 binary would keep only the linker's adhoc signature and the x64
+      # cross-build would ship with no signature at all. Adhoc, like the
+      # app. Hardened runtime + the app's entitlements is what
+      # electron-builder's real signing (@electron/osx-sign signs every Mach-O
+      # file under Contents with entitlementsInherit) will give this binary
+      # once Developer ID creds exist, so the smoke already runs it under
+      # those rules. The binary needs no entitlement of its own (no JIT, no
+      # DYLD_* variables, only system libraries).
+      #
+      # jemalloc is BSD-2-Clause and statically linked (F04), so its notice
+      # ships next to the binary.
+      - name: Sign and stage the Rust backend (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        env:
+          CLAUDIUS_BIN: rust/target/release/claudius
+          EXPECT_ARCH: arm64
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/rust-backend"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/licenses"
+          cp "$CLAUDIUS_BIN" "$STAGE/claudius"
+          ARCHS="$(lipo -archs "$STAGE/claudius")"
+          if [ "$ARCHS" != "$EXPECT_ARCH" ]; then
+            echo "::error::$CLAUDIUS_BIN is built for '$ARCHS', expected '$EXPECT_ARCH'"
+            exit 1
+          fi
+          codesign --force --sign - --options runtime \
+            --entitlements build/entitlements.mac.plist \
+            --identifier network.claudius.desktop.claudius \
+            "$STAGE/claudius"
+          codesign --verify --strict --verbose=2 "$STAGE/claudius"
+          VER="$(awk '$0 == "name = \"tikv-jemalloc-sys\"" { getline; gsub(/^version = "|"$/, ""); print; exit }' rust/Cargo.lock)"
+          shopt -s nullglob
+          NOTICE=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"tikv-jemalloc-sys-$VER"/jemalloc/COPYING)
+          if [ "${#NOTICE[@]}" -eq 0 ]; then
+            echo "::error::no jemalloc COPYING for tikv-jemalloc-sys '$VER' under the cargo registry"
+            exit 1
+          fi
+          cp "${NOTICE[0]}" "$STAGE/licenses/jemalloc-COPYING"
+          ls -lR "$STAGE"
+
       # Package arm64 zip, unsigned (adhoc via build/after-pack.js), no notarize.
       # `--arm64` filters electron-builder.yml's mac.target arch arrays to
       # arm64 only. `-c.mac.target=zip` overrides the full target list to
@@ -170,7 +272,21 @@ jobs:
       # side effect (electron-builder doesn't clean it up), which is exactly
       # what `scripts/make-dmg.mjs --arch=arm64` reads from next.
       - name: Package zip (arm64, unsigned)
+        if: ${{ !inputs.bundle_rust_backend }}
         run: bunx electron-builder --mac --arm64 -c.mac.notarize=false -c.mac.target=zip --publish never
+
+      # The same package step plus the staged backend. `mac.extraResources`
+      # (absent from electron-builder.yml) is ADDED to the top-level
+      # `extraResources` list. A top-level `-c.extraResources.*` override
+      # would instead REPLACE that list (deepAssign swaps an array for an
+      # object) and ship an app without its standalone server, cert and
+      # migrations, and the config would still pass schema validation.
+      - name: Package zip (arm64, unsigned, with the Rust backend)
+        if: inputs.bundle_rust_backend
+        run: |
+          bunx electron-builder --mac --arm64 -c.mac.notarize=false -c.mac.target=zip \
+            -c.mac.extraResources.from="$RUNNER_TEMP/rust-backend" -c.mac.extraResources.to=bin \
+            --publish never
 
       # See make-dmg.mjs for the create-dmg rationale (electron-builder's
       # bundled DMG creator writes a legacy backgroundImageAlias macOS 14+
@@ -256,7 +372,8 @@ jobs:
     # spawnSync, the fallback step) cover the known hang at `hdiutil create`,
     # but the runner default is 6h — far too long for a build that takes ~15m
     # on a good day. Cap the whole job so a new hang can't burn a runner-hour.
-    timeout-minutes: 45
+    # +30 min for the Rust release build when `bundle_rust_backend` is on.
+    timeout-minutes: ${{ inputs.bundle_rust_backend && 75 || 45 }}
     permissions:
       contents: write # attach artifacts to the Release on tag pushes
     env:
@@ -264,6 +381,13 @@ jobs:
       # the native-rebuild, build, and package steps all skip identity probing.
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
+      # N09 guard, as in macos-arm64.
+      - name: Refuse bundle_rust_backend on a tag ref (until T02)
+        if: inputs.bundle_rust_backend && startsWith(github.ref, 'refs/tags/')
+        run: |
+          echo "::error::bundle_rust_backend is for branch dispatches until T02; $GITHUB_REF would attach the build to a release"
+          exit 1
+
       # Full history + tags for the bundled release notes — see the
       # macos-arm64 job's checkout step.
       - uses: actions/checkout@v5
@@ -432,6 +556,60 @@ jobs:
       - name: Install create-dmg (for branded DMG)
         run: brew install create-dmg
 
+      # ── Rust backend (N09): these steps run only with bundle_rust_backend ──
+      # See macos-arm64 for the rationale of each step. Here `claudius` is
+      # cross-compiled for x86_64-apple-darwin; jemalloc's C cross-builds with
+      # the runner's clang (checked in F04).
+      - name: Install Rust (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
+      - name: Cache cargo (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Build the Rust backend (x64, bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        working-directory: rust
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: cargo build --release --locked -p claudius-server --target x86_64-apple-darwin
+
+      - name: Sign and stage the Rust backend (bundle_rust_backend)
+        if: inputs.bundle_rust_backend
+        env:
+          CLAUDIUS_BIN: rust/target/x86_64-apple-darwin/release/claudius
+          EXPECT_ARCH: x86_64
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/rust-backend"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/licenses"
+          cp "$CLAUDIUS_BIN" "$STAGE/claudius"
+          ARCHS="$(lipo -archs "$STAGE/claudius")"
+          if [ "$ARCHS" != "$EXPECT_ARCH" ]; then
+            echo "::error::$CLAUDIUS_BIN is built for '$ARCHS', expected '$EXPECT_ARCH'"
+            exit 1
+          fi
+          codesign --force --sign - --options runtime \
+            --entitlements build/entitlements.mac.plist \
+            --identifier network.claudius.desktop.claudius \
+            "$STAGE/claudius"
+          codesign --verify --strict --verbose=2 "$STAGE/claudius"
+          VER="$(awk '$0 == "name = \"tikv-jemalloc-sys\"" { getline; gsub(/^version = "|"$/, ""); print; exit }' rust/Cargo.lock)"
+          shopt -s nullglob
+          NOTICE=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"tikv-jemalloc-sys-$VER"/jemalloc/COPYING)
+          if [ "${#NOTICE[@]}" -eq 0 ]; then
+            echo "::error::no jemalloc COPYING for tikv-jemalloc-sys '$VER' under the cargo registry"
+            exit 1
+          fi
+          cp "${NOTICE[0]}" "$STAGE/licenses/jemalloc-COPYING"
+          ls -lR "$STAGE"
+
       # Package x64-only, unsigned (adhoc via build/after-pack.js), no notarize.
       # `--x64` filters the YAML mac.target arch arrays to x64 only.
       # `-c.mac.target=zip` overrides the YAML target list to drop the `dmg`
@@ -440,7 +618,17 @@ jobs:
       # `release/mac/Claudius.app/` on disk (electron-builder doesn't clean
       # it up), which `scripts/make-dmg.mjs --arch=x64` reads from next.
       - name: Package zip (x64, unsigned)
+        if: ${{ !inputs.bundle_rust_backend }}
         run: bunx electron-builder --mac --x64 -c.mac.notarize=false -c.mac.target=zip --publish never
+
+      # See macos-arm64's twin step: `mac.extraResources` adds to the list,
+      # a top-level `extraResources` override would replace it.
+      - name: Package zip (x64, unsigned, with the Rust backend)
+        if: inputs.bundle_rust_backend
+        run: |
+          bunx electron-builder --mac --x64 -c.mac.notarize=false -c.mac.target=zip \
+            -c.mac.extraResources.from="$RUNNER_TEMP/rust-backend" -c.mac.extraResources.to=bin \
+            --publish never
 
       # Try create-dmg with a per-attempt timeout. On hosted macos-14 runners
       # the underlying `hdiutil create` was hanging indefinitely (v0.3.160.2's
@@ -824,6 +1012,72 @@ jobs:
           CLAUDIUS_PACKAGED_ARCH: arm64
         run: bun run test:e2e:electron-packaged
 
+      # N09, only with bundle_rust_backend: the zip carries the Rust backend
+      # where electron/rust-server.ts looks for it, built for this arch,
+      # signed, with its licence, and it serves /api/rust/health on its own
+      # (no Next behind it, an empty HOME). Runs even when the Playwright
+      # smoke above failed, so both results show. The app's outer seal is
+      # reported, not enforced: a fresh unzip should verify, but nothing
+      # before N09 checked it.
+      - name: Check the bundled Rust backend (bundle_rust_backend)
+        if: ${{ !cancelled() && inputs.bundle_rust_backend && steps.extract.outcome == 'success' }}
+        env:
+          APP_BINARY: ${{ steps.extract.outputs.binary }}
+          EXPECT_ARCH: arm64
+        run: |
+          set -euo pipefail
+          CONTENTS="$(dirname "$(dirname "$APP_BINARY")")"
+          APP="$(dirname "$CONTENTS")"
+          BIN="$CONTENTS/Resources/bin/claudius"
+          if [ ! -f "$BIN" ] || [ ! -x "$BIN" ]; then
+            echo "::error::bundle_rust_backend is on, but the app has no executable $BIN"
+            ls -la "$CONTENTS/Resources/bin" || true
+            exit 1
+          fi
+          ARCHS="$(lipo -archs "$BIN")"
+          echo "$BIN: $ARCHS, $(stat -f %z "$BIN") bytes"
+          if [ "$ARCHS" != "$EXPECT_ARCH" ]; then
+            echo "::error::$BIN is built for '$ARCHS', expected '$EXPECT_ARCH'"
+            exit 1
+          fi
+          if [ ! -s "$CONTENTS/Resources/bin/licenses/jemalloc-COPYING" ]; then
+            echo "::error::jemalloc's licence (Resources/bin/licenses/jemalloc-COPYING) is missing"
+            exit 1
+          fi
+          codesign --display --verbose=2 "$BIN" 2>&1
+          codesign --verify --strict --verbose=2 "$BIN"
+          if ! codesign --verify --deep --strict "$APP" > app-seal.log 2>&1; then
+            echo "::warning title=App seal::codesign --verify --deep --strict fails on the extracted app (not enforced, see the log below)"
+            cat app-seal.log
+          fi
+          "$BIN" --help
+          PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();})')"
+          SMOKE_HOME="$(mktemp -d)"
+          HOME="$SMOKE_HOME" CLAUDIUS_UPDATER_DISABLED=1 \
+            "$BIN" --host 127.0.0.1 --port "$PORT" --no-next > rust-backend.log 2>&1 &
+          PID=$!
+          BODY=""
+          for _ in $(seq 1 120); do
+            if BODY="$(curl -fs --max-time 2 "http://127.0.0.1:$PORT/api/rust/health")"; then break; fi
+            BODY=""
+            if ! kill -0 "$PID" 2>/dev/null; then break; fi
+            sleep 0.5
+          done
+          kill "$PID" 2>/dev/null || true
+          wait "$PID" 2>/dev/null || true
+          echo "--- claudius log ---"
+          cat rust-backend.log
+          echo "--------------------"
+          echo "health: ${BODY:-<no answer>}"
+          node -e '
+            let b = {};
+            try { b = JSON.parse(process.argv[1]); } catch {}
+            if (b.ok !== true || b.backend !== "rust") {
+              console.error("::error::GET /api/rust/health did not answer ok: true, backend: \"rust\"");
+              process.exit(1);
+            }
+          ' "$BODY"
+
       - name: Upload smoke trace on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -906,6 +1160,67 @@ jobs:
           CLAUDIUS_PACKAGED_BINARY: ${{ steps.extract.outputs.binary }}
           CLAUDIUS_PACKAGED_ARCH: x64
         run: bun run test:e2e:electron-packaged
+
+      # N09, only with bundle_rust_backend. Same check as macos-arm64-smoke's;
+      # here the x86_64 binary runs under Rosetta.
+      - name: Check the bundled Rust backend (bundle_rust_backend)
+        if: ${{ !cancelled() && inputs.bundle_rust_backend && steps.extract.outcome == 'success' }}
+        env:
+          APP_BINARY: ${{ steps.extract.outputs.binary }}
+          EXPECT_ARCH: x86_64
+        run: |
+          set -euo pipefail
+          CONTENTS="$(dirname "$(dirname "$APP_BINARY")")"
+          APP="$(dirname "$CONTENTS")"
+          BIN="$CONTENTS/Resources/bin/claudius"
+          if [ ! -f "$BIN" ] || [ ! -x "$BIN" ]; then
+            echo "::error::bundle_rust_backend is on, but the app has no executable $BIN"
+            ls -la "$CONTENTS/Resources/bin" || true
+            exit 1
+          fi
+          ARCHS="$(lipo -archs "$BIN")"
+          echo "$BIN: $ARCHS, $(stat -f %z "$BIN") bytes"
+          if [ "$ARCHS" != "$EXPECT_ARCH" ]; then
+            echo "::error::$BIN is built for '$ARCHS', expected '$EXPECT_ARCH'"
+            exit 1
+          fi
+          if [ ! -s "$CONTENTS/Resources/bin/licenses/jemalloc-COPYING" ]; then
+            echo "::error::jemalloc's licence (Resources/bin/licenses/jemalloc-COPYING) is missing"
+            exit 1
+          fi
+          codesign --display --verbose=2 "$BIN" 2>&1
+          codesign --verify --strict --verbose=2 "$BIN"
+          if ! codesign --verify --deep --strict "$APP" > app-seal.log 2>&1; then
+            echo "::warning title=App seal::codesign --verify --deep --strict fails on the extracted app (not enforced, see the log below)"
+            cat app-seal.log
+          fi
+          "$BIN" --help
+          PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();})')"
+          SMOKE_HOME="$(mktemp -d)"
+          HOME="$SMOKE_HOME" CLAUDIUS_UPDATER_DISABLED=1 \
+            "$BIN" --host 127.0.0.1 --port "$PORT" --no-next > rust-backend.log 2>&1 &
+          PID=$!
+          BODY=""
+          for _ in $(seq 1 120); do
+            if BODY="$(curl -fs --max-time 2 "http://127.0.0.1:$PORT/api/rust/health")"; then break; fi
+            BODY=""
+            if ! kill -0 "$PID" 2>/dev/null; then break; fi
+            sleep 0.5
+          done
+          kill "$PID" 2>/dev/null || true
+          wait "$PID" 2>/dev/null || true
+          echo "--- claudius log ---"
+          cat rust-backend.log
+          echo "--------------------"
+          echo "health: ${BODY:-<no answer>}"
+          node -e '
+            let b = {};
+            try { b = JSON.parse(process.argv[1]); } catch {}
+            if (b.ok !== true || b.backend !== "rust") {
+              console.error("::error::GET /api/rust/health did not answer ok: true, backend: \"rust\"");
+              process.exit(1);
+            }
+          ' "$BODY"
 
       - name: Upload smoke trace on failure
         if: failure()

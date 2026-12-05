@@ -650,6 +650,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 
 **Desktop backend (N08)**
 - Opt-in only, and Electron itself hasn't run it yet (N08a, runbook step 7).
+- Packaging (N09): `release.yml` ships the binary only in the mac builds, and only from a manual dispatch with `bundle_rust_backend` until T02 (runbook step 9). Linux has no binary. The only third-party notice shipped is jemalloc's (N09b).
 - In standalone mode the Next behind the binary has no stdin lifeline, so an Electron crash orphans it, as on the TS path today (goes with N10 / T03).
 - A binary older than `--exit-on-stdin-eof` refuses the flag: that shows as an early exit, and Electron falls back to TS.
 - No auto-restart when the binary crashes mid-session; it's only logged.
