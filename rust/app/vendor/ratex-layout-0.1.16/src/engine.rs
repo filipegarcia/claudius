@@ -308,8 +308,10 @@ fn layout_node(node: &ParseNode, options: &LayoutOptions) -> LayoutBox {
                 let total_h = genfrac_delim_target_height(options);
                 let left_d = left_delim.as_deref().unwrap_or(".");
                 let right_d = right_delim.as_deref().unwrap_or(".");
-                let left_box = make_stretchy_delim(left_d, total_h, options);
-                let right_box = make_stretchy_delim(right_d, total_h, options);
+                // KaTeX `genfrac`: `makeCustomSizedDelim(delim, delimSize, ...)`,
+                // the font's `delim1` / `delim2` taken as a text-size height.
+                let left_box = make_custom_sized_delim(left_d, total_h, options);
+                let right_box = make_custom_sized_delim(right_d, total_h, options);
 
                 let width = left_box.width + frac.width + right_box.width;
                 let height = frac.height.max(left_box.height).max(right_box.height);
@@ -567,7 +569,7 @@ fn layout_node(node: &ParseNode, options: &LayoutOptions) -> LayoutBox {
 
         ParseNode::Middle { delim, .. } => {
             match options.leftright_delim_height {
-                Some(h) => make_stretchy_delim(delim, h, options),
+                Some(h) => make_custom_sized_delim(delim, h, options),
                 None => {
                     // First pass inside \left...\right: reserve width but don't affect inner height.
                     let placeholder = make_stretchy_delim(delim, 1.0, options);
@@ -1667,14 +1669,7 @@ fn layout_op_with_limits(
         0.0
     };
 
-    layout_op_limits_inner(
-        &base_box,
-        sup_node,
-        sub_node,
-        slant,
-        base_shift,
-        options,
-    )
+    layout_op_limits_inner(&base_box, sup_node, sub_node, slant, base_shift, options)
 }
 
 /// Assemble an operator with limits above/below (KaTeX's `assembleSupSub`).
@@ -2478,12 +2473,16 @@ fn genfrac_delim_target_height(options: &LayoutOptions) -> f64 {
     }
 }
 
-/// Required total height for `\left`/`\right` stretchy delimiters (TeX `\sigma_4` rule).
+/// Required total height for `\left`/`\right` stretchy delimiters (TeX `\sigma_4` rule),
+/// in em of the text size: KaTeX scales the contents' box and the axis by
+/// `sizeMultiplier` first ("the size of delimiters is the same, regardless
+/// of what style we are in").
 fn left_right_delim_total_height(inner: &LayoutBox, options: &LayoutOptions) -> f64 {
     let metrics = options.metrics();
-    let inner_height = inner.height;
-    let inner_depth = inner.depth;
-    let axis = metrics.axis_height;
+    let multiplier = options.size_multiplier();
+    let inner_height = inner.height * multiplier;
+    let inner_depth = inner.depth * multiplier;
+    let axis = metrics.axis_height * multiplier;
     let max_dist = (inner_height - axis).max(inner_depth + axis);
     let delim_factor = 901.0;
     let delim_extend = 5.0 / metrics.pt_per_em;
@@ -2526,8 +2525,8 @@ fn layout_left_right(
     let inner_height = inner.height;
     let inner_depth = inner.depth;
 
-    let left_box = make_stretchy_delim(left_delim, total_height, options);
-    let right_box = make_stretchy_delim(right_delim, total_height, options);
+    let left_box = make_custom_sized_delim(left_delim, total_height, options);
+    let right_box = make_custom_sized_delim(right_delim, total_height, options);
 
     let width = left_box.width + inner.width + right_box.width;
     let height = left_box.height.max(right_box.height).max(inner_height);
@@ -2618,7 +2617,14 @@ fn stacked_vert_geometry(
     let minimum_total = 2.0 * piece;
     let repeat_count = ((requested_total - minimum_total) / piece).ceil().max(0.0);
     let logical_total = minimum_total + repeat_count * piece;
-    let axis = options.metrics().axis_height;
+    // KaTeX `makeStackedDelim`: a centred (`\left` / `\right`) stack is built
+    // in em of the text size around the current style's axis,
+    // `axisHeight * sizeMultiplier`; a sized one (`\big`) around the text
+    // axis.
+    let axis = match kind {
+        VertDelimKind::Stretchy => options.metrics().axis_height * options.size_multiplier(),
+        VertDelimKind::Sized => options.metrics().axis_height,
+    };
     let logical_depth = logical_total / 2.0 - axis;
     let logical_height = logical_total - logical_depth;
     let scale = match kind {
@@ -2996,6 +3002,228 @@ fn make_stretchy_delim(delim: &str, total_height: f64, options: &LayoutOptions) 
         },
         color: options.color,
     }
+}
+
+/// KaTeX `delimiter.ts`'s sequences: the delimiter types `traverseSequence`
+/// tries, smallest first. A small delimiter is Main-Regular's glyph in a
+/// style, a large one a Size1–4 glyph at the text size, a stack is built to
+/// the height asked for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DelimType {
+    Small(MathStyle),
+    Large(u8),
+    Stack,
+}
+
+const SMALL_DELIMS: [DelimType; 3] = [
+    DelimType::Small(MathStyle::ScriptScript),
+    DelimType::Small(MathStyle::Script),
+    DelimType::Small(MathStyle::Text),
+];
+
+/// KaTeX `stackNeverDelimiterSequence`.
+const STACK_NEVER_SEQUENCE: [DelimType; 7] = [
+    SMALL_DELIMS[0],
+    SMALL_DELIMS[1],
+    SMALL_DELIMS[2],
+    DelimType::Large(1),
+    DelimType::Large(2),
+    DelimType::Large(3),
+    DelimType::Large(4),
+];
+
+/// KaTeX `stackAlwaysDelimiterSequence`.
+const STACK_ALWAYS_SEQUENCE: [DelimType; 4] = [
+    SMALL_DELIMS[0],
+    SMALL_DELIMS[1],
+    SMALL_DELIMS[2],
+    DelimType::Stack,
+];
+
+/// KaTeX `stackLargeDelimiterSequence`.
+const STACK_LARGE_SEQUENCE: [DelimType; 8] = [
+    SMALL_DELIMS[0],
+    SMALL_DELIMS[1],
+    SMALL_DELIMS[2],
+    DelimType::Large(1),
+    DelimType::Large(2),
+    DelimType::Large(3),
+    DelimType::Large(4),
+    DelimType::Stack,
+];
+
+/// KaTeX `makeCustomSizedDelim`'s choice of sequence (`stackLargeDelimiters`,
+/// `stackNeverDelimiters`, everything else always stacks), for a delimiter
+/// already through [`normalize_delim`].
+fn delim_sequence(delim: &str) -> &'static [DelimType] {
+    if crate::stacked_delim::is_stack_never_delim(delim) {
+        return &STACK_NEVER_SEQUENCE;
+    }
+    match delim {
+        "(" | "\\lparen" | ")" | "\\rparen" | "[" | "\\lbrack" | "]" | "\\rbrack" | "\\{"
+        | "\\lbrace" | "\\}" | "\\rbrace" | "\\lfloor" | "\\rfloor" | "\u{230a}" | "\u{230b}"
+        | "\\lceil" | "\\rceil" | "\u{2308}" | "\u{2309}" | "\\surd" => &STACK_LARGE_SEQUENCE,
+        _ => &STACK_ALWAYS_SEQUENCE,
+    }
+}
+
+/// The character KaTeX measures and draws for a delimiter (`getMetrics`
+/// follows `symbols.math`'s `replace`, which RaTeX's symbol table carries:
+/// `|` is U+2223, `\|` U+2225).
+fn delim_char_code(delim: &str) -> u32 {
+    resolve_symbol_char(delim, Mode::Math) as u32
+}
+
+fn delim_type_font(delim_type: DelimType) -> FontId {
+    match delim_type {
+        DelimType::Small(_) => FontId::MainRegular,
+        DelimType::Large(1) => FontId::Size1Regular,
+        DelimType::Large(2) => FontId::Size2Regular,
+        DelimType::Large(3) => FontId::Size3Regular,
+        DelimType::Large(_) | DelimType::Stack => FontId::Size4Regular,
+    }
+}
+
+/// KaTeX `traverseSequence`: the first delimiter type in `sequence` taller
+/// than `height` (em of the text size), starting at the current size, so a
+/// script-style `\left(` tries the script-size `(`, then the text-size one,
+/// then Size1 (drawn at the text size) and up. The last type if none is.
+fn traverse_sequence(
+    char_code: u32,
+    height: f64,
+    sequence: &[DelimType],
+    options: &LayoutOptions,
+) -> DelimType {
+    // KaTeX: `Math.min(2, 3 - options.style.size)`; display and text start
+    // at the text-size glyph, script at the script one, scriptscript at
+    // the scriptscript one.
+    let start = match options.style {
+        MathStyle::ScriptScript | MathStyle::ScriptScriptCramped => 0,
+        MathStyle::Script | MathStyle::ScriptCramped => 1,
+        _ => 2,
+    };
+    for &delim_type in sequence.iter().skip(start) {
+        if delim_type == DelimType::Stack {
+            break;
+        }
+        let Some(m) = get_char_metrics(delim_type_font(delim_type), char_code) else {
+            continue;
+        };
+        let mut height_depth = m.height + m.depth;
+        if let DelimType::Small(style) = delim_type {
+            height_depth *= style.size_multiplier();
+        }
+        if height_depth > height {
+            return delim_type;
+        }
+    }
+    sequence[sequence.len() - 1]
+}
+
+/// KaTeX `styleWrap` + `centerSpan`: a delimiter built in another style's
+/// size (`to_multiplier`), placed in the current style. Its box scales by
+/// the size ratio and moves down by `(1 - multiplier / to_multiplier) *
+/// axisHeight` em of the current style (KaTeX's `span.height -= shift`),
+/// and the ink with it. (KaTeX's CSS `top` reads that shift in the wrapped
+/// span's own, larger em, so its ink sits up to 0.032 em of the current
+/// style lower than its box; RaTeX keeps ink and box together, since the
+/// rasterized formula grows to its ink.)
+fn style_wrap_centered(inner: LayoutBox, to_multiplier: f64, options: &LayoutOptions) -> LayoutBox {
+    let ratio = to_multiplier / options.size_multiplier();
+    if (ratio - 1.0).abs() < 1e-9 {
+        return inner;
+    }
+    let shift = (1.0 - options.size_multiplier() / to_multiplier) * options.metrics().axis_height;
+    let (width, height, depth) = (
+        inner.width * ratio,
+        inner.height * ratio,
+        inner.depth * ratio,
+    );
+    let scaled = LayoutBox {
+        width,
+        height,
+        depth,
+        content: BoxContent::Scaled {
+            body: Box::new(inner),
+            child_scale: ratio,
+        },
+        color: options.color,
+    };
+    LayoutBox {
+        width,
+        height: height - shift,
+        depth: depth + shift,
+        content: BoxContent::RaiseBox {
+            body: Box::new(scaled),
+            shift: -shift,
+        },
+        color: options.color,
+    }
+}
+
+/// KaTeX `makeStackedDelim` with `center`: built in em of the text size,
+/// then `styleWrap`ped (`Style.TEXT`) into the current style.
+fn make_centered_stacked_delim(
+    delim: &str,
+    height: f64,
+    options: &LayoutOptions,
+) -> Option<LayoutBox> {
+    let stack = if is_vert_delim(delim) || is_double_vert_delim(delim) {
+        make_vert_delim_box(
+            height,
+            is_double_vert_delim(delim),
+            VertDelimKind::Stretchy,
+            options,
+        )
+    } else {
+        crate::stacked_delim::make_stacked_delim(delim, height, options)?
+    };
+    let ratio = 1.0 / options.size_multiplier();
+    if (ratio - 1.0).abs() < 1e-9 {
+        return Some(stack);
+    }
+    Some(LayoutBox {
+        width: stack.width * ratio,
+        height: stack.height * ratio,
+        depth: stack.depth * ratio,
+        content: BoxContent::Scaled {
+            body: Box::new(stack),
+            child_scale: ratio,
+        },
+        color: options.color,
+    })
+}
+
+/// KaTeX `makeCustomSizedDelim(delim, height, center = true, ...)`: the
+/// `\left` / `\right` / `\middle` and `\binom` delimiter at least `height`
+/// em of the text size tall (KaTeX's "the size of delimiters is the same,
+/// regardless of what style we are in"), as `traverseSequence` picks it.
+fn make_custom_sized_delim(delim: &str, height: f64, options: &LayoutOptions) -> LayoutBox {
+    if delim == "." || delim.is_empty() {
+        return LayoutBox::new_kern(0.0);
+    }
+    let delim = normalize_delim(delim);
+    let char_code = delim_char_code(delim);
+    let glyph = |font_id: FontId| {
+        let m = get_char_metrics(font_id, char_code)?;
+        Some(LayoutBox {
+            width: m.width,
+            height: m.height,
+            depth: m.depth,
+            content: BoxContent::Glyph { font_id, char_code },
+            color: options.color,
+        })
+    };
+    let made = match traverse_sequence(char_code, height, delim_sequence(delim), options) {
+        DelimType::Small(style) => glyph(FontId::MainRegular)
+            .map(|g| style_wrap_centered(g, style.size_multiplier(), options)),
+        DelimType::Large(size) => glyph(delim_type_font(DelimType::Large(size)))
+            .map(|g| style_wrap_centered(g, 1.0, options)),
+        DelimType::Stack => make_centered_stacked_delim(delim, height, options),
+    };
+    // No KaTeX glyph or stack for it (an arrow's stack, a font without the
+    // character): RaTeX's own pick at the current size.
+    made.unwrap_or_else(|| make_stretchy_delim(delim, height / options.size_multiplier(), options))
 }
 
 /// Fixed total heights for \big/\Big/\bigg/\Bigg (sizeToMaxHeight from KaTeX).
@@ -4829,21 +5057,24 @@ fn layout_xarrow(
     // Center the arrow on the math axis by shifting it up.
     let base_shift = -axis;
 
-    // sup_kern: gap between arrow top and text bottom.
-    // In the OpLimits renderer:
-    //   sup_y = y - (arrow_half - base_shift) - sup_kern - sup_box.depth * ratio
-    //         = y - (arrow_half + axis) - sup_kern - sup_box.depth * ratio
-    // KaTeX: text_baseline = -(axis + arrow_half + gap)
-    //   (with extra -= depth when depth > 0.25, but that's rare for typical text)
-    // Matching: sup_kern = gap
-    let sup_kern = gap;
-    let sub_kern = gap;
-
     let sup_h = body_box.height * sup_ratio;
     let sup_d = body_box.depth * sup_ratio;
 
+    // KaTeX `xArrow`: the upper label's *baseline* sits the 2mu gap above
+    // the arrow (`upperShift = -axisHeight - 0.5 * arrowBody.height -
+    // 0.111`), its descender reaching into the gap; only a label deeper
+    // than 0.25em (or `\xleftequilibrium`'s) is lifted by its depth.
+    // In the OpLimits renderer:
+    //   sup_y = y - (arrow_half - base_shift) - sup_kern - sup_box.depth * ratio
+    //         = y - (arrow_half + axis) - sup_kern - sup_box.depth * ratio
+    // so the gap below the descender is `sup_kern = gap - sup_d`, or `gap`
+    // when lifted.
+    let lifted = sup_d > 0.25 || label == "\\xleftequilibrium";
+    let sup_kern = if lifted { gap } else { gap - sup_d };
+    let sub_kern = gap;
+
     // Height: from baseline to top of upper text
-    let height = axis + arrow_half + gap + sup_h + sup_d;
+    let height = axis + arrow_half + sup_kern + sup_d + sup_h;
     // Depth: arrow bottom below baseline = arrow_half - axis
     let mut depth = (arrow_half - axis).max(0.0);
 
@@ -7326,5 +7557,236 @@ mod resource_compatibility_tests {
                 serde_json::to_value(render(dense)).unwrap()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod custom_sized_delimiter_tests {
+    use super::*;
+
+    const EPS: f64 = 1e-9;
+
+    fn style(style: MathStyle) -> LayoutOptions {
+        LayoutOptions::default().with_style(style)
+    }
+
+    fn test_box(height: f64, depth: f64) -> LayoutBox {
+        LayoutBox {
+            width: 1.0,
+            height,
+            depth,
+            content: BoxContent::Empty,
+            color: Color::BLACK,
+        }
+    }
+
+    fn assert_near(actual: f64, expected: f64, what: &str) {
+        assert!(
+            (actual - expected).abs() < EPS,
+            "{what}: {actual} vs {expected}"
+        );
+    }
+
+    /// KaTeX `traverseSequence`: starts at `min(2, 3 - style.size)`, so
+    /// script tries the script-size glyph first and scriptscript the
+    /// scriptscript one; display and text start at the text-size glyph.
+    /// A type is taken only when strictly taller than the request.
+    #[test]
+    fn traverse_sequence_starts_at_the_current_size() {
+        let paren = '(' as u32;
+        let large = &STACK_LARGE_SEQUENCE;
+        let at = |s: MathStyle, height: f64| traverse_sequence(paren, height, large, &style(s));
+        assert_eq!(
+            at(MathStyle::Script, 0.69),
+            DelimType::Small(MathStyle::Script)
+        );
+        assert_eq!(
+            at(MathStyle::ScriptCramped, 0.69),
+            DelimType::Small(MathStyle::Script)
+        );
+        // Main-Regular's `(` is 1.0 em in all, 0.7 em at script size: not
+        // taller than 0.7.
+        assert_eq!(
+            at(MathStyle::Script, 0.7),
+            DelimType::Small(MathStyle::Text)
+        );
+        assert_eq!(at(MathStyle::Script, 1.1), DelimType::Large(1));
+        assert_eq!(
+            at(MathStyle::ScriptScript, 0.49),
+            DelimType::Small(MathStyle::ScriptScript)
+        );
+        assert_eq!(
+            at(MathStyle::ScriptScript, 0.5),
+            DelimType::Small(MathStyle::Script)
+        );
+        assert_eq!(at(MathStyle::Text, 0.49), DelimType::Small(MathStyle::Text));
+        assert_eq!(
+            at(MathStyle::Display, 0.49),
+            DelimType::Small(MathStyle::Text)
+        );
+        assert_eq!(at(MathStyle::Text, 1.0), DelimType::Large(1));
+        assert_eq!(at(MathStyle::Text, 100.0), DelimType::Stack);
+    }
+
+    /// KaTeX `makeCustomSizedDelim`'s sequences: `|` always stacks past the
+    /// text-size glyph (no Size1–4 glyph), `\langle` never stacks.
+    #[test]
+    fn make_custom_sized_delim_picks_the_sequence_by_delimiter() {
+        let text = style(MathStyle::Text);
+        assert_eq!(
+            traverse_sequence(delim_char_code("|"), 1.1, delim_sequence("|"), &text),
+            DelimType::Stack
+        );
+        assert_eq!(
+            traverse_sequence(
+                delim_char_code("\\langle"),
+                100.0,
+                delim_sequence("\\langle"),
+                &text
+            ),
+            DelimType::Large(4)
+        );
+        assert_eq!(delim_sequence("\\{"), &STACK_LARGE_SEQUENCE[..]);
+        assert_eq!(delim_sequence("\\uparrow"), &STACK_ALWAYS_SEQUENCE[..]);
+        assert_eq!(delim_sequence("/"), &STACK_NEVER_SEQUENCE[..]);
+    }
+
+    /// KaTeX `getMetrics` follows `symbols.math`'s `replace`: `|` and
+    /// `\vert` are measured and drawn as U+2223, `\|` and `\Vert` as U+2225.
+    #[test]
+    fn get_metrics_follows_the_symbols_replace() {
+        for delim in ["|", "\\vert", "\\lvert", "\\rvert"] {
+            assert_eq!(delim_char_code(delim), 0x2223, "{delim}");
+        }
+        for delim in ["\\|", "\\Vert", "\\lVert", "\\rVert"] {
+            assert_eq!(delim_char_code(delim), 0x2225, "{delim}");
+        }
+        assert_eq!(delim_char_code("("), '(' as u32);
+        for (delim, code) in [("|", 0x2223), ("\\|", 0x2225)] {
+            let small = make_custom_sized_delim(delim, 0.5, &style(MathStyle::Text));
+            assert!(
+                matches!(small.content, BoxContent::Glyph { char_code, .. } if char_code == code),
+                "{delim}: {:?}",
+                small.content
+            );
+        }
+    }
+
+    /// KaTeX `makeLeftRightDelim` after `leftright`'s `innerHeight *=
+    /// sizeMultiplier`: the request is in em of the text size, the axis
+    /// scaled too, so `2d - 5pt` isn't scaled along with `d`.
+    #[test]
+    fn make_left_right_delim_asks_in_text_size_em() {
+        let tall = test_box(5.0, 0.0);
+        // Script: d = 5 * 0.7 - 0.25 * 0.7 = 3.325; max(3.325 / 500 * 901, 6.65 - 0.5).
+        assert_near(
+            left_right_delim_total_height(&tall, &style(MathStyle::Script)),
+            6.15,
+            "script",
+        );
+        // Text: d = 4.75; max(8.5595, 9.5 - 0.5).
+        assert_near(
+            left_right_delim_total_height(&tall, &style(MathStyle::Text)),
+            9.0,
+            "text",
+        );
+    }
+
+    /// KaTeX `styleWrap` + `centerSpan`: a text-size glyph in a script
+    /// formula is 1/0.7 as large and moves down `(1 - 0.7) * axisHeight`.
+    #[test]
+    fn style_wrap_scales_and_center_span_lowers_the_delimiter() {
+        let script = style(MathStyle::Script);
+        let shift = 0.3 * 0.25;
+        let size1 = get_char_metrics(FontId::Size1Regular, '(' as u32).unwrap();
+        let main = get_char_metrics(FontId::MainRegular, '(' as u32).unwrap();
+        // Size1's `(` (0.85 + 0.35) for a 1.1 em request.
+        let big = make_custom_sized_delim("(", 1.1, &script);
+        assert_near(big.height, size1.height / 0.7 - shift, "Size1 height");
+        assert_near(big.depth, size1.depth / 0.7 + shift, "Size1 depth");
+        let BoxContent::RaiseBox { body, shift: raise } = &big.content else {
+            panic!("a wrapped delimiter is raised: {:?}", big.content);
+        };
+        assert_near(*raise, -shift, "ink moves with the box");
+        assert!(
+            matches!(body.content, BoxContent::Scaled { child_scale, .. } if (child_scale - 1.0 / 0.7).abs() < EPS)
+        );
+        // The text-size `(` for 0.8 em.
+        let small = make_custom_sized_delim("(", 0.8, &script);
+        assert_near(small.height, main.height / 0.7 - shift, "text-size height");
+        assert_near(small.depth, main.depth / 0.7 + shift, "text-size depth");
+        // At the current size: the glyph itself.
+        let own = make_custom_sized_delim("(", 0.69, &script);
+        assert!(matches!(
+            own.content,
+            BoxContent::Glyph {
+                font_id: FontId::MainRegular,
+                ..
+            }
+        ));
+        assert_near(own.height, main.height, "own height");
+        let text = make_custom_sized_delim("(", 0.8, &style(MathStyle::Text));
+        assert!(matches!(
+            text.content,
+            BoxContent::Glyph {
+                font_id: FontId::MainRegular,
+                ..
+            }
+        ));
+    }
+
+    /// KaTeX `makeStackedDelim` with `center`: built in em of the text size
+    /// around `axisHeight * sizeMultiplier`, then `styleWrap`ped to the
+    /// current size, so it stays centred on the current axis.
+    #[test]
+    fn make_stacked_delim_is_built_at_the_text_size() {
+        for delim in ["(", "\\{", "|"] {
+            let text = make_custom_sized_delim(delim, 4.0, &style(MathStyle::Text));
+            let script = make_custom_sized_delim(delim, 4.0, &style(MathStyle::Script));
+            assert_near(
+                (script.height + script.depth) * 0.7,
+                text.height + text.depth,
+                &format!("{delim} total"),
+            );
+            assert_near(
+                script.height - script.depth,
+                0.5,
+                &format!("{delim} centre"),
+            );
+            assert!(
+                matches!(script.content, BoxContent::Scaled { .. }),
+                "{delim}"
+            );
+        }
+        let geometry = stacked_vert_geometry(
+            2.4,
+            false,
+            VertDelimKind::Stretchy,
+            &style(MathStyle::Script),
+        );
+        assert_near(
+            geometry.height - geometry.depth,
+            2.0 * 0.25 * 0.7,
+            "centred bar axis",
+        );
+    }
+
+    /// KaTeX `xArrow`: the upper label's baseline sits 2mu (0.111 em) above
+    /// the arrow, `upperShift = -axisHeight - 0.5 * arrowBody.height -
+    /// 0.111`; only a label deeper than 0.25 em is lifted by its depth.
+    #[test]
+    fn x_arrow_puts_the_label_baseline_above_the_arrow() {
+        let opts = PublicLayoutOptions::default();
+        let height = |tex: &str| layout(&ratex_parser::parse(tex).unwrap(), &opts).height;
+        // `f` at script size: 0.6944 * 0.7 tall, 0.1944 * 0.7 deep.
+        assert_near(
+            height(r"\xrightarrow{f}"),
+            0.25 + 0.261 + 0.111 + 0.69444 * 0.7,
+            "f",
+        );
+        assert_near(height(r"\xrightarrow{}"), 0.25 + 0.261 + 0.111, "empty");
+        // KaTeX 0.16.47's strut (rounded to 1e-4): an integral's depth
+        // (0.3612 * 0.7 > 0.25) lifts it.
+        assert!((height(r"\xRightarrow{\int_0^1}") - 1.544).abs() < 1e-3);
     }
 }

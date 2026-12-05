@@ -159,7 +159,8 @@ fn invalid_tex_is_an_error_as_katex_says() {
 
 /// Edge TeX (bad commands, unbalanced groups, environments, sizes, the
 /// macros KaTeX defines or rejects): an error in RaTeX exactly when KaTeX
-/// 0.19 (`throwOnError`, `strict: "ignore"`, `trust: false`) throws.
+/// 0.16.47, rehype-katex's (`throwOnError`, `strict: "ignore"`, `trust:
+/// false`), throws.
 #[test]
 fn edge_tex_is_an_error_as_katex_says() {
     let mut bad = Vec::new();
@@ -187,22 +188,113 @@ fn edge_tex_is_an_error_as_katex_says() {
 }
 
 /// How far RaTeX's height and depth may be from KaTeX's, in em. Since the
-/// vendored RaTeX patch (U05i, U05j) every box is within 0.002 em (the
-/// largest, the 3x3 `bmatrix`'s depth, as before the patch); 0.005 leaves
+/// vendored RaTeX patch (U05i, U05j, U05p, U05q) every box outside
+/// [`NON_LAYOUT_GAPS`] is within 0.002 em (the 3x3 `bmatrix`'s depth and
+/// the script-size 4-row `\left[`'s, as before the patch); 0.005 leaves
 /// room for rounding, not for a rule.
 const TOLERANCE_EM: f64 = 0.005;
 
-/// Formulas past the tolerance, a known gap each: (tex, display). None
-/// since `rust/app/vendor/ratex-layout-0.1.16` follows KaTeX's rules for
-/// display limits (no two-rule strut), `\left` / `\right` sizing (no floor
-/// at the contents' height, stacks stepping by whole repeat pieces) and
-/// accents (no 0.78056 em strut, no macron exception): see the tests below.
+/// Formulas past the tolerance for a layout rule RaTeX doesn't follow yet,
+/// a known gap each: (tex, display). None since
+/// `rust/app/vendor/ratex-layout-0.1.16` follows KaTeX's rules for display
+/// limits (no two-rule strut), `\left` / `\right` sizing (no floor at the
+/// contents' height, stacks stepping by whole repeat pieces, the sequence
+/// starting at the current size in em of the text size), accents (no
+/// 0.78056 em strut, no macron exception) and `\xrightarrow` labels (the
+/// baseline 2mu above the arrow): see the tests below.
 const BOX_GAPS: &[(&str, bool)] = &[];
+
+/// Formulas whose box differs from KaTeX's for a reason that isn't a
+/// layout rule (U05q): (tex, display, height - KaTeX's, depth - KaTeX's,
+/// cause). Each difference is held to its number (within 0.001 em), so a
+/// change either way shows.
+///
+/// - Ink past KaTeX's box: KaTeX's struts leave it out (the browser draws
+///   over the next line), while RaTeX's box is the raster's size, so it
+///   holds the ink. `\cancel`'s stroke reaches 0.2 em past a single
+///   character, and KaTeX's `enclose` resets the box to the body's
+///   (`vlist.height = inner.height`). A CJK character's box is an `M`'s in
+///   KaTeX (0.683 / 0, `getCharacterMetrics`' text-mode fallback), its
+///   system-font ink taller; RaTeX boxes the fallback glyph as its ink
+///   (0.92 em) so the raster doesn't clip it.
+/// - `trust: false` (`Markdown.tsx`): KaTeX draws the command's name in
+///   `errorColor` (`formatUnsupportedCmd`, 0.75 / 0.25); RaTeX has no trust
+///   setting and draws the link text (`\href`, `\url`) or, for
+///   `\htmlClass` / `\htmlId` / `\htmlData`, its parser's macro expands to
+///   the content.
+/// - `a \\ b` at the top level: KaTeX splits the formula into one line per
+///   `\\`, each its own strut (the tallest line's here), stacked by CSS;
+///   RaTeX lays the lines out as one box.
+/// - `CD`: KaTeX's `parseCD` ends a diagram with an empty row, which adds
+///   no box but counts when the array is centred on the axis, so a one-row
+///   diagram sits 0.78 em up with no depth (1.702 / 0); RaTeX centres the
+///   row on the axis (0.897 / 0.397).
+const NON_LAYOUT_GAPS: &[(&str, bool, f64, f64, &str)] = &[
+    (
+        r"\cancel{x}",
+        true,
+        0.2,
+        0.2,
+        "ink: the stroke past the box",
+    ),
+    (
+        r"\cancel{x}",
+        false,
+        0.2,
+        0.2,
+        "ink: the stroke past the box",
+    ),
+    ("\u{4f60}\u{597d}", true, 0.2367, 0.0, "ink: CJK, not an M"),
+    ("\u{4f60}\u{597d}", false, 0.2367, 0.0, "ink: CJK, not an M"),
+    (
+        r"\href{http://x}{y}",
+        true,
+        -0.3194,
+        -0.0356,
+        "trust: `\\href`",
+    ),
+    (
+        r"\href{http://x}{y}",
+        false,
+        -0.3194,
+        -0.0356,
+        "trust: `\\href`",
+    ),
+    (r"\url{http://x}", true, -0.0556, -0.0078, "trust: `\\url`"),
+    (r"\url{http://x}", false, -0.0556, -0.0078, "trust: `\\url`"),
+    (
+        r"\htmlClass{a}{b}",
+        true,
+        -0.0556,
+        -0.25,
+        "trust: `\\htmlClass`",
+    ),
+    (
+        r"\htmlClass{a}{b}",
+        false,
+        -0.0556,
+        -0.25,
+        "trust: `\\htmlClass`",
+    ),
+    (r"a \\ b", true, 0.9362, 0.0, "lines: a strut per line"),
+    (r"a \\ b", false, 0.9362, 0.0, "lines: a strut per line"),
+    (
+        r"\begin{CD} A @>a>> B \end{CD}",
+        true,
+        -0.8056,
+        0.3965,
+        "CD: the trailing empty row",
+    ),
+];
+
+/// How far a [`NON_LAYOUT_GAPS`] row may move from its listed difference.
+const GAP_DRIFT_EM: f64 = 0.001;
 
 #[test]
 fn boxes_match_katex_within_tolerance() {
     let mut bad = Vec::new();
     let mut rows = Vec::new();
+    let mut gaps_seen = vec![false; NON_LAYOUT_GAPS.len()];
     let cases = section("katex");
     for case in &cases {
         let tex = s(&case["tex"]);
@@ -230,13 +322,33 @@ fn boxes_match_katex_within_tolerance() {
             tex
         ));
         let out = dh.abs() > TOLERANCE_EM || dd.abs() > TOLERANCE_EM;
-        if out != BOX_GAPS.contains(&(tex, display)) {
+        let gap = NON_LAYOUT_GAPS
+            .iter()
+            .position(|&(t, d, ..)| t == tex && d == display);
+        if let Some(i) = gap {
+            gaps_seen[i] = true;
+            let (_, _, gh, gd, why) = NON_LAYOUT_GAPS[i];
+            if !out {
+                bad.push(format!(
+                    "  {tex:?} display {display}: a listed gap now within tolerance ({why})"
+                ));
+            } else if (dh - gh).abs() > GAP_DRIFT_EM || (dd - gd).abs() > GAP_DRIFT_EM {
+                bad.push(format!(
+                    "  {tex:?} display {display}: {dh:+.4} / {dd:+.4} off KaTeX, listed as {gh:+.4} / {gd:+.4} ({why})"
+                ));
+            }
+        } else if out != BOX_GAPS.contains(&(tex, display)) {
             bad.push(format!(
                 "  {tex:?} display {display}: height {:.3} vs KaTeX {kh:.3}, depth {:.3} vs {kd:.3}{}",
                 m.height,
                 m.depth,
                 if out { "" } else { " (a listed gap now within tolerance)" }
             ));
+        }
+    }
+    for (&(tex, display, ..), seen) in NON_LAYOUT_GAPS.iter().zip(gaps_seen) {
+        if !seen {
+            bad.push(format!("  {tex:?} display {display}: listed, not recorded"));
         }
     }
     println!(
@@ -253,8 +365,9 @@ fn boxes_match_katex_within_tolerance() {
 }
 
 /// `(tex, display, height, depth)` as KaTeX draws it: the struts of
-/// `katex.renderToString` (0.16.47, the copy rehype-katex renders with; the
-/// root's 0.19.0 gives the same), rounded to 1e-4 em as the recorder does.
+/// `katex.renderToString` (0.16.47, the copy rehype-katex renders with and
+/// the recorder reads; the root's 0.19.0 gives the same), rounded to 1e-4
+/// em as the recorder does.
 type KatexBox = (&'static str, bool, f64, f64);
 
 fn assert_katex_boxes(rule: &str, tolerance: f64, cases: &[KatexBox]) {
@@ -337,6 +450,13 @@ fn make_stacked_delim_steps_by_whole_repeat_pieces() {
                 2.05,
                 1.55,
             ),
+            // At script size: built at the text size, then scaled (U05p).
+            (
+                r"x_{\left( \begin{matrix} a \\ b \\ c \\ d \end{matrix} \right)}",
+                false,
+                0.4306,
+                3.2552,
+            ),
         ],
     );
 }
@@ -360,6 +480,85 @@ fn accent_is_as_tall_as_its_mark() {
             (r"\bar{\bar{x}}", true, 0.7046, 0.0),
             (r"\hat{\hat{x}}", true, 0.9579, 0.0),
             (r"\tilde{n}", true, 0.6679, 0.0),
+        ],
+    );
+}
+
+/// KaTeX `makeCustomSizedDelim` / `traverseSequence`: a `\left` /
+/// `\right` / `\middle` (or `\binom`) delimiter is asked for in em of the
+/// text size, whatever the style ("the size of delimiters is the same,
+/// regardless of what style we are in"), and the sequence starts at the
+/// current size: a script formula tries the script-size `(`, then the
+/// text-size one, then Size1 at the text size. RaTeX 0.1.16 measured and
+/// picked in the script's own em, 0.16 em short here.
+#[test]
+fn make_custom_sized_delim_starts_at_the_current_size() {
+    assert_katex_boxes(
+        "traverseSequence",
+        0.001,
+        &[
+            (r"x_{\left( \sum_i a_i \right)}", false, 0.4306, 0.6552),
+            (r"\frac{\left( \sum_{i} x \right)}{2}", false, 1.31, 0.345),
+            (r"x^{y^{\left( \sum_i a \right)}}", false, 1.154, 0.0),
+            (r"x_{\left| \sum_i a \right|}", true, 0.4306, 0.6552),
+            (
+                r"x_{\left\langle \sum_i a \right\rangle}",
+                true,
+                0.4306,
+                0.6552,
+            ),
+            (
+                r"x_{\left( a \middle| \sum_i b \right)}",
+                false,
+                0.4306,
+                0.6552,
+            ),
+            (
+                r"x_{\left\{ \frac{\frac{a}{b}}{\frac{c}{d}} \right\}}",
+                false,
+                0.4306,
+                1.4552,
+            ),
+            (r"x^{\binom{n}{k}}", false, 1.3078, 0.0),
+            // A stack at script size: built at the text size, then scaled.
+            (
+                r"x_{\left\| \begin{matrix} a \\ b \\ c \end{matrix} \right\|}",
+                false,
+                0.4306,
+                2.2816,
+            ),
+            // One delimiter each, so its own box shows: `\left`, `\middle`,
+            // `\genfrac`'s.
+            (r"x_{\left( \sum_i a_i \right.}", false, 0.4306, 0.6552),
+            (
+                r"x_{\left. a \middle| \sum_i b \right.}",
+                false,
+                0.4306,
+                0.6552,
+            ),
+            (r"x^{\genfrac(.{0pt}{}{n}{k}}", false, 1.3078, 0.0),
+        ],
+    );
+}
+
+/// KaTeX `xArrow`: the label's baseline sits 2mu above the arrow (its
+/// descender in the gap), lifted by its depth only past 0.25 em (or, for
+/// `\xleftequilibrium`, always). RaTeX 0.1.16
+/// stood the descender on the gap (`\xrightarrow{f}` 0.136 em high).
+#[test]
+fn x_arrow_sets_the_label_baseline_above_the_arrow() {
+    assert_katex_boxes(
+        "xArrow",
+        0.001,
+        &[
+            (r"\xrightarrow{f}", false, 1.1081, 0.011),
+            (r"\xrightarrow{y}", true, 0.9234, 0.011),
+            (r"\xrightarrow[g]{f}", true, 1.1081, 0.5595),
+            (r"\xRightarrow{\int_0^1}", false, 1.544, 0.03),
+            (r"\xleftequilibrium{x}", false, 1.0204, 0.108),
+            // Lifted by its depth however shallow (`\xleftequilibrium`).
+            (r"\xleftequilibrium{y}", false, 1.1565, 0.108),
+            (r"\xrightleftharpoons{y}", false, 1.0204, 0.108),
         ],
     );
 }

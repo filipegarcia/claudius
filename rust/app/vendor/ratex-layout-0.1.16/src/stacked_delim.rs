@@ -407,10 +407,22 @@ pub(crate) fn make_stacked_delim_if_needed(
     best_glyph_total: f64,
     options: &LayoutOptions,
 ) -> Option<LayoutBox> {
-    if is_stack_never_delim(delim) {
+    if best_glyph_total + 1e-6 >= total_height {
         return None;
     }
-    if best_glyph_total + 1e-6 >= total_height {
+    make_stacked_delim(delim, total_height, options)
+}
+
+/// KaTeX `makeStackedDelim` (centred) for the stackable delimiters RaTeX
+/// draws (`( ) [ ] \{ \} \lfloor \rfloor \lceil \rceil \lgroup \rgroup`):
+/// at least `total_height` tall, centred on `axisHeight * sizeMultiplier`.
+/// None for the rest (stack-never delimiters, arrows, moustaches).
+pub(crate) fn make_stacked_delim(
+    delim: &str,
+    total_height: f64,
+    options: &LayoutOptions,
+) -> Option<LayoutBox> {
+    if is_stack_never_delim(delim) {
         return None;
     }
     let kind = classify_stackable(delim)?;

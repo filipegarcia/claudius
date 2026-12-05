@@ -32,11 +32,34 @@ patch takes them out, each change commented with the KaTeX rule it follows:
   `\hat` / `\bar` / `\dot` / `\ddot`, and the macron (`\bar`, `\=`) uses the
   same clearance as every glyph accent, `min(body.height, xHeight)` (it sat
   0.093 em higher). U05j.
+- `engine.rs` `make_custom_sized_delim` (KaTeX `makeCustomSizedDelim` /
+  `traverseSequence`, `styleWrap`, `centerSpan`): a `\left` / `\right` /
+  `\middle` / `\binom` delimiter is asked for in em of the text size
+  (`left_right_delim_total_height` scales the contents and the axis by the
+  style's size first) and the sequence starts at the current size: script
+  tries the script-size glyph, then the text-size one, then Size1–4 drawn
+  at the text size, then a stack built at the text size; the glyph is
+  scaled into the current style and lowered `(1 - multiplier /
+  to_multiplier) * axisHeight`, as KaTeX's box (its ink sits up to 0.032
+  em lower; RaTeX keeps ink and box together). Stack-always delimiters
+  (`|`, arrows, `\lgroup`) skip the Size fonts, stack-never ones never
+  stack, and a type is taken only when strictly taller; where RaTeX builds
+  no stack (arrows, moustaches) it keeps its own pick, the first glyph
+  tall enough or else the largest, as before. `make_vert_delim_box`'s
+  centred stack sits on `axisHeight * sizeMultiplier`. Script-size
+  delimiters were 0.16 em short (`x_{\left( \sum_i a_i \right)}`). Unit
+  tests in `custom_sized_delimiter_tests`. U05p.
+- `engine.rs` `layout_xarrow` (KaTeX `xArrow`): the upper label's baseline
+  sits 2mu above the arrow, its descender in the gap, lifted by its depth
+  only past 0.25 em (or for `\xleftequilibrium`); `\xrightarrow{f}` sat
+  0.136 em high. U05q.
 - `tests/layout_vs_katex.rs`: the 13 expectations these rules change, set to
-  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree). The crate's own
-  tests pass, 163 with the patch's three (run them from a copy outside `rust/app`, with an empty
-  `[workspace]` table appended to its `Cargo.toml`: inside, cargo takes it for
-  a stray member of the app workspace). The app gate doesn't build them.
+  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p and U05q
+  change none of upstream's). The crate's own tests pass, 170 with the
+  patch's ten (run them from a copy outside `rust/app`, with an empty
+  `[workspace]` table appended to its `Cargo.toml`: inside, cargo takes it
+  for a stray member of the app workspace). The app gate doesn't build them.
+  The patched files are `rustfmt`-clean (edition 2021), as upstream's are.
 
 Upstream measures its references from KaTeX's DOM in a browser
 (`tools/layout_compare/katex_layout.mjs`, KaTeX 0.16.38), where these extras
@@ -58,7 +81,8 @@ browser's line box, and what `math_golden.rs` checks.
   `rust/app/Cargo.toml`, bump every `ratex-*` pin in
   `crates/claudius-chat/Cargo.toml` to the fixed version, delete this
   directory, and run `cargo test -p claudius-chat --test math_golden` (every
-  box within `TOLERANCE_EM`, `BOX_GAPS` empty).
+  box within `TOLERANCE_EM` but the `NON_LAYOUT_GAPS` rows, `BOX_GAPS`
+  empty).
 - A newer RaTeX without the fix: unpack the new `.crate` here, apply the
   patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
   with `diff -ruN` against the pristine crate, and rename both and the

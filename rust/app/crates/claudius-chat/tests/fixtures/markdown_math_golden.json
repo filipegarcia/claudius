@@ -1,5 +1,5 @@
 {
- "katexVersion": "0.19.0",
+ "katexVersion": "0.16.47",
  "sections": {
   "rules": [
    {
@@ -17167,6 +17167,251 @@
     "display": false,
     "height": 1.01,
     "depth": 0.52,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left( \\sum_i a_i \\right)}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left( \\sum_i a_i \\right)}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "\\frac{\\left( \\sum_{i} x \\right)}{2}",
+    "display": true,
+    "height": 1.4397,
+    "depth": 0.686,
+    "error": false
+   },
+   {
+    "tex": "\\frac{\\left( \\sum_{i} x \\right)}{2}",
+    "display": false,
+    "height": 1.31,
+    "depth": 0.345,
+    "error": false
+   },
+   {
+    "tex": "x^{y^{\\left( \\sum_i a \\right)}}",
+    "display": true,
+    "height": 1.204,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{y^{\\left( \\sum_i a \\right)}}",
+    "display": false,
+    "height": 1.154,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left| \\sum_i a \\right|}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left| \\sum_i a \\right|}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left\\langle \\sum_i a \\right\\rangle}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left\\langle \\sum_i a \\right\\rangle}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left( a \\middle| \\sum_i b \\right)}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left( a \\middle| \\sum_i b \\right)}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 0.6552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left[ \\begin{matrix} a \\\\ b \\\\ c \\\\ d \\end{matrix} \\right]}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 3.2552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left[ \\begin{matrix} a \\\\ b \\\\ c \\\\ d \\end{matrix} \\right]}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 3.2552,
+    "error": false
+   },
+   {
+    "tex": "x^{\\binom{n}{k}}",
+    "display": true,
+    "height": 1.3078,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\binom{n}{k}}",
+    "display": false,
+    "height": 1.3078,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\xrightarrow{f}",
+    "display": true,
+    "height": 1.1081,
+    "depth": 0.011,
+    "error": false
+   },
+   {
+    "tex": "\\xrightarrow{f}",
+    "display": false,
+    "height": 1.1081,
+    "depth": 0.011,
+    "error": false
+   },
+   {
+    "tex": "\\xrightarrow[g]{f}",
+    "display": true,
+    "height": 1.1081,
+    "depth": 0.5595,
+    "error": false
+   },
+   {
+    "tex": "\\xrightarrow[g]{f}",
+    "display": false,
+    "height": 1.1081,
+    "depth": 0.5595,
+    "error": false
+   },
+   {
+    "tex": "\\xRightarrow{\\int_0^1}",
+    "display": true,
+    "height": 1.544,
+    "depth": 0.03,
+    "error": false
+   },
+   {
+    "tex": "\\xRightarrow{\\int_0^1}",
+    "display": false,
+    "height": 1.544,
+    "depth": 0.03,
+    "error": false
+   },
+   {
+    "tex": "\\href{http://x}{y}",
+    "display": true,
+    "height": 0.75,
+    "depth": 0.25,
+    "error": false
+   },
+   {
+    "tex": "\\href{http://x}{y}",
+    "display": false,
+    "height": 0.75,
+    "depth": 0.25,
+    "error": false
+   },
+   {
+    "tex": "\\url{http://x}",
+    "display": true,
+    "height": 0.75,
+    "depth": 0.25,
+    "error": false
+   },
+   {
+    "tex": "\\url{http://x}",
+    "display": false,
+    "height": 0.75,
+    "depth": 0.25,
+    "error": false
+   },
+   {
+    "tex": "\\htmlClass{a}{b}",
+    "display": true,
+    "height": 0.75,
+    "depth": 0.25,
+    "error": false
+   },
+   {
+    "tex": "\\htmlClass{a}{b}",
+    "display": false,
+    "height": 0.75,
+    "depth": 0.25,
+    "error": false
+   },
+   {
+    "tex": "\\cancel{x}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\cancel{x}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\u4f60\u597d",
+    "display": true,
+    "height": 0.6833,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\u4f60\u597d",
+    "display": false,
+    "height": 0.6833,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "a \\\\ b",
+    "display": true,
+    "height": 0.6944,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "a \\\\ b",
+    "display": false,
+    "height": 0.6944,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\begin{CD} A @>a>> B \\end{CD}",
+    "display": true,
+    "height": 1.7021,
+    "depth": 0,
     "error": false
    }
   ],

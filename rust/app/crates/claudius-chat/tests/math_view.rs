@@ -4,7 +4,8 @@
 //! sideways, a theme change draws them again, invalid TeX shows as its
 //! source, and a prompt's dollars stay as typed; scrolling through more
 //! formulas than the cache holds frees the ones it drops from GPUI's asset
-//! cache and sprite atlas (U05l). macOS (the CoreText text system).
+//! cache and sprite atlas (U05l); a depthless inline formula is drawn, not
+//! shown as its TeX (U05p). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -406,4 +407,39 @@ fn scrolling_past_the_cache_frees_the_formulas_it_drops() {
     }
     image(cx, "x_{23}^2 + y_{23}");
     assert!(rendered(&view, cx) > before);
+}
+
+/// gpui-base measures an inline formula's box rounded to device pixels and
+/// draws the TeX as text when the baseline lies below that box; a depthless
+/// formula's baseline is its bottom, so `A`, `x^{y^{(...)}}` and
+/// `x^{\binom{n}{k}}` (heights that round down at this size) showed as TeX.
+#[test]
+fn a_depthless_inline_formula_is_drawn_not_shown_as_tex() {
+    let mut app = app();
+    let texs = [
+        r"x_{\left( \sum_i a_i \right)}",
+        r"\frac{\left( \sum_{i} x \right)}{2}",
+        r"x^{y^{\left( \sum_i a \right)}}",
+        r"x^{\binom{n}{k}}",
+        "x^2",
+        r"e^{i\pi}",
+        r"\hat{x}",
+        "A",
+        r"\xrightarrow{f}",
+    ];
+    let reply = format!(
+        "Inline: {}, in a line of text long enough to wrap onto a second line.",
+        texs.map(|t| format!("$${t}$$")).join(", ")
+    );
+    let (_, cx) = open(&mut app, "q", &reply);
+    assert_eq!(cx.update(|window, _| window.scale_factor()), 2.0);
+    let as_text: Vec<_> = texs
+        .iter()
+        .filter(|t| at(cx, "math-image", t).is_none())
+        .collect();
+    assert!(as_text.is_empty(), "shown as TeX: {as_text:?}");
+    // Still on the text's baseline: `A` and `x^2` have no depth, so their
+    // bottoms line up (within the half pixel the floor may lift one).
+    let (a, x2) = (image(cx, "A"), image(cx, "x^2"));
+    assert!((a.bottom() - x2.bottom()).abs() <= px(1.), "{a:?} {x2:?}");
 }

@@ -4,7 +4,10 @@
 //
 //   lib/shared/math-delimiters.ts  normalizeMathDelimiters, hasPathologicalDollarRuns
 //   remark-parse + remark-gfm + remark-math { singleDollarTextMath: false }
-//   rehype-katex's options -> katex.renderToString (node only, no browser)
+//   rehype-katex's options -> katex.renderToString (node only, no browser),
+//     from the `katex` rehype-katex itself resolves (its nested 0.16.x copy,
+//     which Markdown.tsx renders with; the root's `katex` only supplies the
+//     CSS)
 //
 //   node rust/scripts/markdown-math-golden.mjs     (node@22)
 //
@@ -25,7 +28,7 @@
 //     edge of what it accepts (rehype-katex then shows the source).
 //   katex: { tex, display, height, depth, error }: the box of
 //     `katex.renderToString(tex, opts)` read from its struts (each `.base`'s
-//     strut, `katex-strut` in 0.19, is `height + depth` em tall, `vertical-align: -depth`): the
+//     strut, `katex-strut` from 0.19, is `height + depth` em tall, `vertical-align: -depth`): the
 //     formula's height and depth in em of the math font size.
 // The file is ASCII, every other code unit written as a `\u` escape.
 //
@@ -81,7 +84,10 @@ const hook = `
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = ${JSON.stringify(pathToFileURL(repo + "/").href)};
+const REHYPE_KATEX = ${JSON.stringify(import.meta.resolve("rehype-katex"))};
 export async function resolve(spec, ctx, next) {
+  // katex as rehype-katex imports it (its own dependency, not the root's).
+  if (spec === "katex@rehype-katex") return next("katex", { ...ctx, parentURL: REHYPE_KATEX });
   const s = spec.startsWith("@/") ? new URL(spec.slice(2), ROOT).href : spec;
   if ((s.startsWith(".") || s.startsWith("file:")) && ctx.parentURL) {
     const p = fileURLToPath(new URL(s, ctx.parentURL));
@@ -102,7 +108,7 @@ const { unified } = await import("unified");
 const { default: remarkParse } = await import("remark-parse");
 const { default: remarkGfm } = await import("remark-gfm");
 const { default: remarkMath } = await import("remark-math");
-const { default: katex } = await import("katex");
+const { default: katex } = await import("katex@rehype-katex");
 
 if (MAX_LONG_DOLLAR_RUNS !== 16) throw new Error(`MAX_LONG_DOLLAR_RUNS is ${MAX_LONG_DOLLAR_RUNS}: update the port`);
 
@@ -342,7 +348,30 @@ const formulas = [
   "\\nabla \\times \\mathbf{B} = \\mu_0 \\mathbf{J}",
   "\\alpha\\beta\\gamma\\Gamma\\Omega",
   "\\mathbb{P}(A \\mid B) = \\frac{\\mathbb{P}(B \\mid A)\\,\\mathbb{P}(A)}{\\mathbb{P}(B)}",
+  // \left / \right, \middle and \binom in script styles (U05p): KaTeX
+  // sizes the delimiter in em of the text size (traverseSequence).
+  "x_{\\left( \\sum_i a_i \\right)}",
+  "\\frac{\\left( \\sum_{i} x \\right)}{2}",
+  "x^{y^{\\left( \\sum_i a \\right)}}",
+  "x_{\\left| \\sum_i a \\right|}",
+  "x_{\\left\\langle \\sum_i a \\right\\rangle}",
+  "x_{\\left( a \\middle| \\sum_i b \\right)}",
+  "x_{\\left[ \\begin{matrix} a \\\\ b \\\\ c \\\\ d \\end{matrix} \\right]}",
+  "x^{\\binom{n}{k}}",
+  // Boxes outside the first set (U05q).
+  "\\xrightarrow{f}",
+  "\\xrightarrow[g]{f}",
+  "\\xRightarrow{\\int_0^1}",
+  "\\href{http://x}{y}",
+  "\\url{http://x}",
+  "\\htmlClass{a}{b}",
+  "\\cancel{x}",
+  "\u4f60\u597d",
+  "a \\\\ b",
 ];
+
+// Display-only formulas (KaTeX rejects them inline): their display box.
+const displayFormulas = ["\\begin{CD} A @>a>> B \\end{CD}"];
 
 // TeX at the edge of what KaTeX accepts (with the transcript's options),
 // for whether RaTeX rejects the same: environments, extensions, `trust`,
@@ -434,8 +463,11 @@ function strutBox(html) {
 }
 
 const katexCases = [];
-for (const tex of formulas) {
-  for (const display of [true, false]) {
+for (const [tex, modes] of [
+  ...formulas.map((tex) => [tex, [true, false]]),
+  ...displayFormulas.map((tex) => [tex, [true]]),
+]) {
+  for (const display of modes) {
     let html;
     let error = false;
     try {

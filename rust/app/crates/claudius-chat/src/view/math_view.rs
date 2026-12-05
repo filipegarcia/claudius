@@ -212,6 +212,16 @@ fn image(
         .into_any_element())
 }
 
+/// An inline formula's baseline from its top, in logical px: its height
+/// in em, but never below the device-pixel floor of its box. gpui-base
+/// measures the box rounded to device pixels and draws the TeX as text
+/// instead when the baseline falls below it, as a depthless formula's
+/// (`A`, `x^{\binom{n}{k}}`) did whenever its height rounded down.
+fn inline_baseline(m: &Metrics, em: f32, scale: f32) -> f32 {
+    let height = ((m.height + m.depth) as f32 * em).max(1.);
+    (m.height as f32 * em).min((height * scale).floor() / scale)
+}
+
 fn hash(p: &Parsed, node: &MarkdownNode) -> u64 {
     let mut h = DefaultHasher::new();
     p.formula.hash(&mut h);
@@ -271,8 +281,10 @@ impl InlineMath {
             return (div().into_any_element(), None);
         };
         let em = f32::from(size) * KATEX_SCALE;
+        let scale = window.scale_factor();
         let drawn = p.metrics.as_ref().map_err(String::clone).and_then(|m| {
-            image(&self.images, p, m, (em, color), window, cx).map(|el| (el, m.height as f32 * em))
+            image(&self.images, p, m, (em, color), window, cx)
+                .map(|el| (el, inline_baseline(m, em, scale)))
         });
         match drawn {
             Ok((el, ascent)) => (
