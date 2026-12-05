@@ -922,6 +922,17 @@ export type TaskResourceLink = {
   size?: number;
 };
 
+/**
+ * `task_notification.reason` — why a resumed process closed a task
+ * (SDK 0.3.273 `worker_restart`, 0.3.337 `unfinished_at_resume`).
+ */
+export type TaskEndReason = "worker_restart" | "unfinished_at_resume";
+
+/** Narrow an untrusted string (e.g. a SQLite column) to a known {@link TaskEndReason}. */
+export function parseTaskEndReason(v: unknown): TaskEndReason | undefined {
+  return v === "worker_restart" || v === "unfinished_at_resume" ? v : undefined;
+}
+
 export type TaskSnapshotEntry = {
   taskId: string;
   /** Parent Task tool_use block id — the client's JOIN key. */
@@ -983,14 +994,15 @@ export type TaskSnapshotEntry = {
    */
   resourceLinks?: TaskResourceLink[];
   /**
-   * SDK 0.3.273 — machine-readable cause, set only when the task did not
-   * end through an ordinary completion, failure, or stop. Currently the
-   * only value is `'worker_restart'`: the worker process restarted and the
-   * resumed process found the task orphaned (always paired with
-   * `status: 'stopped'`). Absent on any other termination, and on older
+   * SDK 0.3.273 — machine-readable cause, set only when a resumed process
+   * closed the task. `'worker_restart'`: the worker process restarted and the
+   * resumed process found the task orphaned (always `status: 'stopped'`).
+   * SDK 0.3.337 adds `'unfinished_at_resume'`: a resumed process found, in the
+   * transcript, a task with no record of its end and closed it (`status`
+   * 'stopped' or 'failed'). Absent on any other termination, and on older
    * SDKs. Populated from `task_notification.reason`.
    */
-  reason?: "worker_restart";
+  reason?: TaskEndReason;
   /**
    * Raw subagent SDK messages (those tagged with `parent_tool_use_id`),
    * in arrival order. `at` is the server-stamped epoch ms for ordering.

@@ -15,6 +15,7 @@ import type {
   ServerEvent,
   SessionReadyEvent,
   SessionUsageTotals,
+  TaskEndReason,
   TaskResourceLink,
   TokenExpiringNudgeEvent,
 } from "@/lib/shared/events";
@@ -322,14 +323,13 @@ export type TaskInfo = {
    */
   resourceLinks?: TaskResourceLink[];
   /**
-   * SDK 0.3.273 — machine-readable cause, set only when the task did not
-   * end through an ordinary completion, failure, or stop. Currently the
-   * only value is `'worker_restart'`: the worker process restarted and the
-   * resumed process found the task orphaned (always paired with
-   * `status: 'stopped'`). Drives the "restarted" note in
-   * `BackgroundTasksPanel`.
+   * SDK 0.3.273 — machine-readable cause, set only when a resumed process
+   * closed the task: `'worker_restart'` (orphaned by a worker restart, always
+   * `status: 'stopped'`) or, SDK 0.3.337, `'unfinished_at_resume'` (found in
+   * the transcript with no record of its end). Drives the "restarted" /
+   * "unfinished" notes in `BackgroundTasksPanel`.
    */
-  reason?: "worker_restart";
+  reason?: TaskEndReason;
 };
 
 export type SystemEntry = {
