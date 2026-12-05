@@ -53,10 +53,41 @@ patch takes them out, each change commented with the KaTeX rule it follows:
   sits 2mu above the arrow, its descender in the gap, lifted by its depth
   only past 0.25 em (or for `\xleftequilibrium`); `\xrightarrow{f}` sat
   0.136 em high. U05q.
+- `engine.rs` `make_sqrt_image` (KaTeX `makeSqrtImage`): the surd is
+  picked by `traverseSequence` at the style's size without sizing commands
+  (`havingBaseSizing`); the small surd is drawn at the text size below 1
+  em, at the script size below 1.4 em, else at the style's, and the
+  vinculum (`ruleWidth`) is `sqrtRuleThickness * sizeMultiplier`, not the
+  script style's 0.049 em `defaultRuleThickness`. `to_display.rs` draws the
+  surd glyph at `1 / sizeMultiplier` (read back from `rule_thickness`, so
+  `BoxContent::Radical` keeps its fields), its bar as thick as the glyph's.
+  A `\sqrt` in an inline `\frac` sat 0.006-0.009 em high,
+  `x^{\sqrt{\frac{a}{b}}}` 0.145 em low. U05z3.
+- `engine.rs` `measurement_to_em` (KaTeX `calculateSize`): `em` / `ex` in a
+  script style are the text style's (`x^{\rule{1em}{1em}}` was 0.3 em
+  short), absolute units are divided by `sizeMultiplier`, `px` is a unit.
+  U05z2.
+- `layout_options.rs` (KaTeX `Options`: `sizeStyleMap` / `sizeAtStyle`,
+  `getGlobalMetrics(size)`, `sizeMultiplier`): under `\tiny` ... `\Huge` a
+  style is set at the size table's size, so script under `\large` is 0.8,
+  not 0.7 x 1.2, and takes that size's sigma table (`\tiny` text the
+  scriptscript one). `LayoutOptions::size_multiplier()` is KaTeX's
+  `options.sizeMultiplier` (sizing commands included; new `size_at`,
+  `metrics_at`, `size_multiplier_at`), and every child-style ratio in
+  `engine.rs` goes through it. With it the `\left` / `\right` / `\binom`
+  delimiters (`styleWrap`, `havingBaseStyle`) are drawn at the base size
+  whatever sizing command is in force. U05z.
+- `engine.rs` `layout_delim_sizing` (KaTeX `makeSizedDelim`): `\big` ...
+  `\Bigg` are built at the base text size and `styleWrap`ped into the
+  current style and size (`x^{\big(}` was 0.35 em short), and a stacked
+  `\big|` is the stack's own box (RaTeX 0.1.16 scaled it by 1.2, the
+  `.katex` wrapper's font size its DOM references were measured through;
+  upstream's `stacked_vertical_delimiters_use_exact_katex_repeat_counts`
+  changes with it). U05z4.
 - `tests/layout_vs_katex.rs`: the 13 expectations these rules change, set to
-  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p and U05q
-  change none of upstream's). The crate's own tests pass, 170 with the
-  patch's ten (run them from a copy outside `rust/app`, with an empty
+  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p, U05q and U05z
+  change none of upstream's). The crate's own tests pass, 179 with the
+  patch's nineteen (run them from a copy outside `rust/app`, with an empty
   `[workspace]` table appended to its `Cargo.toml`: inside, cargo takes it
   for a stray member of the app workspace). The app gate doesn't build them.
   The patched files are `rustfmt`-clean (edition 2021), as upstream's are.

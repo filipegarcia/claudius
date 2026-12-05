@@ -85,7 +85,10 @@ pub enum BoxContent {
         index_offset: f64,
         /// `scriptscript` size relative to the surrounding math style (for drawing the index).
         index_scale: f64,
+        /// KaTeX `makeSqrtImage`'s `ruleWidth`: the surd's 0.04 em vinculum times the
+        /// multiplier the surd glyph is drawn at the inverse of.
         rule_thickness: f64,
+        /// KaTeX `makeSqrtImage`'s `texHeight`: the surd's height, vinculum included.
         inner_height: f64,
     },
 

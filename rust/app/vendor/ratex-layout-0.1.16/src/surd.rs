@@ -1,8 +1,8 @@
 use ratex_font::FontId;
 
-/// Map surd `inner_height` from `layout_radical` (1.0 … 3.0) to the KaTeX font for U+221A.
+/// Map a surd glyph's own height (1.0 … 3.0) to the KaTeX font for U+221A.
 pub fn surd_font_for_inner_height(h: f64) -> FontId {
-    // Matches `select_surd_height` in engine.rs: 1.0, 1.2, 1.8, 2.4, 3.0+
+    // Matches `make_sqrt_image` in engine.rs: 1.0, 1.2, 1.8, 2.4, 3.0+
     if h < 1.1 {
         FontId::MainRegular
     } else if h < 1.5 {

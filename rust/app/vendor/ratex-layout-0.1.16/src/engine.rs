@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ratex_font::{get_char_metrics, get_global_metrics, FontId};
+use ratex_font::{get_char_metrics, FontId};
 use ratex_parser::parse_node::{
     ArrayTag, AtomFamily, Mode, ParseNode, ProofBranch, ProofLineStyle, StyleStr,
 };
@@ -379,7 +379,7 @@ fn layout_node(node: &ParseNode, options: &LayoutOptions) -> LayoutBox {
 
         ParseNode::Styling { style, body, .. } => {
             let new_style = style_str_to_math_style(style);
-            let ratio = new_style.size_multiplier() / options.style.size_multiplier();
+            let ratio = options.size_multiplier_at(new_style) / options.size_multiplier();
             let new_opts = options.with_style(new_style);
             let inner = layout_expression(body, &new_opts, true);
             if (ratio - 1.0).abs() < 0.001 {
@@ -748,7 +748,7 @@ fn missing_glyph_metrics_fallback(ch: char, options: &LayoutOptions) -> (f64, f6
     {
         return (measured.width, measured.height, measured.depth);
     }
-    let m = get_global_metrics(options.style.size_index());
+    let m = options.metrics();
     let w = missing_glyph_width_em(ch);
     if w >= 0.99 {
         let h = missing_glyph_height_em(ch, m);
@@ -1063,8 +1063,8 @@ fn layout_fraction(
     let denom_box = layout_node(denom, &denom_style);
 
     // Size ratios for converting child em to parent em
-    let numer_ratio = numer_s.size_multiplier() / options.style.size_multiplier();
-    let denom_ratio = denom_s.size_multiplier() / options.style.size_multiplier();
+    let numer_ratio = options.size_multiplier_at(numer_s) / options.size_multiplier();
+    let denom_ratio = options.size_multiplier_at(denom_s) / options.size_multiplier();
 
     let numer_height = numer_box.height * numer_ratio;
     let numer_depth = numer_box.depth * numer_ratio;
@@ -1172,8 +1172,8 @@ fn layout_supsub(
     let sup_style = options.style.superscript();
     let sub_style = options.style.subscript();
 
-    let sup_ratio = sup_style.size_multiplier() / options.style.size_multiplier();
-    let sub_ratio = sub_style.size_multiplier() / options.style.size_multiplier();
+    let sup_ratio = options.size_multiplier_at(sup_style) / options.size_multiplier();
+    let sub_ratio = options.size_multiplier_at(sub_style) / options.size_multiplier();
 
     let sup_box = sup.map(|s| {
         let sup_opts = options.with_style(sup_style);
@@ -1197,8 +1197,8 @@ fn layout_supsub(
     let sub_depth_scaled = sub_box.as_ref().map(|b| b.depth * sub_ratio).unwrap_or(0.0);
 
     // KaTeX uses the CHILD style's metrics for supDrop/subDrop, not the parent's
-    let sup_style_metrics = get_global_metrics(sup_style.size_index());
-    let sub_style_metrics = get_global_metrics(sub_style.size_index());
+    let sup_style_metrics = options.metrics_at(sup_style);
+    let sub_style_metrics = options.metrics_at(sub_style);
 
     // Rule 18a: initial shift from base dimensions
     // For character boxes, supShift/subShift start at 0 (KaTeX behavior)
@@ -1344,7 +1344,7 @@ fn layout_radical(
     let mut body_box = layout_node(body, &cramped_opts);
 
     // Cramped style has same size_multiplier as uncramped
-    let body_ratio = cramped.size_multiplier() / options.style.size_multiplier();
+    let body_ratio = options.size_multiplier_at(cramped) / options.size_multiplier();
     body_box.height *= body_ratio;
     body_box.depth *= body_ratio;
     body_box.width *= body_ratio;
@@ -1370,14 +1370,13 @@ fn layout_radical(
     // Minimum delimiter height needed
     let min_delim_height = body_box.height + body_box.depth + line_clearance + theta;
 
-    // Select surd glyph size (simplified: use known breakpoints)
-    // KaTeX surd sizes: small=1.0, size1=1.2, size2=1.8, size3=2.4, size4=3.0
-    let tex_height = select_surd_height(min_delim_height);
-    let rule_width = theta;
-    let surd_font = crate::surd::surd_font_for_inner_height(tex_height);
-    let advance_width = ratex_font::get_char_metrics(surd_font, 0x221A)
-        .map(|m| m.width)
-        .unwrap_or(0.833);
+    // KaTeX `makeSqrtImage`: the surd's height and its vinculum's thickness
+    // (`ruleWidth`, not `theta`, which is 0.049 em in script styles).
+    let SqrtImage {
+        tex_height,
+        rule_width,
+        advance_width,
+    } = make_sqrt_image(min_delim_height, options);
 
     // Check if delimiter is taller than needed → center the extra space
     let delim_depth = tex_height - rule_width;
@@ -1402,7 +1401,7 @@ fn layout_radical(
         let root_style = options.style.superscript().superscript();
         let root_opts = options.with_style(root_style);
         let idx = layout_node(index_node, &root_opts);
-        let index_ratio = root_style.size_multiplier() / options.style.size_multiplier();
+        let index_ratio = options.size_multiplier_at(root_style) / options.size_multiplier();
         let offset = idx.width * index_ratio + INDEX_KERN;
         (Some(Box::new(idx)), offset, index_ratio)
     } else {
@@ -1427,17 +1426,60 @@ fn layout_radical(
     }
 }
 
-/// Select the surd glyph height based on the required minimum delimiter height.
-/// KaTeX uses: small(1.0), Size1(1.2), Size2(1.8), Size3(2.4), Size4(3.0).
-fn select_surd_height(min_height: f64) -> f64 {
-    const SURD_HEIGHTS: [f64; 5] = [1.0, 1.2, 1.8, 2.4, 3.0];
-    for &h in &SURD_HEIGHTS {
-        if h >= min_height {
-            return h;
+/// The surd [`make_sqrt_image`] picks, in em of the current style.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SqrtImage {
+    /// KaTeX `texHeight`: the surd's height, its vinculum on top.
+    tex_height: f64,
+    /// KaTeX `ruleWidth`: `sqrtRuleThickness * sizeMultiplier`, the
+    /// multiplier the surd is drawn at the inverse of (see
+    /// [`BoxContent::Radical`]'s drawing in `to_display`).
+    rule_width: f64,
+    /// KaTeX `advanceWidth`: where the radicand starts.
+    advance_width: f64,
+}
+
+/// KaTeX `makeSqrtImage`: the surd for a radical whose contents need
+/// `height` em of the current style. `traverseSequence` picks it from the
+/// stack-large sequence at the style's size without sizing commands
+/// (`havingBaseSizing`, starting at the text-size glyph): the small surd
+/// is drawn at the text size (`sizeMultiplier` 1) below 1 em, at the script
+/// size below 1.4 em, else at the style's; the Size1–4 surds at the style's
+/// size; a taller request gets a surd exactly as tall. RaTeX 0.1.16 picked
+/// by height alone and used `defaultRuleThickness` for the vinculum (0.049
+/// em in script styles, so a script `\sqrt` sat 0.0135 em of the script
+/// size high).
+fn make_sqrt_image(height: f64, options: &LayoutOptions) -> SqrtImage {
+    // `options.havingBaseSizing().sizeMultiplier`.
+    let base = options.style.size_multiplier();
+    let theta = options.metrics().sqrt_rule_thickness;
+    let text_style = options.with_style(options.style.text());
+    match traverse_sequence(0x221A, height * base, &STACK_LARGE_SEQUENCE, &text_style) {
+        DelimType::Small(_) => {
+            let multiplier = if height < 1.0 {
+                1.0
+            } else if height < 1.4 {
+                0.7
+            } else {
+                base
+            };
+            SqrtImage {
+                tex_height: 1.0 / multiplier,
+                rule_width: theta * multiplier,
+                advance_width: 0.833 / multiplier,
+            }
         }
+        DelimType::Large(size) => SqrtImage {
+            tex_height: SIZE_TO_MAX_HEIGHT[size as usize] / base,
+            rule_width: theta * base,
+            advance_width: 1.0 / base,
+        },
+        DelimType::Stack => SqrtImage {
+            tex_height: height,
+            rule_width: theta * base,
+            advance_width: 1.056,
+        },
     }
-    // For very tall content, use the largest + stack
-    SURD_HEIGHTS[4].max(min_height)
 }
 
 // ============================================================================
@@ -1685,8 +1727,8 @@ fn layout_op_limits_inner(
     let sup_style = options.style.superscript();
     let sub_style = options.style.subscript();
 
-    let sup_ratio = sup_style.size_multiplier() / options.style.size_multiplier();
-    let sub_ratio = sub_style.size_multiplier() / options.style.size_multiplier();
+    let sup_ratio = options.size_multiplier_at(sup_style) / options.size_multiplier();
+    let sub_ratio = options.size_multiplier_at(sub_style) / options.size_multiplier();
 
     let sup_data = sup_node.map(|s| {
         let sup_opts = options.with_style(sup_style);
@@ -1954,7 +1996,7 @@ fn layout_multidot_accent(body: LayoutBox, dot_count: usize, options: &LayoutOpt
     // The KaTeX macro wraps its dot payload in \normalsize. Math style and
     // explicit \tiny...\Huge sizing both scale this entire box later, so
     // compensate for both to keep only the mark at normal text size.
-    let normal_size_scale = 1.0 / (options.size_multiplier() * options.explicit_size_multiplier);
+    let normal_size_scale = 1.0 / options.size_multiplier();
     let advance = get_char_metrics(FontId::MainRegular, '.' as u32)
         .map(|metrics| metrics.width)
         .unwrap_or(0.27778)
@@ -2587,13 +2629,6 @@ enum VertDelimKind {
     Sized,
 }
 
-/// Fixed em scale of the locked KaTeX reference wrapper (`.katex` is 1.21em).
-///
-/// The golden renderer uses a 40px base em while the browser SVG is rasterized
-/// through that wrapper. Apply one suite-wide scale to sized paths instead of
-/// the previous height-dependent per-command multipliers.
-const KATEX_SIZED_DELIM_SCALE: f64 = 1.2;
-
 /// KaTeX `delimiter.makeStackedDelim`: total span of one repeat piece (U+2223 / U+2225) in Size1-Regular.
 fn vert_repeat_piece_height(is_double: bool) -> f64 {
     let code = if is_double { 8741_u32 } else { 8739 };
@@ -2625,17 +2660,16 @@ fn stacked_vert_geometry(
         VertDelimKind::Stretchy => options.metrics().axis_height * options.size_multiplier(),
         VertDelimKind::Sized => options.metrics().axis_height,
     };
+    // KaTeX's box is the stack's own (RaTeX 0.1.16 scaled a sized one by
+    // 1.2, the `.katex` wrapper's font size its DOM references were
+    // measured through).
     let logical_depth = logical_total / 2.0 - axis;
     let logical_height = logical_total - logical_depth;
-    let scale = match kind {
-        VertDelimKind::Stretchy => 1.0,
-        VertDelimKind::Sized => KATEX_SIZED_DELIM_SCALE,
-    };
 
     VertDelimGeometry {
         width: if is_double { 0.556 } else { 0.333 },
-        height: logical_height * scale,
-        depth: logical_depth * scale,
+        height: logical_height,
+        depth: logical_depth,
         view_box_height: (logical_total * 1000.0).round() as i64,
         middle_height: ((logical_total - minimum_total) * 1000.0).round() as i64,
     }
@@ -3134,21 +3168,8 @@ fn style_wrap_centered(inner: LayoutBox, to_multiplier: f64, options: &LayoutOpt
         return inner;
     }
     let shift = (1.0 - options.size_multiplier() / to_multiplier) * options.metrics().axis_height;
-    let (width, height, depth) = (
-        inner.width * ratio,
-        inner.height * ratio,
-        inner.depth * ratio,
-    );
-    let scaled = LayoutBox {
-        width,
-        height,
-        depth,
-        content: BoxContent::Scaled {
-            body: Box::new(inner),
-            child_scale: ratio,
-        },
-        color: options.color,
-    };
+    let scaled = style_wrap(inner, to_multiplier, options);
+    let (width, height, depth) = (scaled.width, scaled.height, scaled.depth);
     LayoutBox {
         width,
         height: height - shift,
@@ -3156,6 +3177,26 @@ fn style_wrap_centered(inner: LayoutBox, to_multiplier: f64, options: &LayoutOpt
         content: BoxContent::RaiseBox {
             body: Box::new(scaled),
             shift: -shift,
+        },
+        color: options.color,
+    }
+}
+
+/// KaTeX `styleWrap`: a delimiter built in another size (`to_multiplier`,
+/// `havingBaseStyle(toStyle).sizeMultiplier`: the base size, whatever
+/// sizing command is in force), scaled into the current one.
+fn style_wrap(inner: LayoutBox, to_multiplier: f64, options: &LayoutOptions) -> LayoutBox {
+    let ratio = to_multiplier / options.size_multiplier();
+    if (ratio - 1.0).abs() < 1e-9 {
+        return inner;
+    }
+    LayoutBox {
+        width: inner.width * ratio,
+        height: inner.height * ratio,
+        depth: inner.depth * ratio,
+        content: BoxContent::Scaled {
+            body: Box::new(inner),
+            child_scale: ratio,
         },
         color: options.color,
     }
@@ -3178,20 +3219,7 @@ fn make_centered_stacked_delim(
     } else {
         crate::stacked_delim::make_stacked_delim(delim, height, options)?
     };
-    let ratio = 1.0 / options.size_multiplier();
-    if (ratio - 1.0).abs() < 1e-9 {
-        return Some(stack);
-    }
-    Some(LayoutBox {
-        width: stack.width * ratio,
-        height: stack.height * ratio,
-        depth: stack.depth * ratio,
-        content: BoxContent::Scaled {
-            body: Box::new(stack),
-            child_scale: ratio,
-        },
-        color: options.color,
-    })
+    Some(style_wrap(stack, 1.0, options))
 }
 
 /// KaTeX `makeCustomSizedDelim(delim, height, center = true, ...)`: the
@@ -3229,12 +3257,20 @@ fn make_custom_sized_delim(delim: &str, height: f64, options: &LayoutOptions) ->
 /// Fixed total heights for \big/\Big/\bigg/\Bigg (sizeToMaxHeight from KaTeX).
 const SIZE_TO_MAX_HEIGHT: [f64; 5] = [0.0, 1.2, 1.8, 2.4, 3.0];
 
-/// Layout \big, \Big, \bigg, \Bigg delimiters.
+/// Layout \big, \Big, \bigg, \Bigg delimiters: KaTeX `makeSizedDelim`
+/// builds them, never centred, at the text size of `\normalsize` and
+/// `styleWrap`s them (`Style.TEXT`) into the current size, so `x^{\big(}`
+/// is as tall as a text `\big(` and `\large` doesn't enlarge one (RaTeX
+/// 0.1.16 drew them in the current size).
 fn layout_delim_sizing(size: u8, delim: &str, options: &LayoutOptions) -> LayoutBox {
     if delim == "." || delim.is_empty() {
         return LayoutBox::new_kern(0.0);
     }
+    style_wrap(make_sized_delim(size, delim, options), 1.0, options)
+}
 
+/// [`layout_delim_sizing`]'s delimiter at the text size.
+fn make_sized_delim(size: u8, delim: &str, options: &LayoutOptions) -> LayoutBox {
     // stackAlwaysDelimiters: render as SVG path at the fixed size height
     if is_vert_delim(delim) {
         let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
@@ -3390,7 +3426,7 @@ fn layout_array(
         Some("small") => {
             // smallmatrix: thickspace × (script_multiplier / current_multiplier)
             // KaTeX: arraycolsep = 0.2778em × (scriptMultiplier / sizeMultiplier)
-            mu_to_em(5.0, metrics.quad) * MathStyle::Script.size_multiplier()
+            mu_to_em(5.0, metrics.quad) * options.size_multiplier_at(MathStyle::Script)
                 / options.size_multiplier()
         }
         Some("align") | Some("alignat") => 0.0,
@@ -3647,7 +3683,7 @@ fn layout_sizing(size: u8, body: &[ParseNode], options: &LayoutOptions) -> Layou
     // KaTeX `Options.havingSize`: inner is built in `this.style.text()` (≥ textstyle).
     // Keep the requested size as absolute layout state so nested sizing resets
     // replace, rather than compound with, the surrounding explicit size.
-    let current_multiplier = options.size_multiplier() * options.explicit_size_multiplier;
+    let current_multiplier = options.size_multiplier();
     let inner_opts = options
         .with_style(options.style.text())
         .with_explicit_size_multiplier(multiplier);
@@ -4775,23 +4811,46 @@ fn layout_spacing_command(text: &str, options: &LayoutOptions) -> LayoutBox {
 // Measurement conversion
 // ============================================================================
 
+/// KaTeX `calculateSize`: a TeX dimension in em of the current style.
+/// Absolute units are unscaled (`/ sizeMultiplier`); `mu` is the style's
+/// `quad / 18`; `em` and `ex` in a script style are the text style's
+/// (`quad`, `xHeight`), so `x^{\rule{1em}{1em}}` is 1 em of the text size
+/// tall, not of the script size (RaTeX 0.1.16 took `em` as 1 and absolute
+/// units in the current size: 0.3 em short at script size).
 fn measurement_to_em(m: &ratex_parser::parse_node::Measurement, options: &LayoutOptions) -> f64 {
     let metrics = options.metrics();
+    let absolute =
+        |pt_per_unit: f64| m.number * pt_per_unit / metrics.pt_per_em / options.size_multiplier();
     match m.unit.as_str() {
-        "em" => m.number,
-        "ex" => m.number * metrics.x_height,
+        unit @ ("em" | "ex") => {
+            let (unit_metrics, scale) = if options.style.is_tight() {
+                let text = options.with_style(options.style.text());
+                (
+                    text.metrics(),
+                    text.size_multiplier() / options.size_multiplier(),
+                )
+            } else {
+                (metrics, 1.0)
+            };
+            let per_unit = if unit == "em" {
+                unit_metrics.quad
+            } else {
+                unit_metrics.x_height
+            };
+            m.number * per_unit * scale
+        }
         "mu" => m.number * metrics.css_em_per_mu(),
-        "pt" => m.number / metrics.pt_per_em,
-        "mm" => m.number * 7227.0 / 2540.0 / metrics.pt_per_em,
-        "cm" => m.number * 7227.0 / 254.0 / metrics.pt_per_em,
-        "in" => m.number * 72.27 / metrics.pt_per_em,
-        "bp" => m.number * 803.0 / 800.0 / metrics.pt_per_em,
-        "pc" => m.number * 12.0 / metrics.pt_per_em,
-        "dd" => m.number * 1238.0 / 1157.0 / metrics.pt_per_em,
-        "cc" => m.number * 14856.0 / 1157.0 / metrics.pt_per_em,
-        "nd" => m.number * 685.0 / 642.0 / metrics.pt_per_em,
-        "nc" => m.number * 1370.0 / 107.0 / metrics.pt_per_em,
-        "sp" => m.number / 65536.0 / metrics.pt_per_em,
+        "pt" => absolute(1.0),
+        "mm" => absolute(7227.0 / 2540.0),
+        "cm" => absolute(7227.0 / 254.0),
+        "in" => absolute(72.27),
+        "bp" | "px" => absolute(803.0 / 800.0),
+        "pc" => absolute(12.0),
+        "dd" => absolute(1238.0 / 1157.0),
+        "cc" => absolute(14856.0 / 1157.0),
+        "nd" => absolute(685.0 / 642.0),
+        "nc" => absolute(1370.0 / 107.0),
+        "sp" => absolute(1.0 / 65536.0),
         _ => m.number,
     }
 }
@@ -4999,8 +5058,8 @@ fn layout_xarrow(
 ) -> LayoutBox {
     let sup_style = options.style.superscript();
     let sub_style = options.style.subscript();
-    let sup_ratio = sup_style.size_multiplier() / options.style.size_multiplier();
-    let sub_ratio = sub_style.size_multiplier() / options.style.size_multiplier();
+    let sup_ratio = options.size_multiplier_at(sup_style) / options.size_multiplier();
+    let sub_ratio = options.size_multiplier_at(sub_style) / options.size_multiplier();
 
     let sup_opts = options.with_style(sup_style);
     let body_box = layout_node(body, &sup_opts);
@@ -5791,7 +5850,7 @@ fn cd_vcenter_side_label(label: LayoutBox, box_h: f64, box_d: f64, color: Color)
 fn cd_side_label_scaled(body: &ParseNode, options: &LayoutOptions) -> LayoutBox {
     let sup_style = options.style.superscript();
     let sup_opts = options.with_style(sup_style);
-    let sup_ratio = sup_style.size_multiplier() / options.style.size_multiplier();
+    let sup_ratio = options.size_multiplier_at(sup_style) / options.size_multiplier();
     let inner = layout_node(body, &sup_opts);
     if (sup_ratio - 1.0).abs() < 1e-6 {
         inner
@@ -5964,8 +6023,8 @@ fn layout_cd_arrow(
             let sub_style = options.style.subscript();
             let sup_opts = options.with_style(sup_style);
             let sub_opts = options.with_style(sub_style);
-            let sup_ratio = sup_style.size_multiplier() / options.style.size_multiplier();
-            let sub_ratio = sub_style.size_multiplier() / options.style.size_multiplier();
+            let sup_ratio = options.size_multiplier_at(sup_style) / options.size_multiplier();
+            let sub_ratio = options.size_multiplier_at(sub_style) / options.size_multiplier();
 
             let above_has_ink = cd_label_has_ink(label_above);
             let below_has_ink = cd_label_has_ink(label_below);
@@ -6957,13 +7016,10 @@ mod vertical_delimiter_geometry_tests {
 
         for (requested, repeats) in [(1.2, 0.0), (1.8, 1.0), (2.4, 2.0), (3.0, 3.0)] {
             let geometry = stacked_vert_geometry(requested, false, VertDelimKind::Sized, &options);
-            let expected_total = (2.0 + repeats) * piece * KATEX_SIZED_DELIM_SCALE;
+            let expected_total = (2.0 + repeats) * piece;
             assert!((geometry.height + geometry.depth - expected_total).abs() < 1e-9);
             assert!(
-                (geometry.height
-                    - geometry.depth
-                    - 2.0 * options.metrics().axis_height * KATEX_SIZED_DELIM_SCALE)
-                    .abs()
+                (geometry.height - geometry.depth - 2.0 * options.metrics().axis_height).abs()
                     < 1e-9
             );
         }
@@ -7021,7 +7077,7 @@ mod shared_stretchy_geometry_tests {
         let options = LayoutOptions::default()
             .with_style(style)
             .with_explicit_size_multiplier(explicit_size_multiplier);
-        let scale = options.size_multiplier() * options.explicit_size_multiplier;
+        let scale = options.size_multiplier();
         let accent =
             layout_multidot_accent(test_box(0.4 / scale, 0.4 / scale, 0.1 / scale), 3, &options);
         let mark = match &accent.content {
@@ -7788,5 +7844,284 @@ mod custom_sized_delimiter_tests {
         // KaTeX 0.16.47's strut (rounded to 1e-4): an integral's depth
         // (0.3612 * 0.7 > 0.25) lifts it.
         assert!((height(r"\xRightarrow{\int_0^1}") - 1.544).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+    use ratex_parser::parse_node::Measurement;
+
+    const EPS: f64 = 1e-9;
+
+    fn opts(style: MathStyle, explicit_size_multiplier: f64) -> LayoutOptions {
+        LayoutOptions::default()
+            .with_style(style)
+            .with_explicit_size_multiplier(explicit_size_multiplier)
+    }
+
+    fn assert_near(actual: f64, expected: f64, what: &str) {
+        assert!(
+            (actual - expected).abs() < EPS,
+            "{what}: {actual} vs {expected}"
+        );
+    }
+
+    /// KaTeX `makeSqrtImage`: `traverseSequence` over the stack-large
+    /// sequence at `height * havingBaseSizing().sizeMultiplier`, starting at
+    /// the text-size glyph; the small surd's `sizeMultiplier` is 1 below
+    /// 1 em, 0.7 below 1.4 em, else the style's; `ruleWidth` is
+    /// `sqrtRuleThickness * sizeMultiplier`.
+    #[test]
+    fn make_sqrt_image_picks_the_surd_at_the_base_size() {
+        let at = |style: MathStyle, height: f64| make_sqrt_image(height, &opts(style, 1.0));
+        let small = |m: f64| SqrtImage {
+            tex_height: 1.0 / m,
+            rule_width: 0.04 * m,
+            advance_width: 0.833 / m,
+        };
+        let large = |size: usize, base: f64| SqrtImage {
+            tex_height: SIZE_TO_MAX_HEIGHT[size] / base,
+            rule_width: 0.04 * base,
+            advance_width: 1.0 / base,
+        };
+        let cases = [
+            (MathStyle::Text, 0.99, small(1.0)),
+            // Strictly taller: 1 em asked takes Size1.
+            (MathStyle::Text, 1.0, large(1, 1.0)),
+            (MathStyle::Display, 2.0, large(3, 1.0)),
+            (MathStyle::Text, 2.99, large(4, 1.0)),
+            (MathStyle::ScriptCramped, 0.99, small(1.0)),
+            (MathStyle::Script, 1.0, small(0.7)),
+            (MathStyle::Script, 1.39, small(0.7)),
+            (MathStyle::Script, 1.42, small(0.7)),
+            (MathStyle::Script, 1.43, large(1, 0.7)),
+            (MathStyle::Script, 2.5, large(2, 0.7)),
+            // Scriptscript at 1-1.4 em: the script-size surd, not its own.
+            (MathStyle::ScriptScript, 1.2, small(0.7)),
+            (MathStyle::ScriptScript, 1.5, small(0.5)),
+            (MathStyle::ScriptScript, 2.0, large(1, 0.5)),
+        ];
+        for (style, height, want) in cases {
+            assert_eq!(at(style, height), want, "{style:?} {height}");
+        }
+        // Past Size4 (3 em at the base size): a surd as tall as asked.
+        assert_eq!(
+            at(MathStyle::Script, 4.3),
+            SqrtImage {
+                tex_height: 4.3,
+                rule_width: 0.04 * 0.7,
+                advance_width: 1.056,
+            }
+        );
+        // Sizing commands don't change the pick (`havingBaseSizing`).
+        assert_eq!(
+            make_sqrt_image(1.2, &opts(MathStyle::Script, 1.2)),
+            small(0.7)
+        );
+    }
+
+    fn size(number: f64, unit: &str) -> Measurement {
+        Measurement {
+            number,
+            unit: unit.to_string(),
+        }
+    }
+
+    /// KaTeX `calculateSize`: in a script style `em` / `ex` are the text
+    /// style's, rescaled into the script's em; absolute units are divided
+    /// by `sizeMultiplier`; `mu` is the style's own `quad / 18`.
+    #[test]
+    fn calculate_size_measures_em_and_ex_in_the_text_style() {
+        let em = |style: MathStyle, explicit: f64, m: Measurement| {
+            measurement_to_em(&m, &opts(style, explicit))
+        };
+        assert_near(em(MathStyle::Text, 1.0, size(1.0, "em")), 1.0, "text em");
+        assert_near(
+            em(MathStyle::Script, 1.0, size(1.0, "em")),
+            1.0 / 0.7,
+            "script em",
+        );
+        assert_near(
+            em(MathStyle::ScriptScriptCramped, 1.0, size(2.0, "em")),
+            2.0 / 0.5,
+            "scriptscript em",
+        );
+        assert_near(
+            em(MathStyle::Script, 1.0, size(1.0, "ex")),
+            0.431 / 0.7,
+            "script ex",
+        );
+        assert_near(
+            em(MathStyle::Script, 1.2, size(1.0, "em")),
+            1.2 / 0.8,
+            "\\large script em",
+        );
+        // `\tiny` text is size 1: the scriptscript quad, 1.472.
+        assert_near(
+            em(MathStyle::Text, 0.5, size(1.0, "em")),
+            1.472,
+            "\\tiny em",
+        );
+        assert_near(
+            em(MathStyle::Script, 1.0, size(10.0, "pt")),
+            1.0 / 0.7,
+            "script pt",
+        );
+        assert_near(
+            em(MathStyle::Text, 1.2, size(12.0, "pt")),
+            1.0,
+            "\\large pt",
+        );
+        assert_near(
+            em(MathStyle::Text, 1.0, size(1.0, "px")),
+            803.0 / 800.0 / 10.0,
+            "px",
+        );
+        assert_near(
+            em(MathStyle::Script, 1.0, size(18.0, "mu")),
+            1.171,
+            "script mu",
+        );
+    }
+
+    /// KaTeX `makeSizedDelim` / `styleWrap(..., Style.TEXT)`: `\big` and
+    /// friends are built at the text size of `\normalsize` and scaled into
+    /// the current size, never centred; a stacked `|` is its stack's own
+    /// box, around the text axis.
+    #[test]
+    fn make_sized_delim_is_style_wrapped_to_the_text_size() {
+        let size1 = get_char_metrics(FontId::Size1Regular, '(' as u32).unwrap();
+        let text = layout_delim_sizing(1, "(", &opts(MathStyle::Text, 1.0));
+        assert_near(text.height, size1.height, "text \\big( height");
+        assert_near(text.depth, size1.depth, "text \\big( depth");
+        for (style, explicit, multiplier) in [
+            (MathStyle::Script, 1.0, 0.7),
+            (MathStyle::ScriptScript, 1.0, 0.5),
+            (MathStyle::Text, 1.2, 1.2),
+            (MathStyle::Script, 1.2, 0.8),
+        ] {
+            let b = layout_delim_sizing(1, "(", &opts(style, explicit));
+            let what = format!("{style:?} {explicit}");
+            assert_near(b.height * multiplier, size1.height, &what);
+            assert_near(b.depth * multiplier, size1.depth, &what);
+        }
+        // KaTeX's strut for `\\Bigg|`: 1.75 / 1.25 (five 0.6 em pieces).
+        let near = |actual: f64, expected: f64| (actual - expected).abs() < 1e-4;
+        let bar = layout_delim_sizing(4, "|", &opts(MathStyle::Text, 1.0));
+        assert!(near(bar.height, 1.75) && near(bar.depth, 1.25), "{bar:?}");
+        let script_bar = layout_delim_sizing(4, "|", &opts(MathStyle::Script, 1.0));
+        assert_near(script_bar.height * 0.7, bar.height, "script \\Bigg| height");
+        assert_near(script_bar.depth * 0.7, bar.depth, "script \\Bigg| depth");
+    }
+
+    /// KaTeX `makeSqrtImage` draws the surd at `1 / sizeMultiplier`: a
+    /// script radical asking 1-1.4 em gets the text-size small surd (the
+    /// Main glyph at 1 / 0.7), its vinculum as thick as the glyph's bar and
+    /// level with its top.
+    #[test]
+    fn make_sqrt_image_draws_the_surd_at_its_size() {
+        use crate::to_display::to_display_list;
+        use ratex_types::display_item::DisplayItem;
+        let surd = |tex: &str, style: MathStyle| {
+            let opts = PublicLayoutOptions::default().with_style(style);
+            let list = to_display_list(&layout(&ratex_parser::parse(tex).unwrap(), &opts));
+            let glyph = list.items.iter().find_map(|item| match item {
+                DisplayItem::GlyphPath {
+                    y,
+                    scale,
+                    font,
+                    char_code: 0x221A,
+                    ..
+                } => Some((*y, *scale, font.clone())),
+                _ => None,
+            });
+            let line = list.items.iter().find_map(|item| match item {
+                DisplayItem::Line { y, thickness, .. } => Some((*y, *thickness)),
+                _ => None,
+            });
+            (glyph.expect("a surd"), line.expect("a vinculum"))
+        };
+        let main_height = get_char_metrics(FontId::MainRegular, 0x221A)
+            .unwrap()
+            .height;
+        for (tex, style, scale) in [
+            (r"\sqrt{x}", MathStyle::Text, 1.0),
+            (r"\sqrt{x}", MathStyle::Script, 1.0),
+            (r"\sqrt{\rule{1pt}{0.7em}}", MathStyle::Script, 1.0 / 0.7),
+        ] {
+            let ((glyph_y, glyph_scale, font), (line_y, thickness)) = surd(tex, style);
+            assert_eq!(font, FontId::MainRegular.as_str(), "{tex} {style:?}");
+            assert_near(glyph_scale, scale, &format!("{tex} {style:?} scale"));
+            assert_near(thickness, 0.04 * scale, &format!("{tex} {style:?} bar"));
+            assert_near(
+                line_y - thickness / 2.0,
+                glyph_y - main_height * scale,
+                &format!("{tex} {style:?} bar top"),
+            );
+        }
+        // Size1 at the base script size: drawn at 1 / 0.7 too.
+        let ((_, glyph_scale, font), _) = surd(r"\sqrt{\rule{1pt}{1em}}", MathStyle::Script);
+        assert_eq!(font, FontId::Size1Regular.as_str());
+        assert_near(glyph_scale, 1.0 / 0.7, "Size1 scale");
+    }
+
+    /// KaTeX `array`'s `smallmatrix` column gap, `0.2778 em *
+    /// havingStyle(SCRIPT).sizeMultiplier / sizeMultiplier`: under
+    /// `\large` the script size is 0.8, not 0.7.
+    #[test]
+    fn small_matrix_column_gap_uses_the_script_size() {
+        fn col_gap(b: &LayoutBox) -> Option<f64> {
+            match &b.content {
+                BoxContent::Array { col_gaps, .. } => col_gaps.first().copied(),
+                BoxContent::HBox(children) => children.iter().find_map(col_gap),
+                BoxContent::Scaled { body, .. } | BoxContent::RaiseBox { body, .. } => {
+                    col_gap(body)
+                }
+                _ => None,
+            }
+        }
+        let nodes = ratex_parser::parse(r"\begin{smallmatrix} a & b \end{smallmatrix}").unwrap();
+        let gap = |explicit: f64| {
+            col_gap(&layout_expression(
+                &nodes,
+                &opts(MathStyle::Text, explicit),
+                true,
+            ))
+            .expect("an array")
+        };
+        assert_near(gap(1.2) / gap(1.0), (0.8 / 1.2) / 0.7, "\\large gap");
+    }
+
+    /// KaTeX `sqrt`'s index is set in scriptscript style
+    /// (`havingStyle(SCRIPTSCRIPT)`): under `\Large` that is size 3 (0.7),
+    /// not 0.5 x 1.44.
+    #[test]
+    fn sqrt_index_is_set_at_the_scriptscript_size() {
+        let nodes = ratex_parser::parse(r"\sqrt[3]{x}").unwrap();
+        let index_scale = |explicit: f64| match layout_node(
+            &nodes[0],
+            &opts(MathStyle::Text, explicit),
+        )
+        .content
+        {
+            BoxContent::Radical { index_scale, .. } => index_scale,
+            other => panic!("expected a radical, got {other:?}"),
+        };
+        assert_near(index_scale(1.0), 0.5, "index scale");
+        assert_near(index_scale(1.44), 0.7 / 1.44, "\\Large index scale");
+    }
+
+    /// KaTeX `styleWrap` + `centerSpan` under a sizing command: the
+    /// delimiter is the base size's (`havingBaseStyle`), so `\large` shrinks
+    /// it into its em and `centerSpan` lifts it `(1 - 1.2) * axisHeight`.
+    #[test]
+    fn style_wrap_uses_the_base_size_under_sizing_commands() {
+        let large = opts(MathStyle::Text, 1.2);
+        let paren = make_custom_sized_delim("(", 0.6, &large);
+        assert_near(paren.height * 1.2, 0.81, "\\large ( height");
+        assert_near(paren.depth * 1.2, 0.19, "\\large ( depth");
+        let normal = make_custom_sized_delim("(", 0.6, &opts(MathStyle::Text, 1.0));
+        assert_near(normal.height, 0.75, "( height");
     }
 }

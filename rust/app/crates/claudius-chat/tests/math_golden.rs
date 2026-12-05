@@ -188,7 +188,7 @@ fn edge_tex_is_an_error_as_katex_says() {
 }
 
 /// How far RaTeX's height and depth may be from KaTeX's, in em. Since the
-/// vendored RaTeX patch (U05i, U05j, U05p, U05q) every box outside
+/// vendored RaTeX patch (U05i, U05j, U05p, U05q, U05z) every box outside
 /// [`NON_LAYOUT_GAPS`] is within 0.002 em (the 3x3 `bmatrix`'s depth and
 /// the script-size 4-row `\left[`'s, as before the patch); 0.005 leaves
 /// room for rounding, not for a rule.
@@ -200,8 +200,10 @@ const TOLERANCE_EM: f64 = 0.005;
 /// limits (no two-rule strut), `\left` / `\right` sizing (no floor at the
 /// contents' height, stacks stepping by whole repeat pieces, the sequence
 /// starting at the current size in em of the text size), accents (no
-/// 0.78056 em strut, no macron exception) and `\xrightarrow` labels (the
-/// baseline 2mu above the arrow): see the tests below.
+/// 0.78056 em strut, no macron exception), `\xrightarrow` labels (the
+/// baseline 2mu above the arrow), script-size surds (`makeSqrtImage`), `em`
+/// in scripts (`calculateSize`), sizing commands (`sizeAtStyle`, delimiters
+/// at the base size) and `\big` (`makeSizedDelim`): see the tests below.
 const BOX_GAPS: &[(&str, bool)] = &[];
 
 /// Formulas whose box differs from KaTeX's for a reason that isn't a
@@ -559,6 +561,153 @@ fn x_arrow_sets_the_label_baseline_above_the_arrow() {
             // Lifted by its depth however shallow (`\xleftequilibrium`).
             (r"\xleftequilibrium{y}", false, 1.1565, 0.108),
             (r"\xrightleftharpoons{y}", false, 1.0204, 0.108),
+        ],
+    );
+}
+
+/// KaTeX `makeSqrtImage`: the surd is picked at the style's size without
+/// sizing commands (`havingBaseSizing`); the small one is drawn at the text
+/// size below 1 em, at the script size below 1.4 em, and its vinculum is
+/// `sqrtRuleThickness * sizeMultiplier` (0.04 em at the text size), not the
+/// script style's 0.049 em `defaultRuleThickness`. RaTeX 0.1.16 used
+/// `defaultRuleThickness` and picked the Size1-4 surds in the script's own
+/// em (an inline `\frac{\sqrt{\pi}}{2}` sat 0.006 em high).
+#[test]
+fn make_sqrt_image_picks_the_surd_at_the_base_size() {
+    assert_katex_boxes(
+        "makeSqrtImage",
+        0.001,
+        &[
+            (
+                r"x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}",
+                false,
+                1.0395,
+                0.345,
+            ),
+            (
+                r"\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}",
+                false,
+                1.038,
+                0.3558,
+            ),
+            // The small surd at the script size (1 to 1.4 em asked).
+            (r"x^{\sqrt{\frac{a}{b}}}", false, 1.1274, 0.0),
+            // Size2 at the base script size.
+            (
+                r"x^{\sqrt{\begin{matrix} a \\ b \end{matrix}}}",
+                true,
+                2.5273,
+                0.0,
+            ),
+            // Past Size4 at the script size: as tall as asked.
+            (
+                r"x^{\sqrt{\begin{matrix} a \\ b \\ c \\ d \\ e \\ f \end{matrix}}}",
+                false,
+                5.5638,
+                0.0,
+            ),
+            (r"x^{x^{\sqrt{\frac{a}{b}}}}", false, 1.4484, 0.0),
+            // Scriptscript asking 1-1.4 em: the script-size surd.
+            (r"x^{x^{\sqrt{\rule{1pt}{0.45em}}}}", false, 1.2832, 0.0),
+        ],
+    );
+}
+
+/// KaTeX `calculateSize`: `em` and `ex` in a script style are the text
+/// style's (`havingStyle(style.text())`), absolute units are divided by
+/// `sizeMultiplier`, and `\tiny` text's `em` is its scriptscript `quad`
+/// (1.472). RaTeX 0.1.16 measured them in the script's own em
+/// (`x^{\rule{1em}{1em}}` 0.3 em short).
+#[test]
+fn calculate_size_measures_em_and_ex_in_the_text_style() {
+    assert_katex_boxes(
+        "calculateSize",
+        0.001,
+        &[
+            (r"x^{\rule{1em}{1em}}", false, 1.363, 0.0),
+            (
+                r"x^{x^{\left(\rule{0.1em}{0.68em}\right)}}",
+                false,
+                1.6384,
+                0.0,
+            ),
+            (r"x^{\rule{1ex}{1ex}}", true, 0.844, 0.0),
+            (r"x^{x^{\rule{1em}{1em}}}", false, 1.6647, 0.0),
+            (r"x^{\rule{10pt}{10pt}}", false, 1.363, 0.0),
+            (r"\tiny \rule{1em}{1em}", false, 0.736, 0.0),
+            (r"\large \rule{10pt}{10pt}", false, 1.0, 0.0),
+        ],
+    );
+}
+
+/// KaTeX `sizeAtStyle` and `getGlobalMetrics(size)`: under a sizing
+/// command a script is set at the size table's script size (`\large`'s is
+/// 0.8, not 0.7 x 1.2), with the sigma table of that size (`\tiny` text
+/// uses the scriptscript one, `\Huge` scripts the text one).
+#[test]
+fn size_at_style_sets_scripts_by_the_size_table() {
+    assert_katex_boxes(
+        "sizeAtStyle",
+        0.001,
+        &[
+            (r"\large x_{\sum_i a_i}", false, 0.5167, 0.4462),
+            (r"\tiny \frac{a}{b}", true, 0.6778, 0.5125),
+            (r"\tiny \frac{a}{b}", false, 0.4088, 0.266),
+            (r"\Huge x^{y^z}", false, 2.4, 0.0),
+            (r"\footnotesize x^{y^z}", true, 0.8601, 0.0),
+            (r"\large \sum_{i=1}^n a_i", true, 1.9645, 1.5068),
+            // The script's `supDrop` from its own size's table (text at
+            // `\Large`), `\scriptstyle` / `\xrightarrow` labels / a nested
+            // sizing command in script at the table's size.
+            (r"\Large {ab}^{c}", false, 1.0446, 0.0),
+            (r"\large {\scriptstyle x^2}", true, 0.7315, 0.0),
+            (r"\large \xrightarrow{f}", false, 1.302, 0.0132),
+            (r"\large x^{\small y}", false, 0.8231, 0.0),
+        ],
+    );
+}
+
+/// KaTeX `styleWrap` (`havingBaseStyle`): a `\left` / `\right` or `\binom`
+/// delimiter is asked for and drawn at the base size whatever sizing
+/// command is in force, and centred by `centerSpan` in the current size
+/// (`\large \left( x \right)` keeps the normal-size `(`, 0.81 / 0.19);
+/// `makeSizedDelim` (`\big` ...) draws at the base text size too, in any
+/// style and size, with the stack's own box (RaTeX 0.1.16 drew them in the
+/// current size and scaled a stacked `\big|` by 1.2).
+#[test]
+fn style_wrap_draws_delimiters_at_the_base_size() {
+    assert_katex_boxes(
+        "styleWrap",
+        0.001,
+        &[
+            (r"\large \left( x \right)", false, 0.81, 0.19),
+            (r"\large \binom{a}{b}", true, 1.51, 0.89),
+            (
+                r"\large x_{\left( \sum_i a_i \right)}",
+                false,
+                0.5167,
+                0.5862,
+            ),
+            (r"\huge x^{\left| \sum_i a \right|}", false, 2.0235, 0.0),
+            (
+                r"\small x_{\left( \frac{a}{b} \right)}",
+                true,
+                0.3875,
+                0.6989,
+            ),
+            (r"\Large \left( \sum_i a_i \right)", true, 2.4599, 1.8346),
+            (
+                r"\tiny \left( \begin{matrix} a \\ b \\ c \end{matrix} \right)",
+                false,
+                1.0875,
+                0.775,
+            ),
+            (r"\Bigg| x \Bigg|", true, 1.75, 1.25),
+            (r"x^{\big(}", false, 1.3078, 0.0),
+            (r"x_{\bigg\{}", true, 0.4306, 2.0552),
+            (r"x^{\Big\|}", false, 1.9077, 0.0),
+            (r"\large \big( x \big)", false, 0.85, 0.35),
+            (r"\tiny \bigg\langle x \bigg\rangle", true, 1.45, 0.95),
         ],
     );
 }

@@ -17408,6 +17408,510 @@
     "error": false
    },
    {
+    "tex": "x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}",
+    "display": true,
+    "height": 1.5904,
+    "depth": 0.686,
+    "error": false
+   },
+   {
+    "tex": "x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}",
+    "display": false,
+    "height": 1.0395,
+    "depth": 0.345,
+    "error": false
+   },
+   {
+    "tex": "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}",
+    "display": true,
+    "height": 1.4773,
+    "depth": 0.9119,
+    "error": false
+   },
+   {
+    "tex": "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}",
+    "display": false,
+    "height": 1.038,
+    "depth": 0.3558,
+    "error": false
+   },
+   {
+    "tex": "x^{\\sqrt{\\frac{a}{b}}}",
+    "display": true,
+    "height": 1.1274,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\sqrt{\\frac{a}{b}}}",
+    "display": false,
+    "height": 1.1274,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\sqrt{\\begin{matrix} a \\\\ b \\end{matrix}}}",
+    "display": true,
+    "height": 2.5273,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\sqrt{\\begin{matrix} a \\\\ b \\end{matrix}}}",
+    "display": false,
+    "height": 2.5273,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\sqrt{\\begin{matrix} a \\\\ b \\\\ c \\\\ d \\\\ e \\\\ f \\end{matrix}}}",
+    "display": true,
+    "height": 5.5638,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\sqrt{\\begin{matrix} a \\\\ b \\\\ c \\\\ d \\\\ e \\\\ f \\end{matrix}}}",
+    "display": false,
+    "height": 5.5638,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\sqrt{\\frac{a}{b}}}}",
+    "display": true,
+    "height": 1.4984,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\sqrt{\\frac{a}{b}}}}",
+    "display": false,
+    "height": 1.4484,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\sqrt{\\rule{1pt}{0.45em}}}}",
+    "display": true,
+    "height": 1.3332,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\sqrt{\\rule{1pt}{0.45em}}}}",
+    "display": false,
+    "height": 1.2832,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\rule{1em}{1em}}",
+    "display": true,
+    "height": 1.413,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\rule{1em}{1em}}",
+    "display": false,
+    "height": 1.363,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\left(\\rule{0.1em}{0.68em}\\right)}}",
+    "display": true,
+    "height": 1.6884,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\left(\\rule{0.1em}{0.68em}\\right)}}",
+    "display": false,
+    "height": 1.6384,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\rule{1ex}{1ex}}",
+    "display": true,
+    "height": 0.844,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\rule{1ex}{1ex}}",
+    "display": false,
+    "height": 0.794,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\rule{1em}{1em}}}",
+    "display": true,
+    "height": 1.7147,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{x^{\\rule{1em}{1em}}}",
+    "display": false,
+    "height": 1.6647,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\rule{10pt}{10pt}}",
+    "display": true,
+    "height": 1.413,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\rule{10pt}{10pt}}",
+    "display": false,
+    "height": 1.363,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\rule{1em}{1em}",
+    "display": true,
+    "height": 0.736,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\rule{1em}{1em}",
+    "display": false,
+    "height": 0.736,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large \\rule{10pt}{10pt}",
+    "display": true,
+    "height": 1,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large \\rule{10pt}{10pt}",
+    "display": false,
+    "height": 1,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large x_{\\sum_i a_i}",
+    "display": true,
+    "height": 0.5167,
+    "depth": 0.4462,
+    "error": false
+   },
+   {
+    "tex": "\\large x_{\\sum_i a_i}",
+    "display": false,
+    "height": 0.5167,
+    "depth": 0.4462,
+    "error": false
+   },
+   {
+    "tex": "\\large \\left( x \\right)",
+    "display": true,
+    "height": 0.81,
+    "depth": 0.19,
+    "error": false
+   },
+   {
+    "tex": "\\large \\left( x \\right)",
+    "display": false,
+    "height": 0.81,
+    "depth": 0.19,
+    "error": false
+   },
+   {
+    "tex": "\\large \\binom{a}{b}",
+    "display": true,
+    "height": 1.51,
+    "depth": 0.89,
+    "error": false
+   },
+   {
+    "tex": "\\large \\binom{a}{b}",
+    "display": false,
+    "height": 0.91,
+    "depth": 0.414,
+    "error": false
+   },
+   {
+    "tex": "\\large x_{\\left( \\sum_i a_i \\right)}",
+    "display": true,
+    "height": 0.5167,
+    "depth": 0.5862,
+    "error": false
+   },
+   {
+    "tex": "\\large x_{\\left( \\sum_i a_i \\right)}",
+    "display": false,
+    "height": 0.5167,
+    "depth": 0.5862,
+    "error": false
+   },
+   {
+    "tex": "\\huge x^{\\left| \\sum_i a \\right|}",
+    "display": true,
+    "height": 2.1165,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\huge x^{\\left| \\sum_i a \\right|}",
+    "display": false,
+    "height": 2.0235,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\small x_{\\left( \\frac{a}{b} \\right)}",
+    "display": true,
+    "height": 0.3875,
+    "depth": 0.6989,
+    "error": false
+   },
+   {
+    "tex": "\\small x_{\\left( \\frac{a}{b} \\right)}",
+    "display": false,
+    "height": 0.3875,
+    "depth": 0.6989,
+    "error": false
+   },
+   {
+    "tex": "\\Large \\left( \\sum_i a_i \\right)",
+    "display": true,
+    "height": 2.4599,
+    "depth": 1.8346,
+    "error": false
+   },
+   {
+    "tex": "\\Large \\left( \\sum_i a_i \\right)",
+    "display": false,
+    "height": 1.3084,
+    "depth": 0.4916,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\left( \\begin{matrix} a \\\\ b \\\\ c \\end{matrix} \\right)",
+    "display": true,
+    "height": 1.0875,
+    "depth": 0.775,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\left( \\begin{matrix} a \\\\ b \\\\ c \\end{matrix} \\right)",
+    "display": false,
+    "height": 1.0875,
+    "depth": 0.775,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\frac{a}{b}",
+    "display": true,
+    "height": 0.6778,
+    "depth": 0.5125,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\frac{a}{b}",
+    "display": false,
+    "height": 0.4088,
+    "depth": 0.266,
+    "error": false
+   },
+   {
+    "tex": "\\Huge x^{y^z}",
+    "display": true,
+    "height": 2.5244,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\Huge x^{y^z}",
+    "display": false,
+    "height": 2.4,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\footnotesize x^{y^z}",
+    "display": true,
+    "height": 0.8601,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\footnotesize x^{y^z}",
+    "display": false,
+    "height": 0.8025,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large \\sum_{i=1}^n a_i",
+    "display": true,
+    "height": 1.9645,
+    "depth": 1.5068,
+    "error": false
+   },
+   {
+    "tex": "\\large \\sum_{i=1}^n a_i",
+    "display": false,
+    "height": 0.9621,
+    "depth": 0.3568,
+    "error": false
+   },
+   {
+    "tex": "\\Large {ab}^{c}",
+    "display": true,
+    "height": 1.0446,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\Large {ab}^{c}",
+    "display": false,
+    "height": 1.0446,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large x^{\\small y}",
+    "display": true,
+    "height": 0.8831,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large x^{\\small y}",
+    "display": false,
+    "height": 0.8231,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large {\\scriptstyle x^2}",
+    "display": true,
+    "height": 0.7315,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large {\\scriptstyle x^2}",
+    "display": false,
+    "height": 0.7315,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large \\xrightarrow{f}",
+    "display": true,
+    "height": 1.302,
+    "depth": 0.0132,
+    "error": false
+   },
+   {
+    "tex": "\\large \\xrightarrow{f}",
+    "display": false,
+    "height": 1.302,
+    "depth": 0.0132,
+    "error": false
+   },
+   {
+    "tex": "\\Bigg| x \\Bigg|",
+    "display": true,
+    "height": 1.75,
+    "depth": 1.25,
+    "error": false
+   },
+   {
+    "tex": "\\Bigg| x \\Bigg|",
+    "display": false,
+    "height": 1.75,
+    "depth": 1.25,
+    "error": false
+   },
+   {
+    "tex": "x^{\\big(}",
+    "display": true,
+    "height": 1.3078,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\big(}",
+    "display": false,
+    "height": 1.3078,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x_{\\bigg\\{}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 2.0552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\bigg\\{}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 2.0552,
+    "error": false
+   },
+   {
+    "tex": "x^{\\Big\\|}",
+    "display": true,
+    "height": 1.9077,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x^{\\Big\\|}",
+    "display": false,
+    "height": 1.9077,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\large \\big( x \\big)",
+    "display": true,
+    "height": 0.85,
+    "depth": 0.35,
+    "error": false
+   },
+   {
+    "tex": "\\large \\big( x \\big)",
+    "display": false,
+    "height": 0.85,
+    "depth": 0.35,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\bigg\\langle x \\bigg\\rangle",
+    "display": true,
+    "height": 1.45,
+    "depth": 0.95,
+    "error": false
+   },
+   {
+    "tex": "\\tiny \\bigg\\langle x \\bigg\\rangle",
+    "display": false,
+    "height": 1.45,
+    "depth": 0.95,
+    "error": false
+   },
+   {
     "tex": "\\begin{CD} A @>a>> B \\end{CD}",
     "display": true,
     "height": 1.7021,

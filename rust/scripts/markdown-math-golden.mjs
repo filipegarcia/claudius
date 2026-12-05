@@ -368,6 +368,47 @@ const formulas = [
   "\\cancel{x}",
   "\u4f60\u597d",
   "a \\\\ b",
+  // \sqrt in script styles (U05z3): makeSqrtImage's surd and rule width.
+  "x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}",
+  "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}",
+  "x^{\\sqrt{\\frac{a}{b}}}",
+  "x^{\\sqrt{\\begin{matrix} a \\\\ b \\end{matrix}}}",
+  "x^{\\sqrt{\\begin{matrix} a \\\\ b \\\\ c \\\\ d \\\\ e \\\\ f \\end{matrix}}}",
+  "x^{x^{\\sqrt{\\frac{a}{b}}}}",
+  "x^{x^{\\sqrt{\\rule{1pt}{0.45em}}}}",
+  // em / ex / pt in scripts and under sizing commands (U05z2): calculateSize.
+  "x^{\\rule{1em}{1em}}",
+  "x^{x^{\\left(\\rule{0.1em}{0.68em}\\right)}}",
+  "x^{\\rule{1ex}{1ex}}",
+  "x^{x^{\\rule{1em}{1em}}}",
+  "x^{\\rule{10pt}{10pt}}",
+  "\\tiny \\rule{1em}{1em}",
+  "\\large \\rule{10pt}{10pt}",
+  // Sizing commands (U05z): sizeAtStyle, getGlobalMetrics, delimiters at the
+  // base size (styleWrap).
+  "\\large x_{\\sum_i a_i}",
+  "\\large \\left( x \\right)",
+  "\\large \\binom{a}{b}",
+  "\\large x_{\\left( \\sum_i a_i \\right)}",
+  "\\huge x^{\\left| \\sum_i a \\right|}",
+  "\\small x_{\\left( \\frac{a}{b} \\right)}",
+  "\\Large \\left( \\sum_i a_i \\right)",
+  "\\tiny \\left( \\begin{matrix} a \\\\ b \\\\ c \\end{matrix} \\right)",
+  "\\tiny \\frac{a}{b}",
+  "\\Huge x^{y^z}",
+  "\\footnotesize x^{y^z}",
+  "\\large \\sum_{i=1}^n a_i",
+  "\\Large {ab}^{c}",
+  "\\large x^{\\small y}",
+  "\\large {\\scriptstyle x^2}",
+  "\\large \\xrightarrow{f}",
+  // \big and friends (U05z4): makeSizedDelim at the base size.
+  "\\Bigg| x \\Bigg|",
+  "x^{\\big(}",
+  "x_{\\bigg\\{}",
+  "x^{\\Big\\|}",
+  "\\large \\big( x \\big)",
+  "\\tiny \\bigg\\langle x \\bigg\\rangle",
 ];
 
 // Display-only formulas (KaTeX rejects them inline): their display box.

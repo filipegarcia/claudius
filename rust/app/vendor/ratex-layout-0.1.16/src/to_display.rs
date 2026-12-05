@@ -360,9 +360,20 @@ fn emit_box(
                 } else {
                     None
                 };
-                let surd_font = surd_font_for_inner_height(*inner_height);
+                // KaTeX `makeSqrtImage`: `rule_thickness` is the surd's
+                // 0.04 em vinculum times the multiplier the surd is drawn at
+                // the inverse of (`sqrtRuleThickness * sizeMultiplier`), so
+                // a script-size small surd is the text-size glyph drawn at
+                // 1 / 0.7. `inner_height` over that scale is the glyph's own.
+                let sqrt_rule = ratex_font::get_global_metrics(0).sqrt_rule_thickness;
+                let surd_scale = if *rule_thickness > 0.0 {
+                    sqrt_rule / rule_thickness
+                } else {
+                    1.0
+                };
+                let surd_font = surd_font_for_inner_height(*inner_height / surd_scale);
                 let gh = ratex_font::get_char_metrics(surd_font, SURD_CHAR)
-                    .map(|m| m.height)
+                    .map(|m| m.height * surd_scale)
                     .unwrap_or(lbox.height - rule_thickness);
                 let surd_font_str = font_str_cache
                     .entry(surd_font)
@@ -372,20 +383,21 @@ fn emit_box(
                 let surd_action = EmitAction::Item(DisplayItem::GlyphPath {
                     x: surd_x,
                     y: surd_y,
-                    scale,
+                    scale: scale * surd_scale,
                     font: surd_font_str.clone(),
                     char_code: SURD_CHAR,
                     color: lbox.color,
                 });
 
-                // Vinculum: a horizontal rule extending the glyph's top bar over the body.
-                // Center it on the glyph's top bar position.
-                let line_center_y = surd_y - gh * scale + (rule_thickness * scale) / 2.0;
+                // Vinculum: a horizontal rule extending the glyph's top bar over the body,
+                // as thick as that bar.
+                let bar = sqrt_rule * surd_scale;
+                let line_center_y = surd_y - gh * scale + (bar * scale) / 2.0;
                 let line_action = EmitAction::Item(DisplayItem::Line {
                     x: surd_x + radical_width * scale,
                     y: line_center_y,
                     width: body.width * scale,
-                    thickness: rule_thickness * scale,
+                    thickness: bar * scale,
                     color: lbox.color,
                     dashed: false,
                 });
