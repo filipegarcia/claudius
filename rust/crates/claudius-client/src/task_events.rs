@@ -56,6 +56,8 @@
 //! error, then the updater it queued takes the tree down). An `at` that
 //! isn't a number arms a loop at `now` (U01e's convention).
 
+use std::sync::Arc;
+
 use claudius_agent::js;
 use claudius_core::js_string::encode_uri_component;
 use indexmap::IndexSet;
@@ -240,6 +242,7 @@ impl ChatState {
             };
             let built = build_subagent_messages(raw, id, cx.env)?;
             if !built.is_empty() {
+                let built = built.into_iter().map(Arc::new).collect();
                 record_set(&mut self.subagent_messages, id, built);
             }
         }
@@ -307,7 +310,7 @@ impl ChatState {
     /// removed: an `Agent` (or, for a workflow, `Workflow`) tool_use with
     /// the recovered status as its result.
     fn recover_orphans(&mut self, tasks: &[(String, Value)]) {
-        let fresh: Vec<DisplayMessage> = tasks
+        let fresh: Vec<Arc<DisplayMessage>> = tasks
             .iter()
             .map(|(id, entry)| {
                 let e = Some(entry);
@@ -334,7 +337,11 @@ impl ChatState {
                     result,
                     started_at: None,
                 };
-                DisplayMessage::new(format!("recovered-task-{id}"), Role::Assistant, vec![block])
+                Arc::new(DisplayMessage::new(
+                    format!("recovered-task-{id}"),
+                    Role::Assistant,
+                    vec![block],
+                ))
             })
             .filter(|m| !self.messages.iter().any(|s| s.uuid == m.uuid))
             .collect();

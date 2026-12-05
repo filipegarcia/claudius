@@ -51,6 +51,8 @@
 //! string items, and a `lastUserPrompt` whose `uuid` or `text` isn't a
 //! string isn't injected.
 
+use std::sync::Arc;
+
 use claudius_agent::js;
 use claudius_core::js_string::encode_uri_component;
 use serde_json::{Value, json};
@@ -595,7 +597,7 @@ impl ChatState {
         }
         let mut bubble = DisplayMessage::new(uuid, Role::User, vec![DisplayBlock::text(text)]);
         let Some(at) = as_num(prop(prompt, "at")) else {
-            self.messages.insert(0, bubble);
+            self.messages.insert(0, Arc::new(bubble));
             return Ok(());
         };
         bubble.created_at = Some(at);
@@ -605,7 +607,7 @@ impl ChatState {
             .iter()
             .position(|m| m.created_at.is_some_and(|t| t > at))
             .unwrap_or(self.messages.len());
-        self.messages.insert(at_index, bubble);
+        self.messages.insert(at_index, Arc::new(bubble));
         Ok(())
     }
 
@@ -762,9 +764,10 @@ impl ChatState {
         let synth = synthesize_older(&raw, cx.env).map_err(|e| e.to_string())?;
         with_paged_compact_boundary(&mut self.system_entries, &raw, truthy(has_more.as_ref()))
             .map_err(|e| e.to_string())?;
-        let fresh: Vec<DisplayMessage> = synth
+        let fresh: Vec<Arc<DisplayMessage>> = synth
             .into_iter()
             .filter(|m| !self.messages.iter().any(|s| s.uuid == m.uuid))
+            .map(Arc::new)
             .collect();
         if fresh.is_empty() {
             // Every record was already loaded: no progress is possible.
@@ -916,7 +919,7 @@ mod tests {
         let mut early = DisplayMessage::new("msg_1", Role::Assistant, vec![]);
         early.created_at = Some(10.0);
         early.folded_sdk_uuids = Some(["x".to_owned()].into_iter().collect());
-        s.messages = vec![late, early];
+        s.messages = vec![late.into(), early.into()];
         let mut env = FixedEnv::new(1.0);
         assert_eq!(
             s.jump_to_uuid("x", &mut env),
@@ -1023,7 +1026,7 @@ mod tests {
         let mut s = bound();
         let lone = claudius_core::js_string::lone(0xD800).to_string();
         s.messages
-            .push(DisplayMessage::new(lone, Role::User, vec![]));
+            .push(DisplayMessage::new(lone, Role::User, vec![]).into());
         assert_eq!(
             s.load_older(&mut env),
             vec![Effect::UnhandledRejection {
@@ -1128,11 +1131,8 @@ mod tests {
     #[test]
     fn an_empty_head_uuid_pages_from_the_end() {
         let mut s = bound();
-        s.messages.push(DisplayMessage::new(
-            "",
-            Role::User,
-            vec![DisplayBlock::text("x")],
-        ));
+        s.messages
+            .push(DisplayMessage::new("", Role::User, vec![DisplayBlock::text("x")]).into());
         let mut env = FixedEnv::new(1.0);
         let (_, url) = fetch_of(&s.load_older(&mut env));
         assert_eq!(url, "/api/sessions/s/transcript?limit=50");

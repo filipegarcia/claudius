@@ -65,7 +65,7 @@ fn tool_call(name: &str, input: &Value, result: &Value, disconnected: bool) -> C
     };
     let mut a = DisplayMessage::new("a1", Role::Assistant, vec![block]);
     a.created_at = Some(2.0);
-    s.messages = vec![u, a];
+    s.messages = vec![u.into(), a.into()];
     let opts = ViewOptions {
         verbose: Verbose::UltraVerbose,
         ..ViewOptions::default()

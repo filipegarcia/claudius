@@ -46,6 +46,8 @@
 //! boot, bind, switch, create, the stream and its recovery) and the
 //! `useEffect`s that run after a commit (`lifecycle.rs`, `stream.rs`).
 
+use std::sync::Arc;
+
 use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -233,7 +235,14 @@ pub struct ChatState {
     pub last_turn_completed_at: Option<f64>,
     /// `holder_changed`'s `holderId`, as sent (`None` = `undefined`).
     pub holder_tab_id: Field,
-    pub messages: Vec<DisplayMessage>,
+    /// The transcript, each message shared (U04d): a snapshot
+    /// (`ChatState::clone`) copies the list of pointers, and an event that
+    /// writes a message copies only that one ([`MessageSlot::message_mut`]).
+    /// So a message whose `Arc` two snapshots share is unchanged between
+    /// them.
+    ///
+    /// [`MessageSlot::message_mut`]: crate::MessageSlot::message_mut
+    pub messages: Vec<Arc<DisplayMessage>>,
     pub system_entries: Vec<SystemEntry>,
     /// U01h.
     pub running_hook: Value,
@@ -281,7 +290,8 @@ pub struct ChatState {
     /// U01g.
     pub tasks: JsRecord<TaskInfo>,
     pub live_background_task_ids: Option<IndexSet<String>>,
-    pub subagent_messages: JsRecord<Vec<DisplayMessage>>,
+    /// Each Task's subagent trail, shared per message like `messages`.
+    pub subagent_messages: JsRecord<Vec<Arc<DisplayMessage>>>,
     /// U01f (also `pendingPlanRef`).
     pub pending_plan: Value,
     /// U01i.
@@ -375,11 +385,15 @@ pub struct ChatState {
     pub scratch: IndexMap<String, DeltaScratch>,
     /// `lastAssistantUuidRef`: what new system entries anchor after.
     pub last_assistant_uuid: String,
-    pub counted_usage: IndexSet<String>,
+    /// `countedUsageRef`: the message ids whose usage the estimate holds.
+    /// It grows with the transcript, so it is shared like `messages` (U04d):
+    /// a snapshot copies the pointer, an insert after it copies the set.
+    pub counted_usage: Arc<IndexSet<String>>,
     pub last_rate_limit_info: Option<RateLimitInfo>,
     /// `fallbackModelRef`: `ready`'s `fallbackModel ?? null`, as sent.
     pub fallback_model: Value,
-    pub seen_result_uuids: IndexSet<String>,
+    /// `seenResultUuidsRef`; shared as `counted_usage` is.
+    pub seen_result_uuids: Arc<IndexSet<String>>,
     pub handled_fast_credits_notice_uuids: IndexSet<String>,
     /// `handledUnknownModelWarningIdsRef` (CC 2.1.316): the server-minted
     /// unknown-model warning ids already shown, as [`crate::status::warning_key`]
@@ -513,10 +527,10 @@ impl ChatState {
             prompt_seed: None,
             scratch: IndexMap::new(),
             last_assistant_uuid: String::new(),
-            counted_usage: IndexSet::new(),
+            counted_usage: Arc::default(),
             last_rate_limit_info: None,
             fallback_model: Value::Null,
-            seen_result_uuids: IndexSet::new(),
+            seen_result_uuids: Arc::default(),
             handled_fast_credits_notice_uuids: IndexSet::new(),
             handled_unknown_model_warning_ids: IndexSet::new(),
             permission_mode_req: 0,
@@ -763,7 +777,7 @@ mod tests {
         for (uuid, at) in [("late", 20.0), ("early", 10.0)] {
             let mut m = DisplayMessage::new(uuid, Role::User, vec![DisplayBlock::text("x")]);
             m.created_at = Some(at);
-            s.messages.push(m);
+            s.messages.push(m.into());
         }
         let snap = s.snapshot();
         let uuids: Vec<&str> = snap["messages"]

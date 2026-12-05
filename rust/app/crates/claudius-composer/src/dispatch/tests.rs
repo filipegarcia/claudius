@@ -686,12 +686,9 @@ fn send_facts_of_reads_the_session() {
     s.applied_effort = Some(Value::Null);
     let mut a = DisplayMessage::new("a1", Role::Assistant, vec![DisplayBlock::text("one")]);
     a.blocks.push(DisplayBlock::text("two"));
-    s.messages.push(DisplayMessage::new(
-        "u1",
-        Role::User,
-        vec![DisplayBlock::text("q")],
-    ));
-    s.messages.push(a);
+    s.messages
+        .push(DisplayMessage::new("u1", Role::User, vec![DisplayBlock::text("q")]).into());
+    s.messages.push(a.into());
     let f = SendFacts::of(&s);
     assert_eq!(f.session_id.as_deref(), Some("s-9"));
     assert!(f.pending && f.has_user_messages && !f.has_goal);

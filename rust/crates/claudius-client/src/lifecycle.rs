@@ -883,9 +883,9 @@ impl ChatState {
         self.agent_cwd = Some(Value::Null);
         self.usage = Value::Null;
         self.plan_usage = Value::Null;
-        self.counted_usage.clear();
+        self.counted_usage = Default::default();
         self.last_rate_limit_info = None;
-        self.seen_result_uuids.clear();
+        self.seen_result_uuids = Default::default();
         self.tasks = JsRecord::new();
         self.live_background_task_ids = None;
         self.subagent_messages = JsRecord::new();

@@ -16,7 +16,10 @@ claudius-agent.workspace = true
 claudius-core.workspace = true
 indexmap.workspace = true
 regex.workspace = true
-serde.workspace = true
+# `rc`: `ChatState::messages` holds `Arc<DisplayMessage>`s (U04d), which the
+# snapshot JSON writes as the message (the app workspace has it on already,
+# through gpui).
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 # The page URL's search params, as `URLSearchParams` reads and writes them
 # (the boot's `?session=` / `?new=1` / `?prompt=`).

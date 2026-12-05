@@ -540,7 +540,7 @@ struct Memo {
 #[derive(Clone, Debug, PartialEq)]
 struct Join {
     task: Option<TaskInfo>,
-    inner: Option<Vec<DisplayMessage>>,
+    inner: Option<Vec<Arc<DisplayMessage>>>,
     retry: Option<SubagentRetry>,
 }
 
@@ -834,7 +834,7 @@ impl RowBuilder {
                 self.rebuilt += 1;
             }
             self.memo[pos] = Some(Box::new(Memo {
-                message: m.clone(),
+                message: (**m).clone(),
                 real: is_real_user_display_message(m),
                 kept: kept.unwrap_or_default(),
                 joins: joins_of(m, &tasks, state),
@@ -890,7 +890,7 @@ pub fn rows(state: &ChatState, opts: &ViewOptions) -> Transcript {
 
 /// `sortMessagesByChronology` as an order of indices: a stable sort by
 /// `createdAt`, a message without one taking the last time before it.
-fn chronological(messages: &[DisplayMessage]) -> Vec<usize> {
+fn chronological(messages: &[Arc<DisplayMessage>]) -> Vec<usize> {
     let mut last = f64::NEG_INFINITY;
     let at: Vec<f64> = messages
         .iter()
@@ -947,7 +947,7 @@ fn build(
         pos_of[i] = pos;
     }
     let mut row_at = vec![None; order.len()];
-    let messages: Vec<&DisplayMessage> = order.iter().map(|&i| &state.messages[i]).collect();
+    let messages: Vec<&DisplayMessage> = order.iter().map(|&i| &*state.messages[i]).collect();
     // What's unchanged since the last build.
     let mut memos: Vec<Option<Box<Memo>>> = messages
         .iter()

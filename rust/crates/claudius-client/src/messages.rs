@@ -5,7 +5,10 @@
 //! chronological sort (`sortMessagesByChronology`).
 //!
 //! The TS returns the same array when nothing changes (React's cheap
-//! equality); these work in place and return whether anything did.
+//! equality); these work in place and return whether anything did. They
+//! take a list of messages or of the state's shared ones ([`MessageSlot`],
+//! U04d), and write (copy) a shared message only where the TS builds a new
+//! object for it, so an untouched message keeps its `Arc`.
 
 use indexmap::IndexSet;
 use serde_json::Value;
@@ -24,7 +27,8 @@ use crate::sdk_filters::{
 };
 use crate::text::{as_num, as_str, prop, push_js, to_js_string, truthy};
 use crate::{
-    ClientEnv, DisplayBlock, DisplayMessage, JsRecord, JsThrow, RateLimitHit, Role, ToolResult,
+    ClientEnv, DisplayBlock, DisplayMessage, JsRecord, JsThrow, MessageSlot, RateLimitHit, Role,
+    ToolResult,
 };
 
 /// One SDK split for [`upsert_assistant_split`]: an `SDKAssistantMessage`
@@ -52,8 +56,11 @@ pub struct AssistantSplit {
 /// (streaming), or the split's new blocks appended to the existing one
 /// (`tool_use` by id, `text` and `thinking` by equal text, empty `text`
 /// skipped). A split already folded only re-marks the bubble streaming.
-pub fn upsert_assistant_split(list: &mut Vec<DisplayMessage>, split: &AssistantSplit) -> bool {
-    let Some(idx) = list.iter().position(|m| m.uuid == split.message_id) else {
+pub fn upsert_assistant_split<M: MessageSlot>(list: &mut Vec<M>, split: &AssistantSplit) -> bool {
+    let Some(idx) = list
+        .iter()
+        .position(|m| m.message().uuid == split.message_id)
+    else {
         let mut m = DisplayMessage::new(
             split.message_id.clone(),
             Role::Assistant,
@@ -71,19 +78,28 @@ pub fn upsert_assistant_split(list: &mut Vec<DisplayMessage>, split: &AssistantS
         m.opus_high_demand = split.opus_high_demand.filter(|b| *b);
         m.aborted = split.aborted.filter(|b| *b);
         m.error_tag = split.error_tag.clone().filter(|t| !t.is_empty());
-        list.push(m);
+        list.push(M::from_message(m));
         return true;
     };
-    let existing = &mut list[idx];
-    let folded = existing.folded_sdk_uuids.get_or_insert_with(IndexSet::new);
-    if folded.contains(&split.sdk_uuid) {
-        if existing.streaming == Some(true) {
+    // Read first: a split already folded into a streaming bubble writes
+    // nothing (and a shared bubble stays shared).
+    let current = list[idx].message();
+    if current
+        .folded_sdk_uuids
+        .as_ref()
+        .is_some_and(|f| f.contains(&split.sdk_uuid))
+    {
+        if current.streaming == Some(true) {
             return false;
         }
-        existing.streaming = Some(true);
+        list[idx].message_mut().streaming = Some(true);
         return true;
     }
-    folded.insert(split.sdk_uuid.clone());
+    let existing = list[idx].message_mut();
+    existing
+        .folded_sdk_uuids
+        .get_or_insert_with(IndexSet::new)
+        .insert(split.sdk_uuid.clone());
     let mut tool_ids = IndexSet::new();
     let mut texts = IndexSet::new();
     let mut thinkings = IndexSet::new();
@@ -229,7 +245,7 @@ pub fn build_subagent_messages(
 /// `sortMessagesByChronology`: a stable sort by `createdAt`, a message
 /// without one taking the last known time before it (0 before any).
 /// `false` when the order was already right.
-pub fn sort_messages_by_chronology(messages: &mut Vec<DisplayMessage>) -> bool {
+pub fn sort_messages_by_chronology<M: MessageSlot>(messages: &mut Vec<M>) -> bool {
     if messages.len() <= 1 {
         return false;
     }
@@ -245,7 +261,7 @@ pub fn sort_messages_by_chronology(messages: &mut Vec<DisplayMessage>) -> bool {
     if order.iter().enumerate().all(|(i, &j)| i == j) {
         return false;
     }
-    let mut slots: Vec<Option<DisplayMessage>> = messages.drain(..).map(Some).collect();
+    let mut slots: Vec<Option<M>> = messages.drain(..).map(Some).collect();
     messages.extend(
         order
             .into_iter()
@@ -256,9 +272,9 @@ pub fn sort_messages_by_chronology(messages: &mut Vec<DisplayMessage>) -> bool {
 
 /// Each message's sort key in [`sort_messages_by_chronology`]: its
 /// `createdAt`, else the last known one before it (0 before any).
-fn effective_times(messages: &[DisplayMessage]) -> impl Iterator<Item = f64> + '_ {
+fn effective_times<M: MessageSlot>(messages: &[M]) -> impl Iterator<Item = f64> + '_ {
     let mut last_known = f64::NEG_INFINITY;
-    messages.iter().map(move |m| match m.created_at {
+    messages.iter().map(move |m| match m.message().created_at {
         Some(at) if at.is_finite() => {
             last_known = at;
             at
@@ -276,12 +292,12 @@ fn effective_times(messages: &[DisplayMessage]) -> impl Iterator<Item = f64> + '
 /// `messagesRef.current` (the transcript as last rendered, i.e. sorted)
 /// stay linear (U05e: a cloned, sorted copy per tool result made a replay
 /// quadratic in deep clones).
-pub fn first_chronological(
-    messages: &[DisplayMessage],
+pub fn first_chronological<M: MessageSlot>(
+    messages: &[M],
     mut pred: impl FnMut(&DisplayMessage) -> bool,
 ) -> Option<&DisplayMessage> {
     let mut best: Option<(f64, &DisplayMessage)> = None;
-    for (at, m) in effective_times(messages).zip(messages) {
+    for (at, m) in effective_times(messages).zip(messages.iter().map(M::message)) {
         if best.is_none_or(|(b, _)| at < b) && pred(m) {
             best = Some((at, m));
         }
@@ -291,14 +307,15 @@ pub fn first_chronological(
 
 /// `applyToolResultToList`: set `result` on every `tool_use` block with
 /// this id. `false` when no message holds one.
-pub fn apply_tool_result_to_list(
-    list: &mut [DisplayMessage],
+pub fn apply_tool_result_to_list<M: MessageSlot>(
+    list: &mut [M],
     tool_use_id: &str,
     result: Option<&ToolResult>,
 ) -> bool {
     let mut changed = false;
     for m in list.iter_mut() {
         if !m
+            .message()
             .blocks
             .iter()
             .any(|b| b.tool_use_id() == Some(tool_use_id))
@@ -306,7 +323,7 @@ pub fn apply_tool_result_to_list(
             continue;
         }
         changed = true;
-        for b in &mut m.blocks {
+        for b in &mut m.message_mut().blocks {
             if let DisplayBlock::ToolUse { id, result: r, .. } = b
                 && id == tool_use_id
             {
@@ -319,8 +336,8 @@ pub fn apply_tool_result_to_list(
 
 /// `applyToolResultToTrails`: [`apply_tool_result_to_list`] over every
 /// subagent trail.
-pub fn apply_tool_result_to_trails(
-    trails: &mut JsRecord<Vec<DisplayMessage>>,
+pub fn apply_tool_result_to_trails<M: MessageSlot>(
+    trails: &mut JsRecord<Vec<M>>,
     tool_use_id: &str,
     result: Option<&ToolResult>,
 ) -> bool {
@@ -510,11 +527,12 @@ pub fn superseded_uuids_of(msg: &Value) -> Option<IndexSet<String>> {
 /// `evictSupersededMessages(messages, superseded)`: drop every bubble whose
 /// uuid, or one of its folded SDK uuids, was superseded. `true` when one
 /// went (the TS hands back the same list otherwise).
-pub fn evict_superseded_messages(
-    messages: &mut Vec<DisplayMessage>,
+pub fn evict_superseded_messages<M: MessageSlot>(
+    messages: &mut Vec<M>,
     superseded: &IndexSet<String>,
 ) -> bool {
-    let hit = |m: &DisplayMessage| {
+    let hit = |m: &M| {
+        let m = m.message();
         superseded.contains(&m.uuid)
             || m.folded_sdk_uuids
                 .as_ref()
@@ -527,8 +545,8 @@ pub fn evict_superseded_messages(
 
 /// `evictSupersededFromRecord(record, superseded)`: the same for every
 /// subagent trail (keys and their order stay, an emptied trail too).
-pub fn evict_superseded_from_record(
-    record: &mut crate::JsRecord<Vec<DisplayMessage>>,
+pub fn evict_superseded_from_record<M: MessageSlot>(
+    record: &mut crate::JsRecord<Vec<M>>,
     superseded: &IndexSet<String>,
 ) -> bool {
     let mut changed = false;

@@ -104,7 +104,7 @@ fn one(block: B) -> ChatState {
     u.created_at = Some(1.0);
     let mut a = DisplayMessage::new("a1", Role::Assistant, vec![block]);
     a.created_at = Some(2.0);
-    s.messages = vec![u, a];
+    s.messages = vec![u.into(), a.into()];
     s
 }
 
@@ -1200,11 +1200,7 @@ fn a_subagent_message_rebuilds_its_task_row() {
     s.subagent_messages
         .get_mut("toolu_C10")
         .unwrap()
-        .push(DisplayMessage::new(
-            "late",
-            Role::Assistant,
-            vec![B::text("late")],
-        ));
+        .push(DisplayMessage::new("late", Role::Assistant, vec![B::text("late")]).into());
     let next = b.build(&s, &o);
     assert!(!Arc::ptr_eq(
         &assistant_arc(&first, "msg_C3"),

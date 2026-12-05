@@ -16,8 +16,14 @@
 //! [`LiveChat::changes`] a watch receiver that wakes on every new snapshot
 //! (any executor; `changed()` errs once the chat is gone). Snapshots are
 //! taken at most every [`PUBLISH_EVERY`], so a burst of stream deltas
-//! costs one clone per frame. A transcript source is then
-//! `chat.session_id() == Some(id)` → `chat.state()`, woken by `changes()`.
+//! costs one snapshot per frame. A snapshot is a `ChatState::clone`, which
+//! shares the transcript (U04d: the messages, the subagent trails and the
+//! seen sets are `Arc`s the machine copies on write), so it costs a list of
+//! pointers rather than a deep copy (at 10k messages a stream delta's
+//! snapshot, plus dropping the one before, takes ~0.1 ms instead of
+//! ~6 ms), and two snapshots share every message no event wrote between
+//! them. A transcript source is then `chat.session_id() == Some(id)` →
+//! `chat.state()`, woken by `changes()`.
 //!
 //! The UI's effects (`history.replaceState`, a page load, `window`
 //! events, console output) come out of [`LiveChat::spawn`]'s receiver, in
@@ -71,7 +77,9 @@ pub struct ChatPage {
     pub ui: UnboundedReceiver<Effect>,
 }
 
-/// What the chat looked like after the actions up to `applied`.
+/// What the chat looked like after the actions up to `applied`. Its
+/// messages are shared with the running machine and the other snapshots
+/// (see the module docs).
 #[derive(Clone, Debug)]
 pub struct ChatSnapshot {
     pub state: Arc<ChatState>,
@@ -371,6 +379,7 @@ async fn host(
         )
     });
     let mut applied = 0;
+    // A shallow copy: the messages stay shared until the machine writes one.
     let publish = |driver: &Driver<AppEnv>, applied: u64| {
         snap_tx.send_replace(ChatSnapshot {
             state: Arc::new(driver.state.clone()),

@@ -36,7 +36,7 @@
 //! isn't a number as none (`Date.now()` for a shell's start, where the TS
 //! keeps it as sent).
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -243,7 +243,7 @@ impl ChatState {
         bubble.images = (!user.images.is_empty()).then_some(user.images);
         bubble.created_at = at;
         bubble.peer = peer.map(|p| p.to_display_peer());
-        self.messages.push(bubble);
+        self.messages.push(Arc::new(bubble));
         Ok(())
     }
 
@@ -273,7 +273,7 @@ impl ChatState {
         let mut m = DisplayMessage::new(uuid, Role::User, vec![DisplayBlock::text(text)]);
         m.parent_tool_use_id = Some(parent.to_owned());
         m.created_at = at;
-        list.push(m);
+        list.push(Arc::new(m));
         record_set(&mut self.subagent_messages, parent, list);
         Ok(())
     }
@@ -311,11 +311,11 @@ impl ChatState {
         if self.messages.iter().any(|m| m.uuid == id) {
             return;
         }
-        self.messages.push(DisplayMessage::new(
+        self.messages.push(Arc::new(DisplayMessage::new(
             id,
             Role::User,
             vec![DisplayBlock::text(trailing)],
-        ));
+        )));
     }
 
     /// A `tool_result`: everything that waits on a tool call finishing.

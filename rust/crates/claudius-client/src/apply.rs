@@ -476,10 +476,10 @@ impl ChatState {
 
 /// `clearPendingMessages` (lib/client/clear-pending.ts, not one of U01b's
 /// modules).
-fn clear_pending_messages(messages: &mut [crate::DisplayMessage]) {
+fn clear_pending_messages(messages: &mut [std::sync::Arc<crate::DisplayMessage>]) {
     for m in messages {
         if m.pending == Some(true) {
-            m.pending = Some(false);
+            std::sync::Arc::make_mut(m).pending = Some(false);
         }
     }
 }
@@ -526,7 +526,7 @@ mod tests {
         let mut m = DisplayMessage::new("a", Role::Assistant, vec![DisplayBlock::text("x")]);
         m.streaming = Some(true);
         m.pending = Some(true);
-        s.messages.push(m);
+        s.messages.push(m.into());
         let row = |id: &str, done: Option<bool>, ended_at: Option<f64>| ToolHistoryEntry {
             tool_use_id: id.into(),
             tool_name: "Bash".into(),
@@ -632,7 +632,7 @@ mod tests {
         let mut m = DisplayMessage::new("a", Role::User, vec![DisplayBlock::text("x")]);
         m.streaming = Some(true);
         m.pending = Some(true);
-        s.messages.push(m);
+        s.messages.push(m.into());
         let open = ToolHistoryEntry {
             tool_use_id: "t1".into(),
             tool_name: "Read".into(),
@@ -688,7 +688,7 @@ mod tests {
         let mut s = ChatState::new("tab-1");
         let mut m = DisplayMessage::new("a", Role::Assistant, vec![DisplayBlock::text("x")]);
         m.streaming = Some(true);
-        s.messages.push(m);
+        s.messages.push(m.into());
         let mut env = FixedEnv::new(1.0);
         // No session bound: nothing to fetch.
         let fx = s.on_message(r#"{"type":"replay_done","hasMoreAbove":true}"#, &mut env);

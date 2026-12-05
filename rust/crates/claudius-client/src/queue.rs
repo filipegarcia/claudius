@@ -20,6 +20,8 @@
 //! `dismissRecap` were ported ahead of this slice (U01c, `apply.rs`), and
 //! `dismissFeedback` with U01i's dismissals (`status.rs`).
 
+use std::sync::Arc;
+
 use claudius_agent::js::trim as js_trim;
 use serde_json::{Map, Value, json};
 
@@ -191,7 +193,7 @@ impl ChatState {
             m.images = normalized.clone();
             m.created_at = Some(cx.env.now_ms());
             m.pending = Some(true);
-            self.messages.push(m);
+            self.messages.push(Arc::new(m));
         }
         if opts.from_suggestion {
             self.suggested_uuids.insert(uuid.clone());

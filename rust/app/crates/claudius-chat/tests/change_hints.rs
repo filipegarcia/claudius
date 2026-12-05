@@ -14,7 +14,7 @@ use claudius_chat::script;
 use claudius_chat::source::{Changed, Revision};
 use claudius_chat::verbose::Verbose;
 use claudius_client::state::ChatState;
-use claudius_client::types::{DisplayBlock, Role};
+use claudius_client::types::{DisplayBlock, DisplayMessage, Role};
 
 /// The state `lines` leave.
 fn state_of(id: &str, lines: &[EventLine]) -> ChatState {
@@ -57,7 +57,7 @@ fn texts(state: &ChatState) -> Vec<usize> {
 }
 
 fn append_text(state: &mut ChatState, i: usize, more: &str) {
-    for b in &mut state.messages[i].blocks {
+    for b in &mut Arc::make_mut(&mut state.messages[i]).blocks {
         if let DisplayBlock::Text { text } = b {
             text.push_str(more);
             return;
@@ -123,10 +123,10 @@ fn an_append_builds_only_the_new_row() {
     let opts = ViewOptions::default();
     let (mut state, mut b, mut t) = built(&opts);
     let k = *texts(&state).last().expect("a reply");
-    let mut m = state.messages[k].clone();
+    let mut m = DisplayMessage::clone(&state.messages[k]);
     m.uuid = "appended".into();
     m.created_at = m.created_at.map(|t| t + 1000.0);
-    state.messages.push(m);
+    state.messages.push(m.into());
     // A hint can't name a message that wasn't there: a build.
     let n = t.rows.len();
     assert!(matches!(
@@ -213,27 +213,30 @@ fn a_hint_the_rows_cannot_take_falls_back_to_a_build() {
                 .iter()
                 .rposition(|m| m.role == Role::User)
                 .unwrap();
-            s.messages[k].blocks.push(DisplayBlock::text(" also"));
+            Arc::make_mut(&mut s.messages[k])
+                .blocks
+                .push(DisplayBlock::text(" also"));
             Changed::Messages(vec![k])
         }),
         ("a message that moved", |s, _| {
             let k = texts(s)[0];
-            s.messages[k].created_at = Some(s.messages[k].created_at.unwrap_or(0.0) + 9e9);
+            let at = s.messages[k].created_at.unwrap_or(0.0) + 9e9;
+            Arc::make_mut(&mut s.messages[k]).created_at = Some(at);
             Changed::Messages(vec![k])
         }),
         ("another message in its place", |s, _| {
             let k = texts(s)[0];
-            s.messages[k].uuid = "another".into();
+            Arc::make_mut(&mut s.messages[k]).uuid = "another".into();
             Changed::Messages(vec![k])
         }),
         ("a reply that became a prompt", |s, _| {
             let k = texts(s)[0];
-            s.messages[k].role = Role::User;
+            Arc::make_mut(&mut s.messages[k]).role = Role::User;
             Changed::Messages(vec![k])
         }),
         ("a reply that hides", |s, _| {
             let k = texts(s)[0];
-            s.messages[k].blocks.clear();
+            Arc::make_mut(&mut s.messages[k]).blocks.clear();
             Changed::Messages(vec![k])
         }),
         ("new options", |s, o| {
@@ -365,23 +368,25 @@ fn a_patched_row_reads_the_session_as_the_walk_does() {
     let k = state
         .messages
         .iter()
-        .rposition(running)
+        .rposition(|m| running(m))
         .expect("a running card");
-    state.messages[k].blocks.push(DisplayBlock::ToolUse {
-        id: "toolu_Q".into(),
-        name: "AskUserQuestion".into(),
-        input: serde_json::json!({"questions": [{"question": "Which one?", "header": "Pick",
+    Arc::make_mut(&mut state.messages[k])
+        .blocks
+        .push(DisplayBlock::ToolUse {
+            id: "toolu_Q".into(),
+            name: "AskUserQuestion".into(),
+            input: serde_json::json!({"questions": [{"question": "Which one?", "header": "Pick",
             "options": [{"label": "A", "description": "a"}, {"label": "B", "description": "b"}],
             "multiSelect": false}]}),
-        result: None,
-        started_at: None,
-    });
+            result: None,
+            started_at: None,
+        });
     state.pending_asks = vec![claudius_client::state::Prompt(
         serde_json::json!({"toolUseId": "toolu_Q", "requestId": "q1"}),
     )];
     let mut b = RowBuilder::default();
     let mut t = b.build(&state, &opts);
-    state.messages[k]
+    Arc::make_mut(&mut state.messages[k])
         .blocks
         .push(DisplayBlock::text("And one more thing."));
     let r = row_of(&t, &state.messages[k].uuid);
@@ -401,7 +406,7 @@ fn a_delta_finds_its_row_when_the_order_differs() {
     let replies = texts(&state);
     // A later reply stamped before everything: it sorts first.
     let k = replies[replies.len() / 2];
-    state.messages[k].created_at = Some(DEMO_START_MS - 1e6);
+    Arc::make_mut(&mut state.messages[k]).created_at = Some(DEMO_START_MS - 1e6);
     let mut b = RowBuilder::default();
     let mut t = b.build(&state, &opts);
     let r = row_of(&t, &state.messages[k].uuid);
@@ -455,7 +460,9 @@ fn no_change_leaves_every_row() {
             .iter()
             .any(|r| matches!(r, Row::Assistant(a) if a.uuid == state.messages[thinking].uuid))
     );
-    if let DisplayBlock::Thinking { text, .. } = &mut state.messages[thinking].blocks[0] {
+    if let DisplayBlock::Thinking { text, .. } =
+        &mut Arc::make_mut(&mut state.messages[thinking]).blocks[0]
+    {
         text.push_str(" more");
     }
     assert_eq!(
@@ -776,7 +783,7 @@ fn a_hinted_reply_opens_its_new_blocks_and_starts_its_timer() {
     vcx.simulate_resize(size(px(900.), px(700.)));
     vcx.run_until_parked();
     src.change(|s| {
-        let m = &mut s.messages[k];
+        let m = Arc::make_mut(&mut s.messages[k]);
         m.blocks.push(DisplayBlock::text("word ".repeat(1200)));
         m.blocks.push(DisplayBlock::ToolUse {
             id: "toolu_WF".into(),
@@ -816,7 +823,9 @@ fn a_hinted_reply_opens_its_new_blocks_and_starts_its_timer() {
         "nothing ticks yet"
     );
     src.change(|s| {
-        if let DisplayBlock::ToolUse { started_at, .. } = &mut s.messages[k].blocks[3] {
+        if let DisplayBlock::ToolUse { started_at, .. } =
+            &mut Arc::make_mut(&mut s.messages[k]).blocks[3]
+        {
             *started_at = Some(DEMO_START_MS + 3_590_000.0);
         }
         Changed::Messages(vec![k])

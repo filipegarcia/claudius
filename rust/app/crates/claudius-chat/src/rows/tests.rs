@@ -104,7 +104,7 @@ fn pills(t: &Transcript) -> Vec<Pill> {
 
 fn one_pill(e: SystemEntry) -> Option<Pill> {
     let mut s = state();
-    s.messages.push(user("u", "hi", 1.0));
+    s.messages.push(user("u", "hi", 1.0).into());
     s.system_entries.push(e);
     pills(&rows(&s, &opts())).into_iter().next()
 }
@@ -114,13 +114,10 @@ fn one_pill(e: SystemEntry) -> Option<Pill> {
 #[test]
 fn messages_show_in_chronological_order_and_a_missing_time_takes_the_one_before() {
     let mut s = state();
-    s.messages.push(user("late", "b", 20.0));
-    s.messages.push(DisplayMessage::new(
-        "untimed",
-        Role::User,
-        vec![B::text("c")],
-    ));
-    s.messages.push(user("early", "a", 10.0));
+    s.messages.push(user("late", "b", 20.0).into());
+    s.messages
+        .push(DisplayMessage::new("untimed", Role::User, vec![B::text("c")]).into());
+    s.messages.push(user("early", "a", 10.0).into());
     assert_eq!(keys(&rows(&s, &opts())), ["m:early", "m:late", "m:untimed"]);
 }
 
@@ -171,10 +168,11 @@ fn older_history_shows_the_list_and_the_top_sentinel_even_with_no_message() {
 fn more_than_20_messages_with_nothing_older_starts_with_beginning_of_conversation() {
     let mut s = state();
     for i in 0..20 {
-        s.messages.push(user(&format!("u{i}"), "x", i as f64));
+        s.messages
+            .push(user(&format!("u{i}"), "x", i as f64).into());
     }
     assert!(!rows(&s, &opts()).rows.contains(&Row::Beginning));
-    s.messages.push(user("u20", "x", 20.0));
+    s.messages.push(user("u20", "x", 20.0).into());
     assert_eq!(rows(&s, &opts()).rows[0], Row::Beginning);
     s.has_more_above = Some(json!(1));
     assert_eq!(rows(&s, &opts()).rows[0], Row::Older { loading: false });
@@ -183,8 +181,9 @@ fn more_than_20_messages_with_nothing_older_starts_with_beginning_of_conversatio
 #[test]
 fn pills_follow_their_message_and_unanchored_ones_lead() {
     let mut s = state();
-    s.messages.push(user("u1", "q", 1.0));
-    s.messages.push(assistant("a1", vec![B::text("r")], 2.0));
+    s.messages.push(user("u1", "q", 1.0).into());
+    s.messages
+        .push(assistant("a1", vec![B::text("r")], 2.0).into());
     s.system_entries.push(entry("after-a", "a1", K::Info, "x"));
     s.system_entries.push(entry("top", "", K::Init, "init"));
     s.system_entries.push(entry("after-u", "u1", K::Info, "y"));
@@ -199,8 +198,9 @@ fn pills_follow_their_message_and_unanchored_ones_lead() {
 #[test]
 fn pills_of_a_message_the_level_hides_go_with_it() {
     let mut s = state();
-    s.messages.push(user("u1", "q", 1.0));
-    s.messages.push(assistant("a1", vec![thinking("hm")], 2.0));
+    s.messages.push(user("u1", "q", 1.0).into());
+    s.messages
+        .push(assistant("a1", vec![thinking("hm")], 2.0).into());
     s.system_entries.push(entry("p", "a1", K::Info, "x"));
     assert_eq!(keys(&rows(&s, &opts())), ["m:u1"]);
     assert_eq!(
@@ -212,7 +212,7 @@ fn pills_of_a_message_the_level_hides_go_with_it() {
 #[test]
 fn the_status_ticker_and_reminders_hide_at_compact() {
     let mut s = state();
-    s.messages.push(user("u1", "q", 1.0));
+    s.messages.push(user("u1", "q", 1.0).into());
     s.system_entries
         .push(entry("st", "u1", K::Status, "Status: requesting"));
     s.system_entries
@@ -226,7 +226,7 @@ fn the_status_ticker_and_reminders_hide_at_compact() {
 #[test]
 fn the_working_row_closes_a_running_turn_unless_a_question_waits() {
     let mut s = state();
-    s.messages.push(user("u1", "q", 1.0));
+    s.messages.push(user("u1", "q", 1.0).into());
     s.system_entries.push(entry("p", "u1", K::Info, "x"));
     assert!(!keys(&rows(&s, &opts())).contains(&"working".to_owned()));
     s.pending = true;
@@ -244,7 +244,8 @@ fn the_working_row_closes_a_running_turn_unless_a_question_waits() {
 #[test]
 fn the_working_row_stands_alone_when_the_level_hides_every_message() {
     let mut s = state();
-    s.messages.push(assistant("a1", vec![thinking("hm")], 1.0));
+    s.messages
+        .push(assistant("a1", vec![thinking("hm")], 1.0).into());
     s.pending = true;
     assert_eq!(keys(&rows(&s, &opts())), ["working"]);
 }
@@ -252,13 +253,10 @@ fn the_working_row_stands_alone_when_the_level_hides_every_message() {
 #[test]
 fn the_latest_real_prompt_is_pinned_by_time_not_position() {
     let mut s = state();
-    s.messages.push(user("newest", "latest", 30.0));
-    s.messages.push(user("older", "first", 10.0));
-    s.messages.push(user(
-        "note",
-        "<task-notification>x</task-notification>",
-        40.0,
-    ));
+    s.messages.push(user("newest", "latest", 30.0).into());
+    s.messages.push(user("older", "first", 10.0).into());
+    s.messages
+        .push(user("note", "<task-notification>x</task-notification>", 40.0).into());
     let t = rows(&s, &opts());
     assert_eq!(t.last_user_uuid, "newest");
     assert!(the_user(&t, "newest").pinned);
@@ -269,8 +267,8 @@ fn the_latest_real_prompt_is_pinned_by_time_not_position() {
 fn prompts_sent_at_the_same_time_pin_the_later_one() {
     // `m.createdAt >= bestAt`: a tie goes to the later message.
     let mut s = state();
-    s.messages.push(user("first", "one", 10.0));
-    s.messages.push(user("second", "two", 10.0));
+    s.messages.push(user("first", "one", 10.0).into());
+    s.messages.push(user("second", "two", 10.0).into());
     let t = rows(&s, &opts());
     assert_eq!(t.last_user_uuid, "second");
     assert!(the_user(&t, "second").pinned);
@@ -280,7 +278,7 @@ fn prompts_sent_at_the_same_time_pin_the_later_one() {
     for (uuid, text) in [("a", "one"), ("b", "two")] {
         let mut m = user(uuid, text, 0.0);
         m.created_at = None;
-        s.messages.push(m);
+        s.messages.push(m.into());
     }
     assert_eq!(rows(&s, &opts()).last_user_uuid, "b");
 }
@@ -290,15 +288,18 @@ fn prompts_sent_at_the_same_time_pin_the_later_one() {
 #[test]
 fn normal_hides_thinking_and_compact_hides_tools_too() {
     let mut s = state();
-    s.messages.push(assistant(
-        "a",
-        vec![
-            thinking("hm"),
-            B::text("t"),
-            tool("1", "Bash", json!({}), None),
-        ],
-        1.0,
-    ));
+    s.messages.push(
+        assistant(
+            "a",
+            vec![
+                thinking("hm"),
+                B::text("t"),
+                tool("1", "Bash", json!({}), None),
+            ],
+            1.0,
+        )
+        .into(),
+    );
     let kinds = |o: &ViewOptions| -> Vec<&'static str> {
         the_assistant(&rows(&s, o), "a")
             .blocks
@@ -318,11 +319,11 @@ fn normal_hides_thinking_and_compact_hides_tools_too() {
 #[test]
 fn ultra_compact_keeps_the_prompt_and_the_final_answer() {
     let mut s = state();
-    s.messages.push(user("u", "q", 1.0));
+    s.messages.push(user("u", "q", 1.0).into());
     s.messages
-        .push(assistant("a1", vec![B::text("first")], 2.0));
+        .push(assistant("a1", vec![B::text("first")], 2.0).into());
     s.messages
-        .push(assistant("a2", vec![B::text("final")], 3.0));
+        .push(assistant("a2", vec![B::text("final")], 3.0).into());
     assert_eq!(
         keys(&rows(&s, &with(Verbose::UltraCompact))),
         ["m:u", "m:a2"]
@@ -332,11 +333,14 @@ fn ultra_compact_keeps_the_prompt_and_the_final_answer() {
 #[test]
 fn ultra_verbose_opens_every_card_and_a_click_closes_one() {
     let mut s = state();
-    s.messages.push(assistant(
-        "a",
-        vec![thinking("hm"), tool("1", "Bash", json!({}), None)],
-        1.0,
-    ));
+    s.messages.push(
+        assistant(
+            "a",
+            vec![thinking("hm"), tool("1", "Bash", json!({}), None)],
+            1.0,
+        )
+        .into(),
+    );
     let open = |o: &ViewOptions| -> Vec<bool> {
         the_assistant(&rows(&s, o), "a")
             .blocks
@@ -363,7 +367,7 @@ fn ultra_verbose_opens_every_card_and_a_click_closes_one() {
 fn a_prompt_renders_as_markdown_with_its_line_breaks_and_dollars_kept() {
     let mut s = state();
     s.messages
-        .push(user("u", "line one\nline two costs $5", 1.0));
+        .push(user("u", "line one\nline two costs $5", 1.0).into());
     let u = the_user(&rows(&s, &opts()), "u");
     assert_eq!(
         u.body,
@@ -394,8 +398,9 @@ fn a_prompt_with_an_attached_image_token_splits_around_its_thumbnails() {
         image(2.0, "two"),
         image(1.0, "one"),
     ]);
-    s.messages.push(m);
-    s.messages.push(user("typed", "literal [Image #9]", 2.0));
+    s.messages.push(m.into());
+    s.messages
+        .push(user("typed", "literal [Image #9]", 2.0).into());
     let t = rows(&s, &opts());
     let thumb = |ordinal: f64, data: &str| {
         InlinePart::Image(Thumb {
@@ -424,7 +429,7 @@ fn a_prompt_with_an_attached_image_token_splits_around_its_thumbnails() {
     let mut s = state();
     let mut m = user("u", "[Image #1] tail", 1.0);
     m.images = Some(vec![image(1.0, "x")]);
-    s.messages.push(m);
+    s.messages.push(m.into());
     assert_eq!(
         the_user(&rows(&s, &opts()), "u").body,
         [UserSegment::Images {
@@ -437,7 +442,7 @@ fn a_prompt_with_an_attached_image_token_splits_around_its_thumbnails() {
 fn a_prompt_keeps_its_literal_asterisks_and_lone_backslashes() {
     let mut s = state();
     s.messages
-        .push(user("u", "glob src/**/*.ts and 2*3*4 in \"\\\"", 1.0));
+        .push(user("u", "glob src/**/*.ts and 2*3*4 in \"\\\"", 1.0).into());
     let UserSegment::Markdown { text, too_deep, .. } = &the_user(&rows(&s, &opts()), "u").body[0]
     else {
         panic!("markdown")
@@ -449,12 +454,9 @@ fn a_prompt_keeps_its_literal_asterisks_and_lone_backslashes() {
 #[test]
 fn a_reply_keeps_a_lone_backslash_but_its_emphasis_stays() {
     let mut s = state();
-    s.messages.push(user("u", "q", 1.0));
-    s.messages.push(assistant(
-        "a",
-        vec![B::text("a quote \"\\\" and 2*3*4")],
-        2.0,
-    ));
+    s.messages.push(user("u", "q", 1.0).into());
+    s.messages
+        .push(assistant("a", vec![B::text("a quote \"\\\" and 2*3*4")], 2.0).into());
     let a = the_assistant(&rows(&s, &opts()), "a");
     let AssistantBlock::Text { text, too_deep, .. } = &a.blocks[0] else {
         panic!("text")
@@ -469,9 +471,10 @@ fn text_nested_past_the_cap_is_shown_raw_and_plain() {
     let deep = format!("{}x", "> ".repeat(65));
     let ok = format!("{}x", "> ".repeat(64));
     let mut s = state();
-    s.messages.push(user("u", &deep, 1.0));
-    s.messages.push(user("v", &ok, 2.0));
-    s.messages.push(assistant("a", vec![B::text(&deep)], 3.0));
+    s.messages.push(user("u", &deep, 1.0).into());
+    s.messages.push(user("v", &ok, 2.0).into());
+    s.messages
+        .push(assistant("a", vec![B::text(&deep)], 3.0).into());
     let t = rows(&s, &opts());
     let seg = |uuid: &str| the_user(&t, uuid).body[0].clone();
     assert_eq!(
@@ -501,8 +504,9 @@ fn a_long_too_deep_text_folds_as_plain_text_without_closing_a_fence() {
     // Deep markers, then a fence the fold cuts open.
     let deep = format!("{}x\n```\n{}", "- ".repeat(70), "y\n".repeat(3000));
     let mut s = state();
-    s.messages.push(user("u", "q", 1.0));
-    s.messages.push(assistant("a", vec![B::text(&deep)], 2.0));
+    s.messages.push(user("u", "q", 1.0).into());
+    s.messages
+        .push(assistant("a", vec![B::text(&deep)], 2.0).into());
     let a = the_assistant(&rows(&s, &opts()), "a");
     let AssistantBlock::Text { fold, too_deep, .. } = &a.blocks[0] else {
         panic!()
@@ -517,7 +521,7 @@ fn a_long_too_deep_text_folds_as_plain_text_without_closing_a_fence() {
 #[test]
 fn an_empty_prompt_is_an_empty_plain_body() {
     let mut s = state();
-    s.messages.push(user("u", "", 1.0));
+    s.messages.push(user("u", "", 1.0).into());
     let u = the_user(&rows(&s, &opts()), "u");
     assert_eq!(
         u.body,
@@ -534,7 +538,7 @@ fn bash_io_splits_into_terminal_blocks_that_start_open() {
         "u",
         "<bash-input>ls</bash-input><bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>then this",
         1.0,
-    ));
+    ).into());
     let u = the_user(&rows(&s, &opts()), "u");
     assert_eq!(u.body.len(), 2);
     assert_eq!(
@@ -557,11 +561,14 @@ fn bash_io_splits_into_terminal_blocks_that_start_open() {
 #[test]
 fn a_pure_bash_echo_gets_no_badges() {
     let mut s = state();
-    s.messages.push(user(
-        "u",
-        "<bash-input>ls</bash-input><bash-stdout></bash-stdout><bash-stderr></bash-stderr>",
-        1.0,
-    ));
+    s.messages.push(
+        user(
+            "u",
+            "<bash-input>ls</bash-input><bash-stdout></bash-stdout><bash-stderr></bash-stderr>",
+            1.0,
+        )
+        .into(),
+    );
     s.goal_uuids.insert("u".into());
     let u = the_user(&rows(&s, &opts()), "u");
     assert!(u.pure_bash);
@@ -571,8 +578,8 @@ fn a_pure_bash_echo_gets_no_badges() {
 #[test]
 fn the_goal_badge_wins_over_the_suggested_one() {
     let mut s = state();
-    s.messages.push(user("g", "goal", 1.0));
-    s.messages.push(user("sg", "chip", 2.0));
+    s.messages.push(user("g", "goal", 1.0).into());
+    s.messages.push(user("sg", "chip", 2.0).into());
     s.goal_uuids.insert("g".into());
     s.suggested_uuids.insert("g".into());
     s.suggested_uuids.insert("sg".into());
@@ -593,7 +600,7 @@ fn a_peer_message_collapses_to_its_preview_until_clicked() {
         pid: None,
         msg_id: None,
     });
-    s.messages.push(m);
+    s.messages.push(m.into());
     let t = rows(&s, &opts());
     let p = the_user(&t, "p");
     assert_eq!(
@@ -617,7 +624,7 @@ fn a_peer_without_a_name_is_labelled_by_its_address() {
         pid: None,
         msg_id: None,
     });
-    s.messages.push(m);
+    s.messages.push(m.into());
     let p = the_user(&rows(&s, &opts()), "p");
     assert_eq!(p.peer.unwrap().0, "Message from uds:/tmp/x: hi");
 }
@@ -627,7 +634,7 @@ fn a_prompt_not_yet_received_is_pending() {
     let mut s = state();
     let mut m = user("u", "x", 1.0);
     m.pending = Some(true);
-    s.messages.push(m);
+    s.messages.push(m.into());
     assert!(the_user(&rows(&s, &opts()), "u").pending);
 }
 
@@ -638,7 +645,7 @@ fn a_streaming_reply_pulses_only_while_the_stream_is_up() {
     let mut s = state();
     let mut m = assistant("a", vec![B::text("partial")], 1.0);
     m.streaming = Some(true);
-    s.messages.push(m);
+    s.messages.push(m.into());
     assert!(the_assistant(&rows(&s, &opts()), "a").streaming_live);
     s.stream_status = "reconnecting";
     assert!(!the_assistant(&rows(&s, &opts()), "a").streaming_live);
@@ -650,7 +657,7 @@ fn an_error_frame_is_labelled_with_its_tag_and_an_interrupt_is_flagged() {
     let mut m = assistant("a", vec![B::text("x")], 1.0);
     m.error_tag = Some("server_error".into());
     m.aborted = Some(true);
-    s.messages.push(m);
+    s.messages.push(m.into());
     let a = the_assistant(&rows(&s, &opts()), "a");
     assert_eq!(a.error_label.as_deref(), Some("Error · server error"));
     assert!(a.aborted);
@@ -661,19 +668,22 @@ fn thinking_says_encrypted_no_trace_or_streams() {
     let mut s = state();
     let mut streaming = assistant("live", vec![thinking("")], 1.0);
     streaming.streaming = Some(true);
-    s.messages.push(streaming);
-    s.messages.push(assistant(
-        "done",
-        vec![
-            thinking("  "),
-            B::Thinking {
-                text: String::new(),
-                redacted: Some(true),
-            },
-            thinking("real"),
-        ],
-        2.0,
-    ));
+    s.messages.push(streaming.into());
+    s.messages.push(
+        assistant(
+            "done",
+            vec![
+                thinking("  "),
+                B::Thinking {
+                    text: String::new(),
+                    redacted: Some(true),
+                },
+                thinking("real"),
+            ],
+            2.0,
+        )
+        .into(),
+    );
     let t = rows(&s, &with(Verbose::Verbose));
     let got = |uuid: &str| -> Vec<(&'static str, ThinkingBody)> {
         the_assistant(&t, uuid)
@@ -710,25 +720,28 @@ fn a_tool_use_block_goes_to_the_card_its_name_picks() {
         not_run,
         ..Default::default()
     };
-    s.messages.push(assistant(
-        "a",
-        vec![
-            tool("1", "Bash", json!({"command": "ls -la"}), None),
-            tool(
-                "2",
-                "Read",
-                json!({"file_path": "/x.rs"}),
-                Some(r(None, None)),
-            ),
-            tool("3", "Edit", json!({}), Some(r(Some(true), None))),
-            tool("4", "Write", json!({}), Some(r(Some(true), Some(true)))),
-            tool("5", "Agent", json!({"description": "look"}), None),
-            tool("6", "Workflow", json!({}), None),
-            tool("7", "ProposeGoal", json!({}), None),
-            tool("8", "Task", json!({}), None),
-        ],
-        1.0,
-    ));
+    s.messages.push(
+        assistant(
+            "a",
+            vec![
+                tool("1", "Bash", json!({"command": "ls -la"}), None),
+                tool(
+                    "2",
+                    "Read",
+                    json!({"file_path": "/x.rs"}),
+                    Some(r(None, None)),
+                ),
+                tool("3", "Edit", json!({}), Some(r(Some(true), None))),
+                tool("4", "Write", json!({}), Some(r(Some(true), Some(true)))),
+                tool("5", "Agent", json!({"description": "look"}), None),
+                tool("6", "Workflow", json!({}), None),
+                tool("7", "ProposeGoal", json!({}), None),
+                tool("8", "Task", json!({}), None),
+            ],
+            1.0,
+        )
+        .into(),
+    );
     let tools: Vec<ToolRow> = the_assistant(&rows(&s, &opts()), "a")
         .blocks
         .into_iter()
@@ -761,14 +774,17 @@ fn a_tool_use_block_goes_to_the_card_its_name_picks() {
 #[test]
 fn the_live_question_hides_its_tool_row() {
     let mut s = state();
-    s.messages.push(assistant(
-        "a",
-        vec![
-            tool("ask-1", "AskUserQuestion", json!({}), None),
-            tool("ask-0", "AskUserQuestion", json!({}), None),
-        ],
-        1.0,
-    ));
+    s.messages.push(
+        assistant(
+            "a",
+            vec![
+                tool("ask-1", "AskUserQuestion", json!({}), None),
+                tool("ask-0", "AskUserQuestion", json!({}), None),
+            ],
+            1.0,
+        )
+        .into(),
+    );
     s.pending_asks
         .push(Prompt(json!({"requestId": "r", "toolUseId": "ask-1"})));
     let ids: Vec<String> = the_assistant(&rows(&s, &opts()), "a")
@@ -793,7 +809,7 @@ fn the_panels_under_a_reply_are_flagged() {
     };
     m.rate_limit_hit = Some(hit.clone());
     m.opus_high_demand = Some(true);
-    s.messages.push(m);
+    s.messages.push(m.into());
     let a = the_assistant(&rows(&s, &opts()), "a");
     assert_eq!(
         a.rate_limit_hit.as_deref(),
@@ -804,7 +820,7 @@ fn the_panels_under_a_reply_are_flagged() {
     let mut plain = state();
     plain
         .messages
-        .push(assistant("b", vec![B::text("fine")], 1.0));
+        .push(assistant("b", vec![B::text("fine")], 1.0).into());
     let b = the_assistant(&rows(&plain, &opts()), "b");
     assert!(b.rate_limit_hit.is_none() && !b.opus_high_demand);
 }
@@ -816,7 +832,7 @@ fn long_text_folds_behind_show_more_until_expanded() {
     let mut s = state();
     let long = format!("intro\n```rust\n{}```\n", "let x = 1;\n".repeat(600));
     s.messages
-        .push(assistant("a", vec![B::text(long.clone())], 1.0));
+        .push(assistant("a", vec![B::text(long.clone())], 1.0).into());
     let t = rows(&s, &opts());
     let AssistantBlock::Text { fold, text, .. } = &the_assistant(&t, "a").blocks[0] else {
         panic!("a text block")
@@ -847,7 +863,7 @@ fn a_streaming_reply_never_folds() {
     let mut s = state();
     let mut m = assistant("a", vec![B::text("x".repeat(FOLD_BYTES * 2))], 1.0);
     m.streaming = Some(true);
-    s.messages.push(m);
+    s.messages.push(m.into());
     assert!(matches!(
         the_assistant(&rows(&s, &opts()), "a").blocks[0],
         AssistantBlock::Text {
@@ -860,7 +876,8 @@ fn a_streaming_reply_never_folds() {
 #[test]
 fn a_long_pasted_prompt_folds_too() {
     let mut s = state();
-    s.messages.push(user("u", &"word ".repeat(2000), 1.0));
+    s.messages
+        .push(user("u", &"word ".repeat(2000), 1.0).into());
     assert!(matches!(
         the_user(&rows(&s, &opts()), "u").body[0],
         UserSegment::Markdown {
@@ -873,15 +890,17 @@ fn a_long_pasted_prompt_folds_too() {
 #[test]
 fn the_builder_keeps_unchanged_text_shared_between_builds() {
     let mut s = state();
-    s.messages.push(assistant("a", vec![B::text("same")], 1.0));
-    s.messages.push(assistant("b", vec![B::text("grows")], 2.0));
+    s.messages
+        .push(assistant("a", vec![B::text("same")], 1.0).into());
+    s.messages
+        .push(assistant("b", vec![B::text("grows")], 2.0).into());
     let mut builder = RowBuilder::default();
     let text = |t: &Transcript, uuid: &str| match &the_assistant(t, uuid).blocks[0] {
         AssistantBlock::Text { text, .. } => text.clone(),
         _ => panic!(),
     };
     let first = builder.build(&s, &opts());
-    s.messages[1].blocks[0] = B::text("grows more");
+    Arc::make_mut(&mut s.messages[1]).blocks[0] = B::text("grows more");
     let second = builder.build(&s, &opts());
     assert!(Arc::ptr_eq(&text(&first, "a"), &text(&second, "a")));
     assert_eq!(&*text(&second, "b"), "grows more");
@@ -906,19 +925,21 @@ fn shared(a: &Row, b: &Row) -> bool {
 #[test]
 fn an_unchanged_message_keeps_its_row_and_a_changed_one_is_rebuilt() {
     let mut s = state();
-    s.messages.push(user("u", "hi", 1.0));
-    s.messages.push(assistant("a", vec![B::text("same")], 2.0));
-    s.messages.push(assistant("b", vec![B::text("grows")], 3.0));
+    s.messages.push(user("u", "hi", 1.0).into());
+    s.messages
+        .push(assistant("a", vec![B::text("same")], 2.0).into());
+    s.messages
+        .push(assistant("b", vec![B::text("grows")], 3.0).into());
     let mut builder = RowBuilder::default();
     let first = builder.build(&s, &opts());
-    s.messages[2].blocks[0] = B::text("grows more");
+    Arc::make_mut(&mut s.messages[2]).blocks[0] = B::text("grows more");
     let second = builder.build(&s, &opts());
     assert!(shared(&arc_of(&first, "u"), &arc_of(&second, "u")));
     assert!(shared(&arc_of(&first, "a"), &arc_of(&second, "a")));
     assert!(!shared(&arc_of(&first, "b"), &arc_of(&second, "b")));
     assert_eq!(second, rows(&s, &opts()), "the same rows as a fresh build");
     // A message that moved (a new one in front) is found by its uuid.
-    s.messages.insert(0, user("first", "earlier", 0.5));
+    s.messages.insert(0, user("first", "earlier", 0.5).into());
     let third = builder.build(&s, &opts());
     assert!(shared(&arc_of(&second, "a"), &arc_of(&third, "a")));
     assert_eq!(third, rows(&s, &opts()));
@@ -927,8 +948,9 @@ fn an_unchanged_message_keeps_its_row_and_a_changed_one_is_rebuilt() {
 #[test]
 fn changed_options_or_session_inputs_rebuild_every_row() {
     let mut s = state();
-    s.messages.push(user("u", "hi", 1.0));
-    s.messages.push(assistant("a", vec![B::text("x")], 2.0));
+    s.messages.push(user("u", "hi", 1.0).into());
+    s.messages
+        .push(assistant("a", vec![B::text("x")], 2.0).into());
     let mut builder = RowBuilder::default();
     let first = builder.build(&s, &opts());
     let second = builder.build(&s, &toggled(&[Toggle::Peer("zz".into())]));
@@ -939,7 +961,8 @@ fn changed_options_or_session_inputs_rebuild_every_row() {
     assert!(!shared(&arc_of(&second, "u"), &arc_of(&third, "u")));
     assert_eq!(third, rows(&s, &opts2));
     // A level that hides a message and shows it again rebuilds it.
-    s.messages.push(assistant("t", vec![thinking("hmm")], 3.0));
+    s.messages
+        .push(assistant("t", vec![thinking("hmm")], 3.0).into());
     let normal = builder.build(&s, &opts2);
     assert!(!keys(&normal).contains(&"m:t".to_owned()));
     let mut v = opts2.clone();
@@ -1061,7 +1084,7 @@ fn notifications_take_their_priority_tone_and_info_lines_their_level() {
 fn a_compaction_is_a_divider_with_its_stats_summary_and_where_earlier_turns_are() {
     let mut s = state();
     s.transcript_path = Some("/t/old.jsonl".into());
-    s.messages.push(user("u", "hi", 1.0));
+    s.messages.push(user("u", "hi", 1.0).into());
     let mut top = entry("c0", "", K::CompactBoundary, "Conversation compacted");
     top.compact_stats = Some(CompactStats {
         pre_tokens: Some(150000.0),

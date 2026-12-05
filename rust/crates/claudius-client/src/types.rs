@@ -7,6 +7,8 @@
 //! except that `NaN`, `±Infinity` and `-0` (which JSON can't hold) are
 //! `{"$num": "NaN"}` and so on.
 
+use std::sync::Arc;
+
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -160,6 +162,52 @@ impl DisplayMessage {
             error_tag: None,
             peer: None,
         }
+    }
+}
+
+/// An element of a message list: a [`DisplayMessage`] itself, or the
+/// shared one [`ChatState`](crate::state::ChatState) keeps
+/// (`Arc<DisplayMessage>`, U04d). A shared message is copied on write
+/// ([`Self::message_mut`] is `Arc::make_mut`), so a snapshot of the state
+/// keeps sharing every message a later event doesn't write, and a reader
+/// can tell an unchanged message by its pointer. The list helpers
+/// (`messages.rs`, `task_status.rs`, `idle_reconcile.rs`) take either.
+pub trait MessageSlot: Clone {
+    /// The message.
+    fn message(&self) -> &DisplayMessage;
+    /// The message, to write: a shared one is copied first unless this
+    /// list holds the only reference. Call it only for a real write, so
+    /// an unchanged message stays shared.
+    fn message_mut(&mut self) -> &mut DisplayMessage;
+    /// A new element holding `m`.
+    fn from_message(m: DisplayMessage) -> Self;
+}
+
+impl MessageSlot for DisplayMessage {
+    fn message(&self) -> &DisplayMessage {
+        self
+    }
+
+    fn message_mut(&mut self) -> &mut DisplayMessage {
+        self
+    }
+
+    fn from_message(m: DisplayMessage) -> Self {
+        m
+    }
+}
+
+impl MessageSlot for Arc<DisplayMessage> {
+    fn message(&self) -> &DisplayMessage {
+        self
+    }
+
+    fn message_mut(&mut self) -> &mut DisplayMessage {
+        Arc::make_mut(self)
+    }
+
+    fn from_message(m: DisplayMessage) -> Self {
+        Arc::new(m)
     }
 }
 

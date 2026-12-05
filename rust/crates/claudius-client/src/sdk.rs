@@ -35,6 +35,8 @@
 //! concatenate a string); a `result` `errors` that isn't an array reads as
 //! none.
 
+use std::sync::Arc;
+
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
@@ -177,6 +179,17 @@ impl DeltaScratch {
     }
 }
 
+/// `m.uuid === anchor ? { ...m, streaming: false } : m` over `list`. A
+/// message already not streaming keeps its `Arc` (the write would change
+/// nothing).
+fn stop_streaming(list: &mut [Arc<DisplayMessage>], anchor: &str) {
+    for m in list.iter_mut().filter(|m| m.uuid == anchor) {
+        if m.streaming != Some(false) {
+            Arc::make_mut(m).streaming = Some(false);
+        }
+    }
+}
+
 /// `prev.some((e) => e.toolUseId === id)`, else the row goes first.
 fn add_tool_row(history: &mut Vec<ToolHistoryEntry>, row: ToolHistoryEntry) {
     if history.iter().any(|e| e.tool_use_id == row.tool_use_id) {
@@ -281,7 +294,7 @@ impl ChatState {
         if let Some(u) = prop(beta, "usage").filter(|u| js::truthy(u))
             && !self.counted_usage.contains(&message_id)
         {
-            self.counted_usage.insert(message_id.clone());
+            Arc::make_mut(&mut self.counted_usage).insert(message_id.clone());
             let model = match prop(beta, "model") {
                 None | Some(Value::Null) => self.model.as_str(),
                 Some(m) => m.as_str(),
@@ -571,7 +584,10 @@ impl ChatState {
             Some(p) => {
                 let mut list = self.subagent_messages.get(&p).cloned().unwrap_or_default();
                 match list.iter_mut().find(|m| m.uuid == anchor) {
-                    Some(m) => m.blocks = scratch.build_merged(&m.blocks, now),
+                    Some(m) => {
+                        let blocks = scratch.build_merged(&m.blocks, now);
+                        Arc::make_mut(m).blocks = blocks;
+                    }
                     None => {
                         let mut m = DisplayMessage::new(
                             anchor,
@@ -581,13 +597,16 @@ impl ChatState {
                         m.streaming = Some(true);
                         m.parent_tool_use_id = Some(p.clone());
                         m.created_at = at;
-                        list.push(m);
+                        list.push(Arc::new(m));
                     }
                 }
                 record_set(&mut self.subagent_messages, &p, list);
             }
             None => match self.messages.iter_mut().find(|m| m.uuid == anchor) {
-                Some(m) => m.blocks = scratch.build_merged(&m.blocks, now),
+                Some(m) => {
+                    let blocks = scratch.build_merged(&m.blocks, now);
+                    Arc::make_mut(m).blocks = blocks;
+                }
                 None => {
                     // A partial before its terminal split: a placeholder on
                     // the message id, which system pills now anchor under.
@@ -598,7 +617,7 @@ impl ChatState {
                     );
                     m.streaming = Some(true);
                     m.created_at = at;
-                    self.messages.push(m);
+                    self.messages.push(Arc::new(m));
                     self.last_assistant_uuid = anchor;
                 }
             },
@@ -612,15 +631,11 @@ impl ChatState {
         match subagent {
             Some(p) => {
                 let mut list = self.subagent_messages.get(p).cloned().unwrap_or_default();
-                for m in list.iter_mut().filter(|m| m.uuid == anchor) {
-                    m.streaming = Some(false);
-                }
+                stop_streaming(&mut list, anchor);
                 record_set(&mut self.subagent_messages, p, list);
             }
             None => {
-                for m in self.messages.iter_mut().filter(|m| m.uuid == anchor) {
-                    m.streaming = Some(false);
-                }
+                stop_streaming(&mut self.messages, anchor);
                 let prefix = format!("thinking:{anchor}:");
                 for e in &mut self.tool_history {
                     if e.kind != Some(ToolHistoryKind::Thinking)
@@ -649,9 +664,7 @@ impl ChatState {
         self.refresh_sessions(AfterRefresh::Nothing, cx);
         let anchor = self.last_assistant_uuid.clone();
         if !anchor.is_empty() {
-            for m in self.messages.iter_mut().filter(|m| m.uuid == anchor) {
-                m.streaming = Some(false);
-            }
+            stop_streaming(&mut self.messages, &anchor);
         }
         let r = Some(r);
         if let Some(state) = prop(r, "fast_mode_state").filter(|v| js::truthy(v)) {
@@ -689,7 +702,7 @@ impl ChatState {
             if self.seen_result_uuids.contains(u) {
                 return Ok(());
             }
-            self.seen_result_uuids.insert(u.to_owned());
+            Arc::make_mut(&mut self.seen_result_uuids).insert(u.to_owned());
         }
         if let Some(reason) = as_str(prop(r, "resume_reason")).filter(|s| !s.is_empty()) {
             let uuid = match uuid {

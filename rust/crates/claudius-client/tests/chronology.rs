@@ -147,8 +147,8 @@ fn load_older_pages_before_the_earliest_bubble() {
     s.session_id = Some("s1".into());
     s.has_more_above = Some(json!(true));
     s.messages = vec![
-        stamped("late", 2000.0, Vec::new()),
-        stamped("early", 1000.0, Vec::new()),
+        stamped("late", 2000.0, Vec::new()).into(),
+        stamped("early", 1000.0, Vec::new()).into(),
     ];
     let out = s.load_older(&mut FixedEnv::new(0.0));
     let urls: Vec<&str> = out
@@ -190,8 +190,8 @@ fn a_tool_result_reads_the_earliest_bubbles_block() {
         let mut s = ChatState::new("tab");
         // Stored late first: the list isn't in chronological order.
         s.messages = vec![
-            stamped("late", 2000.0, vec![late]),
-            stamped("early", 1000.0, vec![early]),
+            stamped("late", 2000.0, vec![late]).into(),
+            stamped("early", 1000.0, vec![early]).into(),
         ];
         let ev = json!({"type": "sdk", "message": {"type": "user", "message": {"role": "user",
             "content": [{"type": "tool_result", "tool_use_id": "tu", "content": "ok"}]},

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::JsThrow;
-use crate::types::{DisplayBlock, DisplayMessage, JsRecord, num, record_set};
+use crate::types::{DisplayBlock, DisplayMessage, JsRecord, MessageSlot, num, record_set};
 
 /// `TaskStatus`: `"pending" | "running" | "completed" | "failed" |
 /// "killed" | "stopped" | "paused"`, kept as the string the event carried.
@@ -163,23 +163,23 @@ pub fn set_task_model_for_tool_use(
 
 /// `findToolUseBlock(toolUseId, ...lists)`: the first `tool_use` block with
 /// that id, list by list, message by message.
-pub fn find_tool_use_block<'a>(
+pub fn find_tool_use_block<'a, M: MessageSlot>(
     tool_use_id: &str,
-    lists: &[&'a [DisplayMessage]],
+    lists: &[&'a [M]],
 ) -> Option<&'a DisplayBlock> {
     lists
         .iter()
         .flat_map(|list| list.iter())
-        .flat_map(|m| m.blocks.iter())
+        .flat_map(|m| m.message().blocks.iter())
         .find(|b| b.tool_use_id() == Some(tool_use_id))
 }
 
 /// `findToolUseBlock(id, [messages])` over `messages` as last rendered
 /// (chronologically sorted), without sorting a copy: the first matching
 /// block of the first message, in that order, that holds one.
-pub fn find_tool_use_block_sorted<'a>(
+pub fn find_tool_use_block_sorted<'a, M: MessageSlot>(
     tool_use_id: &str,
-    messages: &'a [DisplayMessage],
+    messages: &'a [M],
 ) -> Option<&'a DisplayBlock> {
     let holds = |m: &DisplayMessage| {
         m.blocks
@@ -195,10 +195,10 @@ pub fn find_tool_use_block_sorted<'a>(
 /// `shouldRecoverOrphanTask(task, messages)`: a snapshot task with a
 /// (non-empty) `toolUseId` that isn't `running` and whose tool_use block
 /// isn't in `messages`.
-pub fn should_recover_orphan_task(
+pub fn should_recover_orphan_task<M: MessageSlot>(
     tool_use_id: Option<&str>,
     status: Option<&str>,
-    messages: &[DisplayMessage],
+    messages: &[M],
 ) -> bool {
     let Some(id) = tool_use_id.filter(|id| !id.is_empty()) else {
         return false;

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::types::{DisplayMessage, num};
+use crate::types::{MessageSlot, num};
 
 /// `ToolHistoryEntry["kind"]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,10 +104,13 @@ pub fn sweep_tool_history_done(entries: &mut [ToolHistoryEntry], now: f64) -> bo
 
 /// `clearStreaming(messages)`: `streaming: false` on every streaming
 /// message.
-pub fn clear_streaming(messages: &mut [DisplayMessage]) -> bool {
+pub fn clear_streaming<M: MessageSlot>(messages: &mut [M]) -> bool {
     let mut changed = false;
-    for m in messages.iter_mut().filter(|m| m.streaming == Some(true)) {
-        m.streaming = Some(false);
+    for m in messages
+        .iter_mut()
+        .filter(|m| m.message().streaming == Some(true))
+    {
+        m.message_mut().streaming = Some(false);
         changed = true;
     }
     changed
