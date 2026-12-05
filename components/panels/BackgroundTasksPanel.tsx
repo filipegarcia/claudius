@@ -215,14 +215,21 @@ const TASK_TONES: Record<string, string> = {
  * something they (or the agent) did.
  */
 function taskStatusLabel(t: TaskInfo): string {
-  return t.reason === "worker_restart" ? `${t.status} (restarted)` : t.status;
+  if (t.reason === "worker_restart") return `${t.status} (restarted)`;
+  // SDK 0.3.337 — closed on resume because the transcript had no record of its end.
+  if (t.reason === "unfinished_at_resume") return `${t.status} (unfinished)`;
+  return t.status;
 }
 
 /** Tooltip text explaining a `worker_restart` status, undefined otherwise. */
 function taskStatusTitle(t: TaskInfo): string | undefined {
-  return t.reason === "worker_restart"
-    ? "Stopped because the background worker process restarted and found this task orphaned — not a user or agent action."
-    : undefined;
+  if (t.reason === "worker_restart") {
+    return "Stopped because the background worker process restarted and found this task orphaned — not a user or agent action.";
+  }
+  if (t.reason === "unfinished_at_resume") {
+    return "Closed when the session resumed: the transcript had no record of this task ending, so it may have stopped earlier — not a user or agent action.";
+  }
+  return undefined;
 }
 
 /**

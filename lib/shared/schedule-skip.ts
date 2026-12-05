@@ -16,13 +16,49 @@ export const SKIP_FOLDER_MISSING = "workspace_folder_missing";
 export const RUN_ENDED_WITHOUT_RESULT = "session_ended_without_result";
 /** Claudius stopped (quit, crashed, restarted) while the run was in flight. */
 export const RUN_INTERRUPTED = "interrupted";
+/**
+ * CC 2.1.337 — "SDK runs end with `is_error: true` … when auto mode could not
+ * check an action". Scheduled runs use auto mode with no one to ask, so the
+ * refused action is why the run failed.
+ */
+export const RUN_AUTO_MODE_UNCHECKED = "auto_mode_unchecked";
+/** The final result said `is_error: true` but carried no text of its own. */
+export const RUN_ENDED_ON_ERROR = "result_is_error";
 
 const NOTE_TEXT: Record<string, string> = {
   [SKIP_PREVIOUS_RUN]: "The previous run was still in progress",
   [SKIP_FOLDER_MISSING]: "The job's folder no longer exists",
   [RUN_ENDED_WITHOUT_RESULT]: "The session ended before the run finished",
   [RUN_INTERRUPTED]: "Claudius stopped while this run was in progress",
+  [RUN_AUTO_MODE_UNCHECKED]: "Auto mode couldn't check an action, so it was refused",
+  [RUN_ENDED_ON_ERROR]: "The run ended on an error",
 };
+
+/** Longest error text from a result kept as a run note. */
+const RESULT_NOTE_MAX = 300;
+
+type ResultFields = {
+  subtype?: string;
+  is_error?: boolean;
+  result?: unknown;
+  permission_denials?: ReadonlyArray<{ tool_name: string; auto_mode_unchecked?: unknown }>;
+};
+
+/**
+ * Why a run's final `result` message means it failed, or undefined when it
+ * succeeded. An error subtype says why the turn stopped early. A `success`
+ * subtype with `is_error: true` is either an API error (its `result` is the
+ * error text) or, from SDK 0.3.337 / CC 2.1.337, a turn whose
+ * `permission_denials` list actions auto mode refused without a safety check.
+ */
+export function resultRunNote(r: ResultFields): string | undefined {
+  if (r.subtype && r.subtype !== "success") return r.subtype;
+  if (r.is_error !== true) return undefined;
+  if (r.permission_denials?.some((d) => d.auto_mode_unchecked)) return RUN_AUTO_MODE_UNCHECKED;
+  const text = typeof r.result === "string" ? r.result.trim() : "";
+  if (!text) return RUN_ENDED_ON_ERROR;
+  return text.length > RESULT_NOTE_MAX ? `${text.slice(0, RESULT_NOTE_MAX - 1)}…` : text;
+}
 
 /** Readable text for a known run note; unknown notes pass through unchanged. */
 export function runNoteText(note: string): string {

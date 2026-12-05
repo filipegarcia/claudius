@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { listSessionTasks, saveSessionTask } from "@/lib/server/session-tasks-db";
 import { Session } from "@/lib/server/session";
 import { openDb } from "@/lib/server/db";
-import type { ServerEvent, TaskSnapshotEntry } from "@/lib/shared/events";
+import { parseTaskEndReason, type ServerEvent, type TaskSnapshotEntry } from "@/lib/shared/events";
 
 import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
 
@@ -74,7 +74,12 @@ function progressEvent(
 function notificationEvent(
   taskId: string,
   status: string,
-  extra?: { ambient?: boolean; resource_links?: unknown; reason?: "worker_restart" },
+  extra?: {
+    ambient?: boolean;
+    resource_links?: unknown;
+    reason?: "worker_restart" | "unfinished_at_resume";
+    task_type?: string;
+  },
 ): ServerEvent {
   return {
     type: "sdk",
@@ -397,6 +402,31 @@ describe("Session.captureTaskState end-to-end", () => {
     expect(persisted).toBeDefined();
     expect(persisted!.status).toBe("stopped");
     expect(persisted!.reason).toBe("worker_restart");
+  });
+
+  test("SDK 0.3.337: captures unfinished_at_resume reason and task_type with no prior task_started", async () => {
+    const session = makeSession();
+    // A resumed process sends no task_started for a task it closes from the
+    // transcript — the notification is the only source of both fields.
+    session.captureTaskState(
+      notificationEvent("task-14", "failed", {
+        reason: "unfinished_at_resume",
+        task_type: "local_agent",
+      }),
+    );
+
+    const persisted = await waitForTask("task-14");
+    expect(persisted).toBeDefined();
+    expect(persisted!.status).toBe("failed");
+    expect(persisted!.reason).toBe("unfinished_at_resume");
+    expect(persisted!.taskType).toBe("local_agent");
+  });
+
+  test("SDK 0.3.337: an unknown persisted reason round-trips as undefined", () => {
+    expect(parseTaskEndReason("unfinished_at_resume")).toBe("unfinished_at_resume");
+    expect(parseTaskEndReason("worker_restart")).toBe("worker_restart");
+    expect(parseTaskEndReason("something_new")).toBeUndefined();
+    expect(parseTaskEndReason(null)).toBeUndefined();
   });
 
   test("SDK 0.3.273: leaves reason unset for an ordinary stop", async () => {

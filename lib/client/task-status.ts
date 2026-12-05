@@ -165,11 +165,32 @@ export function shouldRecoverOrphanTask<
  * bouncing it out of "Tasks" into "Recent" until a later progress tick rescued
  * it — the exact "the running box took ages to appear" symptom.
  */
-export function isBackgroundedToolUse(block: ToolUseBlock | null): boolean {
-  if (!block) return false;
+export function isBackgroundedToolUse(block: ToolUseBlock | null, resultText?: string): boolean {
+  // A Skill nested in a subagent isn't in the main transcript, so the lookup
+  // can miss it; the engine's forked-skill ack is specific enough on its own.
+  if (!block) return isSkillBackgroundAck(resultText);
   if ((block.input as { run_in_background?: unknown }).run_in_background === true) return true;
   if (block.name === "Workflow") return true;
+  // CC 2.1.337 — a forked skill moved to the background ("Run in background",
+  // or launched that way) answers with an ack, not its result. Its forked
+  // agent keeps running and settles via task_notification.
+  if (block.name === "Skill" && isSkillBackgroundAck(resultText ?? block.result?.content)) return true;
   return false;
+}
+
+/**
+ * The engine's (2.1.337) tool_result for a forked skill is
+ * `[<tools-used line> ]Skill "<name>" launched (forked execution, running in
+ * the background). <text>` when it went to the background, and
+ * `… Skill "<name>" completed (forked execution). Result: <text>` when it
+ * finished in the foreground. The lazy (`??`, then `*?`) prefix takes the
+ * FIRST `Skill "…"` clause, so a completed result that merely quotes the ack doesn't count.
+ */
+const FORKED_SKILL_RESULT = /^(?:[^\n]*? )??Skill "[^"\n]*" (launched|completed) \(forked execution/;
+
+export function isSkillBackgroundAck(text: string | undefined): boolean {
+  if (!text) return false;
+  return FORKED_SKILL_RESULT.exec(text)?.[1] === "launched";
 }
 
 /**

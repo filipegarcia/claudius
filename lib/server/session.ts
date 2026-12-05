@@ -133,7 +133,7 @@ import {
   releaseHolds as releaseQueuedHolds,
   type QueuedMessageRow,
 } from "./queued-messages-db";
-import type { QueuedMessageMeta } from "@/lib/shared/events";
+import type { QueuedMessageMeta, TaskEndReason } from "@/lib/shared/events";
 import { extractUserPromptText, isAnchorableUserPrompt } from "@/lib/shared/user-prompt";
 import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import {
@@ -9736,10 +9736,11 @@ export class Session {
       // SDK 0.3.257 — files an auto-backgrounded MCP tool call returned by
       // reference, on the terminal task_notification only.
       resource_links?: TaskResourceLink[];
-      // SDK 0.3.273 — set only when a worker-process restart orphaned the
-      // task (always alongside status: "stopped"); absent on an ordinary
-      // completion, failure, or user-initiated stop.
-      reason?: "worker_restart";
+      // SDK 0.3.273 / 0.3.337 — set only when a resumed process closed the
+      // task (worker-restart orphan, or unfinished at resume); absent on an
+      // ordinary completion, failure, or user-initiated stop.
+      reason?: TaskEndReason;
+
       // CC 2.1.284 — the file the task's full output was written to (a
       // Monitor event's print, a background task's stdout).
       output_file?: string;
@@ -9857,6 +9858,9 @@ export class Session {
         if (msg.resource_links != null) meta.resourceLinks = msg.resource_links;
         // SDK 0.3.273 — worker-restart orphan cause, surfaced verbatim.
         if (msg.reason != null) meta.reason = msg.reason;
+        // SDK 0.3.337 — an `unfinished_at_resume` close has no preceding
+        // task_started, so the notification is the only source of the type.
+        if (msg.task_type != null && meta.taskType == null) meta.taskType = msg.task_type;
         // CC 2.1.284 — path to what this task/Monitor printed.
         if (msg.output_file != null) meta.outputFile = msg.output_file;
         this.taskMetaById.set(taskId, meta);

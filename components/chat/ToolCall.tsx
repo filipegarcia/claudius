@@ -20,6 +20,7 @@ import type { TaskResourceLink } from "@/lib/shared/events";
 import { webFetchOutcome, type WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
 import { SEARCH_FOUND_PREVIEW, searchFoundLabel, type SearchFound } from "@/lib/shared/search-found";
 import { useChatPane } from "@/lib/client/chat-pane";
+import { isSkillBackgroundAck } from "@/lib/client/task-status";
 import { stripAnsi } from "@/lib/shared/hook-ask";
 import { Markdown } from "./Markdown";
 import { RunInBackgroundButton } from "./RunInBackgroundButton";
@@ -304,7 +305,11 @@ export function ToolCall({
   const pane = useChatPane();
   const canRunInBackground = name === "Skill" && sessionBusy && !disconnected;
   const [movedToBackground, setMovedToBackground] = useState(false);
-  const backgroundBadge = detached || (movedToBackground && status !== "running");
+  // The engine's own ack ("Skill … launched (forked execution, running in the
+  // background)") keeps the badge after a reload, and when the skill went to
+  // the background without the button.
+  const skillBackgrounded = name === "Skill" && !result?.isError && isSkillBackgroundAck(result?.content);
+  const backgroundBadge = detached || skillBackgrounded || (movedToBackground && status !== "running");
   return (
     <div
       data-testid="tool-call"

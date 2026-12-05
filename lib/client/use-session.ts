@@ -32,6 +32,7 @@ import type {
   PlanDecision,
   ServerEvent,
   SessionReadyEvent,
+  TaskEndReason,
   TaskResourceLink,
   TaskSnapshotEntry,
   TokenExpiringNudgeEvent,
@@ -3872,7 +3873,7 @@ export function useSession(opts?: {
               prev,
               result.tool_use_id,
               result.isError,
-              isBackgroundedToolUse(taskToolBlock),
+              isBackgroundedToolUse(taskToolBlock, result.text),
             ),
           );
           // The Workflow tool returns a "started in background, here's the
@@ -4865,9 +4866,12 @@ export function useSession(opts?: {
             // SDK 0.3.257 — files an auto-backgrounded MCP tool call returned
             // by reference, joined to this notification via tool_use_id.
             resource_links?: TaskResourceLink[];
-            // SDK 0.3.273 — set only when a worker-process restart orphaned
-            // the task (always alongside status: "stopped").
-            reason?: "worker_restart";
+            // SDK 0.3.273 / 0.3.337 — set only when a resumed process closed
+            // the task (worker-restart orphan, or unfinished at resume).
+            reason?: TaskEndReason;
+            // SDK 0.3.337 — only with reason "unfinished_at_resume" (no
+            // task_started was sent): "local_agent" | "local_workflow".
+            task_type?: string;
           };
           setTasks((prev) => {
             // Authoritative cleanup: a notification can arrive WITHOUT a prior
@@ -4883,6 +4887,7 @@ export function useSession(opts?: {
               description: t.summary ?? "(unknown)",
               status: "completed",
               ambient: t.ambient,
+              taskType: t.task_type,
             };
             return {
               ...cleared,
