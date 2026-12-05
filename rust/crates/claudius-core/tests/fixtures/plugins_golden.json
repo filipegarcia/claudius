@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.312",
+ "sdkVersion": "0.3.327",
  "module": {
   "pluginErrors": [
    {
@@ -117,6 +117,122 @@
    {
     "in": "{\"plugin_errors\":[{\"plugin\":\"a\",\"type\":\"t\",\"message\":\"m\",\"path\":\"q\",\"path\":\"r\"}]}",
     "out": "[{\"plugin\":\"a\",\"type\":\"t\",\"message\":\"m\",\"path\":\"r\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"a@m\",\"type\":\"managed-lock\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":\"a\",\"marketplace\":\"m\"}}]}",
+    "out": "[{\"plugin\":\"a@m\",\"type\":\"managed-lock\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":true,\"name\":\"a\",\"marketplace\":\"m\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"b\",\"type\":\"t\",\"message\":\"m\",\"path\":\"/p\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"b\"}}]}",
+    "out": "[{\"plugin\":\"b\",\"type\":\"t\",\"message\":\"m\",\"path\":\"/p\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"b\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"b\",\"type\":\"t\",\"message\":\"m\",\"path\":\"\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"b\"}}]}",
+    "out": "[{\"plugin\":\"b\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"b\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"managed_lock\":{\"marketplace\":\"m\",\"name\":\"o\",\"plugin_enabled\":true},\"message\":\"m\",\"type\":\"t\",\"plugin\":\"order\"}]}",
+    "out": "[{\"plugin\":\"order\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":true,\"name\":\"o\",\"marketplace\":\"m\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":\"true\",\"name\":\"c\"}}]}",
+    "out": "[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":1,\"name\":\"c\"}}]}",
+    "out": "[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":null,\"name\":\"c\"}}]}",
+    "out": "[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"name\":\"c\"}}]}",
+    "out": "[{\"plugin\":\"c\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"d\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":\"\"}}]}",
+    "out": "[{\"plugin\":\"d\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"d\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true}}]}",
+    "out": "[{\"plugin\":\"d\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"e\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":5}}]}",
+    "out": "[{\"plugin\":\"e\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"e\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":[\"e\"]}}]}",
+    "out": "[{\"plugin\":\"e\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"f\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"f\",\"marketplace\":\"\"}}]}",
+    "out": "[{\"plugin\":\"f\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"f\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"g\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":\"g\",\"marketplace\":7}}]}",
+    "out": "[{\"plugin\":\"g\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":true,\"name\":\"g\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"g\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":\"g\",\"marketplace\":null}}]}",
+    "out": "[{\"plugin\":\"g\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":true,\"name\":\"g\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"h\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":null}]}",
+    "out": "[{\"plugin\":\"h\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"h\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":false}]}",
+    "out": "[{\"plugin\":\"h\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"h\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":0}]}",
+    "out": "[{\"plugin\":\"h\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"i\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":[true,\"i\"]}]}",
+    "out": "[{\"plugin\":\"i\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"j\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":\"lock\"}]}",
+    "out": "[{\"plugin\":\"j\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"j\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{}}]}",
+    "out": "[{\"plugin\":\"j\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"k\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"name\":\"😀\\u0001 é\",\"plugin_enabled\":true,\"extra\":1,\"marketplace\":\" 中\"}}]}",
+    "out": "[{\"plugin\":\"k\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":true,\"name\":\"😀\\u0001 é\",\"marketplace\":\" 中\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"l\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"plugin_enabled\":true,\"name\":\"l\"}}]}",
+    "out": "[{\"plugin\":\"l\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"l\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"pluginEnabled\":true,\"name\":\"l\"}}]}",
+    "out": "[{\"plugin\":\"l\",\"type\":\"t\",\"message\":\"m\"}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":\"dropped\"}}]}",
+    "out": "[]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"m1\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":\"m1\"}},{\"plugin\":\"m2\",\"type\":\"t\",\"message\":\"m\"},{\"plugin\":\"m3\",\"type\":\"t\",\"message\":\"m\",\"path\":\"/m3\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"m3\",\"marketplace\":\"mk\"}}]}",
+    "out": "[{\"plugin\":\"m1\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":true,\"name\":\"m1\"}},{\"plugin\":\"m2\",\"type\":\"t\",\"message\":\"m\"},{\"plugin\":\"m3\",\"type\":\"t\",\"message\":\"m\",\"path\":\"/m3\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"m3\",\"marketplace\":\"mk\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"n\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":true,\"name\":\"n1\",\"name\":\"n2\"}}]}",
+    "out": "[{\"plugin\":\"n\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":true,\"name\":\"n2\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"n\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"n\",\"marketplace\":1e400}}]}",
+    "out": "[{\"plugin\":\"n\",\"type\":\"t\",\"message\":\"m\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"n\"}}]"
+   },
+   {
+    "in": "{\"plugin_errors\":[{\"plugin\":\"n\",\"type\":\"t\",\"message\":\"m\",\"managed_lock\":{\"__proto__\":{\"name\":\"p\"},\"plugin_enabled\":true}}]}",
+    "out": "[{\"plugin\":\"n\",\"type\":\"t\",\"message\":\"m\"}]"
    }
   ],
   "subdirs": [
@@ -7342,7 +7458,7 @@
   {
    "name": "live",
    "session": "two",
-   "script": "{\"init\":{\"plugin_errors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"\",\"type\":\"t\",\"message\":\"dropped\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\",\"path\":\"\"},\"junk\"]},\"control\":{\"reload_plugins\":{\"$sequence\":[{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":2,\"commands\":[],\"agents\":[],\"mcpServers\":[]},{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":0},{\"2\":true,\"held\":true,\"cache_impact\":{\"mcp_servers_added\":[\"a\"],\"lsp_tool_change\":\"adds\"},\"n\":1.5,\"big\":1e+21},{\"plugins\":[],\"error_count\":\"0\"},{\"plugins\":[],\"error_count\":1},\"str\",{\"error_count\":0},[1,2],5,{\"plugins\":{\"p\":1},\"error_count\":false},null,null,{\"$error\":\"reload failed: boom\"},{\"$response\":{\"plugins\":[{\"name\":\"after-init\"}],\"error_count\":3},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\",\"plugin_errors\":[{\"plugin\":\"new@m\",\"type\":\"generic-error\",\"message\":\"re-init\"}]}]},{\"plugins\":[],\"error_count\":1},{\"$response\":{\"plugins\":[]},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\"}]},{\"plugins\":[{\"name\":\"next-but-last\"}],\"error_count\":1},{\"$error\":\"\"},{\"plugins\":[{\"name\":\"last\"}],\"error_count\":1}]}}}",
+   "script": "{\"init\":{\"plugin_errors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"\",\"type\":\"t\",\"message\":\"dropped\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\",\"path\":\"\"},\"junk\",{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managed_lock\":{\"plugin_enabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\",\"managed_lock\":{\"plugin_enabled\":\"no\",\"name\":\"lock2\"}}]},\"control\":{\"reload_plugins\":{\"$sequence\":[{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":2,\"commands\":[],\"agents\":[],\"mcpServers\":[]},{\"plugins\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\"},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\"},{\"name\":\"who\",\"source\":\"$SESSION_ID\"},{\"name\":\"\"},\"junk\"],\"error_count\":0},{\"2\":true,\"held\":true,\"cache_impact\":{\"mcp_servers_added\":[\"a\"],\"lsp_tool_change\":\"adds\"},\"n\":1.5,\"big\":1e+21},{\"plugins\":[],\"error_count\":\"0\"},{\"plugins\":[],\"error_count\":1},\"str\",{\"error_count\":0},[1,2],5,{\"plugins\":{\"p\":1},\"error_count\":false},null,null,{\"$error\":\"reload failed: boom\"},{\"$response\":{\"plugins\":[{\"name\":\"after-init\"}],\"error_count\":3},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\",\"plugin_errors\":[{\"plugin\":\"new@m\",\"type\":\"generic-error\",\"message\":\"re-init\"}]}]},{\"plugins\":[],\"error_count\":1},{\"$response\":{\"plugins\":[]},\"$emit\":[{\"type\":\"system\",\"subtype\":\"init\"}]},{\"plugins\":[{\"name\":\"next-but-last\"}],\"error_count\":1},{\"$error\":\"\"},{\"plugins\":[{\"name\":\"last\"}],\"error_count\":1}]}}}",
    "steps": [
     {
      "setup": [
@@ -7366,7 +7482,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$LIVE\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7381,7 +7497,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"p1\",\"path\":\"$ROOT/ws/plugins/p1\",\"source\":\"p1@m\",\"version\":\"1.0.0\",\"description\":\"P1 from manifest\",\"displayName\":\"P1\",\"userConfig\":[{\"name\":\"level\",\"type\":\"number\",\"default\":2,\"sensitive\":false}]},{\"name\":\"p2\",\"path\":\"$ROOT/ws/plugins/p2\",\"description\":\"from the CLI\",\"displayName\":\"P2\"},{\"name\":\"who\",\"source\":\"$OTHER\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7426,7 +7542,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7516,7 +7632,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7559,7 +7675,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":\"reload failed: boom\",\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":\"reload failed: boom\",\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [
@@ -7574,7 +7690,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"after-init\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[{\"name\":\"after-init\"}],\"installedError\":null,\"pluginErrors\":[{\"plugin\":\"broken@m\",\"type\":\"manifest-validation-error\",\"message\":\"bad manifest\"},{\"plugin\":\"inline[0]\",\"type\":\"path-not-found\",\"message\":\"no dir\",\"path\":\"/nowhere\"},{\"plugin\":\"x@m\",\"type\":\"hook-load-failed\",\"message\":\"hooks\"},{\"plugin\":\"locked@m\",\"type\":\"managed-lock\",\"message\":\"managed\",\"path\":\"/dir/locked\",\"managedLock\":{\"pluginEnabled\":false,\"name\":\"locked\",\"marketplace\":\"m\"}},{\"plugin\":\"lock2\",\"type\":\"managed-lock\",\"message\":\"managed\"}]}"
      },
      "changes": [],
      "wire": [

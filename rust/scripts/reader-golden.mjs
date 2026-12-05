@@ -66,6 +66,9 @@ const CASES = [
   ["compact_boundary_clears", [err("boom"), modelLess, sys("compact_boundary", { compact_metadata: { trigger: "auto", pre_tokens: 1 } }), exit(1)]],
   ["state_change_keeps", [err("boom"), state("running"), exit(1)]],
   ["summary_keeps", [err("boom"), sys("post_turn_summary", { summary: "s" }), exit(1)]],
+  // SDK 0.3.327: these two notices are yielded and leave the run state alone.
+  ["writes_lost_keeps", [err("boom"), sys("session_writes_lost", { count: 1 }), exit(1)]],
+  ["plugin_install_keeps", [err("boom"), sys("plugin_install", { status: "started" }), exit(1)]],
   ["active_goal_keeps", [err("boom"), { type: "active_goal", goal: null }, exit(1)]],
   ["autocompact_state_keeps", [err("boom"), { type: "autocompact_state", enabled: true }, exit(1)]],
   ["commands_changed_clears", [err("boom"), sys("commands_changed", { commands: [] }), exit(1)]],

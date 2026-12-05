@@ -5,6 +5,9 @@
 //! into "Other" strips them (`stripInvisibleUnicode`).
 
 use claudius_core::js_string;
+/// `visualizeHiddenNameUnicode(text)` (invisible-unicode.ts:178), whose
+/// set has the blank-drawn Bamum letter U+16910 since CC 2.1.321.
+pub use claudius_core::skill_names::visualize_hidden_name_unicode;
 
 /// `INVISIBLE_UNICODE_RE` (invisible-unicode.ts:55): zero-width space, word
 /// joiner, BOM, the bidi embeddings / overrides / isolates and the tag
@@ -40,31 +43,6 @@ pub fn visualize_invisible_unicode(text: &str) -> (String, usize) {
             out.push_str(&token(c as u32));
         } else {
             out.push(c);
-        }
-    }
-    (out, count)
-}
-
-/// U+16910 BAMUM LETTER PHASE-D NGKEURI: `HIDDEN_NAME_CHAR_RE` lists it
-/// (CC 2.1.321, invisible-unicode.ts:170), claudius-core's set predates it.
-const BAMUM_NGKEURI: char = '\u{16910}';
-
-/// `visualizeHiddenNameUnicode(text)` (invisible-unicode.ts:178):
-/// claudius-core's port of the set, plus [`BAMUM_NGKEURI`].
-pub fn visualize_hidden_name_unicode(text: &str) -> (String, usize) {
-    let mut out = String::with_capacity(text.len());
-    let mut count = 0;
-    for part in text.split_inclusive(BAMUM_NGKEURI) {
-        let (head, bamum) = match part.strip_suffix(BAMUM_NGKEURI) {
-            Some(h) => (h, true),
-            None => (part, false),
-        };
-        let (v, n) = claudius_core::skill_names::visualize_hidden_name_unicode(head);
-        out.push_str(&v);
-        count += n;
-        if bamum {
-            out.push_str(&token(BAMUM_NGKEURI as u32));
-            count += 1;
         }
     }
     (out, count)
@@ -141,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn visualize_hidden_name_unicode_adds_the_bamum_letter() {
+    fn visualize_hidden_name_unicode_has_the_bamum_letter() {
         assert_eq!(
             visualize_hidden_name_unicode("a\u{16910}b\u{3164}\u{16910}"),
             (

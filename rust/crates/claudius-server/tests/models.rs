@@ -57,7 +57,9 @@ const DIFFERENCES: &[(&str, &str)] = &[
 /// `(case, candidate)` probe results where Rust answers otherwise.
 const PROBE_DIFFERENCES: &[(&str, &str, &str)] = &[(
     "error results",
-    "claude-opus-5",
+    // The recorder scripts the candidates by position: the 4th since Fable
+    // 5.2 joined the list (CC 2.1.321).
+    "claude-opus-5-5",
     "an error `result` without an `errors` array makes the SDK's reader throw \
      (`e.errors.map`); the Rust reader yields the result, so the probe reports \
      its `subtype` (PORT_PLAN, SDK host: the reader's lenient shapes)",

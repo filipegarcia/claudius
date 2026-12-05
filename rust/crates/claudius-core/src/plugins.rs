@@ -35,6 +35,7 @@
 use std::cmp::Ordering;
 
 use claudius_agent::js;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::db_agents;
@@ -160,31 +161,90 @@ impl Settings {
 
 // ─── parse-init.ts ───────────────────────────────────────────────────────
 
-/// `pluginErrorArray(init.plugin_errors)`: the rows of a `system/init`'s
-/// `plugin_errors` that have non-empty `plugin`, `type` and `message`
-/// strings, as `{plugin, type, message, path?}` (`path` only when a
-/// non-empty string). Anything else is `[]`.
-pub fn plugin_error_array(v: Option<&Value>) -> Vec<Value> {
+/// `PluginLoadError` (SDK 0.3.283, parse-init.ts): a plugin that hit a
+/// load-time error. Serializes as the TS row, keys in its order:
+/// `{plugin, type, message, path?, managedLock?}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginLoadError {
+    pub plugin: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// SDK 0.3.325: a managed-settings `enabledPlugins` entry dropped this
+    /// directory copy (parse-init.ts:176).
+    #[serde(
+        default,
+        rename = "managedLock",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub managed_lock: Option<PluginManagedLock>,
+}
+
+/// `PluginManagedLock` (SDK 0.3.325): `name` / `marketplace` are the
+/// author's text as sent. `{pluginEnabled, name, marketplace?}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginManagedLock {
+    pub plugin_enabled: bool,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marketplace: Option<String>,
+}
+
+/// `optionalString(e[key])` (parse-init.ts:142): a non-empty string.
+fn optional_string(e: &Map<String, Value>, key: &str) -> Option<String> {
+    e.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// `parseManagedLock(v)` (parse-init.ts:152): an object with a boolean
+/// `plugin_enabled` and a non-empty string `name`; `marketplace` only when
+/// a non-empty string. Anything else has none.
+fn parse_managed_lock(v: Option<&Value>) -> Option<PluginManagedLock> {
+    let l = v?.as_object()?;
+    let Some(&Value::Bool(plugin_enabled)) = l.get("plugin_enabled") else {
+        return None;
+    };
+    Some(PluginManagedLock {
+        plugin_enabled,
+        name: optional_string(l, "name")?,
+        marketplace: optional_string(l, "marketplace"),
+    })
+}
+
+/// `pluginErrorArray(v)` (parse-init.ts:165), the one reader of a
+/// `system/init`'s `plugin_errors` (the client's `parseInitSystemMessage`
+/// uses it too): the rows that have non-empty `plugin`, `type` and
+/// `message` strings, with `path` when a non-empty string and `managedLock`
+/// when [`parse_managed_lock`] reads one. Anything else is `[]`.
+pub fn plugin_load_errors(v: Option<&Value>) -> Vec<PluginLoadError> {
     let Some(rows) = v.and_then(Value::as_array) else {
         return Vec::new();
-    };
-    let text = |e: &Map<String, Value>, k: &str| {
-        e.get(k)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
     };
     rows.iter()
         .filter_map(Value::as_object)
         .filter_map(|e| {
-            let (plugin, kind, message) =
-                (text(e, "plugin")?, text(e, "type")?, text(e, "message")?);
-            let mut row = json!({"plugin": plugin, "type": kind, "message": message});
-            if let Some(path) = text(e, "path") {
-                row["path"] = Value::String(path);
-            }
-            Some(row)
+            Some(PluginLoadError {
+                plugin: optional_string(e, "plugin")?,
+                kind: optional_string(e, "type")?,
+                message: optional_string(e, "message")?,
+                path: optional_string(e, "path"),
+                managed_lock: parse_managed_lock(e.get("managed_lock")),
+            })
         })
+        .collect()
+}
+
+/// [`plugin_load_errors`] as the JSON rows `getPluginLoadErrors()` hands
+/// `GET /api/plugins` (`pluginErrors`).
+pub fn plugin_error_array(v: Option<&Value>) -> Vec<Value> {
+    plugin_load_errors(v)
+        .iter()
+        .map(|e| serde_json::to_value(e).expect("strings and a bool"))
         .collect()
 }
 

@@ -1,7 +1,7 @@
 //! `Options` → CLI argv / env / initialize payload.
 //!
 //! This mirrors `ProcessTransport.initialize()` in
-//! `@anthropic-ai/claude-agent-sdk/sdk.mjs` (v0.3.312) flag-for-flag and in
+//! `@anthropic-ai/claude-agent-sdk/sdk.mjs` (v0.3.327) flag-for-flag and in
 //! the same order, so a Rust-spawned `claude` sees exactly the argv the TS
 //! SDK would have produced for the same options. When bumping the SDK, diff
 //! the arg builder there against [`Options::to_args`].
@@ -92,7 +92,10 @@ pub type StderrFn = Arc<dyn Fn(&str) + Send + Sync>;
 #[derive(Clone, Default)]
 pub struct Options {
     pub cwd: Option<PathBuf>,
-    /// Path to the `claude` executable. Defaults to [`crate::binary::locate`].
+    /// Path to the `claude` executable. Defaults to [`crate::binary::locate`]
+    /// (so does an empty path, as the SDK's `if (!path)`). Leaving it unset
+    /// also makes a resumed / continued session pass `--await-initialize`
+    /// (SDK 0.3.327, [`Self::to_args`]).
     pub path_to_claude_code_executable: Option<PathBuf>,
     /// The interpreter for a JS/TS entry point (`executable`): a
     /// `path_to_claude_code_executable` ending in `.js`, `.mjs`, `.ts`,
@@ -184,13 +187,16 @@ pub struct Options {
     pub forward_subagent_text: Option<bool>,
     pub per_task_stop_affordance: Option<bool>,
     /// Any other initialize fields, merged verbatim after the modelled ones
-    /// (forward-compat escape hatch). SDK 0.3.312 initialize fields Claudius
+    /// (forward-compat escape hatch). SDK 0.3.327 initialize fields Claudius
     /// never sets, so they aren't typed here: `toolAliases`,
     /// `codeRunningMcpTools`, `webSearchIsolationExemptMcpServers`,
     /// `supportedDialogKinds` (needs an `onUserDialog` callback),
     /// `rapidFollowupPreempt`, `forwardNestedSubagentToolCalls`,
-    /// `workspaceTrust`, and `plugins` under `pluginDelivery: "initialize"`
-    /// (the default delivery is argv).
+    /// `workspaceTrust`, `plugins` under `pluginDelivery: "initialize"` (or
+    /// a plugin's `requiredByOrganization`), and, since 0.3.327,
+    /// `managedSettings` / `settings` / `disallowedTools` / `mcpServers`
+    /// under their `*Delivery: "initialize"` options (every delivery Claudius
+    /// uses is the default, argv).
     pub initialize_extra: Map<String, Value>,
 
     // ---- callbacks ----
@@ -282,6 +288,43 @@ impl Options {
                 McpServerConfig::Sdk(_) => None,
             })
             .collect()
+    }
+
+    /// Whether the executable comes from the SDK's own lookup: no
+    /// `pathToClaudeCodeExecutable`, or an empty one (`if (!path)`).
+    pub(crate) fn uses_bundled_executable(&self) -> bool {
+        self.path_to_claude_code_executable
+            .as_ref()
+            .is_none_or(|p| p.as_os_str().is_empty())
+    }
+
+    /// `--sdk-url` among `extraArgs` (a `sdk-url` key, or one starting
+    /// `sdk-url=`) or `executableArgs` (`/^--sdk-url(=|$)/`): that session
+    /// can't read the initialize request at launch (SDK 0.3.327).
+    fn has_sdk_url(&self) -> bool {
+        self.extra_args
+            .keys()
+            .any(|k| k == "sdk-url" || k.starts_with("sdk-url="))
+            || self.executable_args.iter().any(|a| {
+                a.strip_prefix("--sdk-url")
+                    .is_some_and(|r| r.is_empty() || r.starts_with('='))
+            })
+    }
+
+    /// SDK 0.3.327 `readsInitializeAtBoot`: a resumed or continued session
+    /// on the bundled CLI (no `pathToClaudeCodeExecutable`, no
+    /// `spawnClaudeCodeProcess`, no `--sdk-url`) launches with
+    /// `--await-initialize`, so the CLI reads the `initialize` request before
+    /// it loads the conversation. A plugin's `requiredByOrganization` arms
+    /// it too, but [`LocalPlugin`] doesn't model that field (Claudius passes
+    /// no plugins). The other triggers (`pluginDelivery`,
+    /// `managedSettingsDelivery`, `settingsDelivery`,
+    /// `disallowedToolsDelivery`, `mcpServersDelivery` set to
+    /// `"initialize"`) aren't modelled either: Claudius keeps them on argv.
+    fn reads_initialize_at_boot(&self) -> bool {
+        (truthy(&self.resume).is_some() || self.continue_conversation)
+            && self.uses_bundled_executable()
+            && !self.has_sdk_url()
     }
 
     /// Build the CLI argv (without the executable).
@@ -445,6 +488,9 @@ impl Options {
         }
         for d in &self.additional_directories {
             g.push(eq("--add-dir", d.display()));
+        }
+        if self.reads_initialize_at_boot() {
+            g.push("--await-initialize".into());
         }
         for p in &self.plugins {
             if p.skip_mcp_discovery {
@@ -972,5 +1018,62 @@ mod tests {
             .unwrap(),
             Vec::<String>::new()
         );
+    }
+
+    /// SDK 0.3.327 `readsInitializeAtBoot`: `Boolean(resume || continue) &&
+    /// !pathToClaudeCodeExecutable && !spawnClaudeCodeProcess && !sdkUrl`.
+    /// The golden wire fixtures pin the flag's place in the argv.
+    #[test]
+    fn await_initialize_only_for_a_bundled_resume_without_sdk_url() {
+        let awaits = |o: Options| {
+            o.to_args()
+                .unwrap()
+                .iter()
+                .any(|a| a == "--await-initialize")
+        };
+        let resume = || Options {
+            resume: Some("s".into()),
+            ..Options::default()
+        };
+        assert!(awaits(resume()));
+        assert!(awaits(Options {
+            continue_conversation: true,
+            ..Options::default()
+        }));
+        assert!(!awaits(Options::default()));
+        // `resume: ""` is falsy.
+        assert!(!awaits(Options {
+            resume: Some(String::new()),
+            ..Options::default()
+        }));
+        // An explicit executable; an empty one is the bundled lookup.
+        assert!(!awaits(Options {
+            path_to_claude_code_executable: Some("/bin/claude".into()),
+            ..resume()
+        }));
+        assert!(awaits(Options {
+            path_to_claude_code_executable: Some(PathBuf::new()),
+            ..resume()
+        }));
+        // `--sdk-url`, in extraArgs (any value, a bare flag too, or a key
+        // that carries it) or executableArgs.
+        let extra = |k: &str, v: Option<&str>| Options {
+            extra_args: IndexMap::from([(k.to_owned(), v.map(str::to_owned))]),
+            ..resume()
+        };
+        assert!(!awaits(extra("sdk-url", Some("ws://h"))));
+        assert!(!awaits(extra("sdk-url", None)));
+        assert!(!awaits(extra("sdk-url=ws://h", None)));
+        assert!(awaits(extra("sdk-urls", None)));
+        assert!(awaits(extra("x-sdk-url", None)));
+        let exec = |a: &str| Options {
+            executable_args: vec![a.to_owned()],
+            ..resume()
+        };
+        assert!(!awaits(exec("--sdk-url")));
+        assert!(!awaits(exec("--sdk-url=ws://h")));
+        assert!(awaits(exec("--sdk-urls")));
+        assert!(awaits(exec("-sdk-url")));
+        assert!(awaits(exec("x--sdk-url")));
     }
 }

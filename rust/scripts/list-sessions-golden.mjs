@@ -32,7 +32,7 @@
 // Written to rust/crates/claudius-core/tests/fixtures/list_sessions_golden.json
 // and replayed by crates/claudius-core/tests/list_sessions_golden.rs.
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
+import { createRequire, register } from "node:module";
 import {
   chmodSync,
   mkdirSync,
@@ -107,6 +107,18 @@ const sdkVersion = JSON.parse(readFileSync(join(sdkPath, "package.json"), "utf8"
 // TypeScript's parser (a devDependency) walks the lifted bundle slice.
 const tsc = createRequire(join(repo, "package.json"))("typescript");
 const { listSessions, forkSession } = await import(join(sdkPath, "sdk.mjs"));
+// sessions-store.ts imports `./compacted-history` without its extension.
+const hook = `
+import { existsSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+export async function resolve(spec, ctx, next) {
+  if (spec.startsWith(".") && ctx.parentURL) {
+    const p = fileURLToPath(new URL(spec, ctx.parentURL));
+    if (!existsSync(p) && existsSync(p + ".ts")) return next(pathToFileURL(p + ".ts").href, ctx);
+  }
+  return next(spec, ctx);
+}`;
+register(`data:text/javascript,${encodeURIComponent(hook)}`);
 const { list: tsList } = await import(join(repo, "lib/server/sessions-store.ts"));
 
 // The SDK's private path predicates. They sit in one contiguous run in the

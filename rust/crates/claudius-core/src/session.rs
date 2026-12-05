@@ -66,6 +66,24 @@ pub const TODO_TASK_TOOL_NAMES: [&str; 5] = [
     "TaskUpdate",
     "TaskList",
 ];
+/// The in-process goal MCP server's name (`GOAL_MCP_SERVER_NAME` in
+/// `lib/server/mcp-in-process.ts`).
+pub const GOAL_MCP_SERVER_NAME: &str = "claudius_goal";
+/// Claudius's in-process goal tool (`GOAL_TOOL_NAME`). `canUseTool`
+/// auto-allows it, but with `permissions.denyInsteadOfPrompting` (CC 2.1.319)
+/// the engine denies a call that would prompt before `canUseTool` is asked, so
+/// it's pre-approved in `allowedTools` too.
+pub const GOAL_TOOL_NAME: &str = "mcp__claudius_goal__report_goal_achieved";
+/// `SESSION_ALLOWED_TOOLS`, the session's `Options.allowedTools`: the
+/// todo/task tools plus the goal tool.
+pub const SESSION_ALLOWED_TOOLS: [&str; 6] = [
+    TODO_TASK_TOOL_NAMES[0],
+    TODO_TASK_TOOL_NAMES[1],
+    TODO_TASK_TOOL_NAMES[2],
+    TODO_TASK_TOOL_NAMES[3],
+    TODO_TASK_TOOL_NAMES[4],
+    GOAL_TOOL_NAME,
+];
 pub const RESTRICTED_MODE_DISALLOWED_TOOLS: [&str; 5] =
     ["Bash", "BashOutput", "Monitor", "TaskStop", "WebFetch"];
 
@@ -2236,7 +2254,10 @@ impl Session {
                     .and_then(Value::as_bool)
                     != Some(false),
             ),
-            allowed_tools: TODO_TASK_TOOL_NAMES.iter().map(|s| s.to_string()).collect(),
+            allowed_tools: SESSION_ALLOWED_TOOLS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             thinking: Some(ThinkingConfig::Adaptive { display: None }),
             ..Default::default()
         };
@@ -2322,7 +2343,7 @@ impl Session {
         opts.can_use_tool = Some(Arc::new(SessionPermissions(weak.clone())));
         opts.on_elicitation = Some(Arc::new(SessionPermissions(weak.clone())));
         opts.mcp_servers.insert(
-            "claudius_goal".into(),
+            GOAL_MCP_SERVER_NAME.into(),
             McpServerConfig::Sdk(Arc::new(self.goal_mcp_server())),
         );
         opts.hooks = self.build_hooks();
@@ -2332,7 +2353,7 @@ impl Session {
     fn goal_mcp_server(&self) -> ToolServer {
         let weak = self.weak.clone();
         ToolServer::new(
-            "claudius_goal",
+            GOAL_MCP_SERVER_NAME,
             "1.0.0",
             vec![ToolDef::new(
                 "report_goal_achieved",
@@ -4410,13 +4431,23 @@ impl Session {
     /// alone). Returns the CLI's `{added, removed, errors}` report. The
     /// reminder names what was added, except servers that failed to
     /// connect, and what was removed.
+    ///
+    /// Since SDK 0.3.323 `mcp_set_servers` replaces every in-process server
+    /// too, the spawn-time goal server included, so it's re-sent with the
+    /// set (`withGoalMcpServer`: ours wins on a name clash and keeps the
+    /// clashing entry's position, otherwise it goes last).
     pub async fn set_mcp_servers(
         &self,
         servers: impl IntoIterator<Item = (String, McpServerConfig)>,
     ) -> Result<Value, String> {
         let h = self.handle().ok_or_else(|| "no active query".to_owned())?;
+        let mut servers: IndexMap<String, McpServerConfig> = servers.into_iter().collect();
+        servers.insert(
+            GOAL_MCP_SERVER_NAME.into(),
+            McpServerConfig::Sdk(Arc::new(self.goal_mcp_server())),
+        );
         let data = h
-            .set_mcp_servers(servers.into_iter().collect())
+            .set_mcp_servers(servers)
             .await
             .map_err(|e| e.to_string())?;
         self.queue_mcp_delta(crate::mcp_delta::set_servers_delta(&data));

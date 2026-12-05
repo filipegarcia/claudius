@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.312",
+ "sdkVersion": "0.3.327",
  "tz": "America/New_York",
  "workspaces": {
   "version": 1,
@@ -56,7 +56,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -64,7 +64,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -120,7 +120,7 @@
     "--thinking=adaptive",
     "--model=claude-sonnet-4-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -128,7 +128,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -183,7 +183,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -191,7 +191,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -251,7 +251,7 @@
     "--thinking=adaptive",
     "--model=claude-opus-4-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--fallback-model=claude-sonnet-4-5",
     "--include-hook-events",
@@ -260,7 +260,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -318,7 +318,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--fallback-model=claude-haiku-4-5",
     "--include-hook-events",
@@ -327,7 +327,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -382,7 +382,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -390,7 +390,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -473,7 +473,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -481,7 +481,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -540,7 +540,7 @@
     "--thinking=adaptive",
     "--agent=reviewer",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -548,7 +548,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -603,7 +603,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -611,7 +611,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -671,7 +671,7 @@
     "--max-budget-usd=2.5",
     "--task-budget=1000",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -679,7 +679,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -736,7 +736,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -744,7 +744,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -801,7 +801,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -809,7 +809,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -869,7 +869,7 @@
     "--max-budget-usd=0.000001",
     "--task-budget=1.5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -877,7 +877,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -937,7 +937,7 @@
     "--max-budget-usd=1e+21",
     "--task-budget=1e+21",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -945,7 +945,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1005,7 +1005,7 @@
     "--max-budget-usd=3",
     "--task-budget=2000",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1013,7 +1013,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1068,7 +1068,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1078,7 +1078,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1139,7 +1139,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1149,7 +1149,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1206,7 +1206,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1216,7 +1216,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1274,7 +1274,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1284,7 +1284,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1344,7 +1344,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1352,7 +1352,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1407,7 +1407,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1417,7 +1417,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1474,7 +1474,7 @@
     "--thinking=adaptive",
     "--betas=context-1m-2025-08-07",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1483,7 +1483,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1539,7 +1539,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1547,7 +1547,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1606,7 +1606,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1617,7 +1617,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1672,7 +1672,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1680,7 +1680,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1735,7 +1735,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1743,7 +1743,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1798,7 +1798,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1806,7 +1806,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1861,7 +1861,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1869,7 +1869,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1924,7 +1924,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1932,7 +1932,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -1987,7 +1987,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -1995,7 +1995,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2050,7 +2050,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2058,7 +2058,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2113,7 +2113,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2121,7 +2121,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2176,7 +2176,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2184,7 +2184,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2239,7 +2239,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2247,7 +2247,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2302,7 +2302,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2310,7 +2310,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2365,7 +2365,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=plan",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2373,7 +2373,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2428,7 +2428,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=acceptEdits",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2436,7 +2436,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2491,7 +2491,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=bypassPermissions",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2499,7 +2499,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2554,14 +2554,14 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--include-hook-events",
     "--include-partial-messages",
     "--session-id=s27-case-39"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2616,7 +2616,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--disallowedTools=Bash,BashOutput,Monitor,TaskStop,WebFetch",
     "--permission-mode=default",
     "--include-hook-events",
@@ -2625,7 +2625,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2682,7 +2682,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--disallowedTools=Bash,BashOutput,Monitor,TaskStop,WebFetch",
     "--permission-mode=default",
     "--include-hook-events",
@@ -2691,7 +2691,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2748,7 +2748,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=bypassPermissions",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2756,7 +2756,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2817,7 +2817,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2825,7 +2825,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2888,7 +2888,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2896,7 +2896,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -2949,7 +2949,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -2959,7 +2959,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3012,7 +3012,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3020,7 +3020,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3073,7 +3073,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3083,7 +3083,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3136,7 +3136,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3146,7 +3146,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3199,7 +3199,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3209,7 +3209,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3262,7 +3262,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3270,7 +3270,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3323,7 +3323,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3331,7 +3331,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3384,7 +3384,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3394,7 +3394,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3447,7 +3447,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3457,7 +3457,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3510,7 +3510,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3518,7 +3518,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3571,7 +3571,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3579,7 +3579,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3632,7 +3632,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3642,7 +3642,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3695,7 +3695,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3705,7 +3705,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3758,7 +3758,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3766,7 +3766,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3819,7 +3819,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3827,7 +3827,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3880,7 +3880,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3888,7 +3888,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -3941,7 +3941,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -3949,7 +3949,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4002,7 +4002,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4010,7 +4010,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4063,7 +4063,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4071,7 +4071,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4132,7 +4132,7 @@
     "--thinking=adaptive",
     "--model=claude-fable-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4140,7 +4140,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4196,7 +4196,7 @@
     "--thinking=adaptive",
     "--model=claude-fable-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4206,7 +4206,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4262,7 +4262,7 @@
     "--thinking=adaptive",
     "--model=claude-fable-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4272,7 +4272,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4328,7 +4328,7 @@
     "--thinking=adaptive",
     "--model=claude-fable-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4336,7 +4336,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4392,7 +4392,7 @@
     "--thinking=adaptive",
     "--model=claude-opus-4-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4402,7 +4402,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4458,7 +4458,7 @@
     "--thinking=adaptive",
     "--model=claude-fable-5",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4466,7 +4466,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4519,7 +4519,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4527,7 +4527,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4580,7 +4580,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4589,7 +4589,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4642,7 +4642,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4650,7 +4650,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4711,7 +4711,7 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
@@ -4719,7 +4719,7 @@
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -4988,14 +4988,14 @@
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
     "--resume=5f1c9a2e-7b3d-4c8e-9f0a-1b2c3d4e5f60",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -5051,14 +5051,14 @@
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
     "--resume=5f1c9a2e-7b3d-4c8e-9f0a-1b2c3d4e5f60",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -5152,14 +5152,14 @@
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
     "--resume=5f1c9a2e-7b3d-4c8e-9f0a-1b2c3d4e5f60",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -5768,7 +5768,8 @@
     {
      "uuid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
      "text": "second",
-     "createdAtMs": 1767225600000
+     "createdAtMs": 1767225600000,
+     "heldByStop": false
     }
    ],
    "sent": [
@@ -5785,8 +5786,156 @@
    ]
   },
   {
+   "name": "binary missing, queued and held",
+   "id": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+   "options": {},
+   "settings": null,
+   "goal": null,
+   "dbAgents": [],
+   "cwd": null,
+   "bin": "/nonexistent/claude",
+   "resume": null,
+   "transcriptHex": null,
+   "queued": [
+    [
+     "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a",
+     "first"
+    ],
+    [
+     "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
+     "second"
+    ]
+   ],
+   "held": true,
+   "threw": null,
+   "replayed": [],
+   "events": [
+    {
+     "type": "ready",
+     "sessionId": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f"
+    },
+    {
+     "type": "error",
+     "message": "Claude Code native binary not found at /nonexistent/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.",
+     "sessionEnded": true
+    },
+    {
+     "type": "turn_status",
+     "status": "idle",
+     "backgroundTasks": 0
+    }
+   ],
+   "lateReady": [
+    {
+     "type": "ready",
+     "sessionId": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f"
+    },
+    {
+     "type": "ready",
+     "sessionId": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f"
+    }
+   ],
+   "argv": null,
+   "env": null,
+   "initialize": null,
+   "settingsAfter": null,
+   "stateAfter": "{}",
+   "queueAfter": [
+    {
+     "uuid": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a",
+     "text": "first",
+     "createdAtMs": 1767225600000,
+     "heldByStop": true
+    },
+    {
+     "uuid": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
+     "text": "second",
+     "createdAtMs": 1767225600000,
+     "heldByStop": true
+    }
+   ],
+   "sent": []
+  },
+  {
+   "name": "queued and held",
+   "id": "8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c",
+   "options": {},
+   "settings": null,
+   "goal": null,
+   "dbAgents": [],
+   "cwd": null,
+   "bin": null,
+   "resume": null,
+   "transcriptHex": null,
+   "queued": [
+    [
+     "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+     "first"
+    ]
+   ],
+   "held": true,
+   "threw": null,
+   "replayed": [],
+   "events": [
+    {
+     "type": "ready",
+     "sessionId": "8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c"
+    }
+   ],
+   "lateReady": [
+    {
+     "type": "ready",
+     "sessionId": "8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c"
+    },
+    {
+     "type": "ready",
+     "sessionId": "8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c"
+    }
+   ],
+   "argv": [
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--input-format",
+    "stream-json",
+    "--thinking=adaptive",
+    "--permission-prompt-tool=stdio",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
+    "--permission-mode=default",
+    "--include-hook-events",
+    "--include-partial-messages",
+    "--session-id=8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c"
+   ],
+   "env": {
+    "added": {
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
+     "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
+     "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
+     "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+     "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
+     "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
+     "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1"
+    },
+    "removed": [
+     "NODE_OPTIONS"
+    ]
+   },
+   "initialize": "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"hooks\":{\"PreToolUse\":[{\"hookCallbackIds\":[\"hook_0\"]}],\"PostToolUse\":[{\"hookCallbackIds\":[\"hook_1\"]}],\"CwdChanged\":[{\"hookCallbackIds\":[\"hook_2\"]}],\"PostModelSwitch\":[{\"hookCallbackIds\":[\"hook_3\"]}]},\"sdkMcpServers\":[\"claudius_goal\"],\"sdkMcpServerConfigs\":{\"claudius_goal\":{\"timeout\":10000}},\"sdkMcpServerManifests\":{\"claudius_goal\":{\"initializeResult\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"claudius_goal\",\"version\":\"1.0.0\"}},\"toolsListResult\":{\"tools\":[{\"name\":\"report_goal_achieved\",\"description\":\"Report that the user's stated session goal has been fully accomplished. Only call this when the goal is genuinely complete — never for partial progress or intermediate steps. Calling it marks the goal as done in the UI.\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\",\"description\":\"One sentence summarizing what was accomplished.\"}},\"required\":[\"summary\"]},\"execution\":{\"taskSupport\":\"forbidden\"}}]}}},\"systemPrompt\":[\"\"],\"promptSuggestions\":true,\"agentProgressSummaries\":true,\"forwardSubagentText\":true,\"perTaskStopAffordance\":true}}",
+   "settingsAfter": null,
+   "stateAfter": "{}",
+   "queueAfter": [
+    {
+     "uuid": "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+     "text": "first",
+     "createdAtMs": 1767225600000,
+     "heldByStop": true
+    }
+   ],
+   "sent": []
+  },
+  {
    "name": "binary missing, auto mode",
-   "id": "s27-case-85",
+   "id": "s27-case-87",
    "options": {
     "permissionMode": "auto",
     "model": "claude-haiku-4-5"
@@ -5803,7 +5952,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-85"
+     "sessionId": "s27-case-87"
     },
     {
      "type": "error",
@@ -5819,11 +5968,11 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-85"
+     "sessionId": "s27-case-87"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-85"
+     "sessionId": "s27-case-87"
     }
    ],
    "argv": null,
@@ -6353,14 +6502,14 @@
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
     "--resume=5f1c9a2e-7b3d-4c8e-9f0a-1b2c3d4e5f60",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -6378,7 +6527,7 @@
   },
   {
    "name": "account store missing",
-   "id": "s27-case-87",
+   "id": "s27-case-89",
    "options": {},
    "settings": null,
    "goal": null,
@@ -6392,17 +6541,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-87"
+     "sessionId": "s27-case-89"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-87"
+     "sessionId": "s27-case-89"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-87"
+     "sessionId": "s27-case-89"
     }
    ],
    "argv": [
@@ -6413,15 +6562,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-87"
+    "--session-id=s27-case-89"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -6445,7 +6594,7 @@
   },
   {
    "name": "account active api-key",
-   "id": "s27-case-88",
+   "id": "s27-case-90",
    "options": {},
    "settings": null,
    "goal": null,
@@ -6459,7 +6608,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-88",
+     "sessionId": "s27-case-90",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -6469,7 +6618,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-88",
+     "sessionId": "s27-case-90",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -6477,7 +6626,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-88"
+     "sessionId": "s27-case-90"
     }
    ],
    "argv": [
@@ -6488,16 +6637,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-88"
+    "--session-id=s27-case-90"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -6535,7 +6684,7 @@
   },
   {
    "name": "account active oauth with identity",
-   "id": "s27-case-89",
+   "id": "s27-case-91",
    "options": {},
    "settings": null,
    "goal": null,
@@ -6549,7 +6698,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-89",
+     "sessionId": "s27-case-91",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -6559,7 +6708,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-89",
+     "sessionId": "s27-case-91",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -6567,7 +6716,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-89"
+     "sessionId": "s27-case-91"
     }
    ],
    "argv": [
@@ -6578,15 +6727,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-89"
+    "--session-id=s27-case-91"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -6645,7 +6794,7 @@
   },
   {
    "name": "account active oauth without identity",
-   "id": "s27-case-90",
+   "id": "s27-case-92",
    "options": {},
    "settings": null,
    "goal": null,
@@ -6659,7 +6808,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-90",
+     "sessionId": "s27-case-92",
      "account": {
       "id": "acc_charlie",
       "label": "Charlie"
@@ -6669,7 +6818,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-90",
+     "sessionId": "s27-case-92",
      "account": {
       "id": "acc_charlie",
       "label": "Charlie"
@@ -6677,7 +6826,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-90"
+     "sessionId": "s27-case-92"
     }
    ],
    "argv": [
@@ -6688,15 +6837,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-90"
+    "--session-id=s27-case-92"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -6769,7 +6918,7 @@
   },
   {
    "name": "account pinned to another",
-   "id": "s27-case-91",
+   "id": "s27-case-93",
    "options": {},
    "settings": null,
    "goal": null,
@@ -6783,7 +6932,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-91",
+     "sessionId": "s27-case-93",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -6797,7 +6946,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-91",
+     "sessionId": "s27-case-93",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -6809,7 +6958,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-91"
+     "sessionId": "s27-case-93"
     }
    ],
    "argv": [
@@ -6820,15 +6969,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-91"
+    "--session-id=s27-case-93"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -6904,7 +7053,7 @@
   },
   {
    "name": "account pinned to the active one",
-   "id": "s27-case-92",
+   "id": "s27-case-94",
    "options": {},
    "settings": null,
    "goal": null,
@@ -6918,7 +7067,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-92",
+     "sessionId": "s27-case-94",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -6928,7 +7077,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-92",
+     "sessionId": "s27-case-94",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -6936,7 +7085,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-92"
+     "sessionId": "s27-case-94"
     }
    ],
    "argv": [
@@ -6947,16 +7096,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-92"
+    "--session-id=s27-case-94"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -7028,7 +7177,7 @@
   },
   {
    "name": "account pinned, none active",
-   "id": "s27-case-93",
+   "id": "s27-case-95",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7042,7 +7191,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-93",
+     "sessionId": "s27-case-95",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -7052,7 +7201,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-93",
+     "sessionId": "s27-case-95",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -7060,7 +7209,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-93"
+     "sessionId": "s27-case-95"
     }
    ],
    "argv": [
@@ -7071,15 +7220,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-93"
+    "--session-id=s27-case-95"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -7155,7 +7304,7 @@
   },
   {
    "name": "account dead pin falls back",
-   "id": "s27-case-94",
+   "id": "s27-case-96",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7169,7 +7318,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-94",
+     "sessionId": "s27-case-96",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7179,7 +7328,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-94",
+     "sessionId": "s27-case-96",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7187,7 +7336,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-94"
+     "sessionId": "s27-case-96"
     }
    ],
    "argv": [
@@ -7198,16 +7347,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-94"
+    "--session-id=s27-case-96"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -7279,7 +7428,7 @@
   },
   {
    "name": "account dead pin, none active",
-   "id": "s27-case-95",
+   "id": "s27-case-97",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7293,17 +7442,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-95"
+     "sessionId": "s27-case-97"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-95"
+     "sessionId": "s27-case-97"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-95"
+     "sessionId": "s27-case-97"
     }
    ],
    "argv": [
@@ -7314,15 +7463,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-95"
+    "--session-id=s27-case-97"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -7393,7 +7542,7 @@
   },
   {
    "name": "account pinned, state with a lone surrogate",
-   "id": "s27-case-96",
+   "id": "s27-case-98",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7407,7 +7556,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-96",
+     "sessionId": "s27-case-98",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -7421,7 +7570,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-96",
+     "sessionId": "s27-case-98",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -7433,7 +7582,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-96"
+     "sessionId": "s27-case-98"
     }
    ],
    "argv": [
@@ -7444,15 +7593,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-96"
+    "--session-id=s27-case-98"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -7528,7 +7677,7 @@
   },
   {
    "name": "account pin not a string",
-   "id": "s27-case-97",
+   "id": "s27-case-99",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7542,7 +7691,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-97",
+     "sessionId": "s27-case-99",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -7552,7 +7701,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-97",
+     "sessionId": "s27-case-99",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -7560,7 +7709,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-97"
+     "sessionId": "s27-case-99"
     }
    ],
    "argv": [
@@ -7571,15 +7720,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-97"
+    "--session-id=s27-case-99"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -7655,7 +7804,7 @@
   },
   {
    "name": "account pin an object",
-   "id": "s27-case-98",
+   "id": "s27-case-100",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7669,7 +7818,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-98",
+     "sessionId": "s27-case-100",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7679,7 +7828,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-98",
+     "sessionId": "s27-case-100",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7687,7 +7836,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-98"
+     "sessionId": "s27-case-100"
     }
    ],
    "argv": [
@@ -7698,16 +7847,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-98"
+    "--session-id=s27-case-100"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -7779,7 +7928,7 @@
   },
   {
    "name": "account pin empty",
-   "id": "s27-case-99",
+   "id": "s27-case-101",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7793,7 +7942,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-99",
+     "sessionId": "s27-case-101",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7803,7 +7952,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-99",
+     "sessionId": "s27-case-101",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7811,7 +7960,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-99"
+     "sessionId": "s27-case-101"
     }
    ],
    "argv": [
@@ -7822,16 +7971,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-99"
+    "--session-id=s27-case-101"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -7903,7 +8052,7 @@
   },
   {
    "name": "account state malformed",
-   "id": "s27-case-100",
+   "id": "s27-case-102",
    "options": {},
    "settings": null,
    "goal": null,
@@ -7917,7 +8066,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-100",
+     "sessionId": "s27-case-102",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7927,7 +8076,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-100",
+     "sessionId": "s27-case-102",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -7935,7 +8084,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-100"
+     "sessionId": "s27-case-102"
     }
    ],
    "argv": [
@@ -7946,16 +8095,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-100"
+    "--session-id=s27-case-102"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8027,7 +8176,7 @@
   },
   {
    "name": "account state an array",
-   "id": "s27-case-101",
+   "id": "s27-case-103",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8041,7 +8190,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-101",
+     "sessionId": "s27-case-103",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -8051,7 +8200,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-101",
+     "sessionId": "s27-case-103",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -8059,7 +8208,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-101"
+     "sessionId": "s27-case-103"
     }
    ],
    "argv": [
@@ -8070,16 +8219,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-101"
+    "--session-id=s27-case-103"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8151,7 +8300,7 @@
   },
   {
    "name": "account empty label",
-   "id": "s27-case-102",
+   "id": "s27-case-104",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8165,17 +8314,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-102"
+     "sessionId": "s27-case-104"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-102"
+     "sessionId": "s27-case-104"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-102"
+     "sessionId": "s27-case-104"
     }
    ],
    "argv": [
@@ -8186,16 +8335,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-102"
+    "--session-id=s27-case-104"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8279,7 +8428,7 @@
   },
   {
    "name": "account unicode label",
-   "id": "s27-case-103",
+   "id": "s27-case-105",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8293,7 +8442,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-103",
+     "sessionId": "s27-case-105",
      "account": {
       "id": "acc_uni",
       "label": "Café 😀 中"
@@ -8303,7 +8452,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-103",
+     "sessionId": "s27-case-105",
      "account": {
       "id": "acc_uni",
       "label": "Café 😀 中"
@@ -8311,7 +8460,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-103"
+     "sessionId": "s27-case-105"
     }
    ],
    "argv": [
@@ -8322,16 +8471,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-103"
+    "--session-id=s27-case-105"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8427,7 +8576,7 @@
   },
   {
    "name": "account empty active id",
-   "id": "s27-case-104",
+   "id": "s27-case-106",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8441,17 +8590,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-104"
+     "sessionId": "s27-case-106"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-104"
+     "sessionId": "s27-case-106"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-104"
+     "sessionId": "s27-case-106"
     }
    ],
    "argv": [
@@ -8462,15 +8611,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-104"
+    "--session-id=s27-case-106"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8565,7 +8714,7 @@
   },
   {
    "name": "account unknown active id",
-   "id": "s27-case-105",
+   "id": "s27-case-107",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8579,17 +8728,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-105"
+     "sessionId": "s27-case-107"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-105"
+     "sessionId": "s27-case-107"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-105"
+     "sessionId": "s27-case-107"
     }
    ],
    "argv": [
@@ -8600,15 +8749,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-105"
+    "--session-id=s27-case-107"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8703,7 +8852,7 @@
   },
   {
    "name": "account store malformed",
-   "id": "s27-case-106",
+   "id": "s27-case-108",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8717,17 +8866,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-106"
+     "sessionId": "s27-case-108"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-106"
+     "sessionId": "s27-case-108"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-106"
+     "sessionId": "s27-case-108"
     }
    ],
    "argv": [
@@ -8738,15 +8887,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-106"
+    "--session-id=s27-case-108"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8841,7 +8990,7 @@
   },
   {
    "name": "account store null",
-   "id": "s27-case-107",
+   "id": "s27-case-109",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8855,17 +9004,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-107"
+     "sessionId": "s27-case-109"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-107"
+     "sessionId": "s27-case-109"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-107"
+     "sessionId": "s27-case-109"
     }
    ],
    "argv": [
@@ -8876,15 +9025,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-107"
+    "--session-id=s27-case-109"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -8979,7 +9128,7 @@
   },
   {
    "name": "account store is a directory",
-   "id": "s27-case-108",
+   "id": "s27-case-110",
    "options": {},
    "settings": null,
    "goal": null,
@@ -8993,17 +9142,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-108"
+     "sessionId": "s27-case-110"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-108"
+     "sessionId": "s27-case-110"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-108"
+     "sessionId": "s27-case-110"
     }
    ],
    "argv": [
@@ -9014,15 +9163,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-108"
+    "--session-id=s27-case-110"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -9117,7 +9266,7 @@
   },
   {
    "name": "account duplicate ids",
-   "id": "s27-case-109",
+   "id": "s27-case-111",
    "options": {},
    "settings": null,
    "goal": null,
@@ -9131,7 +9280,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-109",
+     "sessionId": "s27-case-111",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -9141,7 +9290,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-109",
+     "sessionId": "s27-case-111",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -9149,7 +9298,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-109"
+     "sessionId": "s27-case-111"
     }
    ],
    "argv": [
@@ -9160,16 +9309,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-109"
+    "--session-id=s27-case-111"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -9265,7 +9414,7 @@
   },
   {
    "name": "account bedrock without settings",
-   "id": "s27-case-110",
+   "id": "s27-case-112",
    "options": {},
    "settings": null,
    "goal": null,
@@ -9279,17 +9428,17 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-110"
+     "sessionId": "s27-case-112"
     }
    ],
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-110"
+     "sessionId": "s27-case-112"
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-110"
+     "sessionId": "s27-case-112"
     }
    ],
    "argv": [
@@ -9300,15 +9449,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-110"
+    "--session-id=s27-case-112"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -9403,7 +9552,7 @@
   },
   {
    "name": "account expired",
-   "id": "s27-case-111",
+   "id": "s27-case-113",
    "options": {},
    "settings": null,
    "goal": null,
@@ -9417,7 +9566,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-111",
+     "sessionId": "s27-case-113",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -9427,7 +9576,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-111",
+     "sessionId": "s27-case-113",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -9435,7 +9584,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-111"
+     "sessionId": "s27-case-113"
     }
    ],
    "argv": [
@@ -9446,16 +9595,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-111"
+    "--session-id=s27-case-113"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -9551,7 +9700,7 @@
   },
   {
    "name": "account expiring soon",
-   "id": "s27-case-112",
+   "id": "s27-case-114",
    "options": {},
    "settings": null,
    "goal": null,
@@ -9565,7 +9714,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-112",
+     "sessionId": "s27-case-114",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -9579,7 +9728,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-112",
+     "sessionId": "s27-case-114",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -9587,7 +9736,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-112"
+     "sessionId": "s27-case-114"
     }
    ],
    "argv": [
@@ -9598,16 +9747,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-112"
+    "--session-id=s27-case-114"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -9703,7 +9852,7 @@
   },
   {
    "name": "account pinned profile expiring soon",
-   "id": "s27-case-113",
+   "id": "s27-case-115",
    "options": {},
    "settings": null,
    "goal": null,
@@ -9717,7 +9866,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-113",
+     "sessionId": "s27-case-115",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -9735,7 +9884,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-113",
+     "sessionId": "s27-case-115",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -9747,7 +9896,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-113"
+     "sessionId": "s27-case-115"
     }
    ],
    "argv": [
@@ -9758,15 +9907,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-113"
+    "--session-id=s27-case-115"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -9866,7 +10015,7 @@
   },
   {
    "name": "account active expiring, pinned not",
-   "id": "s27-case-114",
+   "id": "s27-case-116",
    "options": {},
    "settings": null,
    "goal": null,
@@ -9880,7 +10029,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-114",
+     "sessionId": "s27-case-116",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -9894,7 +10043,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-114",
+     "sessionId": "s27-case-116",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo",
@@ -9906,7 +10055,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-114"
+     "sessionId": "s27-case-116"
     }
    ],
    "argv": [
@@ -9917,15 +10066,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-114"
+    "--session-id=s27-case-116"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -10025,7 +10174,7 @@
   },
   {
    "name": "account expiry far",
-   "id": "s27-case-115",
+   "id": "s27-case-117",
    "options": {},
    "settings": null,
    "goal": null,
@@ -10039,7 +10188,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-115",
+     "sessionId": "s27-case-117",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -10049,7 +10198,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-115",
+     "sessionId": "s27-case-117",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -10057,7 +10206,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-115"
+     "sessionId": "s27-case-117"
     }
    ],
    "argv": [
@@ -10068,16 +10217,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-115"
+    "--session-id=s27-case-117"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -10173,7 +10322,7 @@
   },
   {
    "name": "account expiry a string",
-   "id": "s27-case-116",
+   "id": "s27-case-118",
    "options": {},
    "settings": null,
    "goal": null,
@@ -10187,7 +10336,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-116",
+     "sessionId": "s27-case-118",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -10197,7 +10346,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-116",
+     "sessionId": "s27-case-118",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -10205,7 +10354,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-116"
+     "sessionId": "s27-case-118"
     }
    ],
    "argv": [
@@ -10216,16 +10365,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-116"
+    "--session-id=s27-case-118"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -10321,7 +10470,7 @@
   },
   {
    "name": "account bedrock access keys",
-   "id": "s27-case-117",
+   "id": "s27-case-119",
    "options": {},
    "settings": null,
    "goal": null,
@@ -10335,7 +10484,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-117",
+     "sessionId": "s27-case-119",
      "account": {
       "id": "acc_bedrock",
       "label": "Bedrock"
@@ -10345,7 +10494,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-117",
+     "sessionId": "s27-case-119",
      "account": {
       "id": "acc_bedrock",
       "label": "Bedrock"
@@ -10353,7 +10502,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-117"
+     "sessionId": "s27-case-119"
     }
    ],
    "argv": [
@@ -10364,11 +10513,11 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-117"
+    "--session-id=s27-case-119"
    ],
    "env": {
     "added": {
@@ -10378,7 +10527,7 @@
      "AWS_REGION": "us-west-2",
      "AWS_SECRET_ACCESS_KEY": "FAKE-aws-secret-s30",
      "AWS_SESSION_TOKEN": "FAKE-session-token",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -10497,7 +10646,7 @@
   },
   {
    "name": "account bedrock ambient",
-   "id": "s27-case-118",
+   "id": "s27-case-120",
    "options": {},
    "settings": null,
    "goal": null,
@@ -10511,7 +10660,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-118",
+     "sessionId": "s27-case-120",
      "account": {
       "id": "acc_ambient",
       "label": "Ambient"
@@ -10521,7 +10670,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-118",
+     "sessionId": "s27-case-120",
      "account": {
       "id": "acc_ambient",
       "label": "Ambient"
@@ -10529,7 +10678,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-118"
+     "sessionId": "s27-case-120"
     }
    ],
    "argv": [
@@ -10540,15 +10689,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-118"
+    "--session-id=s27-case-120"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -10673,7 +10822,7 @@
   },
   {
    "name": "account scrubs the parent auth",
-   "id": "s27-case-119",
+   "id": "s27-case-121",
    "options": {},
    "settings": null,
    "goal": null,
@@ -10687,7 +10836,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-119",
+     "sessionId": "s27-case-121",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -10697,7 +10846,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-119",
+     "sessionId": "s27-case-121",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -10705,7 +10854,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-119"
+     "sessionId": "s27-case-121"
     }
    ],
    "argv": [
@@ -10716,15 +10865,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-119"
+    "--session-id=s27-case-121"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -10864,7 +11013,7 @@
   },
   {
    "name": "account and restricted mode",
-   "id": "s27-case-120",
+   "id": "s27-case-122",
    "options": {
     "restrictedMode": true
    },
@@ -10880,7 +11029,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-120",
+     "sessionId": "s27-case-122",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -10890,7 +11039,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-120",
+     "sessionId": "s27-case-122",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -10898,7 +11047,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-120"
+     "sessionId": "s27-case-122"
     }
    ],
    "argv": [
@@ -10909,17 +11058,17 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--disallowedTools=Bash,BashOutput,Monitor,TaskStop,WebFetch",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-120"
+    "--session-id=s27-case-122"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -11040,7 +11189,7 @@
   },
   {
    "name": "account with agent and fallback",
-   "id": "s27-case-121",
+   "id": "s27-case-123",
    "options": {
     "agent": "reviewer",
     "fallbackModel": "claude-haiku-4-5"
@@ -11057,7 +11206,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-121",
+     "sessionId": "s27-case-123",
      "agent": "reviewer",
      "fallbackModel": "claude-haiku-4-5",
      "account": {
@@ -11073,7 +11222,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-121",
+     "sessionId": "s27-case-123",
      "agent": "reviewer",
      "fallbackModel": "claude-haiku-4-5",
      "account": {
@@ -11087,7 +11236,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-121",
+     "sessionId": "s27-case-123",
      "agent": "reviewer",
      "fallbackModel": "claude-haiku-4-5"
     }
@@ -11101,16 +11250,16 @@
     "--thinking=adaptive",
     "--agent=reviewer",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--fallback-model=claude-haiku-4-5",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-121"
+    "--session-id=s27-case-123"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -11234,7 +11383,7 @@
   },
   {
    "name": "account profile dir blocked",
-   "id": "s27-case-122",
+   "id": "s27-case-124",
    "options": {},
    "settings": null,
    "goal": null,
@@ -11456,14 +11605,14 @@
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
     "--resume=5f1c9a2e-7b3d-4c8e-9f0a-1b2c3d4e5f60",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
@@ -11587,7 +11736,7 @@
   },
   {
    "name": "account auto-rotate on, start only",
-   "id": "s27-case-124",
+   "id": "s27-case-126",
    "options": {},
    "settings": null,
    "goal": null,
@@ -11601,7 +11750,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-124",
+     "sessionId": "s27-case-126",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -11611,7 +11760,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-124",
+     "sessionId": "s27-case-126",
      "account": {
       "id": "acc_alpha",
       "label": "Alpha"
@@ -11619,7 +11768,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-124"
+     "sessionId": "s27-case-126"
     }
    ],
    "argv": [
@@ -11630,16 +11779,16 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-124"
+    "--session-id=s27-case-126"
    ],
    "env": {
     "added": {
      "ANTHROPIC_API_KEY": "sk-ant-api03-FAKE-s30-alpha",
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
      "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
@@ -11759,7 +11908,7 @@
   },
   {
    "name": "account pin empty, a profile with the empty id",
-   "id": "s27-case-125",
+   "id": "s27-case-127",
    "options": {},
    "settings": null,
    "goal": null,
@@ -11773,7 +11922,7 @@
    "events": [
     {
      "type": "ready",
-     "sessionId": "s27-case-125",
+     "sessionId": "s27-case-127",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -11783,7 +11932,7 @@
    "lateReady": [
     {
      "type": "ready",
-     "sessionId": "s27-case-125",
+     "sessionId": "s27-case-127",
      "account": {
       "id": "acc_bravo",
       "label": "Bravo"
@@ -11791,7 +11940,7 @@
     },
     {
      "type": "ready",
-     "sessionId": "s27-case-125"
+     "sessionId": "s27-case-127"
     }
    ],
    "argv": [
@@ -11802,15 +11951,15 @@
     "stream-json",
     "--thinking=adaptive",
     "--permission-prompt-tool=stdio",
-    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList",
+    "--allowedTools=TodoWrite,TaskCreate,TaskGet,TaskUpdate,TaskList,mcp__claudius_goal__report_goal_achieved",
     "--permission-mode=default",
     "--include-hook-events",
     "--include-partial-messages",
-    "--session-id=s27-case-125"
+    "--session-id=s27-case-127"
    ],
    "env": {
     "added": {
-     "CLAUDE_AGENT_SDK_VERSION": "0.3.312",
+     "CLAUDE_AGENT_SDK_VERSION": "0.3.327",
      "CLAUDE_CODE_ACCOUNT_UUID": "11111111-2222-4333-8444-555555555555",
      "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
      "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",

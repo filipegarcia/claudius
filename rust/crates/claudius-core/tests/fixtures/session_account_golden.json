@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.312",
+ "sdkVersion": "0.3.327",
  "envKeys": [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
@@ -2085,6 +2085,114 @@
     "label": "Alpha",
     "drift": null
    }
+  },
+  {
+   "name": "model credits wall",
+   "store": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "script": {
+    "on_init": [
+     {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "Fable 5.2 requires usage credits."
+        }
+       ]
+      },
+      "parent_tool_use_id": null
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "$text": "s30-done"
+     }
+    ]
+   },
+   "gates": [],
+   "seq": [
+    {
+     "text": "Fable 5.2 requires usage credits."
+    },
+    {
+     "type": "account_auto_rotated",
+     "fromLabel": "Alpha",
+     "toLabel": "Bravo"
+    },
+    {
+     "text": "s30-done"
+    }
+   ],
+   "storeAfter": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_bravo\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "pin": {
+    "id": "acc_alpha",
+    "label": "Alpha",
+    "drift": null
+   }
+  },
+  {
+   "name": "credits mention",
+   "store": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "script": {
+    "on_init": [
+     {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "Note: Fable 5.2 requires usage credits."
+        }
+       ]
+      },
+      "parent_tool_use_id": null
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "fable 5.2 requires usage credits."
+        }
+       ]
+      },
+      "parent_tool_use_id": null
+     },
+     {
+      "$delay_ms": 300
+     },
+     {
+      "$text": "s30-done"
+     }
+    ]
+   },
+   "gates": [],
+   "seq": [
+    {
+     "text": "Note: Fable 5.2 requires usage credits."
+    },
+    {
+     "text": "fable 5.2 requires usage credits."
+    },
+    {
+     "text": "s30-done"
+    }
+   ],
+   "storeAfter": "{\n  \"profiles\": [\n    {\n      \"id\": \"acc_alpha\",\n      \"label\": \"Alpha\",\n      \"kind\": \"api-key\",\n      \"secret\": \"sk-ant-api03-FAKE-s30r-alpha\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\"\n    },\n    {\n      \"id\": \"acc_bravo\",\n      \"label\": \"Bravo\",\n      \"kind\": \"oauth-token\",\n      \"secret\": \"sk-ant-oat01-FAKE-s30r-bravo\",\n      \"createdAt\": \"2026-01-01T00:00:00.000Z\",\n      \"accountUuid\": \"11111111-2222-4333-8444-555555555555\",\n      \"emailAddress\": \"bravo@example.com\",\n      \"organizationUuid\": \"66666666-7777-4888-9999-000000000000\"\n    }\n  ],\n  \"activeProfileId\": \"acc_alpha\",\n  \"autoRotateOnRateLimit\": true\n}",
+   "pin": {
+    "id": "acc_alpha",
+    "label": "Alpha",
+    "drift": null
+   }
   }
  ],
  "rateLimit": {
@@ -2606,6 +2714,374 @@
      }
     },
     "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5.2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Opus requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Haiku 4.5 requires usage credits. Turn them on in /usage."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Mythos requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Sonnet 4.6 (1M context) requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": " ﻿\nFable 5.2 requires usage credits.\n"
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Opus ’4’ requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5.2 requires usage credits"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5.2 requires usage credits!"
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "fable 5.2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "FABLE 5.2 REQUIRES USAGE CREDITS."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Note: Fable 5.2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Claude 5 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fables requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable  requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5.2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5·2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5\n2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5\r2 requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Opus a requires usage credits. b requires usage credits."
+       }
+      ]
+     }
+    },
+    "hit": true
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5.2 requires usage credits."
+       }
+      ]
+     },
+     "parent_tool_use_id": "toolu_1"
+    },
+    "hit": false
+   },
+   {
+    "message": {
+     "type": "assistant",
+     "message": {
+      "content": [
+       {
+        "type": "text",
+        "text": "Fable 5.2 requires usage credits."
+       },
+       {
+        "type": "tool_use"
+       }
+      ]
+     }
+    },
+    "hit": false
    },
    {
     "message": {

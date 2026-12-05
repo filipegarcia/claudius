@@ -23,9 +23,17 @@
 //   $sdkMcpServers: {name: {version, timeout?, tools?: [{name, description,
 //                    params: {arg: {description}}}]}}   in-process MCP servers
 //                    (string args only; enough for the goal server)
+//   $bundled: true               no pathToClaudeCodeExecutable: the SDK's own
+//                    lookup finds the fake as the bundled native package (a
+//                    copy of sdk.mjs beside a fake `claude-agent-sdk-<platform>`
+//                    package in the case's temp dir). SDK 0.3.327 launches a
+//                    resumed / continued session on the bundled CLI with
+//                    `--await-initialize` (`readsInitializeAtBoot`).
+//   $bundled: "emptyPath"        the same, with pathToClaudeCodeExecutable ""
+//                    (falsy, so the SDK still looks the CLI up).
 // Re-run after bumping the SDK, then fix Rust until `cargo test` is green.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -141,6 +149,12 @@ export const CASES = {
     plugins: [{ type: "local", path: "/golden/plugin" }],
     toolConfig: { askUserQuestion: { extendedQuestions: true, optionalDescriptions: true } },
   },
+  // SDK 0.3.327 `readsInitializeAtBoot`: only a resumed / continued session
+  // on the bundled CLI, without `--sdk-url`, gets `--await-initialize`.
+  bundled_new: { $bundled: true, sessionId: SESSION },
+  bundled_resume: { $bundled: true, resume: SESSION, additionalDirectories: ["/golden/extra"], plugins: [{ type: "local", path: "/golden/plugin" }] },
+  bundled_continue_sdk_url: { $bundled: true, continue: true, extraArgs: { "sdk-url": "ws://127.0.0.1:9/golden" } },
+  bundled_empty_path_continue: { $bundled: "emptyPath", continue: true },
 };
 
 function fakeBin() {
@@ -154,7 +168,8 @@ function fakeBin() {
 function buildOptions(spec, fake, cwd, files) {
   const opts = { ...spec };
   for (const k of Object.keys(opts)) if (k.startsWith("$")) delete opts[k];
-  opts.pathToClaudeCodeExecutable = fake;
+  if (!spec.$bundled) opts.pathToClaudeCodeExecutable = fake;
+  else if (spec.$bundled === "emptyPath") opts.pathToClaudeCodeExecutable = "";
   opts.cwd = cwd;
   opts.env = {
     ...BASE_ENV,
@@ -196,6 +211,23 @@ function buildOptions(spec, fake, cwd, files) {
   return opts;
 }
 
+/**
+ * A copy of the SDK under `tmp/sdk/node_modules`, beside a native package
+ * for this platform whose `claude` is the fake: what the SDK's own lookup
+ * (`require.resolve` from sdk.mjs) finds when no executable is given.
+ */
+async function bundledSdk(tmp, fake) {
+  const nm = join(tmp, "sdk/node_modules/@anthropic-ai");
+  const sdkDir = join(nm, "claude-agent-sdk");
+  const native = join(nm, `claude-agent-sdk-${process.platform}-${process.arch}`);
+  mkdirSync(sdkDir, { recursive: true });
+  mkdirSync(native, { recursive: true });
+  for (const f of ["sdk.mjs", "package.json"]) copyFileSync(join(sdkPath, f), join(sdkDir, f));
+  writeFileSync(join(native, "package.json"), JSON.stringify({ name: `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`, version: sdkVersion }));
+  symlinkSync(fake, join(native, "claude"));
+  return await import(join(sdkDir, "sdk.mjs"));
+}
+
 /** Replace the per-run temp dir so fixtures are stable. */
 function norm(value, tmp) {
   if (typeof value === "string") return value.split(tmp).join("$TMP");
@@ -222,7 +254,8 @@ async function record(name, spec, fake) {
     };
     await done; // keep stdin open until the turn's result arrives
   }
-  const q = query({ prompt: prompt(), options: buildOptions(spec, fake, cwd, files) });
+  const run = spec.$bundled ? (await bundledSdk(tmp, fake)).query : query;
+  const q = run({ prompt: prompt(), options: buildOptions(spec, fake, cwd, files) });
   try {
     for await (const msg of q) {
       if (msg.type === "result") break;

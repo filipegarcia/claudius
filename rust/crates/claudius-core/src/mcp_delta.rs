@@ -15,6 +15,8 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
+use crate::session::GOAL_MCP_SERVER_NAME;
+
 /// Server names for each kind of transition. A caller fills only the lists
 /// that apply to the change:
 /// - `added`: newly available (connected, enabled);
@@ -88,7 +90,9 @@ pub fn mcp_delta_reminder_body(delta: &McpDelta) -> Option<String> {
 /// The delta `setMcpServers` builds from the CLI's reply to
 /// `mcp_set_servers`. It uses the string entries of `added` and `removed`,
 /// and drops from `added` every server with an `errors` entry: the CLI adds
-/// such a server to the dynamic set but never connected it.
+/// such a server to the dynamic set but never connected it. The goal server
+/// (`GOAL_MCP_SERVER_NAME`, re-sent with every set) is plumbing, not a user
+/// server, so it's dropped from both lists (`withoutGoalMcpServer`).
 ///
 /// The reply is read the way JS reads it. `errors` counts when it's an object
 /// or an array, and an array's keys are its indices (`"0"`, `"1"`, …). A
@@ -107,6 +111,7 @@ pub fn set_servers_delta(result: &Value) -> McpDelta {
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
+            .filter(|s| *s != GOAL_MCP_SERVER_NAME)
             .map(str::to_owned)
             .collect()
     };

@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.312",
+  "sdkVersion": "0.3.327",
   "cases": [
     {
       "name": "host_only_states",
@@ -589,6 +589,102 @@
         "system/init",
         "result/error_during_execution",
         "system/post_turn_summary"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "writes_lost_keeps",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "system",
+                "subtype": "session_writes_lost",
+                "count": 1
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "system/session_writes_lost"
+      ],
+      "error": "Claude Code returned an error result: boom",
+      "commands": [
+        {
+          "name": "clear",
+          "description": "Clear"
+        }
+      ]
+    },
+    {
+      "name": "plugin_install_keeps",
+      "script": {
+        "turns": [
+          {
+            "steps": [
+              {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": true,
+                "errors": [
+                  "boom"
+                ],
+                "num_turns": 1,
+                "duration_ms": 1,
+                "duration_api_ms": 1,
+                "total_cost_usd": 0,
+                "usage": {
+                  "input_tokens": 1,
+                  "output_tokens": 1
+                }
+              },
+              {
+                "type": "system",
+                "subtype": "plugin_install",
+                "status": "started"
+              },
+              {
+                "$exit": 1
+              }
+            ],
+            "result": false
+          }
+        ]
+      },
+      "yielded": [
+        "system/init",
+        "result/error_during_execution",
+        "system/plugin_install"
       ],
       "error": "Claude Code returned an error result: boom",
       "commands": [

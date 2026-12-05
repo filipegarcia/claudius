@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.312",
+ "sdkVersion": "0.3.327",
  "constants": {
   "defaultRate": 0.05,
   "minIntervalMs": 21600000

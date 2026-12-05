@@ -47,7 +47,7 @@ const NOT_MIRRORED: &[(&str, &str)] = &[
         "set only under `query()`'s internal `readsStartupMarks` parameter, which only \
          `startup()` / `prewarm()` pass (`startupMarkReached()` then decorates their \
          initialize-timeout error). A plain `query()`, Claudius's only entry point, leaves \
-         it unset, as the 0.3.312 golden wire fixtures show",
+         it unset, as the golden wire fixtures show",
     ),
     (
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
@@ -86,7 +86,21 @@ fn snapshot_is_on_sdk_version() {
 /// re-recording them on this SDK would bake in TS drift another task is
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
-const PENDING_RERECORD: &[(&str, &str)] = &[];
+const PENDING_RERECORD: &[(&str, &str)] = &[
+    // 0.3.327's managed-settings reader changed under the recorder's anchors
+    // (the MDM WSL branch, the registry tool's ownership hold).
+    ("managed_settings_golden.json", "R14k"),
+    // 0.3.327's `forkSession` writes `requestSessionId` and trims differently.
+    ("fork_golden.json", "R14l"),
+    // 0.3.327's `listSessions` path predicates moved (lazy init) and it reads
+    // the `archived` sidecar.
+    ("list_sessions_golden.json", "R14m"),
+    // TS drift, CC 2.1.314: git plumbing (`diff-index -p`, `diff-files -p`).
+    ("git_commit_golden.json", "R14o"),
+    // TS drift, CC 2.1.314: deleted sessions stay deleted; the transcript
+    // route's `historyError`.
+    ("sessions_all_golden.json", "R14p"),
+];
 
 /// Every fixture recorded from the SDK (a top-level `sdkVersion`) must come
 /// from the mirrored version; re-record the stale ones after a bump, or list
@@ -95,7 +109,9 @@ const PENDING_RERECORD: &[(&str, &str)] = &[];
 /// A fixture `serde_json` can't parse is skipped, not failed, so a lone
 /// surrogate escape in test data hides it from this check:
 /// `scheduler_golden.json` (`\ud800`) and R04's `session_callbacks_golden.json`
-/// are invisible here (both are on 0.3.312).
+/// are invisible here. The second is still on 0.3.312: its recorder now
+/// records CC 2.1.317's `permissionModeAt` stamp, which Rust doesn't write yet
+/// (R14n).
 #[test]
 fn recorded_fixtures_are_on_sdk_version() {
     let mut stale = Vec::new();

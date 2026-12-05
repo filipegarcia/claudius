@@ -294,9 +294,10 @@ impl Query {
             env.get("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS")
                 .map(String::as_str),
         );
+        // `if (!path)`: an empty path takes the lookup too.
         let exe = match &options.path_to_claude_code_executable {
-            Some(p) => p.clone(),
-            None => binary::locate(options.cwd.as_deref()).ok_or_else(|| {
+            Some(p) if !options.uses_bundled_executable() => p.clone(),
+            _ => binary::locate(options.cwd.as_deref()).ok_or_else(|| {
                 AgentError::BinaryNotFound {
                     platform: binary::node_platform(std::env::consts::OS).to_owned(),
                     arch: binary::node_arch(std::env::consts::ARCH).to_owned(),
@@ -1441,8 +1442,19 @@ impl QueryHandle {
             run.latest_commands = Some(commands.clone());
         }
         match (ty, subtype) {
-            // Yielded without touching any state.
-            (Some("system"), Some("post_turn_summary" | "task_summary" | "session_metadata"))
+            // Yielded without touching any state; since SDK 0.3.327 a
+            // `session_writes_lost` / `plugin_install` notice doesn't clear
+            // the last error result either.
+            (
+                Some("system"),
+                Some(
+                    "post_turn_summary"
+                    | "task_summary"
+                    | "session_metadata"
+                    | "session_writes_lost"
+                    | "plugin_install",
+                ),
+            )
             | (Some("active_goal" | "autocompact_state"), _) => {}
             (Some("result"), _) => {
                 run.last_error_result_text = result_error_text(v).filter(js::truthy);
@@ -1597,7 +1609,7 @@ impl QueryHandle {
     async fn reply_to_control_request(
         &self,
         request_id: &str,
-        result: Result<Option<Value>, String>,
+        result: Result<Option<Value>, ReplyError>,
     ) {
         if self.shared.closed.is_cancelled() || self.shared.cleaned_up.load(Ordering::Acquire) {
             return;
@@ -1608,10 +1620,15 @@ impl QueryHandle {
                 "type": "control_response",
                 "response": {"subtype": "success", "request_id": request_id, "response": resp},
             }),
-            Err(e) => json!({
-                "type": "control_response",
-                "response": {"subtype": "error", "request_id": request_id, "error": e},
-            }),
+            // `...(e instanceof ErrorWithCode && { error_code: e.errorCode })`
+            Err(ReplyError { message, code }) => {
+                let mut response =
+                    json!({"subtype": "error", "request_id": request_id, "error": message});
+                if let Some(code) = code {
+                    response["error_code"] = json!(code);
+                }
+                json!({"type": "control_response", "response": response})
+            }
         };
         if let Err(e) = self.write_json(&msg).await {
             tracing::error!("control response write failed: {e}");
@@ -1620,7 +1637,8 @@ impl QueryHandle {
 
     /// `processControlRequest`. `Ok(None)` leaves the request unanswered
     /// (the SDK's `fc` sentinel); `Err` is the error reply's message, as
-    /// `rt(e)` prints the thrown value. JS semantics matter here: subtypes
+    /// `rt(e)` prints the thrown value, and its `error_code` when the SDK
+    /// throws an error that carries one. JS semantics matter here: subtypes
     /// match only as strings, a non-string subtype prints with `String()`,
     /// and reading `.subtype` off a missing / null `request` throws.
     async fn process_control_request(
@@ -1628,10 +1646,10 @@ impl QueryHandle {
         request_id: &str,
         req: Option<&Value>,
         token: CancellationToken,
-    ) -> Result<Option<Value>, String> {
+    ) -> Result<Option<Value>, ReplyError> {
         let req = match req {
-            None => return Err(read_prop_error("undefined", "subtype")),
-            Some(Value::Null) => return Err(read_prop_error("null", "subtype")),
+            None => return Err(read_prop_error("undefined", "subtype").into()),
+            Some(Value::Null) => return Err(read_prop_error("null", "subtype").into()),
             Some(req) => req,
         };
         let get = |k: &str| js::prop(Some(req), k);
@@ -1696,7 +1714,8 @@ impl QueryHandle {
                         return Err(format!(
                             "Cannot use 'in' operator to search for 'method' in {}",
                             js::to_string(other)
-                        ));
+                        )
+                        .into());
                     }
                 };
                 let message = message.cloned().unwrap_or(Value::Null);
@@ -1734,11 +1753,15 @@ impl QueryHandle {
                 Err("refreshWorkSecret callback is not provided.".into())
             }
             // `ui_*` too: they're served only by a `uiHost`, which Claudius
-            // doesn't pass.
-            _ => Err(format!(
-                "Unsupported control request subtype: {}",
-                js::to_string(subtype)
-            )),
+            // doesn't pass. SDK 0.3.327 throws this one as an `ErrorWithCode`,
+            // so the reply carries `error_code: "unsupported_request"`.
+            _ => Err(ReplyError {
+                message: format!(
+                    "Unsupported control request subtype: {}",
+                    js::to_string(subtype)
+                ),
+                code: Some("unsupported_request"),
+            }),
         }
     }
 
@@ -1860,6 +1883,30 @@ fn result_error_text(v: &Value) -> Option<Value> {
 /// V8's `TypeError` for reading a property of `undefined` / `null`.
 fn read_prop_error(of: &str, key: &str) -> String {
     format!("Cannot read properties of {of} (reading '{key}')")
+}
+
+/// A thrown control-request error: the reply's `error` text and, for the
+/// SDK's `ErrorWithCode` (0.3.327: only an unsupported subtype), its
+/// `error_code`.
+#[derive(Debug)]
+struct ReplyError {
+    message: String,
+    code: Option<&'static str>,
+}
+
+impl From<String> for ReplyError {
+    fn from(message: String) -> Self {
+        ReplyError {
+            message,
+            code: None,
+        }
+    }
+}
+
+impl From<&str> for ReplyError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
 }
 
 /// The prompts an `initialize` reply asks the host to redeliver, in the

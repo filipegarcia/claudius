@@ -267,6 +267,42 @@ const PLUGIN_ERRORS = [
   { plugin_errors: [{ plugin: "a", type: "t", message: "m" }, { plugin: "a", type: "t", message: "m" }] },
   '{"plugin_errors":[{"plugin":"a","type":"t","message":"m","path":1e400}]}',
   '{"plugin_errors":[{"plugin":"a","type":"t","message":"m","path":"q","path":"r"}]}',
+  // SDK 0.3.325's `managed_lock` (parse-init.ts:152, :176), R14f.
+  { plugin_errors: [{ plugin: "a@m", type: "managed-lock", message: "m", managed_lock: { plugin_enabled: true, name: "a", marketplace: "m" } }] },
+  { plugin_errors: [{ plugin: "b", type: "t", message: "m", path: "/p", managed_lock: { plugin_enabled: false, name: "b" } }] },
+  { plugin_errors: [{ plugin: "b", type: "t", message: "m", path: "", managed_lock: { plugin_enabled: false, name: "b" } }] },
+  { plugin_errors: [{ managed_lock: { marketplace: "m", name: "o", plugin_enabled: true }, message: "m", type: "t", plugin: "order" }] },
+  { plugin_errors: [{ plugin: "c", type: "t", message: "m", managed_lock: { plugin_enabled: "true", name: "c" } }] },
+  { plugin_errors: [{ plugin: "c", type: "t", message: "m", managed_lock: { plugin_enabled: 1, name: "c" } }] },
+  { plugin_errors: [{ plugin: "c", type: "t", message: "m", managed_lock: { plugin_enabled: null, name: "c" } }] },
+  { plugin_errors: [{ plugin: "c", type: "t", message: "m", managed_lock: { name: "c" } }] },
+  { plugin_errors: [{ plugin: "d", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: "" } }] },
+  { plugin_errors: [{ plugin: "d", type: "t", message: "m", managed_lock: { plugin_enabled: true } }] },
+  { plugin_errors: [{ plugin: "e", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: 5 } }] },
+  { plugin_errors: [{ plugin: "e", type: "t", message: "m", managed_lock: { plugin_enabled: false, name: ["e"] } }] },
+  { plugin_errors: [{ plugin: "f", type: "t", message: "m", managed_lock: { plugin_enabled: false, name: "f", marketplace: "" } }] },
+  { plugin_errors: [{ plugin: "g", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: "g", marketplace: 7 } }] },
+  { plugin_errors: [{ plugin: "g", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: "g", marketplace: null } }] },
+  { plugin_errors: [{ plugin: "h", type: "t", message: "m", managed_lock: null }] },
+  { plugin_errors: [{ plugin: "h", type: "t", message: "m", managed_lock: false }] },
+  { plugin_errors: [{ plugin: "h", type: "t", message: "m", managed_lock: 0 }] },
+  { plugin_errors: [{ plugin: "i", type: "t", message: "m", managed_lock: [true, "i"] }] },
+  { plugin_errors: [{ plugin: "j", type: "t", message: "m", managed_lock: "lock" }] },
+  { plugin_errors: [{ plugin: "j", type: "t", message: "m", managed_lock: {} }] },
+  { plugin_errors: [{ plugin: "k", type: "t", message: "m", managed_lock: { name: `${EMOJI}\u0001 ${E_ACUTE}`, plugin_enabled: true, extra: 1, marketplace: ` ${CJK}` } }] },
+  { plugin_errors: [{ plugin: "l", type: "t", message: "m", managedLock: { plugin_enabled: true, name: "l" } }] },
+  { plugin_errors: [{ plugin: "l", type: "t", message: "m", managed_lock: { pluginEnabled: true, name: "l" } }] },
+  { plugin_errors: [{ type: "t", message: "m", managed_lock: { plugin_enabled: true, name: "dropped" } }] },
+  {
+    plugin_errors: [
+      { plugin: "m1", type: "t", message: "m", managed_lock: { plugin_enabled: true, name: "m1" } },
+      { plugin: "m2", type: "t", message: "m" },
+      { plugin: "m3", type: "t", message: "m", path: "/m3", managed_lock: { plugin_enabled: false, name: "m3", marketplace: "mk" } },
+    ],
+  },
+  '{"plugin_errors":[{"plugin":"n","type":"t","message":"m","managed_lock":{"plugin_enabled":true,"name":"n1","name":"n2"}}]}',
+  '{"plugin_errors":[{"plugin":"n","type":"t","message":"m","managed_lock":{"plugin_enabled":false,"name":"n","marketplace":1e400}}]}',
+  '{"plugin_errors":[{"plugin":"n","type":"t","message":"m","managed_lock":{"__proto__":{"name":"p"},"plugin_enabled":true}}]}',
 ];
 
 const SUBDIRS = [
@@ -1578,6 +1614,9 @@ const INIT_ERRORS = [
   { plugin: "", type: "t", message: "dropped" },
   { plugin: "x@m", type: "hook-load-failed", message: "hooks", path: "" },
   "junk",
+  // SDK 0.3.325's `managed_lock` reaches `pluginErrors` (R14f).
+  { plugin: "locked@m", type: "managed-lock", message: "managed", path: "/dir/locked", managed_lock: { plugin_enabled: false, name: "locked", marketplace: "m" } },
+  { plugin: "lock2", type: "managed-lock", message: "managed", managed_lock: { plugin_enabled: "no", name: "lock2" } },
 ];
 const INSTALLED = [
   { name: "p1", path: "$ROOT/ws/plugins/p1", source: "p1@m", version: "1.0.0" },

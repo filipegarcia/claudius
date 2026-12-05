@@ -6,87 +6,17 @@
 
 use std::sync::LazyLock;
 
-use claudius_agent::js;
 use claudius_core::js_string;
 use regex::Regex;
 
 use crate::text::{AsciiCi, js_pattern};
 use crate::{DisplayBlock, RateLimitHit, RateLimitInfo};
 
-/// `USAGE_LIMIT_ERROR_PREFIXES` (lib/shared/rate-limit-prefixes.ts): the
-/// CLI's "you've hit a usage limit" templates.
-pub const USAGE_LIMIT_ERROR_PREFIXES: &[&str] = &[
-    "You've hit your",
-    "You've reached your",
-    "You're out of usage credits",
-    "Your org is out of usage \u{b7} add funds to continue",
-    "Your org is out of usage \u{b7} contact your admin",
-    "Your seat type doesn't include usage credits",
-    "Your seat type doesn't include usage",
-    "Your usage allocation has been disabled by your admin",
-    "Your group's usage limit is set to $0",
-    "Fable 5 requires usage credits",
-    "You're out of extra usage",
-    "Your seat type doesn't include extra usage",
-];
-
-/// `matchesUsageLimitPrefix`: trimmed, curly apostrophes straightened,
-/// lowercased, then a prefix match; or the engine's "<Model> requires usage
-/// credits." on the trimmed, straightened (not lowercased) text (CC
-/// 2.1.321, `MODEL_REQUIRES_CREDITS_RE`, rate-limit-prefixes.ts:64).
-pub fn matches_usage_limit_prefix(text: &str) -> bool {
-    let trimmed = js::trim(text).replace(['\u{2018}', '\u{2019}'], "'");
-    let normalized = js_string::to_lower(&trimmed);
-    USAGE_LIMIT_ERROR_PREFIXES
-        .iter()
-        .any(|p| normalized.starts_with(&js_string::to_lower(p)))
-        || model_requires_credits(&trimmed).is_some()
-}
-
-/// The families `MODEL_REQUIRES_CREDITS_RE` opens with, in its order.
-const CREDITS_FAMILIES: [&str; 5] = ["Fable", "Haiku", "Mythos", "Opus", "Sonnet"];
-
-/// The sentence `MODEL_REQUIRES_CREDITS_RE` ends with.
-const CREDITS_TAIL: &str = " requires usage credits.";
-
-/// `MODEL_REQUIRES_CREDITS_RE.exec(text)?.[1]`, by hand:
-/// `/^((?:Fable|Haiku|Mythos|Opus|Sonnet)(?: [^·\n]{1,40})?) requires usage credits\./`,
-/// case-sensitive. The greedy `{1,40}` (UTF-16 units) takes the longest
-/// version the sentence follows; without one, the bare family.
-fn model_requires_credits(text: &str) -> Option<&str> {
-    let family = CREDITS_FAMILIES.iter().find(|f| text.starts_with(**f))?;
-    let rest = &text[family.len()..];
-    if let Some(version) = rest.strip_prefix(' ') {
-        // The ends of the runs of up to 40 units free of `·` / `\n`.
-        // Ending inside a surrogate pair would leave its low half before
-        // the sentence's space, so whole characters cover every match.
-        let mut ends = Vec::new();
-        let mut units = 0;
-        for (i, c) in version.char_indices() {
-            units += c.len_utf16();
-            if c == '\u{b7}' || c == '\n' || units > 40 {
-                break;
-            }
-            ends.push(i + c.len_utf8());
-        }
-        if let Some(end) = ends
-            .iter()
-            .rev()
-            .find(|&&end| version[end..].starts_with(CREDITS_TAIL))
-        {
-            return Some(&text[..family.len() + 1 + end]);
-        }
-    }
-    rest.starts_with(CREDITS_TAIL)
-        .then_some(&text[..family.len()])
-}
-
-/// `modelRequiringCreditsFromText(text)` (CC 2.1.323,
-/// rate-limit-prefixes.ts:94): the model the engine's "<Model> requires
-/// usage credits." names, or none when the trimmed text isn't that limit.
-pub fn model_requiring_credits_from_text(text: &str) -> Option<String> {
-    model_requires_credits(js::trim(text)).map(str::to_owned)
-}
+/// lib/shared/rate-limit-prefixes.ts, shared with the server's auto-rotate
+/// (one port, in `claudius_core::account_pinning`).
+pub use claudius_core::account_pinning::{
+    USAGE_LIMIT_ERROR_PREFIXES, matches_usage_limit_prefix, model_requiring_credits_from_text,
+};
 
 /// The first `text` block's text, if every block is text and there is one.
 fn only_text_first(blocks: &[DisplayBlock]) -> Option<&str> {

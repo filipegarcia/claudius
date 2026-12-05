@@ -20,7 +20,8 @@
 // Then prompt redelivery (`redelivery`): the `initialize` reply's
 // `pending_permission_requests` / `pending_user_dialog_requests`, which the
 // SDK hands to `handleControlRequest` like live requests (0.3.312 clears
-// `server_policy_ask_only` first). One fake CLI per case and setup (bare,
+// `server_policy_ask_only` first; 0.3.327's `pending_elicitation_requests`
+// is never redelivered). One fake CLI per case and setup (bare,
 // wired, or wired only where a callback must hold a request in flight):
 // the reply's lists (well-formed, skipped entries, falsy, malformed shapes
 // that make the SDK's reader throw), live requests before the reply (in
@@ -268,6 +269,7 @@ const deathTail = () => tail([], 60_000);
 const pending = (envelope, extra = {}) => ({ control: { initialize: { $envelope: envelope, ...extra } } });
 const P = "pending_permission_requests";
 const U = "pending_user_dialog_requests";
+const E = "pending_elicitation_requests";
 const fullPerm = perm("mcp__srv__echo", { msg: "hi" }, {
   tool_use_id: "toolu_p1", permission_suggestions: [suggestion], blocked_path: "/tmp/x", decision_reason: "rule says ask",
   title: "Run echo", display_name: "Echo", description: "Echo it", agent_id: "agent_p",
@@ -321,6 +323,20 @@ const REDELIVERY = [
       on_init: tail(["kept"]),
     },
   },
+  // SDK 0.3.327 knows `pending_elicitation_requests` but redelivers none of
+  // them: the reply's other lists still are, and a malformed one is never
+  // walked.
+  {
+    name: "elicitations_not_redelivered",
+    script: {
+      ...pending({
+        [P]: [cut("perm_beside_elicitation", perm("Read", { e: 2 }))],
+        [E]: [cut("pend_elicitation", { subtype: "elicitation", mcp_server_name: "srv", message: "Need input", mode: "form", requested_schema: { type: "object" } })],
+      }),
+      on_init: tail(["perm_beside_elicitation"]),
+    },
+  },
+  { name: "elicitations_malformed", script: { ...pending({ [E]: true }), on_init: tail() } },
   { name: "falsy_null_zero", script: { ...pending({ [P]: null, [U]: 0 }), on_init: tail() } },
   { name: "falsy_false_empty_string", script: { ...pending({ [P]: false, [U]: "" }), on_init: tail() } },
   { name: "empty_lists", script: { ...pending({ [P]: [], [U]: [] }), on_init: tail() } },

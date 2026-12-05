@@ -1,5 +1,5 @@
 {
-  "sdkVersion": "0.3.312",
+  "sdkVersion": "0.3.327",
   "collectMs": 1500,
   "script": {
     "on_init": [
@@ -1267,32 +1267,38 @@
       "ui_copy": {
         "subtype": "error",
         "request_id": "cli_0_s60",
-        "error": "Unsupported control request subtype: ui_copy"
+        "error": "Unsupported control request subtype: ui_copy",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_read": {
         "subtype": "error",
         "request_id": "cli_0_s61",
-        "error": "Unsupported control request subtype: ui_prompt_read"
+        "error": "Unsupported control request subtype: ui_prompt_read",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_fill": {
         "subtype": "error",
         "request_id": "cli_0_s62",
-        "error": "Unsupported control request subtype: ui_prompt_fill"
+        "error": "Unsupported control request subtype: ui_prompt_fill",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_paint": {
         "subtype": "error",
         "request_id": "cli_0_s63",
-        "error": "Unsupported control request subtype: ui_prompt_paint"
+        "error": "Unsupported control request subtype: ui_prompt_paint",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_suggest": {
         "subtype": "error",
         "request_id": "cli_0_s64",
-        "error": "Unsupported control request subtype: ui_prompt_suggest"
+        "error": "Unsupported control request subtype: ui_prompt_suggest",
+        "error_code": "unsupported_request"
       },
       "ui_read_selection": {
         "subtype": "error",
         "request_id": "cli_0_s65",
-        "error": "Unsupported control request subtype: ui_read_selection"
+        "error": "Unsupported control request subtype: ui_read_selection",
+        "error_code": "unsupported_request"
       },
       "remote_tool_call": null,
       "remote_plumbing_call": null,
@@ -1301,42 +1307,50 @@
       "unknown_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s70",
-        "error": "Unsupported control request subtype: zz_unknown"
+        "error": "Unsupported control request subtype: zz_unknown",
+        "error_code": "unsupported_request"
       },
       "missing_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s71",
-        "error": "Unsupported control request subtype: undefined"
+        "error": "Unsupported control request subtype: undefined",
+        "error_code": "unsupported_request"
       },
       "number_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s72",
-        "error": "Unsupported control request subtype: 7"
+        "error": "Unsupported control request subtype: 7",
+        "error_code": "unsupported_request"
       },
       "null_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s73",
-        "error": "Unsupported control request subtype: null"
+        "error": "Unsupported control request subtype: null",
+        "error_code": "unsupported_request"
       },
       "array_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s74",
-        "error": "Unsupported control request subtype: can_use_tool,2"
+        "error": "Unsupported control request subtype: can_use_tool,2",
+        "error_code": "unsupported_request"
       },
       "nested_array_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s75",
-        "error": "Unsupported control request subtype: a,,1,,[object Object],1.5"
+        "error": "Unsupported control request subtype: a,,1,,[object Object],1.5",
+        "error_code": "unsupported_request"
       },
       "bool_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s76",
-        "error": "Unsupported control request subtype: false"
+        "error": "Unsupported control request subtype: false",
+        "error_code": "unsupported_request"
       },
       "object_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s77",
-        "error": "Unsupported control request subtype: [object Object]"
+        "error": "Unsupported control request subtype: [object Object]",
+        "error_code": "unsupported_request"
       },
       "missing_request": {
         "subtype": "error",
@@ -2035,32 +2049,38 @@
       "ui_copy": {
         "subtype": "error",
         "request_id": "cli_0_s60",
-        "error": "Unsupported control request subtype: ui_copy"
+        "error": "Unsupported control request subtype: ui_copy",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_read": {
         "subtype": "error",
         "request_id": "cli_0_s61",
-        "error": "Unsupported control request subtype: ui_prompt_read"
+        "error": "Unsupported control request subtype: ui_prompt_read",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_fill": {
         "subtype": "error",
         "request_id": "cli_0_s62",
-        "error": "Unsupported control request subtype: ui_prompt_fill"
+        "error": "Unsupported control request subtype: ui_prompt_fill",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_paint": {
         "subtype": "error",
         "request_id": "cli_0_s63",
-        "error": "Unsupported control request subtype: ui_prompt_paint"
+        "error": "Unsupported control request subtype: ui_prompt_paint",
+        "error_code": "unsupported_request"
       },
       "ui_prompt_suggest": {
         "subtype": "error",
         "request_id": "cli_0_s64",
-        "error": "Unsupported control request subtype: ui_prompt_suggest"
+        "error": "Unsupported control request subtype: ui_prompt_suggest",
+        "error_code": "unsupported_request"
       },
       "ui_read_selection": {
         "subtype": "error",
         "request_id": "cli_0_s65",
-        "error": "Unsupported control request subtype: ui_read_selection"
+        "error": "Unsupported control request subtype: ui_read_selection",
+        "error_code": "unsupported_request"
       },
       "remote_tool_call": null,
       "remote_plumbing_call": null,
@@ -2069,42 +2089,50 @@
       "unknown_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s70",
-        "error": "Unsupported control request subtype: zz_unknown"
+        "error": "Unsupported control request subtype: zz_unknown",
+        "error_code": "unsupported_request"
       },
       "missing_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s71",
-        "error": "Unsupported control request subtype: undefined"
+        "error": "Unsupported control request subtype: undefined",
+        "error_code": "unsupported_request"
       },
       "number_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s72",
-        "error": "Unsupported control request subtype: 7"
+        "error": "Unsupported control request subtype: 7",
+        "error_code": "unsupported_request"
       },
       "null_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s73",
-        "error": "Unsupported control request subtype: null"
+        "error": "Unsupported control request subtype: null",
+        "error_code": "unsupported_request"
       },
       "array_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s74",
-        "error": "Unsupported control request subtype: can_use_tool,2"
+        "error": "Unsupported control request subtype: can_use_tool,2",
+        "error_code": "unsupported_request"
       },
       "nested_array_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s75",
-        "error": "Unsupported control request subtype: a,,1,,[object Object],1.5"
+        "error": "Unsupported control request subtype: a,,1,,[object Object],1.5",
+        "error_code": "unsupported_request"
       },
       "bool_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s76",
-        "error": "Unsupported control request subtype: false"
+        "error": "Unsupported control request subtype: false",
+        "error_code": "unsupported_request"
       },
       "object_subtype": {
         "subtype": "error",
         "request_id": "cli_0_s77",
-        "error": "Unsupported control request subtype: [object Object]"
+        "error": "Unsupported control request subtype: [object Object]",
+        "error_code": "unsupported_request"
       },
       "missing_request": {
         "subtype": "error",
@@ -2810,6 +2838,242 @@
                 }
               }
             ],
+            "sentinel": [
+              {
+                "subtype": "success",
+                "request_id": "sentinel",
+                "response": {
+                  "behavior": "allow",
+                  "updatedInput": {
+                    "input": {
+                      "sentinel": true
+                    },
+                    "ctx": {
+                      "requestId": "sentinel"
+                    },
+                    "aborted": false
+                  }
+                }
+              }
+            ]
+          },
+          "end": null,
+          "eof": false
+        }
+      }
+    },
+    {
+      "name": "elicitations_not_redelivered",
+      "script": {
+        "control": {
+          "initialize": {
+            "$envelope": {
+              "pending_permission_requests": [
+                {
+                  "type": "control_request",
+                  "request_id": "perm_beside_elicitation",
+                  "request": {
+                    "subtype": "can_use_tool",
+                    "tool_name": "Read",
+                    "input": {
+                      "e": 2
+                    }
+                  }
+                }
+              ],
+              "pending_elicitation_requests": [
+                {
+                  "type": "control_request",
+                  "request_id": "pend_elicitation",
+                  "request": {
+                    "subtype": "elicitation",
+                    "mcp_server_name": "srv",
+                    "message": "Need input",
+                    "mode": "form",
+                    "requested_schema": {
+                      "type": "object"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "on_init": [
+          {
+            "$send": {
+              "subtype": "can_use_tool",
+              "tool_name": "Read",
+              "input": {
+                "sentinel": true
+              }
+            },
+            "$id": "sentinel"
+          },
+          {
+            "$expect": [
+              "perm_beside_elicitation"
+            ]
+          },
+          {
+            "$collect_ms": 1500
+          },
+          {
+            "$exit": 0
+          }
+        ]
+      },
+      "recorded": {
+        "bare": {
+          "init": "ok",
+          "messages": [
+            "system/init"
+          ],
+          "replies": {
+            "perm_beside_elicitation": [
+              {
+                "subtype": "error",
+                "request_id": "perm_beside_elicitation",
+                "error": "canUseTool callback is not provided."
+              }
+            ],
+            "sentinel": [
+              {
+                "subtype": "error",
+                "request_id": "sentinel",
+                "error": "canUseTool callback is not provided."
+              }
+            ]
+          },
+          "end": null,
+          "eof": false
+        },
+        "wired": {
+          "init": "ok",
+          "messages": [
+            "system/init"
+          ],
+          "calls": [
+            {
+              "requestId": "perm_beside_elicitation",
+              "toolName": "Read",
+              "input": {
+                "e": 2
+              }
+            },
+            {
+              "requestId": "sentinel",
+              "toolName": "Read",
+              "input": {
+                "sentinel": true
+              }
+            }
+          ],
+          "replies": {
+            "perm_beside_elicitation": [
+              {
+                "subtype": "success",
+                "request_id": "perm_beside_elicitation",
+                "response": {
+                  "behavior": "allow",
+                  "updatedInput": {
+                    "input": {
+                      "e": 2
+                    },
+                    "ctx": {
+                      "requestId": "perm_beside_elicitation"
+                    },
+                    "aborted": false
+                  }
+                }
+              }
+            ],
+            "sentinel": [
+              {
+                "subtype": "success",
+                "request_id": "sentinel",
+                "response": {
+                  "behavior": "allow",
+                  "updatedInput": {
+                    "input": {
+                      "sentinel": true
+                    },
+                    "ctx": {
+                      "requestId": "sentinel"
+                    },
+                    "aborted": false
+                  }
+                }
+              }
+            ]
+          },
+          "end": null,
+          "eof": false
+        }
+      }
+    },
+    {
+      "name": "elicitations_malformed",
+      "script": {
+        "control": {
+          "initialize": {
+            "$envelope": {
+              "pending_elicitation_requests": true
+            }
+          }
+        },
+        "on_init": [
+          {
+            "$send": {
+              "subtype": "can_use_tool",
+              "tool_name": "Read",
+              "input": {
+                "sentinel": true
+              }
+            },
+            "$id": "sentinel"
+          },
+          {
+            "$collect_ms": 1500
+          },
+          {
+            "$exit": 0
+          }
+        ]
+      },
+      "recorded": {
+        "bare": {
+          "init": "ok",
+          "messages": [
+            "system/init"
+          ],
+          "replies": {
+            "sentinel": [
+              {
+                "subtype": "error",
+                "request_id": "sentinel",
+                "error": "canUseTool callback is not provided."
+              }
+            ]
+          },
+          "end": null,
+          "eof": false
+        },
+        "wired": {
+          "init": "ok",
+          "messages": [
+            "system/init"
+          ],
+          "calls": [
+            {
+              "requestId": "sentinel",
+              "toolName": "Read",
+              "input": {
+                "sentinel": true
+              }
+            }
+          ],
+          "replies": {
             "sentinel": [
               {
                 "subtype": "success",

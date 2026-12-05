@@ -30,7 +30,7 @@ use claudius_agent::{
 use serde_json::{Value, json};
 
 /// Known, tracked differences: (case, JSON path prefix, TODO id). Empty
-/// since A03 (2026-10-26): every case matches SDK 0.3.312 exactly. Add an
+/// since A03 (2026-10-26): every case matches SDK 0.3.327 exactly. Add an
 /// entry only with the TODO id that will remove it.
 const ALLOWED: &[(&str, &str, &str)] = &[];
 
@@ -200,6 +200,8 @@ fn options_from_spec(spec: &Value) -> Options {
             "agentProgressSummaries" => o.agent_progress_summaries = v.as_bool(),
             "forwardSubagentText" => o.forward_subagent_text = v.as_bool(),
             "perTaskStopAffordance" => o.per_task_stop_affordance = v.as_bool(),
+            // Handled in `capture`: no executable, the fake as the bundled one.
+            "$bundled" => {}
             "$canUseTool" => o.can_use_tool = Some(Arc::new(AllowAll)),
             "$onElicitation" => o.on_elicitation = Some(Arc::new(Decline)),
             "$hooks" => {
@@ -311,7 +313,19 @@ async fn capture(spec: &Value, base_env: &Value, fake: &Path) -> Value {
         env.insert(k.into(), p.display().to_string());
     }
     let mut opts = options_from_spec(spec);
-    opts.path_to_claude_code_executable = Some(fake.to_owned());
+    if spec["$bundled"] == true || spec["$bundled"] == "emptyPath" {
+        // No executable (or an empty one, which is falsy to the SDK): the
+        // lookup finds the fake as this platform's native package, here
+        // under the case's cwd.
+        let native = claudius_agent::binary::bundled_under(&cwd);
+        std::fs::create_dir_all(native.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(fake, &native).unwrap();
+        if spec["$bundled"] == "emptyPath" {
+            opts.path_to_claude_code_executable = Some(PathBuf::new());
+        }
+    } else {
+        opts.path_to_claude_code_executable = Some(fake.to_owned());
+    }
     opts.cwd = Some(cwd);
     opts.env = Some(env);
 

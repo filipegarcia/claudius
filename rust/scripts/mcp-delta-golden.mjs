@@ -18,8 +18,10 @@
 //   object whose `query` is a real SDK `query()` against the fake CLI, one
 //   CLI per case, with the case's `script` (usually a `control.<subtype>`
 //   literal: what the CLI answers; a string `script` is passed as written).
-//   The SDK query carries an in-process `claudius_goal` server, as a
-//   Claudius session does. Each case records
+//   The SDK query carries the session's own in-process `claudius_goal`
+//   server (`buildGoalMcpServer`, timeout included), as a Claudius session
+//   does: since SDK 0.3.323 `setMcpServers` re-sends it, and the wire shows
+//   the kept instance's settings. Each case records
 //   every call's `outcome` (`{ok, data}` with `dataUndefined` for an
 //   `undefined` data, or `{ok: false, error}`), the `mcp_*` control requests
 //   the SDK wrote while it ran (`wire`: the raw stdin lines with the request
@@ -138,7 +140,7 @@ const { Session, mcpDeltaReminderBody } = await import(join(repo, "lib/server/se
 const { takePendingReminders } = await import(join(repo, "lib/server/system-reminders.ts"));
 const { sessionManager } = await import(join(repo, "lib/server/session-manager.ts"));
 const { POST } = await import(join(repo, "app/api/sessions/[id]/mcp-dynamic/route.ts"));
-const { query, createSdkMcpServer } = await import(SDK);
+const { query } = await import(SDK);
 const sdkVersion = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.resolve(SDK))), "package.json"), "utf8"),
 ).version;
@@ -192,8 +194,8 @@ const bodies = DELTAS.map((delta) => ({ delta, body: mcpDeltaReminderBody(delta)
 // ─────────────────────────────── the bare session ───────────────────────────────
 
 let dirs = 0;
-/** A real SDK query against the fake CLI, as a bare session's `query`. */
-async function openQuery(script) {
+/** A real SDK query against the fake CLI, as `host`'s `query`. */
+async function openQuery(host, script) {
   const dir = join(ROOT_DIR, `q${dirs++}`);
   const cwd = join(dir, "proj");
   mkdirSync(cwd, { recursive: true });
@@ -217,7 +219,7 @@ async function openQuery(script) {
         FAKE_CLAUDE_LOG: log,
         ...(script ? { FAKE_CLAUDE_SCRIPT: typeof script === "string" ? script : JSON.stringify(script) } : {}),
       },
-      mcpServers: { claudius_goal: createSdkMcpServer({ name: "claudius_goal", version: "1.0.0", tools: [] }) },
+      mcpServers: { claudius_goal: host.buildGoalMcpServer() },
     },
   });
   const drained = (async () => {
@@ -407,7 +409,7 @@ for (const [name, script, calls] of CONTROLS) {
   const host = bareSession(`golden-${controls.length}`);
   let q = null;
   if (script !== "none") {
-    q = await openQuery(script === "ended" ? null : script);
+    q = await openQuery(host, script === "ended" ? null : script);
     host.query = q.q;
     if (script === "ended") await q.close();
   }
@@ -505,7 +507,7 @@ async function routeGroup(name, script, bodies) {
   const host = bareSession(`golden-route-${name}`);
   let q = null;
   if (script !== "none") {
-    q = await openQuery(script);
+    q = await openQuery(host, script);
     host.query = q.q;
   }
   sessionManager.get = (id) => (id === host.id ? host : undefined);

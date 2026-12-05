@@ -84,8 +84,11 @@ fn is_odd_space(cp: u32) -> bool {
     cp != 0x20 && gc(cp) == GeneralCategory::SpaceSeparator
 }
 
-/// The object replacement character and its format-like kin.
-const BLANK_LIKE: [u32; 5] = [0xFFFC, 0x1D159, 0x13441, 0x13442, 0x16FE4];
+/// The object replacement character and its format-like kin, and (CC
+/// 2.1.321) U+16910 BAMUM LETTER PHASE-D NGKEURI, which some fonts draw as
+/// blank; the rest of the Bamum blocks stay letters (skill-names.ts:41,
+/// invisible-unicode.ts:170).
+const BLANK_LIKE: [u32; 6] = [0xFFFC, 0x1D159, 0x13441, 0x13442, 0x16910, 0x16FE4];
 
 /// `HIDDEN_OR_ANGLE_RE`'s class.
 fn hidden_or_angle(cp: u32) -> bool {
@@ -279,6 +282,30 @@ mod tests {
                 "a\u{2039}U+3164\u{203A}b\u{2039}U+00A0\u{203A}".to_owned(),
                 2
             )
+        );
+    }
+
+    /// CC 2.1.321 (main's `043a34d5`,
+    /// tests/unit/cc-parity-2.1.321-bamum-skill-names.test.ts): U+16910 is
+    /// refused by both rules and drawn as a token; its neighbours stay
+    /// letters.
+    #[test]
+    fn the_blank_drawn_bamum_letter() {
+        for bad in [
+            "deploy\u{16910}",
+            "\u{16910}deploy",
+            "de\u{16910}ploy",
+            "plugin:\u{16910}x",
+        ] {
+            assert!(!is_engine_offerable_name(bad), "{bad:?}");
+            assert!(!is_engine_shown_name(bad), "{bad:?}");
+        }
+        for ok in ["\u{1690F}", "\u{16911}", "\u{A6A0}\u{A6A1}", "\u{16800}"] {
+            assert!(is_engine_offerable_name(ok), "{ok:?}");
+        }
+        assert_eq!(
+            visualize_hidden_name_unicode("a\u{16910}"),
+            ("a\u{2039}U+16910\u{203A}".to_owned(), 1)
         );
     }
 }

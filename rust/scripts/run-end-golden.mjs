@@ -119,19 +119,35 @@ function buildFake() {
 }
 
 /**
- * The SDK's env integer parser (0.3.299 `Ic`, 0.3.312 `fu`) and the run-end
- * ceiling rule, lifted out of sdk.mjs. Minification renames them on every
- * bump, so anchor on the code's shape instead: the parser is the function
- * that trims `String(e)` and falls back to `parseInt(t, 10)`, sitting right
- * after its helper and the three regexes that helper tests.
+ * The SDK's env integer parser (0.3.299 `Ic`, 0.3.312 `fu`, 0.3.327 `Td`)
+ * and the run-end ceiling rule, lifted out of sdk.mjs. Minification renames
+ * them on every bump, so anchor on the code's shape instead: the parser is
+ * the function that trims `String(e)` and falls back to `parseInt(t, 10)`,
+ * sitting right after its helper. Up to 0.3.312 the three regexes that
+ * helper tests are a `var` right before it; since 0.3.327 they're declared
+ * right after the parser and set in a lazy bundler init
+ * (`var A,B,C;var I=V(()=>{A=/../,B=/../,C=/../g});`), which is lifted back
+ * into a plain `var`.
  */
 function sdkCeiling() {
   const src = readFileSync(sdkFile, "utf8");
   const parser = /function ([\w$]+)\(e\)\{let t=String\(e\)\.trim\(\);return ([\w$]+)\(t\)\?\?parseInt\(t,10\)\}/.exec(src);
   if (!parser) throw new Error("the env integer parser moved in sdk.mjs; re-derive the extraction");
   const [tail, outer, inner] = parser;
-  const start = src.lastIndexOf("var ", src.indexOf(`function ${inner}(e){`));
-  const code = src.slice(start, parser.index + tail.length);
+  const end = parser.index + tail.length;
+  const fns = src.indexOf(`function ${inner}(e){`);
+  let start = src.lastIndexOf("var ", fns);
+  let code = src.slice(start, end);
+  const lazy = /^var ([\w$]+(?:,[\w$]+)*);var [\w$]+=[\w$]+\(\(\)=>\{([\s\S]*?)\}\);/.exec(src.slice(end));
+  if (!/\[eE\]\[\+-\]\?/.test(code) && lazy) {
+    const names = lazy[1].split(",");
+    const set = [...lazy[2].matchAll(/(?:^|,)([\w$]+)=\//g)].map((m) => m[1]);
+    if (set.join() !== names.join()) {
+      throw new Error(`the ${outer}/${inner} parser's lazy regexes moved in sdk.mjs; re-derive the extraction`);
+    }
+    start = fns;
+    code = `var ${lazy[2]};${src.slice(fns, end)}`;
+  }
   if (start < 0 || code.length > 600 || !/\[eE\]\[\+-\]\?/.test(code) || !code.includes("\\u202F")) {
     throw new Error(`the ${outer}/${inner} parser's regexes moved in sdk.mjs; re-derive the extraction`);
   }

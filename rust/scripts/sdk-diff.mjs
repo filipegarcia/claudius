@@ -29,7 +29,10 @@
 //   to it, per variable: set, delete, read, or key (named in a statement
 //   that touches the env object as a whole, e.g. a case-insensitive scan).
 //   `host-set` is a write to the host's own `process.env` there, which the
-//   CLI env then inherits when no custom `env` is given.
+//   CLI env then inherits when no custom `env` is given. `host-read` is a
+//   read of the host's `process.env` through a helper (`f("NAME")`, where
+//   `f` reads `process.env[` its first parameter `]`), e.g. the
+//   `CLAUDE_AGENT_SDK_DISABLE_MCP_MANIFESTS` gate.
 //
 // Every difference fails: an added subtype, key or env rule is new SDK
 // behaviour to port; a removed or changed one is behaviour the Rust port may
@@ -135,7 +138,22 @@ function readBundle() {
     return undefined;
   };
   const isAssign = (n) => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+  // Functions that read `process.env[<their first parameter>]`.
+  const envReaders = new Set();
+  const readsEnvParam = (fn) => {
+    const param = fn.parameters?.[0]?.name;
+    if (!fn.body || !param || !ts.isIdentifier(param)) return false;
+    let found = false;
+    (function walk(n) {
+      if (ts.isElementAccessExpression(n) && n.expression.getText() === "process.env" && ts.isIdentifier(n.argumentExpression) && n.argumentExpression.text === param.text) {
+        found = true;
+      }
+      if (!found) ts.forEachChild(n, walk);
+    })(fn.body);
+    return found;
+  };
   (function visit(n) {
+    if (ts.isFunctionDeclaration(n) && n.name && readsEnvParam(n)) envReaders.add(n.name.text);
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "request") {
       const arg = n.arguments[0];
       const subtype = arg && ts.isObjectLiteralExpression(arg) ? subtypeOf(arg) : undefined;
@@ -183,6 +201,9 @@ function readBundle() {
       if (isAssign(n) && ts.isPropertyAccessExpression(n.left) && n.left.expression.getText() === "process.env" && ENV_NAME.test(n.left.name.text)) {
         add(n.left.name.text, "host-set");
       }
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && envReaders.has(n.expression.text) && n.arguments.length === 1 && ts.isStringLiteral(n.arguments[0]) && ENV_NAME.test(n.arguments[0].text)) {
+        add(n.arguments[0].text, "host-read");
+      }
       // A nested function taking a parameter of the same name shadows it.
       if (n !== fn && ts.isFunctionLike(n) && n.parameters?.some((p) => p.name.getText() === name)) return;
       if (ts.isIdentifier(n) && n.text === name && n.parent) {
@@ -213,7 +234,8 @@ function readBundle() {
       for (const st of fn.body?.statements ?? []) {
         if (!ts.isVariableStatement(st)) continue;
         for (const decl of st.declarationList.declarations) {
-          if (!ts.isObjectBindingPattern(decl.name)) continue;
+          // A call's result (0.3.327: `{agents, ignored} = EI(agents)`) isn't the options.
+          if (!ts.isObjectBindingPattern(decl.name) || (decl.initializer && ts.isCallExpression(decl.initializer))) continue;
           for (const el of decl.name.elements) if (!el.dotDotDotToken) runtimeOptions.push(text(el.propertyName ?? el.name));
         }
       }

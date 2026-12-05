@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.312",
+ "sdkVersion": "0.3.327",
  "bodies": [
   {
    "delta": {},
@@ -980,14 +980,15 @@
       "data": {
        "added": [
         "a",
-        "b"
+        "b",
+        "claudius_goal"
        ],
        "removed": [],
        "errors": {}
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"b\":{\"command\":\"b\"},\"a\":{\"type\":\"http\",\"url\":\"http://x\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"b\":{\"command\":\"b\"},\"a\":{\"type\":\"http\",\"url\":\"http://x\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     },
     {
@@ -1016,7 +1017,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"type\":\"http\",\"url\":\"http://x\"},\"c\":{\"command\":\"c\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"type\":\"http\",\"url\":\"http://x\"},\"c\":{\"command\":\"c\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     },
     {
@@ -1036,7 +1037,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     },
     {
@@ -1053,7 +1054,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1099,7 +1100,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1153,7 +1154,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1199,7 +1200,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1239,7 +1240,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1287,7 +1288,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1339,7 +1340,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1371,7 +1372,7 @@
       "data": {}
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1403,7 +1404,7 @@
       "data": null
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1435,7 +1436,7 @@
       "data": "str"
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1467,7 +1468,7 @@
       "data": 5
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1499,7 +1500,7 @@
       "data": true
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1535,7 +1536,7 @@
       ]
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1573,7 +1574,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1619,7 +1620,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1697,7 +1698,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1741,7 +1742,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1797,7 +1798,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1843,7 +1844,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1889,7 +1890,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1933,7 +1934,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -1977,7 +1978,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2021,7 +2022,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2071,7 +2072,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2131,7 +2132,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2181,7 +2182,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2235,7 +2236,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2283,7 +2284,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2341,7 +2342,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2391,7 +2392,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2441,7 +2442,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2489,7 +2490,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2528,7 +2529,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2562,7 +2563,7 @@
       "error": "set failed"
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     }
    ],
@@ -2607,6 +2608,7 @@
       "ok": true,
       "data": {
        "added": [
+        "claudius_goal",
         "x",
         "y"
        ],
@@ -2615,7 +2617,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"x\":{\"command\":\"x\"},\"y\":{\"command\":\"y\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"x\":{\"command\":\"x\"},\"y\":{\"command\":\"y\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     },
     {
@@ -2664,7 +2666,7 @@
       }
      },
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"y\":{\"command\":\"y\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"y\":{\"command\":\"y\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ]
     },
     {
@@ -2995,9 +2997,9 @@
      "id": "live",
      "request": "{\"servers\":{}}",
      "status": 200,
-     "body": "{\"result\":{\"added\":[],\"removed\":[],\"errors\":{}}}",
+     "body": "{\"result\":{\"added\":[\"claudius_goal\"],\"removed\":[],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     },
@@ -3007,7 +3009,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"a\"],\"removed\":[],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: a.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3017,7 +3019,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"b\"],\"removed\":[],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"b\":{\"type\":\"http\",\"url\":\"http://x\",\"headers\":{\"h\":\"v\"}}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"node\",\"args\":[\"a.js\"]},\"b\":{\"type\":\"http\",\"url\":\"http://x\",\"headers\":{\"h\":\"v\"}},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: b.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3027,7 +3029,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[],\"removed\":[\"a\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"b\":{\"type\":\"http\",\"url\":\"http://x\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"b\":{\"type\":\"http\",\"url\":\"http://x\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are no longer available (removed from this session): a.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3037,7 +3039,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"c\"],\"removed\":[\"b\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"c\":{\"command\":\"c\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"c\":{\"command\":\"c\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: c.\nThe following MCP servers are no longer available (removed from this session): b.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3047,7 +3049,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[],\"removed\":[],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"c\":{\"command\":\"c\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"c\":{\"command\":\"c\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     },
@@ -3057,7 +3059,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"d\"],\"removed\":[\"c\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"d\":{\"command\":\"d\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"d\":{\"command\":\"d\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: d.\nThe following MCP servers are no longer available (removed from this session): c.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3067,7 +3069,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"e\",\"f\",\"g\"],\"removed\":[],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"d\":\"str\",\"e\":5,\"f\":[],\"g\":true}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"d\":\"str\",\"e\":5,\"f\":[],\"g\":true,\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: e, f, g.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3077,7 +3079,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"1\",\"10\",\"2\",\"y\",\"z\"],\"removed\":[\"d\",\"e\",\"f\",\"g\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"1\":{\"command\":\"one\"},\"2\":{\"command\":\"two\"},\"10\":{\"command\":\"ten\"},\"z\":{\"command\":\"z\"},\"y\":{\"command\":\"y\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"1\":{\"command\":\"one\"},\"2\":{\"command\":\"two\"},\"10\":{\"command\":\"ten\"},\"z\":{\"command\":\"z\"},\"y\":{\"command\":\"y\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: 1, 10, 2, y, z.\nThe following MCP servers are no longer available (removed from this session): d, e, f, g.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3087,7 +3089,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"n\"],\"removed\":[\"1\",\"10\",\"2\",\"y\",\"z\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"n\":{\"command\":\"n\",\"timeout\":1,\"x\":100,\"y\":0,\"z\":2.5,\"env\":{\"3\":\"x\",\"b\":\"1\",\"a\":\"2\"}}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"n\":{\"command\":\"n\",\"timeout\":1,\"x\":100,\"y\":0,\"z\":2.5,\"env\":{\"3\":\"x\",\"b\":\"1\",\"a\":\"2\"}},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: n.\nThe following MCP servers are no longer available (removed from this session): 1, 10, 2, y, z.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3097,7 +3099,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"sërvér 😀\"],\"removed\":[\"n\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"sërvér 😀\":{\"command\":\"u\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"sërvér 😀\":{\"command\":\"u\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: sërvér 😀.\nThe following MCP servers are no longer available (removed from this session): n.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3107,7 +3109,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"\"],\"removed\":[\"sërvér 😀\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"\":{\"command\":\"empty\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"\":{\"command\":\"empty\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are no longer available (removed from this session): sërvér 😀.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3117,7 +3119,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"x\"],\"removed\":[\"\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"x\":{\"type\":\"sdk\",\"name\":\"x\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"x\":{\"type\":\"sdk\",\"name\":\"x\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: x.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3167,7 +3169,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"q\"],\"removed\":[\"x\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"q\":{\"command\":\"q\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"q\":{\"command\":\"q\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: q.\nThe following MCP servers are no longer available (removed from this session): x.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3185,7 +3187,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[],\"removed\":[\"q\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are no longer available (removed from this session): q.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3195,7 +3197,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"big\"],\"removed\":[],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"big\":{\"command\":\"b\",\"n\":1e+21,\"m\":1e-7}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"big\":{\"command\":\"b\",\"n\":1e+21,\"m\":1e-7},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: big.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3205,7 +3207,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"nums\"],\"removed\":[\"big\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"nums\":{\"command\":\"n\",\"a\":0.000001,\"b\":1e-7,\"c\":123456789012345680000,\"d\":5e-324,\"e\":1.7976931348623157e+308,\"f\":-1.5e-10,\"g\":1e+300,\"h\":0.1,\"i\":100}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"nums\":{\"command\":\"n\",\"a\":0.000001,\"b\":1e-7,\"c\":123456789012345680000,\"d\":5e-324,\"e\":1.7976931348623157e+308,\"f\":-1.5e-10,\"g\":1e+300,\"h\":0.1,\"i\":100},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: nums.\nThe following MCP servers are no longer available (removed from this session): big.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3215,7 +3217,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[],\"removed\":[\"nums\"],\"errors\":{}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are no longer available (removed from this session): nums.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     }
@@ -3238,7 +3240,7 @@
      "status": 503,
      "body": "{\"error\":\"set failed\"}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     },
@@ -3256,7 +3258,7 @@
      "status": 503,
      "body": "{\"error\":\"set failed\"}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     }
@@ -3277,7 +3279,7 @@
      "status": 200,
      "body": "{\"result\":null}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     },
@@ -3295,7 +3297,7 @@
      "status": 200,
      "body": "{\"result\":null}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     }
@@ -3316,7 +3318,7 @@
      "status": 200,
      "body": "{\"result\":\"str\"}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     },
@@ -3334,7 +3336,7 @@
      "status": 200,
      "body": "{\"result\":\"str\"}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": null
     }
@@ -3351,7 +3353,7 @@
      "status": 200,
      "body": "{\"result\":{\"2\":1.5,\"added\":[\"a\"],\"removed\":[],\"errors\":{\"b\":{\"code\":1,\"at\":100}},\"x\":[1,1e+21]}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: a.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3369,7 +3371,7 @@
      "status": 200,
      "body": "{\"result\":{\"2\":1.5,\"added\":[\"a\"],\"removed\":[],\"errors\":{\"b\":{\"code\":1,\"at\":100}},\"x\":[1,1e+21]}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: a.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     }
@@ -3401,7 +3403,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"a\",\"b\"],\"removed\":[\"c\"],\"errors\":{\"a\":\"boom\"}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"}}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"},\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: b.\nThe following MCP servers are no longer available (removed from this session): c.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     },
@@ -3419,7 +3421,7 @@
      "status": 200,
      "body": "{\"result\":{\"added\":[\"a\",\"b\"],\"removed\":[\"c\"],\"errors\":{\"a\":\"boom\"}}}",
      "wire": [
-      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{}}}"
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_set_servers\",\"servers\":{\"claudius_goal\":{\"type\":\"sdk\",\"name\":\"claudius_goal\",\"timeout\":10000}}}}"
      ],
      "reminder": "<system-reminder>\nThe following MCP servers are now available: b.\nThe following MCP servers are no longer available (removed from this session): c.\nWait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.\n</system-reminder>\n\n"
     }

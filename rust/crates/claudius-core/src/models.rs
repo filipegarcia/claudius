@@ -137,7 +137,8 @@ pub fn static_fallback() -> Vec<Value> {
         }),
         json!({
             "value": "fable",
-            "displayName": "Fable 5.1",
+            // CC 2.1.321: the `fable` alias resolves to Fable 5.2.
+            "displayName": "Fable 5.2",
             "description": "Most capable for your hardest and longest-running tasks. Uses your limits ~2\u{d7} faster than Opus.",
             "supportsEffort": true,
             "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
@@ -151,7 +152,8 @@ pub fn static_fallback() -> Vec<Value> {
 pub fn always_shown_aliases() -> Vec<Value> {
     vec![json!({
         "value": "fable",
-        "displayName": "Fable 5.1",
+        // CC 2.1.321: the `fable` alias resolves to Fable 5.2.
+        "displayName": "Fable 5.2",
         "description": "Most capable for your hardest and longest-running tasks. Uses your limits ~2\u{d7} faster than Opus.",
         "supportsEffort": true,
         "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
@@ -241,11 +243,19 @@ const fn candidate(
 }
 
 /// `PROBE_CANDIDATES`, in the order the probe answers.
-pub const PROBE_CANDIDATES: [ProbeCandidate; 12] = [
+pub const PROBE_CANDIDATES: [ProbeCandidate; 13] = [
+    // CC 2.1.321 made Fable 5.2 the default Fable (1M context).
+    candidate(
+        "claude-fable-5-2",
+        "Fable 5.2",
+        "Pinned to Fable 5.2. Most capable; 1M context, full effort tiers + adaptive thinking.",
+    ),
+    // Fable 5.1, prior generation since 2.1.321, keeps a row for
+    // `/model claude-fable-5-1`.
     candidate(
         "claude-fable-5-1",
         "Fable 5.1",
-        "Pinned to Fable 5.1. Most capable; 1M context, full effort tiers + adaptive thinking.",
+        "Pinned to Fable 5.1 (prior generation). 1M context, full effort tiers + adaptive thinking.",
     ),
     candidate(
         "claude-fable-5",

@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 use crate::account_drift::{AccountPin, AccountRef};
 use crate::accounts::{AccountProfile, AccountsError, AccountsStore};
-use crate::sessions_db;
+use crate::{js_string, sessions_db};
 
 /// The state-bag key of the pin.
 pub const PIN_KEY: &str = "accountProfileId";
@@ -172,7 +172,8 @@ pub fn auto_rotate(store: &AccountsStore) -> Option<Value> {
     }))
 }
 
-/// lib/shared/rate-limit-prefixes.ts `USAGE_LIMIT_ERROR_PREFIXES` (the SDK's).
+/// lib/shared/rate-limit-prefixes.ts `USAGE_LIMIT_ERROR_PREFIXES` (:37, the
+/// SDK's): the CLI's "you've hit a usage limit" templates.
 pub const USAGE_LIMIT_ERROR_PREFIXES: [&str; 12] = [
     "You've hit your",
     "You've reached your",
@@ -188,15 +189,67 @@ pub const USAGE_LIMIT_ERROR_PREFIXES: [&str; 12] = [
     "Your seat type doesn't include extra usage",
 ];
 
-/// `matchesUsageLimitPrefix`: the JS-trimmed text, curly single quotes made
-/// straight, lower-cased, starts with a lower-cased prefix.
+/// `matchesUsageLimitPrefix` (rate-limit-prefixes.ts:64), shared by the
+/// server's auto-rotate ([`is_rate_limit_hit_sdk_message`]) and the
+/// client's `isRateLimitHitText`: the JS-trimmed text, curly single quotes
+/// made straight, lower-cased, starts with a lower-cased prefix; or (CC
+/// 2.1.321) the trimmed, straightened text (not lower-cased) is the
+/// engine's "<Model> requires usage credits." (`MODEL_REQUIRES_CREDITS_RE`,
+/// :86).
 pub fn matches_usage_limit_prefix(text: &str) -> bool {
-    let normalized = js::trim(text)
-        .replace(['\u{2018}', '\u{2019}'], "'")
-        .to_lowercase();
+    let trimmed = js::trim(text).replace(['\u{2018}', '\u{2019}'], "'");
+    let normalized = js_string::to_lower(&trimmed);
     USAGE_LIMIT_ERROR_PREFIXES
         .iter()
-        .any(|p| normalized.starts_with(&p.to_lowercase()))
+        .any(|p| normalized.starts_with(&js_string::to_lower(p)))
+        || model_requires_credits(&trimmed).is_some()
+}
+
+/// The families `MODEL_REQUIRES_CREDITS_RE` opens with, in its order.
+const CREDITS_FAMILIES: [&str; 5] = ["Fable", "Haiku", "Mythos", "Opus", "Sonnet"];
+
+/// The sentence `MODEL_REQUIRES_CREDITS_RE` ends with.
+const CREDITS_TAIL: &str = " requires usage credits.";
+
+/// `MODEL_REQUIRES_CREDITS_RE.exec(text)?.[1]` (rate-limit-prefixes.ts:86),
+/// by hand:
+/// `/^((?:Fable|Haiku|Mythos|Opus|Sonnet)(?: [^·\n]{1,40})?) requires usage credits\./`,
+/// case-sensitive, no `u` flag. The greedy `{1,40}` (UTF-16 units, a lone
+/// surrogate one) takes the longest version the sentence follows; without
+/// one, the bare family.
+fn model_requires_credits(text: &str) -> Option<&str> {
+    let family = CREDITS_FAMILIES.iter().find(|f| text.starts_with(**f))?;
+    let rest = &text[family.len()..];
+    if let Some(version) = rest.strip_prefix(' ') {
+        // The ends of the runs of up to 40 units free of `·` / `\n`.
+        // Ending inside a surrogate pair would leave its low half before
+        // the sentence's space, so whole characters cover every match.
+        let mut ends = Vec::new();
+        let mut units = 0;
+        for (i, c) in version.char_indices() {
+            units += js_string::lone_unit(c).map_or(c.len_utf16(), |_| 1);
+            if c == '\u{b7}' || c == '\n' || units > 40 {
+                break;
+            }
+            ends.push(i + c.len_utf8());
+        }
+        if let Some(end) = ends
+            .iter()
+            .rev()
+            .find(|&&end| version[end..].starts_with(CREDITS_TAIL))
+        {
+            return Some(&text[..family.len() + 1 + end]);
+        }
+    }
+    rest.starts_with(CREDITS_TAIL)
+        .then_some(&text[..family.len()])
+}
+
+/// `modelRequiringCreditsFromText(text)` (CC 2.1.323,
+/// rate-limit-prefixes.ts:95): the model the engine's "<Model> requires
+/// usage credits." names, or none when the trimmed text isn't that limit.
+pub fn model_requiring_credits_from_text(text: &str) -> Option<String> {
+    model_requires_credits(js::trim(text)).map(str::to_owned)
 }
 
 /// `isRateLimitHitSdkMessage`: a main-thread (no truthy
@@ -255,5 +308,67 @@ mod tests {
             .unwrap()
             .push(json!({"type": "tool_use"}));
         assert!(!is_rate_limit_hit_sdk_message(&mixed));
+    }
+
+    /// CC 2.1.321 / 2.1.323: `MODEL_REQUIRES_CREDITS_RE`
+    /// (rate-limit-prefixes.ts:86) in `matchesUsageLimitPrefix` (:69), so
+    /// the server's auto-rotate (`isRateLimitHitSdkMessage`, session.ts:285)
+    /// fires on it too, and `modelRequiringCreditsFromText` (:95).
+    #[test]
+    fn the_model_credits_wall() {
+        let x = |n: usize| "x".repeat(n);
+        for hit in [
+            "Fable 5.2 requires usage credits.".to_owned(),
+            "  Opus requires usage credits. Turn them on in /usage".to_owned(),
+            "Sonnet 4.6 (1M) requires usage credits.".to_owned(),
+            format!("Fable {} requires usage credits.", x(40)),
+            // A lone surrogate is one unit, as in JS.
+            format!(
+                "Haiku {}{} requires usage credits.",
+                x(39),
+                js_string::lone(0xd800)
+            ),
+        ] {
+            assert!(matches_usage_limit_prefix(&hit), "{hit:?}");
+        }
+        for miss in [
+            "fable 5.2 requires usage credits.".to_owned(),
+            "Note: Fable 5.2 requires usage credits.".to_owned(),
+            "Fable 5.2 requires usage credits".to_owned(),
+            "Fable\u{a0}5.2 requires usage credits.".to_owned(),
+            "Fable 5\u{b7}2 requires usage credits.".to_owned(),
+            "Fable 5\n2 requires usage credits.".to_owned(),
+            "Claude 5 requires usage credits.".to_owned(),
+            format!("Fable {} requires usage credits.", x(41)),
+            format!("Fable {}\u{1f600} requires usage credits.", x(39)),
+        ] {
+            assert!(!matches_usage_limit_prefix(&miss), "{miss:?}");
+        }
+        assert_eq!(
+            model_requiring_credits_from_text("\n Fable 5.2 requires usage credits. x"),
+            Some("Fable 5.2".to_owned())
+        );
+        assert_eq!(
+            model_requiring_credits_from_text("Opus requires usage credits."),
+            Some("Opus".to_owned())
+        );
+        // The greedy version: the longest run the sentence follows.
+        assert_eq!(
+            model_requiring_credits_from_text(
+                "Opus a requires usage credits. b requires usage credits."
+            ),
+            Some("Opus a requires usage credits. b".to_owned())
+        );
+        // `exec(text.trim())`: no straightening.
+        assert_eq!(
+            model_requiring_credits_from_text("Opus \u{2019}4 requires usage credits."),
+            Some("Opus \u{2019}4".to_owned())
+        );
+        assert_eq!(
+            model_requiring_credits_from_text("Fable 5 requires usage credits"),
+            None
+        );
+        let wall = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Fable 5.2 requires usage credits."}]}});
+        assert!(is_rate_limit_hit_sdk_message(&wall));
     }
 }

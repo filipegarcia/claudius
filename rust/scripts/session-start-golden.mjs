@@ -186,7 +186,7 @@ const { Session } = await import(join(repo, "lib/server/session.ts"));
 const { setSessionGoal } = await import(join(repo, "lib/server/sessions-db.ts"));
 const { upsertDbAgent } = await import(join(repo, "lib/server/db-agents.ts"));
 const { openDb } = await import(join(repo, "lib/server/db.ts"));
-const { enqueueTail, listQueue } = await import(join(repo, "lib/server/queued-messages-db.ts"));
+const { enqueueTail, listQueue, holdAll } = await import(join(repo, "lib/server/queued-messages-db.ts"));
 const sdkVersion = JSON.parse(readFileSync(join(dirname(fileURLToPath(realSdk)), "package.json"), "utf8")).version;
 
 // Non-ASCII without escapes in this file.
@@ -398,7 +398,8 @@ const LONG_NAME = "x".repeat(300);
 // ([name, definition]), cwd (a kind, see `cwdFor`), bin, resume
 // ("readable" | "unreadable" | "invalid utf-8" | "dates"), and (S27a) id
 // (the session id), queued ([uuid, text] rows seeded into the session's
-// queue), projects (create the CLI's project dir first, so the JSONL watcher
+// queue), held (then hold them, as a Stop does: CC 2.1.316), projects
+// (create the CLI's project dir first, so the JSONL watcher
 // can start) and external (then append the `e-` timestamp chain to the
 // session's transcript, as `claude --resume <id>` in a terminal would).
 const CASES = [
@@ -531,6 +532,30 @@ const CASES = [
         ["9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", "first"],
         ["1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "second"],
       ],
+    },
+  ],
+  // CC 2.1.316: rows a Stop held stay queued through start()'s drain
+  // (`unlessHeld`), after a CLI that can't be launched and after one that runs.
+  [
+    "binary missing, queued and held",
+    {},
+    {
+      id: "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+      bin: "/nonexistent/claude",
+      queued: [
+        ["6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a", "first"],
+        ["7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b", "second"],
+      ],
+      held: true,
+    },
+  ],
+  [
+    "queued and held",
+    {},
+    {
+      id: "8f9a0b1c-2d3e-4f4a-9b5c-6d7e8f9a0b1c",
+      queued: [["9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d", "first"]],
+      held: true,
     },
   ],
   ["binary missing, auto mode", { permissionMode: "auto", model: "claude-haiku-4-5" }, { bin: "/nonexistent/claude" }],
@@ -697,6 +722,7 @@ for (const [i, [name, options, extras = {}]] of CASES.entries()) {
     await enqueueTail(cwd, { sessionId: id, uuid, text });
     (await openDb(cwd)).prepare("UPDATE queued_messages SET created_at_ms = ? WHERE uuid = ?").run(QUEUED_AT, uuid);
   }
+  if (extras.held) await holdAll(cwd, id);
   const projects = join(process.env.CLAUDE_CONFIG_DIR, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
   if (extras.projects) {
     mkdirSync(projects, { recursive: true });
@@ -797,6 +823,7 @@ for (const [i, [name, options, extras = {}]] of CASES.entries()) {
     resume: extras.resume ?? null,
     transcriptHex: transcript === null ? null : transcript.toString("hex"),
     ...(extras.queued ? { queued: extras.queued } : {}),
+    ...(extras.held ? { held: true } : {}),
     ...(extras.projects ? { projects: true } : {}),
     ...(extras.external ? { externalHex: Buffer.from(externalLines.map((l) => `${l}\n`).join("")).toString("hex") } : {}),
     threw,
@@ -824,7 +851,12 @@ for (const [i, [name, options, extras = {}]] of CASES.entries()) {
       : {}),
     ...(extras.queued
       ? {
-          queueAfter: (await listQueue(cwd, id)).map((r) => ({ uuid: r.uuid, text: r.text, createdAtMs: r.createdAtMs })),
+          queueAfter: (await listQueue(cwd, id)).map((r) => ({
+            uuid: r.uuid,
+            text: r.text,
+            createdAtMs: r.createdAtMs,
+            heldByStop: r.heldByStop,
+          })),
           sent: s.buffer
             .filter((e) => e.type === "sdk" && extras.queued.some(([uuid]) => uuid === e.message?.uuid))
             .map((e) => e.message),

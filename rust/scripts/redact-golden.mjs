@@ -44,7 +44,13 @@ function extract() {
   if (slice.length > 8000 || !slice.includes(`function ${up}(`)) {
     throw new Error(`the ${up} slice is ${slice.length} bytes: re-derive the extraction`);
   }
-  return new Function(`${slice};return {list: [...${first}, ...${second}], up: ${up}};`)();
+  // Since 0.3.327 the slice also holds the bundler's lazy module-init calls
+  // (`Te();Be();`): statements calling a name the slice doesn't declare,
+  // with no arguments. They only set up other modules; stub them.
+  const declared = new Set([...slice.matchAll(/(?:function |var |let |const |[,{])([\w$]+)(?==|\()/g)].map((m) => m[1]));
+  const inits = [...new Set([...slice.matchAll(/(?<=^|[;}])([\w$]+)\(\);/g)].map((m) => m[1]))].filter((n) => !declared.has(n));
+  const stubs = inits.map((n) => `var ${n}=()=>{};`).join("");
+  return new Function(`${stubs}${slice};return {list: [...${first}, ...${second}], up: ${up}};`)();
 }
 
 const { list, up } = extract();

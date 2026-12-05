@@ -350,6 +350,10 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
             })
             .unwrap();
     }
+    // A Stop's hold on them (CC 2.1.316).
+    if case["held"] == json!(true) {
+        queue_db::hold_all(&cwd, id).unwrap();
+    }
     let projects = e
         .config
         .join("projects")
@@ -593,7 +597,10 @@ async fn run(i: usize, case: &Value) -> Map<String, Value> {
     if case["queued"].is_array() {
         let rows: Vec<Value> = queue_db::list_queue(&cwd, id)
             .into_iter()
-            .map(|r| json!({"uuid": r.uuid, "text": r.text, "createdAtMs": r.created_at_ms}))
+            .map(|r| {
+                json!({"uuid": r.uuid, "text": r.text, "createdAtMs": r.created_at_ms,
+                       "heldByStop": r.held_by_stop})
+            })
             .collect();
         got.insert("queueAfter".into(), Value::Array(rows));
     }
