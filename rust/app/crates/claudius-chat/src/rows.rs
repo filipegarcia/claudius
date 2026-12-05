@@ -41,7 +41,7 @@ use crate::cards::{self, Card, CardKind, FileLink};
 use crate::math;
 use crate::prepass;
 use crate::rate_limit::{self, Levers};
-use crate::source::Changed;
+use crate::source::{Changed, Parts};
 use crate::text::{self, Segment, truthy};
 use crate::verbose::{self, Verbose};
 
@@ -195,6 +195,22 @@ pub enum Updated {
     /// its message's new row under the same key; none when no shown
     /// message changed.
     Rows(Vec<usize>),
+    /// Patched without a full build (U05w): `splices` (in order, each at
+    /// an index into the rows the ones before it left), then `rows`
+    /// replaced in place as in [`Updated::Rows`] (indices into the new
+    /// rows). `last_user_uuid` or `replaying` may have changed too.
+    Spliced {
+        rows: Vec<usize>,
+        splices: Vec<Splice>,
+    },
+}
+
+/// Rows `at..at + removed` replaced by `inserted` new ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Splice {
+    pub at: usize,
+    pub removed: usize,
+    pub inserted: usize,
 }
 
 /// One list item.
@@ -521,12 +537,134 @@ struct Last {
     pos_of: Vec<usize>,
     /// Each chronological position's row in `transcript.rows`.
     row_at: Vec<Option<usize>>,
+    /// Where the order ends, for a message appended after it (U05w).
+    tail: Tail,
+    /// `lastUserUuid`'s pass over the order, for one appended after it.
+    user: LastUser,
+}
+
+/// The end of [`chronological`]'s pass: the latest time a message sorts
+/// by, and the last finite `createdAt` in list order (what a message
+/// without one sorts by).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tail {
+    max_at: f64,
+    last_at: f64,
+}
+
+impl Tail {
+    const START: Tail = Tail {
+        max_at: f64::NEG_INFINITY,
+        last_at: f64::NEG_INFINITY,
+    };
+
+    /// The time the next message in list order sorts by (that message
+    /// seen).
+    fn next(&mut self, created_at: Option<f64>) -> f64 {
+        let at = match created_at {
+            Some(t) if t.is_finite() => {
+                self.last_at = t;
+                t
+            }
+            _ if self.last_at == f64::NEG_INFINITY => 0.0,
+            _ => self.last_at,
+        };
+        self.max_at = self.max_at.max(at);
+        at
+    }
+}
+
+/// [`last_user_uuid`]'s pass: the real prompt with the latest `createdAt`
+/// so far (and its time), and the last real prompt.
+#[derive(Clone, Debug, PartialEq)]
+struct LastUser {
+    best: String,
+    best_at: f64,
+    fallback: String,
+}
+
+impl LastUser {
+    /// `lastUserUuid`.
+    fn uuid(&self) -> &str {
+        if self.best.is_empty() {
+            &self.fallback
+        } else {
+            &self.best
+        }
+    }
+
+    /// The pass carried on over `more` (each with `real`).
+    fn then<'a>(&self, more: impl Iterator<Item = (&'a DisplayMessage, bool)>) -> LastUser {
+        let mut out = self.clone();
+        for (m, real) in more {
+            if !real {
+                continue;
+            }
+            out.fallback.clone_from(&m.uuid);
+            if let Some(at) = m.created_at
+                && at >= out.best_at
+            {
+                out.best_at = at;
+                out.best.clone_from(&m.uuid);
+            }
+        }
+        out
+    }
+}
+
+/// A row a patch rebuilds: its position, its message, the blocks it keeps
+/// (none when hidden), for a message that didn't change its memo's
+/// classification, and whether it showed before.
+struct Work {
+    pos: usize,
+    message: Arc<DisplayMessage>,
+    kept: Option<Vec<usize>>,
+    real: Option<bool>,
+    shown: bool,
+}
+
+/// A splice a patch makes, at an index into the rows before it.
+struct Op {
+    at: usize,
+    kind: OpKind,
+}
+
+enum OpKind {
+    /// A reply that hides (its position): its row and pills go.
+    Hide(usize),
+    /// The appended messages' rows and pills (each shown one's position
+    /// and offset in `rows`), the working row coming or going.
+    Tail {
+        rows: Vec<Row>,
+        remove_working: bool,
+        placed: Vec<(usize, usize)>,
+    },
+    /// A reply that shows (its position): its row and pills.
+    Show(usize, Vec<Row>),
+    /// A message's pills (or the unanchored ones), rebuilt.
+    Run(Vec<Row>),
+}
+
+impl OpKind {
+    /// The order of ops at one index, bottom up: each goes in front of
+    /// the ones before it.
+    fn rank(&self) -> (u8, usize) {
+        match self {
+            OpKind::Hide(_) => (0, 0),
+            OpKind::Tail { .. } => (1, 0),
+            OpKind::Show(pos, _) => (2, usize::MAX - pos),
+            OpKind::Run(_) => (3, 0),
+        }
+    }
 }
 
 /// A message, its row (none when the level hides it) and what that was
 /// built from.
 struct Memo {
-    message: DisplayMessage,
+    /// The state's own `Arc` (U05t): shared, not copied, so a message the
+    /// next state still holds compares by pointer ([`same_message`]). The
+    /// memo holding it keeps the client's next write to it a copy.
+    message: Arc<DisplayMessage>,
     /// `isRealUserDisplayMessage` (a regex classification, so kept).
     real: bool,
     kept: Vec<usize>,
@@ -577,7 +715,7 @@ fn joins_match(
             let same_inner = match (&j.inner, inner) {
                 (None, None) => true,
                 (Some(a), Some(b)) => {
-                    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| message_eq(x, y))
+                    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same_message(x, y))
                 }
                 _ => false,
             };
@@ -667,6 +805,76 @@ fn block_eq(a: &DisplayBlock, b: &DisplayBlock) -> bool {
     }
 }
 
+/// [`message_eq`], first by pointer (U05t): a message whose `Arc` didn't
+/// change needs no field compare (the client copies a shared message
+/// before it writes it, and a memo's `Arc` keeps every message it
+/// compares against shared).
+fn same_message(a: &Arc<DisplayMessage>, b: &Arc<DisplayMessage>) -> bool {
+    Arc::ptr_eq(a, b) || message_eq(a, b)
+}
+
+/// `a == b` but for the toggle sets (U05w): a toggle key changes only the
+/// rows of the message or pill it names ([`key_owner`]). Every field is
+/// named, so a new option fails to compile here until it's compared.
+fn same_but_toggles(a: &ViewOptions, b: &ViewOptions) -> bool {
+    let ViewOptions {
+        verbose,
+        catching_up,
+        fold_bytes,
+        rate_limit_warning_pct,
+        toggled: _,
+        file_link,
+        show_previews,
+        editor,
+        workflow_size,
+        opened_live: _,
+        show_timestamps,
+        levers,
+        auto_continue,
+    } = a;
+    *verbose == b.verbose
+        && *catching_up == b.catching_up
+        && *fold_bytes == b.fold_bytes
+        && *rate_limit_warning_pct == b.rate_limit_warning_pct
+        && *file_link == b.file_link
+        && *show_previews == b.show_previews
+        && *editor == b.editor
+        && *workflow_size == b.workflow_size
+        && *show_timestamps == b.show_timestamps
+        && *levers == b.levers
+        && *auto_continue == b.auto_continue
+}
+
+/// Whose rows a toggle key ([`Toggle::key`], a card part's
+/// `tool:{uuid}:{index}/…`, a preview's `preview:tool:…`) changes.
+enum Owner<'a> {
+    /// A message's: the uuids the key can name (a uuid may hold `:`, so
+    /// each prefix of the key's rest that ends before a `:`).
+    Message(Vec<&'a str>),
+    /// A system entry's pill.
+    Pill(&'a str),
+}
+
+/// The owner of `key`; `None` for a key of no known kind.
+fn key_owner(key: &str) -> Option<Owner<'_>> {
+    let key = key.strip_prefix("preview:").unwrap_or(key);
+    let (kind, rest) = key.split_once(':')?;
+    match kind {
+        "pill" => Some(Owner::Pill(rest)),
+        "peer" => Some(Owner::Message(vec![rest])),
+        "fold" | "thinking" | "tool" | "bash" => {
+            let mut uuids: Vec<&str> = rest.match_indices(':').map(|(i, _)| &rest[..i]).collect();
+            // A card's markdown folds under the card's key (`fold:tool:…`:
+            // a plan, a subagent's text).
+            if let Some(Owner::Message(inner)) = key_owner(rest) {
+                uuids.extend(inner);
+            }
+            Some(Owner::Message(uuids))
+        }
+        _ => None,
+    }
+}
+
 /// `DisplayMessage`'s `==` with [`block_eq`]. Every field is named, so a
 /// field the client adds fails to compile here until it's compared.
 fn message_eq(a: &DisplayMessage, b: &DisplayMessage) -> bool {
@@ -709,15 +917,11 @@ impl RowBuilder {
         self.memo_index = None;
         self.memo_next.clear();
         self.rebuilt = 0;
-        let (out, pos_of, row_at) = build(state, opts, self);
+        let (out, last) = build(state, opts, self);
         self.cache = std::mem::take(&mut self.next);
         std::mem::swap(&mut self.memo, &mut self.memo_next);
         self.memo_next.clear();
-        self.last = Some(Last {
-            rows: out.rows.len(),
-            pos_of,
-            row_at,
-        });
+        self.last = Some(last);
         out
     }
 
@@ -736,7 +940,7 @@ impl RowBuilder {
         changed: &Changed,
     ) -> Updated {
         match self.patch(t, state, opts, changed) {
-            Some(rows) => Updated::Rows(rows),
+            Some(updated) => updated,
             None => Updated::Built(std::mem::replace(t, self.build(state, opts))),
         }
     }
@@ -746,66 +950,60 @@ impl RowBuilder {
         self.rebuilt
     }
 
-    /// The changed messages' rows replaced in `t`; `None` (and `t` as it
-    /// was) when that could move rows (an order, visibility or option
-    /// change, a prompt, ultra-compact's collapse) or `t` isn't the last
-    /// build's, so a full build must decide.
+    /// `t` brought up to `state` without a full build (U05d, U05w); `None`
+    /// (and `t` as it was) when a full build must decide: new options
+    /// (other than toggles), ultra-compact's collapse, a transcript it
+    /// didn't build, or a change it can't place (a message that moved, an
+    /// edited prompt, a message appended before the end of the order or
+    /// past "Beginning of conversation"'s 20, the stream dropping, another
+    /// live question or badge).
+    ///
+    /// It rebuilds in place the rows of the edited replies, of the cards
+    /// whose task, progress or subagent trail moved, of the messages a
+    /// toggle names, and of the prompt the pin leaves for an appended one;
+    /// and splices in or out the rows of the appended messages (before the
+    /// working row), of a reply that shows or hides, the pills of the
+    /// messages whose system entries changed, and the working row.
     fn patch(
         &mut self,
         t: &mut Transcript,
         state: &ChatState,
         opts: &ViewOptions,
         changed: &Changed,
-    ) -> Option<Vec<usize>> {
-        let indices: &[usize] = match changed {
+    ) -> Option<Updated> {
+        let parts = match changed {
             Changed::Everything => return None,
-            Changed::Nothing => &[],
-            Changed::Messages(ix) => ix,
+            Changed::Nothing => Parts::default(),
+            Changed::Messages(ix) => Parts {
+                messages: ix.clone(),
+                ..Parts::default()
+            },
+            Changed::Parts(p) => p.clone(),
         };
         let last = self.last.as_ref()?;
-        let same_opts = self.inputs.as_ref().is_some_and(|i| i.opts == *opts);
-        if !same_opts
+        let inputs = self.inputs.as_ref()?;
+        if !same_but_toggles(&inputs.opts, opts)
             || opts.verbose == Verbose::UltraCompact
-            || last.pos_of.len() != state.messages.len()
             || last.rows != t.rows.len()
         {
             return None;
         }
-        // Check every change first: a refusal leaves everything untouched.
-        let mut work = Vec::with_capacity(indices.len());
-        for &i in indices {
-            let m = state.messages.get(i)?;
-            let pos = *last.pos_of.get(i)?;
-            let memo = self.memo.get(pos)?.as_ref()?;
-            let old = &memo.message;
-            // (A prompt's memo row is a `Row::User`: `in_t` refuses it.)
-            let same_place = old.uuid == m.uuid
-                && m.role == Role::Assistant
-                && old.created_at.map(f64::to_bits) == m.created_at.map(f64::to_bits);
-            // The row `t` holds for it is the one the memo made.
-            let in_t = match (last.row_at.get(pos)?, &memo.row) {
-                (Some(r), Some(Row::Assistant(a))) => {
-                    matches!(t.rows.get(*r), Some(Row::Assistant(b)) if Arc::ptr_eq(a, b))
-                }
-                (None, None) => true,
-                _ => false,
-            };
-            if !same_place || !in_t {
-                return None;
-            }
-            if message_eq(old, m) {
-                continue;
-            }
-            let kept = verbose::kept_if_shown(m, opts.verbose);
-            if kept.is_some() != memo.row.is_some() {
-                return None;
-            }
-            work.push((i, pos, kept));
+        // The keys clicked or opened since (a streaming block's fold, a
+        // card first seen running): only their owners' rows read them.
+        let mut keys: Vec<&str> = Vec::new();
+        for (old, new) in [
+            (&inputs.opts.toggled, &opts.toggled),
+            (&inputs.opts.opened_live, &opts.opened_live),
+        ] {
+            keys.extend(old.iter().filter(|k| !new.contains(*k)).map(String::as_str));
+            keys.extend(new.iter().filter(|k| !old.contains(*k)).map(String::as_str));
         }
-        self.rebuilt = 0;
-        let mut replaced = Vec::with_capacity(work.len());
-        if work.is_empty() {
-            return Some(replaced);
+        let (old_len, new_len) = (last.pos_of.len(), state.messages.len());
+        if t.placeholder != Placeholder::List {
+            // A placeholder (`build`'s early return) leaves `inputs` as the
+            // last list's, not what it was built from: a build, as cheap as
+            // no message rows.
+            return None;
         }
         let disconnected = state.stream_status == "reconnecting";
         let pending_ask = state
@@ -813,7 +1011,159 @@ impl RowBuilder {
             .first()
             .and_then(|p| p.0.get("toolUseId"))
             .and_then(Value::as_str);
+        // What every row reads, as the last build read it.
+        if disconnected != inputs.disconnected
+            || pending_ask != inputs.pending_ask.as_deref()
+            || state.goal_uuids != inputs.goals
+            || state.suggested_uuids != inputs.suggested
+        {
+            return None;
+        }
+        // An append: after every message there was, in order.
+        if parts.appended_from.unwrap_or(new_len) != old_len || new_len < old_len {
+            return None;
+        }
+        let appended = &state.messages[old_len..];
+        if !appended.is_empty() {
+            let has_more_above = truthy(state.has_more_above.as_ref());
+            let beginning = |n: usize| !has_more_above && n > 20;
+            if old_len == 0 || beginning(old_len) != beginning(new_len) {
+                return None;
+            }
+        }
+        let mut tail = last.tail;
+        for m in appended {
+            let latest = tail.max_at;
+            if tail.next(m.created_at) < latest {
+                return None;
+            }
+        }
+        // The appended prompts can take the pin.
+        let real: Vec<bool> = appended
+            .iter()
+            .map(|m| is_real_user_display_message(m))
+            .collect();
+        let user = last
+            .user
+            .then(appended.iter().map(|m| &**m).zip(real.iter().copied()));
+        let pin_moved = user.uuid() != last.user.uuid();
+        // The row `t` holds for a position is the one its memo made.
+        let in_t = |pos: usize, memo: &Memo| match (last.row_at.get(pos), &memo.row) {
+            (Some(Some(r)), Some(Row::Assistant(a))) => {
+                matches!(t.rows.get(*r), Some(Row::Assistant(b)) if Arc::ptr_eq(a, b))
+            }
+            (Some(Some(r)), Some(Row::User(a))) => {
+                matches!(t.rows.get(*r), Some(Row::User(b)) if Arc::ptr_eq(a, b))
+            }
+            (Some(None), None) => true,
+            _ => false,
+        };
+        // The edited messages, checked first (a refusal leaves everything
+        // untouched): each rebuilds in place, shows or hides.
+        let mut work: Vec<Work> = Vec::new();
+        for &i in &parts.messages {
+            let m = state.messages.get(i)?;
+            let pos = *last.pos_of.get(i)?;
+            let memo = self.memo.get(pos)?.as_ref()?;
+            let old = &memo.message;
+            // (A prompt's memo row is a `Row::User`: refused here.)
+            let same_place = old.uuid == m.uuid
+                && m.role == Role::Assistant
+                && old.created_at.map(f64::to_bits) == m.created_at.map(f64::to_bits);
+            if !same_place || !in_t(pos, memo) {
+                return None;
+            }
+            if same_message(old, m) {
+                continue;
+            }
+            work.push(Work {
+                pos,
+                message: m.clone(),
+                kept: verbose::kept_if_shown(m, opts.verbose),
+                real: None,
+                shown: memo.row.is_some(),
+            });
+        }
+        let edited = work.len();
         let tasks = cards::task_index(state);
+        // The messages a changed key can belong to, and the pills.
+        let mut owners: HashSet<&str> = HashSet::new();
+        let mut pill_keys: HashSet<&str> = HashSet::new();
+        for key in &keys {
+            match key_owner(key)? {
+                Owner::Pill(uuid) => pill_keys.insert(uuid),
+                Owner::Message(candidates) => {
+                    owners.extend(candidates);
+                    true
+                }
+            };
+        }
+        // The messages whose pills changed: an entry edited, appended or
+        // toggled names the message it follows ("" for none).
+        let anchors: HashSet<&str> = {
+            let entries = &state.system_entries;
+            let from = parts.entries_appended_from.unwrap_or(entries.len());
+            if from > entries.len() || parts.entries.iter().any(|&k| k >= from) {
+                return None;
+            }
+            let changed = parts.entries.iter().map(|&k| &entries[k]);
+            let toggled = entries
+                .iter()
+                .filter(|e| !pill_keys.is_empty() && pill_keys.contains(e.uuid.as_str()));
+            changed
+                .chain(&entries[from..])
+                .chain(toggled)
+                .map(|e| e.after_message_uuid.as_str())
+                .collect()
+        };
+        // The pill runs to rebuild, by the position whose row they follow
+        // (`None`: the unanchored run at the top); a message that shows
+        // builds its own, one that hides takes its run along.
+        let changes_shown = |pos: usize| {
+            work[..edited]
+                .iter()
+                .any(|w| w.pos == pos && w.kept.is_some() != w.shown)
+        };
+        let mut runs: Vec<Option<usize>> = Vec::new();
+        if anchors.contains("") {
+            runs.push(None);
+        }
+        let old_pin = last.user.uuid();
+        if parts.cards || pin_moved || !anchors.is_empty() || !owners.is_empty() {
+            let mut more = Vec::new();
+            for (pos, memo) in self.memo.iter().enumerate().take(old_len) {
+                let memo = memo.as_ref()?;
+                let Some(row) = &memo.row else { continue };
+                let m = &memo.message;
+                if anchors.contains(m.uuid.as_str()) && !changes_shown(pos) {
+                    runs.push(Some(pos));
+                }
+                let pinned = pin_moved && matches!(row, Row::User(_)) && m.uuid == old_pin;
+                let joined = parts.cards
+                    && matches!(row, Row::Assistant(_))
+                    && !joins_match(&memo.joins, m, &tasks, state);
+                let clicked = owners.contains(m.uuid.as_str());
+                if (pinned || joined || clicked) && !work[..edited].iter().any(|w| w.pos == pos) {
+                    if !in_t(pos, memo) {
+                        return None;
+                    }
+                    more.push(Work {
+                        pos,
+                        message: m.clone(),
+                        kept: Some(memo.kept.clone()),
+                        real: Some(memo.real),
+                        shown: true,
+                    });
+                }
+            }
+            work.extend(more);
+        }
+        let working = state.pending && state.pending_asks.is_empty();
+        let was_working = matches!(t.rows.last(), Some(Row::Working { .. }));
+
+        // Build: the rows in place first, then the splices' rows.
+        self.rebuilt = 0;
+        let last_user = user.uuid().to_owned();
         let ctx = cards::Ctx {
             opts,
             state,
@@ -822,33 +1172,202 @@ impl RowBuilder {
             expand_all: verbose::expand_all(opts.verbose),
             pending_ask,
         };
-        let row_at = std::mem::take(&mut self.last.as_mut()?.row_at);
-        for (i, pos, kept) in work {
-            let m = &state.messages[i];
-            let row = kept
-                .as_ref()
-                .map(|kept| Row::Assistant(Arc::new(assistant_row(m, kept, &ctx, self))));
-            if let (Some(r), Some(row)) = (row_at[pos], &row) {
-                t.rows[r] = row.clone();
-                replaced.push(r);
-                self.rebuilt += 1;
+        let mut last = self.last.take()?;
+        let pills = |b: &mut RowBuilder, anchor: &str, out: &mut Vec<Row>| {
+            for e in &state.system_entries {
+                if e.after_message_uuid == anchor
+                    && !verbose::is_system_entry_hidden(e.kind, opts.verbose)
+                    && let Some(pill) = system_row(e, state, opts, b)
+                {
+                    out.push(Row::System(pill));
+                }
             }
-            self.memo[pos] = Some(Box::new(Memo {
-                message: (**m).clone(),
-                real: is_real_user_display_message(m),
-                kept: kept.unwrap_or_default(),
-                joins: joins_of(m, &tasks, state),
+        };
+        // The splices, by the index they start at in the old rows: a reply
+        // that hides, the tail (the appended rows, the working row), a
+        // reply that shows (before the next shown message's row, or the
+        // tail), a pill run.
+        let tail_at = t.rows.len() - usize::from(was_working);
+        let mut ops: Vec<Op> = Vec::new();
+        let mut replaced = Vec::with_capacity(work.len());
+        for w in work {
+            let m = &w.message;
+            let row = w.kept.as_ref().map(|kept| {
+                if m.role == Role::User {
+                    Row::User(Arc::new(user_row(m, &last_user, state, opts, self)))
+                } else {
+                    Row::Assistant(Arc::new(assistant_row(m, kept, &ctx, self)))
+                }
+            });
+            match (&row, last.row_at[w.pos]) {
+                (Some(row), Some(r)) => {
+                    t.rows[r] = row.clone();
+                    replaced.push(w.pos);
+                }
+                (None, Some(r)) => ops.push(Op {
+                    at: r,
+                    kind: OpKind::Hide(w.pos),
+                }),
+                (Some(row), None) => {
+                    // Its group goes where the next shown group starts.
+                    let at = last.row_at[w.pos + 1..]
+                        .iter()
+                        .find_map(|r| *r)
+                        .unwrap_or(tail_at);
+                    let mut rows = vec![row.clone()];
+                    pills(self, &m.uuid, &mut rows);
+                    ops.push(Op {
+                        at,
+                        kind: OpKind::Show(w.pos, rows),
+                    });
+                }
+                (None, None) => {}
+            }
+            self.rebuilt += usize::from(row.is_some());
+            self.memo[w.pos] = Some(Box::new(Memo {
+                real: w.real.unwrap_or_else(|| is_real_user_display_message(m)),
+                kept: w.kept.unwrap_or_default(),
+                joins: if m.role == Role::Assistant {
+                    joins_of(m, &tasks, state)
+                } else {
+                    Vec::new()
+                },
+                message: w.message,
                 row,
             }));
         }
-        if let Some(last) = self.last.as_mut() {
-            last.row_at = row_at;
+        let mut added = Vec::new();
+        let mut placed = Vec::new();
+        for (j, m) in appended.iter().enumerate() {
+            let kept = verbose::kept_if_shown(m, opts.verbose);
+            let row = kept.as_ref().map(|kept| {
+                if m.role == Role::User {
+                    Row::User(Arc::new(user_row(m, &last_user, state, opts, self)))
+                } else {
+                    Row::Assistant(Arc::new(assistant_row(m, kept, &ctx, self)))
+                }
+            });
+            last.pos_of.push(old_len + j);
+            last.row_at.push(None);
+            if let Some(row) = &row {
+                self.rebuilt += 1;
+                placed.push((old_len + j, added.len()));
+                added.push(row.clone());
+                pills(self, &m.uuid, &mut added);
+            }
+            self.memo.push(Some(Box::new(Memo {
+                message: m.clone(),
+                real: real[j],
+                kept: kept.unwrap_or_default(),
+                joins: if m.role == Role::Assistant {
+                    joins_of(m, &tasks, state)
+                } else {
+                    Vec::new()
+                },
+                row,
+            })));
+        }
+        if working && !was_working {
+            added.push(Row::Working { disconnected });
+        }
+        if !added.is_empty() || (was_working && !working) {
+            ops.push(Op {
+                at: tail_at,
+                kind: OpKind::Tail {
+                    rows: added,
+                    remove_working: was_working && !working,
+                    placed,
+                },
+            });
+        }
+        for pos in runs {
+            let (at, anchor) = match pos {
+                None => {
+                    let top = matches!(t.rows.first(), Some(Row::Older { .. } | Row::Beginning));
+                    (usize::from(top), None)
+                }
+                Some(pos) => (
+                    last.row_at[pos]? + 1,
+                    self.memo[pos].as_ref().map(|m| m.message.clone()),
+                ),
+            };
+            let mut rows = Vec::new();
+            pills(self, anchor.as_ref().map_or("", |m| &m.uuid), &mut rows);
+            ops.push(Op {
+                at,
+                kind: OpKind::Run(rows),
+            });
+        }
+        // Bottom up, so each op's index is still the old rows'; at one
+        // index, the rows end up in order: a hidden group goes first, then
+        // the tail, the groups that show (the later first) and the run
+        // before them all.
+        ops.sort_by(|a, b| b.at.cmp(&a.at).then(a.kind.rank().cmp(&b.kind.rank())));
+        let mut splices = Vec::with_capacity(ops.len());
+        for op in ops {
+            let at = op.at;
+            let system_from = |t: &Transcript, from: usize| {
+                t.rows[from.min(t.rows.len())..]
+                    .iter()
+                    .take_while(|r| matches!(r, Row::System(_)))
+                    .count()
+            };
+            let (removed, rows, mine) = match op.kind {
+                OpKind::Hide(pos) => {
+                    last.row_at[pos] = None;
+                    (1 + system_from(t, at + 1), Vec::new(), Vec::new())
+                }
+                OpKind::Tail {
+                    rows,
+                    remove_working,
+                    placed,
+                } => (usize::from(remove_working), rows, placed),
+                OpKind::Show(pos, rows) => (0, rows, vec![(pos, 0)]),
+                OpKind::Run(rows) => (system_from(t, at), rows, Vec::new()),
+            };
+            let delta = rows.len() as isize - removed as isize;
+            splices.push(Splice {
+                at,
+                removed,
+                inserted: rows.len(),
+            });
+            t.rows.splice(at..at + removed, rows);
+            if delta != 0 {
+                for r in last.row_at.iter_mut().flatten() {
+                    if *r >= at + removed {
+                        *r = r.checked_add_signed(delta)?;
+                    }
+                }
+            }
+            for (pos, offset) in mine {
+                last.row_at[pos] = Some(at + offset);
+            }
+        }
+        let replaced: Vec<usize> = replaced.iter().filter_map(|&p| last.row_at[p]).collect();
+        let structural = !splices.is_empty() || pin_moved || t.replaying != state.replaying;
+        t.replaying = state.replaying;
+        t.last_user_uuid.clone_from(&last_user);
+        last.rows = t.rows.len();
+        last.tail = tail;
+        last.user = user;
+        self.last = Some(last);
+        if let Some(inputs) = self.inputs.as_mut() {
+            inputs.last_user = last_user;
+            inputs.opts.toggled.clone_from(&opts.toggled);
+            inputs.opts.opened_live.clone_from(&opts.opened_live);
         }
         // The texts the patch kept or made join the cache (the next full
         // build drops the ones nothing reads).
         let next = std::mem::take(&mut self.next);
         self.cache.extend(next);
-        Some(replaced)
+        Some(if structural {
+            Updated::Spliced {
+                rows: replaced,
+                splices,
+            }
+        } else {
+            Updated::Rows(replaced)
+        })
     }
 
     /// Takes the last build's memo of `uuid`: the next one in order when it
@@ -890,19 +1409,9 @@ pub fn rows(state: &ChatState, opts: &ViewOptions) -> Transcript {
 
 /// `sortMessagesByChronology` as an order of indices: a stable sort by
 /// `createdAt`, a message without one taking the last time before it.
-fn chronological(messages: &[Arc<DisplayMessage>]) -> Vec<usize> {
-    let mut last = f64::NEG_INFINITY;
-    let at: Vec<f64> = messages
-        .iter()
-        .map(|m| match m.created_at {
-            Some(t) if t.is_finite() => {
-                last = t;
-                t
-            }
-            _ if last == f64::NEG_INFINITY => 0.0,
-            _ => last,
-        })
-        .collect();
+fn chronological(messages: &[Arc<DisplayMessage>]) -> (Vec<usize>, Tail) {
+    let mut tail = Tail::START;
+    let at: Vec<f64> = messages.iter().map(|m| tail.next(m.created_at)).collect();
     let mut order: Vec<usize> = (0..messages.len()).collect();
     order.sort_by(|&a, &b| {
         at[a]
@@ -910,12 +1419,12 @@ fn chronological(messages: &[Arc<DisplayMessage>]) -> Vec<usize> {
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(&b))
     });
-    order
+    (order, tail)
 }
 
 /// `lastUserUuid`: the real prompt with the latest `createdAt` (ties go to
 /// the later one), else the last real prompt.
-fn last_user_uuid(messages: &[&DisplayMessage], real: &[bool]) -> String {
+fn last_user_uuid(messages: &[&DisplayMessage], real: &[bool]) -> LastUser {
     let mut best = "";
     let mut best_at = f64::NEG_INFINITY;
     let mut fallback = "";
@@ -931,29 +1440,30 @@ fn last_user_uuid(messages: &[&DisplayMessage], real: &[bool]) -> String {
             best = &m.uuid;
         }
     }
-    if best.is_empty() { fallback } else { best }.to_owned()
+    LastUser {
+        best: best.to_owned(),
+        best_at,
+        fallback: fallback.to_owned(),
+    }
 }
 
-/// The transcript, each message's chronological position and each
-/// position's row.
-fn build(
-    state: &ChatState,
-    opts: &ViewOptions,
-    b: &mut RowBuilder,
-) -> (Transcript, Vec<usize>, Vec<Option<usize>>) {
-    let order = chronological(&state.messages);
+/// The transcript, and its layout over the messages (each one's
+/// chronological position, each position's row).
+fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcript, Last) {
+    let (order, tail) = chronological(&state.messages);
     let mut pos_of = vec![0; order.len()];
     for (pos, &i) in order.iter().enumerate() {
         pos_of[i] = pos;
     }
     let mut row_at = vec![None; order.len()];
-    let messages: Vec<&DisplayMessage> = order.iter().map(|&i| &*state.messages[i]).collect();
+    let arcs: Vec<&Arc<DisplayMessage>> = order.iter().map(|&i| &state.messages[i]).collect();
+    let messages: Vec<&DisplayMessage> = arcs.iter().map(|m| &***m).collect();
     // What's unchanged since the last build.
-    let mut memos: Vec<Option<Box<Memo>>> = messages
+    let mut memos: Vec<Option<Box<Memo>>> = arcs
         .iter()
         .map(|m| {
             b.take_memo(&m.uuid)
-                .filter(|memo| message_eq(&memo.message, m))
+                .filter(|memo| same_message(&memo.message, m))
         })
         .collect();
     let real: Vec<bool> = messages
@@ -966,7 +1476,8 @@ fn build(
         .collect();
     let disconnected = state.stream_status == "reconnecting";
     let has_more_above = truthy(state.has_more_above.as_ref());
-    let last_user = last_user_uuid(&messages, &real);
+    let user = last_user_uuid(&messages, &real);
+    let last_user = user.uuid().to_owned();
     // `groupSystemEntries` over the entries the level keeps.
     let mut grouped: HashMap<&str, Vec<&SystemEntry>> = HashMap::new();
     for e in &state.system_entries {
@@ -1001,7 +1512,14 @@ fn build(
             replaying: state.replaying,
         };
         // No message rows: a patch has nothing to place.
-        return (t, Vec::new(), Vec::new());
+        let last = Last {
+            rows: t.rows.len(),
+            pos_of: Vec::new(),
+            row_at: Vec::new(),
+            tail,
+            user,
+        };
+        return (t, last);
     }
     if has_more_above {
         rows.push(Row::Older {
@@ -1071,7 +1589,7 @@ fn build(
                     }
                 });
                 Box::new(Memo {
-                    message: (*m).clone(),
+                    message: arcs[i].clone(),
                     real: real[i],
                     kept: kept.unwrap_or_default(),
                     joins: if m.role == Role::Assistant {
@@ -1103,7 +1621,14 @@ fn build(
         last_user_uuid: last_user,
         replaying: state.replaying,
     };
-    (t, pos_of, row_at)
+    let last = Last {
+        rows: t.rows.len(),
+        pos_of,
+        row_at,
+        tail,
+        user,
+    };
+    (t, last)
 }
 
 fn toggled(opts: &ViewOptions, t: Toggle) -> bool {

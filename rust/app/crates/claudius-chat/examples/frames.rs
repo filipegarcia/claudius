@@ -554,6 +554,10 @@ The rest of the list keeps its rows and their measured heights, so the frame aft
         for (name, kind) in [
             ("text deltas", Some(Kind::Text)),
             ("code-fence deltas", Some(Kind::Code)),
+            (
+                "other events (a block's start / stop, the reply's end)",
+                Some(Kind::Other),
+            ),
             ("all events", None),
         ] {
             let mine = |k: Kind| kind.is_none_or(|want| k == want);

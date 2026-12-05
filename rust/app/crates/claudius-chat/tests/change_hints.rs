@@ -11,7 +11,7 @@ use claudius_chat::rows::{
     AssistantBlock, Row, RowBuilder, Toggle, Transcript, Updated, ViewOptions, rows,
 };
 use claudius_chat::script;
-use claudius_chat::source::{Changed, Revision};
+use claudius_chat::source::{Changed, Parts, Revision};
 use claudius_chat::verbose::Verbose;
 use claudius_client::state::ChatState;
 use claudius_client::types::{DisplayBlock, DisplayMessage, Role};
@@ -201,7 +201,7 @@ fn a_hint_the_rows_cannot_take_falls_back_to_a_build() {
         &'static str,
         fn(&mut ChatState, &mut ViewOptions) -> Changed,
     );
-    let cases: [Case; 8] = [
+    let cases: [Case; 7] = [
         ("everything", |s, _| {
             let k = *texts(s).last().unwrap();
             append_text(s, k, "!");
@@ -234,15 +234,10 @@ fn a_hint_the_rows_cannot_take_falls_back_to_a_build() {
             Arc::make_mut(&mut s.messages[k]).role = Role::User;
             Changed::Messages(vec![k])
         }),
-        ("a reply that hides", |s, _| {
-            let k = texts(s)[0];
-            Arc::make_mut(&mut s.messages[k]).blocks.clear();
-            Changed::Messages(vec![k])
-        }),
         ("new options", |s, o| {
             let k = *texts(s).last().unwrap();
             append_text(s, k, "!");
-            o.toggled.insert(Toggle::Pill("x".into()).key());
+            o.fold_bytes += 1;
             Changed::Messages(vec![k])
         }),
         ("ultra-compact", |s, o| {
@@ -490,7 +485,9 @@ fn blocks_log() -> Vec<EventLine> {
 /// rows a fresh build makes, after every event.
 #[test]
 fn hinted_rows_are_a_fresh_builds_over_every_log() {
-    let (mut patched, mut built) = (0usize, 0usize);
+    let (mut patched, mut spliced, mut built) = (0usize, 0usize, 0usize);
+    // The builds past the first message at the levels a patch takes.
+    let mut built_listed = Vec::new();
     for (id, log) in fixture::logs() {
         for level in Verbose::ALL {
             for open in [false, true] {
@@ -522,7 +519,13 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
                         }
                         match b.update(&mut t, state, &opts, changed) {
                             Updated::Rows(_) => patched += 1,
-                            Updated::Built(_) => built += 1,
+                            Updated::Spliced { .. } => spliced += 1,
+                            Updated::Built(_) => {
+                                built += 1;
+                                if level != Verbose::UltraCompact && state.messages.len() > 1 {
+                                    built_listed.push(format!("{id}/{level:?}/{step}"));
+                                }
+                            }
                         }
                         assert_eq!(
                             t,
@@ -540,6 +543,11 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
         }
     }
     // The hint did the work: the deltas patched.
+    println!(
+        "{patched} patched, {spliced} spliced, {built} built ({} past the first message \
+         outside ultra-compact: {built_listed:?})",
+        built_listed.len()
+    );
     assert!(patched > 1200, "{patched} patched, {built} built");
 }
 
@@ -782,6 +790,16 @@ fn a_hinted_reply_opens_its_new_blocks_and_starts_its_timer() {
     });
     vcx.simulate_resize(size(px(900.), px(700.)));
     vcx.run_until_parked();
+    // The first read (everything) opened the streaming reply's blocks.
+    let opened = view.update(vcx, |v, _| {
+        v.options()
+            .toggled
+            .contains(&Toggle::Fold(uuid.clone(), 0).key())
+    });
+    assert!(
+        opened,
+        "the streaming reply's blocks open on the first read"
+    );
     src.change(|s| {
         let m = Arc::make_mut(&mut s.messages[k]);
         m.blocks.push(DisplayBlock::text("word ".repeat(1200)));
@@ -936,4 +954,968 @@ fn a_folded_block_in_a_patched_row_is_fed_what_it_shows() {
     let after = view.update(vcx, |v, _| brought(v));
     assert_eq!(after, (before.0 + 1, before.1, before.2));
     assert_eq!(source(vcx), long);
+}
+
+// ---------------------------------------------------------------- U05w
+
+/// What the source says changed from `prev` to `next`.
+fn hint(prev: &ChatState, next: &ChatState) -> Changed {
+    claudius_chat::source::changed_between(prev, next)
+}
+
+/// `state`'s message `k` under a new uuid, `ms` after the last message.
+fn later_copy(state: &ChatState, k: usize, uuid: &str, ms: f64) -> Arc<DisplayMessage> {
+    let latest = state
+        .messages
+        .iter()
+        .filter_map(|m| m.created_at)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let mut m = DisplayMessage::clone(&state.messages[k]);
+    m.uuid = uuid.into();
+    m.created_at = Some(latest + ms);
+    Arc::new(m)
+}
+
+/// `update` with the source's hint, checked against a fresh build.
+fn step(b: &mut RowBuilder, t: &mut Transcript, prev: &ChatState, next: &ChatState) -> Updated {
+    step_with(b, t, prev, next, &ViewOptions::default())
+}
+
+fn step_with(
+    b: &mut RowBuilder,
+    t: &mut Transcript,
+    prev: &ChatState,
+    next: &ChatState,
+    opts: &ViewOptions,
+) -> Updated {
+    let out = b.update(t, next, opts, &hint(prev, next));
+    assert_eq!(*t, rows(next, opts));
+    out
+}
+
+fn splices(u: &Updated) -> Vec<(usize, usize, usize)> {
+    match u {
+        Updated::Spliced { splices, .. } => splices
+            .iter()
+            .map(|s| (s.at, s.removed, s.inserted))
+            .collect(),
+        other => panic!("not spliced: {other:?}"),
+    }
+}
+
+/// A built transcript over the synthetic history with a turn running.
+fn running() -> (ChatState, RowBuilder, Transcript) {
+    let (mut state, mut b, _) = built(&ViewOptions::default());
+    state.pending = true;
+    let t = b.build(&state, &ViewOptions::default());
+    assert!(matches!(t.rows.last(), Some(Row::Working { .. })));
+    (state, b, t)
+}
+
+#[test]
+fn an_appended_reply_is_spliced_in_before_the_working_row() {
+    let (prev, mut b, mut t) = running();
+    let mut next = prev.clone();
+    let k = *texts(&prev).last().unwrap();
+    next.messages.push(later_copy(&prev, k, "a-new", 1000.0));
+    let n = t.rows.len();
+    let before = t.clone();
+    let u = step(&mut b, &mut t, &prev, &next);
+    // One row, before the working row; nothing else remade.
+    assert_eq!(splices(&u), [(n - 1, 0, 1)]);
+    assert_eq!(b.rebuilt(), 1);
+    assert_eq!(row_of(&t, "a-new"), n - 1);
+    assert!(matches!(t.rows.last(), Some(Row::Working { .. })));
+    let kept = (0..n - 1).all(|i| before.rows[i].same(&t.rows[i]));
+    assert!(kept, "the rows before it are the build's own");
+    // The next full walk keeps every row the patch left.
+    let after = t.clone();
+    b.update(&mut t, &next, &ViewOptions::default(), &Changed::Everything);
+    assert_eq!((b.rebuilt(), remade(&after, &t)), (0, vec![]));
+}
+
+#[test]
+fn an_appended_prompt_takes_the_pin_and_rebuilds_the_old_pinned_row() {
+    let (prev, mut b, mut t) = built(&ViewOptions::default());
+    let pinned = |t: &Transcript| -> Vec<String> {
+        t.rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::User(u) if u.pinned => Some(u.uuid.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let old = pinned(&t);
+    assert_eq!(old.len(), 1);
+    let k = prev
+        .messages
+        .iter()
+        .rposition(|m| m.role == Role::User)
+        .unwrap();
+    let mut next = prev.clone();
+    next.messages.push(later_copy(&prev, k, "u-new", 1000.0));
+    let before = t.clone();
+    let u = step(&mut b, &mut t, &prev, &next);
+    let n = before.rows.len();
+    assert_eq!(splices(&u), [(n, 0, 1)]);
+    assert_eq!(pinned(&t), ["u-new"]);
+    assert_eq!(t.last_user_uuid, "u-new");
+    // The prompt that had the pin, rebuilt in place, and the new one.
+    let was = row_of(&t, &old[0]);
+    assert_eq!(
+        remade(
+            &before,
+            &Transcript {
+                rows: t.rows[..n].to_vec(),
+                ..t.clone()
+            }
+        ),
+        [was]
+    );
+    assert!(matches!(u, Updated::Spliced { ref rows, .. } if rows == &[was]));
+    assert_eq!(b.rebuilt(), 2);
+    let after = t.clone();
+    b.update(&mut t, &next, &ViewOptions::default(), &Changed::Everything);
+    assert_eq!((b.rebuilt(), remade(&after, &t)), (0, vec![]));
+}
+
+#[test]
+fn an_append_that_sorts_before_the_end_is_a_build() {
+    let (prev, mut b, mut t) = built(&ViewOptions::default());
+    let mut next = prev.clone();
+    let k = texts(&prev)[0];
+    let mut m = DisplayMessage::clone(&prev.messages[k]);
+    m.uuid = "early".into();
+    m.created_at = prev.messages[k].created_at.map(|t| t + 1.0);
+    next.messages.push(m.into());
+    assert!(matches!(
+        step(&mut b, &mut t, &prev, &next),
+        Updated::Built(_)
+    ));
+    // At the latest time (a tie sorts by index): spliced at the end.
+    let mut tie = next.clone();
+    let latest = next
+        .messages
+        .iter()
+        .filter_map(|m| m.created_at)
+        .fold(0.0, f64::max);
+    let mut m = DisplayMessage::clone(&next.messages[k]);
+    m.uuid = "tie".into();
+    m.created_at = Some(latest);
+    tie.messages.push(m.into());
+    assert!(matches!(
+        step(&mut b, &mut t, &next, &tie),
+        Updated::Spliced { .. }
+    ));
+    // Without a time, it sorts by the last one before it: the end too.
+    let mut untimed = tie.clone();
+    let mut m = DisplayMessage::clone(&tie.messages[k]);
+    m.uuid = "untimed".into();
+    m.created_at = None;
+    untimed.messages.push(m.into());
+    assert!(matches!(
+        step(&mut b, &mut t, &tie, &untimed),
+        Updated::Spliced { .. }
+    ));
+}
+
+#[test]
+fn an_append_past_twenty_messages_is_a_build() {
+    let opts = ViewOptions::default();
+    let full = state_of("p", &script::synthetic("p", 90, DEMO_START_MS));
+    let mut prev = full.clone();
+    prev.messages.truncate(20);
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &opts);
+    assert!(!t.rows.iter().any(|r| matches!(r, Row::Beginning)));
+    let mut next = prev.clone();
+    next.messages.push(full.messages[20].clone());
+    assert!(matches!(
+        step(&mut b, &mut t, &prev, &next),
+        Updated::Built(_)
+    ));
+    assert!(matches!(t.rows.first(), Some(Row::Beginning)));
+    // Past it, an append is spliced again.
+    let mut more = next.clone();
+    more.messages.push(full.messages[21].clone());
+    assert!(matches!(
+        step(&mut b, &mut t, &next, &more),
+        Updated::Spliced { .. }
+    ));
+}
+
+#[test]
+fn the_turns_start_and_end_splice_the_working_row() {
+    let (prev, mut b, mut t) = built(&ViewOptions::default());
+    let mut next = prev.clone();
+    next.pending = true;
+    let n = t.rows.len();
+    assert_eq!(splices(&step(&mut b, &mut t, &prev, &next)), [(n, 0, 1)]);
+    assert_eq!(b.rebuilt(), 0);
+    // A question waiting hides it (the live AskUserQuestion is its own
+    // card's: another live question is a build).
+    let mut ended = next.clone();
+    ended.pending = false;
+    assert_eq!(splices(&step(&mut b, &mut t, &next, &ended)), [(n, 1, 0)]);
+    let mut asked = ended.clone();
+    asked.pending = true;
+    asked.pending_asks = vec![claudius_client::state::Prompt(
+        serde_json::json!({"requestId": "q1", "toolUseId": "toolu_nowhere"}),
+    )];
+    assert!(matches!(
+        step(&mut b, &mut t, &ended, &asked),
+        Updated::Built(_)
+    ));
+}
+
+#[test]
+fn the_replay_ending_changes_no_row() {
+    let (mut prev, mut b, _) = built(&ViewOptions::default());
+    prev.replaying = true;
+    let mut t = b.build(&prev, &ViewOptions::default());
+    let mut next = prev.clone();
+    next.replaying = false;
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert_eq!(
+        u,
+        Updated::Spliced {
+            rows: vec![],
+            splices: vec![]
+        }
+    );
+    assert!(!t.replaying);
+}
+
+#[test]
+fn the_stream_dropping_is_a_build_and_another_stream_status_is_nothing() {
+    let (prev, mut b, mut t) = built(&ViewOptions::default());
+    let mut next = prev.clone();
+    next.stream_status = if prev.stream_status == "connecting" {
+        "open"
+    } else {
+        "connecting"
+    };
+    assert_eq!(step(&mut b, &mut t, &prev, &next), Updated::Rows(vec![]));
+    let mut dropped = next.clone();
+    dropped.stream_status = "reconnecting";
+    assert!(matches!(
+        step(&mut b, &mut t, &next, &dropped),
+        Updated::Built(_)
+    ));
+}
+
+fn entry(uuid: &str, after: &str) -> claudius_client::SystemEntry {
+    claudius_client::SystemEntry::new(uuid, after, claudius_client::SystemEntryKind::Info, uuid)
+}
+
+#[test]
+fn an_entry_appended_or_edited_rebuilds_the_pills_of_the_message_it_follows() {
+    let (prev, mut b, mut t) = built(&ViewOptions::default());
+    let k = texts(&prev)[1];
+    let anchor = prev.messages[k].uuid.clone();
+    let mut next = prev.clone();
+    next.system_entries.push(entry("e-new", &anchor));
+    let r = row_of(&t, &anchor);
+    let old = prev
+        .system_entries
+        .iter()
+        .filter(|e| e.after_message_uuid == anchor)
+        .count();
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert_eq!(splices(&u), [(r + 1, old, old + 1)]);
+    assert_eq!(b.rebuilt(), 0);
+    // Edited in place: its pill again.
+    let mut edited = next.clone();
+    edited.system_entries.last_mut().unwrap().count = Some(4.0);
+    let u = step(&mut b, &mut t, &next, &edited);
+    assert_eq!(splices(&u), [(r + 1, old + 1, old + 1)]);
+    // One after the last message, with a reply appended: the pill stays
+    // with its message, before the new row.
+    let last = edited.messages.last().unwrap().uuid.clone();
+    let mut both = edited.clone();
+    both.system_entries.push(entry("e-last", &last));
+    both.messages.push(later_copy(&edited, k, "a-after", 500.0));
+    step(&mut b, &mut t, &edited, &both);
+    assert!(row_of(&t, "a-after") > row_of(&t, &last) + 1);
+}
+
+#[test]
+fn an_unanchored_entry_goes_to_the_top_and_a_hidden_messages_shows_nowhere() {
+    let opts = ViewOptions::default();
+    let (prev, mut b, mut t) = built(&opts);
+    let mut next = prev.clone();
+    next.system_entries.push(entry("e-top", ""));
+    let top = usize::from(matches!(
+        t.rows.first(),
+        Some(Row::Older { .. } | Row::Beginning)
+    ));
+    let old = prev
+        .system_entries
+        .iter()
+        .filter(|e| e.after_message_uuid.is_empty())
+        .count();
+    assert_eq!(
+        splices(&step(&mut b, &mut t, &prev, &next)),
+        [(top, old, old + 1)]
+    );
+    // Anchored to a message the level hides: no pill, no splice.
+    let compact = ViewOptions {
+        verbose: Verbose::Compact,
+        ..ViewOptions::default()
+    };
+    let state = state_of("b", &blocks_log());
+    let thinking = state
+        .messages
+        .iter()
+        .position(|m| {
+            m.role == Role::Assistant && matches!(m.blocks[..], [DisplayBlock::Thinking { .. }])
+        })
+        .unwrap();
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&state, &compact);
+    let mut next = state.clone();
+    next.system_entries
+        .push(entry("e-hidden", &state.messages[thinking].uuid));
+    assert_eq!(
+        step_with(&mut b, &mut t, &state, &next, &compact),
+        Updated::Rows(vec![])
+    );
+}
+
+#[test]
+fn a_reply_that_shows_or_hides_is_spliced_in_or_out_with_its_pills() {
+    let opts = ViewOptions::default();
+    // The three-block stream mid-thinking: a thinking-only reply, hidden
+    // at the normal level.
+    let prev = state_of("b", &blocks_log());
+    let k = prev.messages.len() - 1;
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &opts);
+    let uuid = prev.messages[k].uuid.clone();
+    assert!(
+        !t.rows
+            .iter()
+            .any(|r| matches!(r, Row::Assistant(a) if a.uuid == uuid))
+    );
+    let mut with_pill = prev.clone();
+    with_pill.system_entries.push(entry("e-k", &uuid));
+    step(&mut b, &mut t, &prev, &with_pill);
+    // A text block starts: it shows, with its pill.
+    let mut shown = with_pill.clone();
+    Arc::make_mut(&mut shown.messages[k])
+        .blocks
+        .push(DisplayBlock::text("Now the answer."));
+    let n = t.rows.len();
+    let u = step(&mut b, &mut t, &with_pill, &shown);
+    let at = n - usize::from(matches!(t.rows.last(), Some(Row::Working { .. })));
+    assert_eq!(splices(&u), [(at, 0, 2)]);
+    assert_eq!(b.rebuilt(), 1);
+    // And hides again, its pill with it.
+    let mut hidden = shown.clone();
+    Arc::make_mut(&mut hidden.messages[k]).blocks.pop();
+    assert_eq!(
+        splices(&step(&mut b, &mut t, &shown, &hidden)),
+        [(at, 2, 0)]
+    );
+}
+
+#[test]
+fn two_replies_that_show_keep_their_order() {
+    let opts = ViewOptions::default();
+    let (mut prev, _, _) = built(&opts);
+    let k = *texts(&prev).last().unwrap();
+    for (i, uuid) in ["h1", "h2"].into_iter().enumerate() {
+        let mut m = DisplayMessage::clone(&later_copy(&prev, k, uuid, 1000.0 * (i + 1) as f64));
+        m.blocks = vec![DisplayBlock::Thinking {
+            text: "hm".into(),
+            redacted: None,
+        }];
+        prev.messages.push(m.into());
+    }
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &opts);
+    let mut next = prev.clone();
+    let n = next.messages.len();
+    for i in [n - 2, n - 1] {
+        Arc::make_mut(&mut next.messages[i])
+            .blocks
+            .push(DisplayBlock::text("shown"));
+    }
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert_eq!(splices(&u).len(), 2);
+    assert!(row_of(&t, "h1") < row_of(&t, "h2"));
+}
+
+#[test]
+fn a_cards_task_moving_rebuilds_only_its_row() {
+    let opts = ViewOptions::default();
+    let cards = script::tool_cards("c", DEMO_START_MS, fixture::CARDS_ROOT, false);
+    let prev = state_of("c", &cards);
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &opts);
+    let mut next = prev.clone();
+    let task = next
+        .tasks
+        .values_mut()
+        .find(|t| t.tool_use_id.as_deref() == Some("toolu_C19"))
+        .expect("the stopped subagent's task");
+    task.description = "Profile the scroll, again".into();
+    let owner = prev
+        .messages
+        .iter()
+        .find(|m| {
+            m.blocks
+                .iter()
+                .any(|b| matches!(b, DisplayBlock::ToolUse { id, .. } if id == "toolu_C19"))
+        })
+        .unwrap()
+        .uuid
+        .clone();
+    let before = t.clone();
+    let u = step(&mut b, &mut t, &prev, &next);
+    let r = row_of(&t, &owner);
+    assert_eq!(u, Updated::Rows(vec![r]));
+    assert_eq!((b.rebuilt(), remade(&before, &t)), (1, vec![r]));
+}
+
+#[test]
+fn a_toggle_rebuilds_only_its_owners_row() {
+    let opts = ViewOptions::default();
+    let cards = script::tool_cards("c", DEMO_START_MS, fixture::CARDS_ROOT, false);
+    let state = state_of("c", &cards);
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&state, &opts);
+    let (k, i) = state
+        .messages
+        .iter()
+        .enumerate()
+        .find_map(|(k, m)| {
+            m.blocks
+                .iter()
+                .position(|b| matches!(b, DisplayBlock::ToolUse { .. }))
+                .map(|i| (k, i))
+        })
+        .unwrap();
+    let uuid = state.messages[k].uuid.clone();
+    let r = row_of(&t, &uuid);
+    // A card opened, then a part inside it, then its file preview.
+    let mut o = opts.clone();
+    for key in [
+        Toggle::Tool(uuid.clone(), i).key(),
+        format!("{}/input", Toggle::Tool(uuid.clone(), i).key()),
+        format!("preview:{}", Toggle::Tool(uuid.clone(), i).key()),
+    ] {
+        o.toggled.insert(key);
+        let before = t.clone();
+        assert_eq!(
+            b.update(&mut t, &state, &o, &Changed::Nothing),
+            Updated::Rows(vec![r])
+        );
+        assert_eq!((b.rebuilt(), remade(&before, &t)), (1, vec![r]));
+        assert_eq!(t, rows(&state, &o));
+    }
+    // A card first seen running (`opened_live`) likewise.
+    o.opened_live.insert(Toggle::Tool(uuid.clone(), i).key());
+    assert_eq!(
+        b.update(&mut t, &state, &o, &Changed::Nothing),
+        Updated::Rows(vec![r])
+    );
+    assert_eq!(t, rows(&state, &o));
+    // A pill's toggle rebuilds its run.
+    let mut with_hook = state.clone();
+    with_hook.system_entries.push(entry("e-pill", &uuid));
+    b.update(&mut t, &with_hook, &o, &hint(&state, &with_hook));
+    o.toggled.insert(Toggle::Pill("e-pill".into()).key());
+    assert!(matches!(
+        b.update(&mut t, &with_hook, &o, &Changed::Nothing),
+        Updated::Spliced { .. }
+    ));
+    assert_eq!(t, rows(&with_hook, &o));
+    // A key of no kind the rows know is a build.
+    o.toggled.insert("mystery:x".into());
+    assert!(matches!(
+        b.update(&mut t, &with_hook, &o, &Changed::Nothing),
+        Updated::Built(_)
+    ));
+    assert_eq!(t, rows(&with_hook, &o));
+}
+
+#[test]
+fn each_toggle_kind_names_its_message_and_so_does_its_undo() {
+    let opts = ViewOptions::default();
+    let cards = script::tool_cards("c", DEMO_START_MS, fixture::CARDS_ROOT, false);
+    let mut state = state_of("c", &cards);
+    let shown = rows(&state, &opts);
+    let k = (0..state.messages.len())
+        .find(|&k| {
+            let m = &state.messages[k];
+            m.role == Role::Assistant
+                && shown
+                    .rows
+                    .iter()
+                    .any(|r| matches!(r, Row::Assistant(a) if a.uuid == m.uuid))
+        })
+        .unwrap();
+    // A uuid may hold `:` (each prefix before one is a candidate).
+    Arc::make_mut(&mut state.messages[k]).uuid = "a:b".into();
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&state, &opts);
+    let r = row_of(&t, "a:b");
+    let mut o = opts.clone();
+    for key in [
+        Toggle::Fold("a:b".into(), 0).key(),
+        Toggle::Thinking("a:b".into(), 0).key(),
+        Toggle::Tool("a:b".into(), 0).key(),
+        Toggle::Bash("a:b".into(), 0).key(),
+        Toggle::Peer("a:b".into()).key(),
+    ] {
+        o.toggled.insert(key.clone());
+        let u = b.update(&mut t, &state, &o, &Changed::Nothing);
+        assert_eq!(u, Updated::Rows(vec![r]), "{key}");
+        assert_eq!(t, rows(&state, &o), "{key}");
+        o.toggled.remove(&key);
+        let u = b.update(&mut t, &state, &o, &Changed::Nothing);
+        assert_eq!(u, Updated::Rows(vec![r]), "{key} undone");
+        assert_eq!(t, rows(&state, &o), "{key} undone");
+    }
+    // A card first seen running, then nothing new: nothing to rebuild.
+    o.opened_live.insert(Toggle::Tool("a:b".into(), 0).key());
+    let u = b.update(&mut t, &state, &o, &Changed::Nothing);
+    assert_eq!(u, Updated::Rows(vec![r]));
+    let u = b.update(&mut t, &state, &o, &Changed::Nothing);
+    assert_eq!(u, Updated::Rows(vec![]));
+}
+
+#[test]
+fn a_fold_inside_a_card_names_the_cards_message() {
+    // Every text folds past 8 bytes: a subagent's in a Task card too.
+    let opts = ViewOptions {
+        fold_bytes: 8,
+        ..ViewOptions::default()
+    };
+    let cards = script::tool_cards("c", DEMO_START_MS, fixture::CARDS_ROOT, false);
+    let state = state_of("c", &cards);
+    // A card's markdown fold: `fold:tool:{uuid}:{i}/inner:{uuid}:{j}`.
+    let folds: Vec<(String, usize, String)> = state
+        .messages
+        .iter()
+        .flat_map(|m| {
+            m.blocks.iter().enumerate().filter_map(|(i, block)| {
+                let DisplayBlock::ToolUse { id, .. } = block else {
+                    return None;
+                };
+                let trail = state.subagent_messages.get(id.as_str())?;
+                let inner = trail.iter().find_map(|x| {
+                    x.blocks
+                        .iter()
+                        .position(|b| matches!(b, DisplayBlock::Text { .. }))
+                        .map(|j| format!("inner:{}:{j}", x.uuid))
+                })?;
+                Some((m.uuid.clone(), i, inner))
+            })
+        })
+        .collect();
+    // One whose fold shows (with the card opened or not).
+    let (uuid, o) = folds
+        .iter()
+        .flat_map(|(uuid, i, inner)| {
+            let card = Toggle::Tool(uuid.clone(), *i).key();
+            let fold = format!("fold:{card}/{inner}");
+            [false, true].map(|open| {
+                let mut o = opts.clone();
+                if open {
+                    o.toggled.insert(card.clone());
+                }
+                (uuid.clone(), o, fold.clone())
+            })
+        })
+        .find_map(|(uuid, o, fold)| {
+            let mut with = o.clone();
+            with.toggled.insert(fold);
+            (rows(&state, &o) != rows(&state, &with)).then_some((uuid, (o, with)))
+        })
+        .expect("a subagent's text that folds");
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&state, &o.0);
+    let r = row_of(&t, &uuid);
+    assert_eq!(
+        b.update(&mut t, &state, &o.1, &Changed::Nothing),
+        Updated::Rows(vec![r])
+    );
+    assert_eq!(t, rows(&state, &o.1));
+}
+
+#[test]
+fn a_new_option_besides_a_toggle_is_a_build() {
+    let opts = ViewOptions::default();
+    let (state, mut b, mut t) = built(&opts);
+    type Change = fn(&mut ViewOptions);
+    let changes: [(&str, Change); 11] = [
+        ("verbose", |o| o.verbose = Verbose::Verbose),
+        ("catching_up", |o| o.catching_up = true),
+        ("fold_bytes", |o| o.fold_bytes += 1),
+        ("rate_limit_warning_pct", |o| {
+            o.rate_limit_warning_pct += 1.0
+        }),
+        ("file_link", |o| {
+            o.file_link = Some(claudius_chat::cards::FileLink {
+                workspace_id: "w".into(),
+                cwd: "/".into(),
+            })
+        }),
+        ("show_previews", |o| o.show_previews = !o.show_previews),
+        ("editor", |o| o.editor = "zed".into()),
+        ("workflow_size", |o| o.workflow_size = "large".into()),
+        ("show_timestamps", |o| {
+            o.show_timestamps = !o.show_timestamps
+        }),
+        ("levers", |o| o.levers.model = Some("opus".into())),
+        ("auto_continue", |o| o.auto_continue = !o.auto_continue),
+    ];
+    for (name, change) in changes {
+        let mut o = opts.clone();
+        change(&mut o);
+        let u = b.update(&mut t, &state, &o, &Changed::Nothing);
+        assert!(matches!(u, Updated::Built(_)), "{name}");
+        assert_eq!(t, rows(&state, &o), "{name}");
+        let u = b.update(&mut t, &state, &opts, &Changed::Nothing);
+        assert!(matches!(u, Updated::Built(_)), "{name} back");
+    }
+}
+
+/// A message of its own: `uuid` (its text too), `role`, `at`.
+fn message(uuid: &str, role: Role, at: Option<f64>) -> Arc<DisplayMessage> {
+    let mut m = DisplayMessage::new(uuid, role, vec![DisplayBlock::text(uuid)]);
+    m.created_at = at;
+    Arc::new(m)
+}
+
+fn session(messages: Vec<Arc<DisplayMessage>>) -> ChatState {
+    let mut s = ChatState::new("m");
+    s.messages = messages;
+    s
+}
+
+#[test]
+fn a_message_without_a_finite_time_sorts_at_the_last_one_before_it() {
+    let order = |messages| {
+        let t = rows(&session(messages), &ViewOptions::default());
+        t.rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Assistant(a) => Some(a.uuid.to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let a = |uuid, at| message(uuid, Role::Assistant, at);
+    // NaN takes the time before it, so "b" stays after "a".
+    assert_eq!(
+        order(vec![
+            a("a", Some(1000.0)),
+            a("b", Some(f64::NAN)),
+            a("c", Some(500.0))
+        ]),
+        ["c", "a", "b"]
+    );
+    // With no time before it, a message sorts at 0: after a negative one.
+    assert_eq!(order(vec![a("a", None), a("b", Some(-5.0))]), ["b", "a"]);
+}
+
+#[test]
+fn an_append_after_the_last_message_but_before_the_latest_is_a_build() {
+    // The last message in the list isn't the latest.
+    let prev = session(vec![
+        message("u1", Role::User, Some(1000.0)),
+        message("a1", Role::Assistant, Some(3000.0)),
+        message("a2", Role::Assistant, Some(2000.0)),
+    ]);
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &ViewOptions::default());
+    let mut next = prev.clone();
+    next.messages
+        .push(message("a3", Role::Assistant, Some(2500.0)));
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert!(matches!(u, Updated::Built(_)), "{u:?}");
+}
+
+#[test]
+fn an_appended_prompt_at_the_pins_time_takes_the_pin() {
+    let prev = session(vec![
+        message("u1", Role::User, Some(1000.0)),
+        message("a1", Role::Assistant, Some(1000.0)),
+    ]);
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &ViewOptions::default());
+    let mut next = prev.clone();
+    next.messages.push(message("u2", Role::User, Some(1000.0)));
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert!(matches!(u, Updated::Spliced { .. }), "{u:?}");
+    assert_eq!(t.last_user_uuid, "u2");
+}
+
+#[test]
+fn a_prompt_appended_without_a_time_takes_the_pin_when_none_has_one() {
+    let prev = session(vec![
+        message("u1", Role::User, None),
+        message("a1", Role::Assistant, None),
+    ]);
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &ViewOptions::default());
+    let mut next = prev.clone();
+    next.messages.push(message("u2", Role::User, None));
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert!(matches!(u, Updated::Spliced { .. }), "{u:?}");
+    assert_eq!(t.last_user_uuid, "u2");
+}
+
+#[test]
+fn a_reply_that_shows_as_the_next_one_hides_keeps_the_order() {
+    let opts = ViewOptions::default();
+    let (mut prev, _, _) = built(&opts);
+    let k = *texts(&prev).last().unwrap();
+    let thinking = DisplayBlock::Thinking {
+        text: "hm".into(),
+        redacted: None,
+    };
+    for (i, uuid) in ["h1", "h2"].into_iter().enumerate() {
+        let mut m = DisplayMessage::clone(&later_copy(&prev, k, uuid, 1000.0 * (i + 1) as f64));
+        m.blocks = vec![thinking.clone()];
+        if uuid == "h2" {
+            m.blocks.push(DisplayBlock::text("shown"));
+        }
+        prev.messages.push(m.into());
+    }
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &opts);
+    let n = prev.messages.len();
+    let mut next = prev.clone();
+    Arc::make_mut(&mut next.messages[n - 2])
+        .blocks
+        .push(DisplayBlock::text("shown"));
+    Arc::make_mut(&mut next.messages[n - 1]).blocks = vec![thinking];
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert_eq!(splices(&u).len(), 2);
+    row_of(&t, "h1");
+}
+
+#[test]
+fn a_toggle_under_a_placeholder_is_a_build_and_so_is_its_undo() {
+    let opts = ViewOptions::default();
+    // A builder that built a list before (a switch to an empty session).
+    let (_, mut b, _) = built(&opts);
+    let mut state = ChatState::new("p");
+    state.system_entries.push(claudius_client::SystemEntry::new(
+        "e-top",
+        "",
+        claudius_client::SystemEntryKind::CompactBoundary,
+        "Compacted",
+    ));
+    let mut t = b.build(&state, &opts);
+    assert_ne!(t.placeholder, claudius_chat::rows::Placeholder::List);
+    let mut open = opts.clone();
+    open.toggled.insert(Toggle::Pill("e-top".into()).key());
+    assert_ne!(rows(&state, &open), rows(&state, &opts));
+    for o in [&open, &opts] {
+        let u = b.update(&mut t, &state, o, &Changed::Nothing);
+        assert!(matches!(u, Updated::Built(_)), "{u:?}");
+        assert_eq!(t, rows(&state, o));
+    }
+}
+
+#[test]
+fn a_change_the_hint_does_not_name_is_still_a_build() {
+    let opts = ViewOptions::default();
+    let (state, mut b, mut t) = built(&opts);
+    let len = state.messages.len();
+    type Change = fn(&mut ChatState);
+    let cases: [(&str, Change, Changed); 3] = [
+        (
+            "a goal badge",
+            |s| {
+                let u = s.messages[0].uuid.clone();
+                s.goal_uuids.insert(u);
+            },
+            Changed::Nothing,
+        ),
+        (
+            "a suggestion badge",
+            |s| {
+                let u = s.messages[0].uuid.clone();
+                s.suggested_uuids.insert(u);
+            },
+            Changed::Nothing,
+        ),
+        (
+            "a message gone, hinted as an append",
+            |s| {
+                s.messages.pop();
+            },
+            Changed::Parts(Parts {
+                appended_from: Some(len),
+                ..Parts::default()
+            }),
+        ),
+    ];
+    for (name, change, hint) in cases {
+        let mut next = state.clone();
+        change(&mut next);
+        let u = b.update(&mut t, &next, &opts, &hint);
+        assert!(matches!(u, Updated::Built(_)), "{name}: {u:?}");
+        assert_eq!(t, rows(&next, &opts), "{name}");
+        b.update(&mut t, &state, &opts, &Changed::Everything);
+    }
+    // Messages under a placeholder, hinted as nothing.
+    let empty = ChatState::new("e");
+    let mut t = b.build(&empty, &opts);
+    let u = b.update(&mut t, &state, &opts, &Changed::Nothing);
+    assert!(matches!(u, Updated::Built(_)), "{u:?}");
+    assert_eq!(t, rows(&state, &opts));
+}
+
+#[test]
+fn the_first_message_under_older_pages_is_a_build() {
+    let mut prev = ChatState::new("o");
+    prev.has_more_above = Some(serde_json::Value::Bool(true));
+    let mut b = RowBuilder::default();
+    let mut t = b.build(&prev, &ViewOptions::default());
+    assert!(matches!(t.rows.first(), Some(Row::Older { .. })));
+    let mut next = prev.clone();
+    next.messages
+        .push(message("a1", Role::Assistant, Some(1000.0)));
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert!(matches!(u, Updated::Built(_)), "{u:?}");
+}
+
+#[test]
+fn an_appended_reply_brings_the_pills_that_follow_it() {
+    let (prev, mut b, mut t) = running();
+    let mut next = prev.clone();
+    let k = *texts(&prev).last().unwrap();
+    next.messages.push(later_copy(&prev, k, "a-new", 1000.0));
+    next.system_entries.push(entry("e-new", "a-new"));
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert!(matches!(u, Updated::Spliced { .. }), "{u:?}");
+    let r = row_of(&t, "a-new");
+    assert!(matches!(&t.rows[r + 1], Row::System(s) if s.uuid == "e-new"));
+}
+
+#[test]
+fn rows_after_a_splice_keep_their_place_for_the_next_patch() {
+    let opts = ViewOptions::default();
+    let (prev, mut b, mut t) = built(&opts);
+    // Two replies whose rows are next to each other.
+    let (a, c) = t
+        .rows
+        .windows(2)
+        .find_map(|w| match w {
+            [Row::Assistant(a), Row::Assistant(c)] => {
+                Some((a.uuid.to_string(), c.uuid.to_string()))
+            }
+            _ => None,
+        })
+        .expect("two reply rows in a row");
+    let ic = prev.messages.iter().position(|m| *m.uuid == *c).unwrap();
+    // A pill after the first, and the second edited.
+    let mut next = prev.clone();
+    next.system_entries.push(entry("e-mid", &a));
+    Arc::make_mut(&mut next.messages[ic])
+        .blocks
+        .push(DisplayBlock::text("more"));
+    let u = step(&mut b, &mut t, &prev, &next);
+    let Updated::Spliced { rows: replaced, .. } = &u else {
+        panic!("not spliced: {u:?}");
+    };
+    assert_eq!(replaced, &[row_of(&t, &c)]);
+    // The second, edited again: patched where it is now.
+    let mut later = next.clone();
+    Arc::make_mut(&mut later.messages[ic])
+        .blocks
+        .push(DisplayBlock::text("again"));
+    let u = step(&mut b, &mut t, &next, &later);
+    assert_eq!(u, Updated::Rows(vec![row_of(&t, &c)]));
+}
+
+#[test]
+fn a_hidden_reply_edited_again_is_patched_with_no_row() {
+    let opts = ViewOptions::default();
+    let (prev, mut b, mut t) = built(&opts);
+    let k = *texts(&prev).last().unwrap();
+    let thinking = |text: &str| DisplayBlock::Thinking {
+        text: text.into(),
+        redacted: None,
+    };
+    let mut next = prev.clone();
+    Arc::make_mut(&mut next.messages[k]).blocks = vec![thinking("hm")];
+    let u = step(&mut b, &mut t, &prev, &next);
+    assert!(matches!(u, Updated::Spliced { .. }), "{u:?}");
+    let mut later = next.clone();
+    Arc::make_mut(&mut later.messages[k]).blocks = vec![thinking("hmm")];
+    assert_eq!(step(&mut b, &mut t, &next, &later), Updated::Rows(vec![]));
+}
+
+#[test]
+fn two_replies_appended_at_once_are_each_patched_after() {
+    let (prev, mut b, mut t) = running();
+    let mut next = prev.clone();
+    let k = *texts(&prev).last().unwrap();
+    next.messages.push(later_copy(&prev, k, "a-1", 1000.0));
+    next.messages.push(later_copy(&prev, k, "a-2", 2000.0));
+    step(&mut b, &mut t, &prev, &next);
+    // A delta to the second: its row alone.
+    let mut later = next.clone();
+    let n = later.messages.len() - 1;
+    append_text(&mut later, n, " more");
+    let u = step(&mut b, &mut t, &next, &later);
+    assert_eq!(u, Updated::Rows(vec![row_of(&t, "a-2")]));
+}
+
+/// A reply that grows as its turn ends: the view takes a splice (the
+/// working row goes) and feeds the reply's text before the frame, as it
+/// does for a delta (U05s).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reply_patched_in_a_splice_is_fed_as_the_view_takes_it() {
+    use claudius_chat::TranscriptView;
+    use gpui::{px, size};
+
+    let mut s = script::Script::new("h", DEMO_START_MS);
+    s.user("Say it.");
+    s.text("msg_say", "The first words");
+    let mut state = state_of("h", &s.lines());
+    let k = state.messages.len() - 1;
+    assert_eq!(state.messages[k].role, Role::Assistant);
+    state.pending = true;
+    let src = Arc::new(Hinted {
+        state: std::sync::Mutex::new((state, 1, Changed::Everything)),
+        subscribers: Default::default(),
+    });
+    let source: Arc<dyn claudius_chat::TranscriptSource> = src.clone();
+    let mut cx = test_app();
+    let (view, vcx) = cx.add_window_view(|_, cx| {
+        TranscriptView::new(source, "h", claudius_gpui_theme::ThemeName::Dark, cx)
+    });
+    vcx.simulate_resize(size(px(900.), px(700.)));
+    vcx.run_until_parked();
+    src.change(|s| {
+        append_text(s, k, " and the last ones");
+        s.pending = false;
+        Changed::Parts(Parts {
+            messages: vec![k],
+            pending: true,
+            ..Parts::default()
+        })
+    });
+    let fed = view.update(vcx, |v, cx| {
+        let before = v.markdown_stats().appended;
+        v.refresh(cx);
+        assert!(!matches!(
+            v.transcript().rows.last(),
+            Some(Row::Working { .. })
+        ));
+        assert_eq!(v.list_state().item_count(), v.transcript().rows.len());
+        v.markdown_stats().appended - before
+    });
+    assert_eq!(fed, 1, "the grown text reached its state before the frame");
 }

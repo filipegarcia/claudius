@@ -193,7 +193,14 @@ fn a_streaming_reply_is_hinted_alone_and_its_rows_stay_a_fresh_build() {
             continue;
         };
         if a.messages.len() != b.messages.len() || k != k2 {
-            assert_eq!(b.changed, Changed::Everything);
+            // A message moved, or (U05w) one was appended after them all.
+            let appended = matches!(&b.changed,
+                Changed::Parts(p) if p.appended_from == Some(a.messages.len()));
+            assert!(
+                appended || b.changed == Changed::Everything,
+                "{:?}",
+                b.changed
+            );
             continue;
         }
         let copied: Vec<usize> = (0..a.messages.len())
@@ -211,6 +218,8 @@ fn a_streaming_reply_is_hinted_alone_and_its_rows_stay_a_fresh_build() {
             // Something else the rows read moved too (the turn's start or
             // end); never a hint that misses the reply.
             Changed::Everything => {}
+            // (U05w) The same, named: the copied messages and the fields.
+            Changed::Parts(p) => assert_eq!((&p.messages, p.appended_from), (&copied, None)),
             Changed::Nothing => {
                 assert!(copied.is_empty());
                 if b.messages[k].streaming == Some(true) {

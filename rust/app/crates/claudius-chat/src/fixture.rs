@@ -7,7 +7,9 @@
 //!
 //! Each applied event bumps the session's revision; a main-thread stream
 //! delta (`content_block_delta`) is logged as a change to its message
-//! alone ([`delta_anchor`]), anything else as a change to everything, so
+//! alone ([`delta_anchor`]), any other event as what it changed in the
+//! state ([`changed_between`] the state before and after: an append, an
+//! entry, the turn's start or end, U05w), so
 //! [`TranscriptSource::read_since`] can hint which rows to rebuild (U05d).
 
 use std::collections::{HashMap, VecDeque};
@@ -20,7 +22,9 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde_json::Value;
 
 use crate::script;
-use crate::source::{Changed, Revision, TranscriptChange, TranscriptSource, new_epoch};
+use crate::source::{
+    Changed, Revision, TranscriptChange, TranscriptSource, changed_between, new_epoch,
+};
 
 /// One recorded SSE message: when it arrived and its `data`.
 #[derive(Clone, Debug, PartialEq)]
@@ -103,11 +107,13 @@ pub fn delta_anchor(state: &ChatState, data: &str) -> Option<String> {
 fn apply_logged(state: &mut ChatState, env: &mut FixedEnv, line: &EventLine) -> Changed {
     let anchor = delta_anchor(state, &line.data);
     let len = state.messages.len();
-    #[cfg(debug_assertions)]
-    let before = anchor.is_some().then(|| state.clone());
+    // The state before shares every message (`Arc`s): the client copies
+    // one before writing it, so a pointer that moved is a message written.
+    // A delta needs none (its anchor says), but debug builds check it.
+    let before = (anchor.is_none() || cfg!(debug_assertions)).then(|| state.clone());
     apply(state, env, line);
     let Some(anchor) = anchor else {
-        return Changed::Everything;
+        return before.map_or(Changed::Everything, |b| changed_between(&b, state));
     };
     if state.messages.len() != len {
         return Changed::Everything;
@@ -686,30 +692,35 @@ mod tests {
         let (mut rev, c, _) = since(&src, "d", None);
         assert_eq!((rev.rev, c), (0, Changed::Everything));
         assert_eq!(since(&src, "d", Some(rev)).1, Changed::Nothing);
-        let (mut by_message, mut everything) = (0, 0);
+        let (mut deltas, mut others) = (0, Vec::new());
+        let mut state = ChatState::new("d");
+        src.read("d", &mut |s| state = s.clone());
         for line in &stream {
             assert!(src.advance("d"));
             let (next, c, len) = since(&src, "d", Some(rev));
             assert_eq!((next.epoch, next.rev), (rev.epoch, rev.rev + 1));
-            match c {
-                Changed::Messages(ix) => {
-                    assert!(line.data.contains("content_block_delta"));
-                    // The streaming reply, the last message.
-                    assert_eq!(ix, [len - 1]);
-                    by_message += 1;
-                }
-                Changed::Everything => {
-                    assert!(!line.data.contains("content_block_delta"));
-                    everything += 1;
-                }
-                Changed::Nothing => panic!("an event changed nothing"),
+            let before = std::mem::replace(&mut state, ChatState::new("d"));
+            src.read("d", &mut |s| state = s.clone());
+            if line.data.contains("content_block_delta") {
+                // The streaming reply, the last message.
+                assert_eq!(c, Changed::Messages(vec![len - 1]));
+                deltas += 1;
+            } else {
+                // What the state shows it changed: a reply's events are
+                // all placed (U05w), none is everything.
+                assert_eq!(c, changed_between(&before, &state), "{}", line.data);
+                assert_ne!(c, Changed::Everything, "{}", line.data);
+                others.push(c);
             }
             rev = next;
         }
-        assert!(
-            by_message > 20 && everything > 3,
-            "{by_message} / {everything}"
-        );
+        assert!(deltas > 20 && others.len() > 3, "{deltas} / {others:?}");
+        // The reply's block appended its message; the turn's end is the
+        // working row's.
+        let appended = |c: &Changed| matches!(c, Changed::Parts(p) if p.appended_from.is_some());
+        let pending = |c: &Changed| matches!(c, Changed::Parts(p) if p.pending);
+        assert_eq!(others.iter().filter(|c| appended(c)).count(), 1);
+        assert!(others.iter().any(pending), "{others:?}");
     }
 
     #[test]

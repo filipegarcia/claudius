@@ -370,3 +370,44 @@ fn cards_forget_their_clicks_when_the_level_expands_everything() {
     view.update(cx, |v, cx| v.set_verbose(Verbose::UltraVerbose, cx));
     assert!(!thinking_open(&view, cx));
 }
+
+#[test]
+fn a_reply_appended_while_the_reader_is_up_keeps_their_place() {
+    let mut app = app();
+    let src = FixtureTranscripts::new();
+    let mut s = Script::new("chat", DEMO_START_MS);
+    s.ready().replay_done();
+    for i in 0..12 {
+        s.user(&format!("Question {i}"));
+        s.text(&format!("msg_{i}"), "An answer long enough to take a few lines of the column, so that a dozen of them overflow the window and the list has somewhere to scroll.");
+    }
+    s.user("One more question");
+    let history = s.take();
+    s.text(
+        "msg_more",
+        "Another answer, appended while the reader is up.",
+    );
+    let src = Arc::new(src);
+    src.insert_streaming("chat", &history, s.lines());
+    let (view, cx) = open(&mut app, &src, "chat", 500.);
+    wheel(cx, 600.);
+    assert!(!read(&view, cx, |v| v.following()));
+    let top = read(&view, cx, |v| v.list_state().logical_scroll_top());
+    let before = read(&view, cx, |v| v.transcript().rows.len());
+    while src.advance("chat") {
+        settle(cx);
+    }
+    let (after, rows, items) = read(&view, cx, |v| {
+        (
+            v.list_state().logical_scroll_top(),
+            v.transcript().rows.len(),
+            v.list_state().item_count(),
+        )
+    });
+    assert!(rows > before, "the reply's row was added");
+    assert_eq!(items, rows);
+    assert_eq!(
+        (after.item_ix, after.offset_in_item),
+        (top.item_ix, top.offset_in_item)
+    );
+}

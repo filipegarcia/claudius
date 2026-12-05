@@ -61,7 +61,7 @@ use crate::rows::{
     AssistantBlock, AssistantRow, Fold, InlinePart, Pill, Placeholder, Row, RowBuilder, SystemRow,
     ThinkingBody, Thumb, Toggle, Tone, Transcript, Updated, UserRow, UserSegment, ViewOptions,
 };
-use crate::source::{Changed, Revision, TranscriptSource};
+use crate::source::{Revision, TranscriptSource};
 use crate::verbose::{self, Verbose};
 
 /// Rows laid out past each edge of the viewport.
@@ -747,15 +747,7 @@ impl TranscriptView {
                 seen = Some(rev);
                 // Only the changed messages can have started streaming or a
                 // live card (U05d: a delta doesn't walk the transcript).
-                let all: Vec<usize>;
-                let scan: &[usize] = match changed {
-                    Changed::Everything => {
-                        all = (0..state.messages.len()).collect();
-                        &all
-                    }
-                    Changed::Nothing => &[],
-                    Changed::Messages(ix) => ix,
-                };
+                let scan = changed.messages(state.messages.len());
                 for m in scan.iter().filter_map(|&i| state.messages.get(i)) {
                     if m.role != Role::Assistant {
                         continue;
@@ -809,6 +801,29 @@ impl TranscriptView {
                 }
                 return;
             }
+            // Rows spliced in or out (U05w: an append, pills, the working
+            // row) and replaced in place; the pin, the lightbox, the
+            // anchor and the ticker look again, as after a build.
+            Some(Updated::Spliced { rows, splices }) => {
+                let net: isize = splices
+                    .iter()
+                    .map(|s| s.inserted as isize - s.removed as isize)
+                    .sum();
+                let before = self.transcript.rows.len() as isize - net;
+                if self.list.item_count() as isize != before {
+                    self.list.reset(self.transcript.rows.len());
+                } else {
+                    for s in &splices {
+                        self.list.splice(s.at..s.at + s.removed, s.inserted);
+                    }
+                }
+                for &r in &rows {
+                    self.feed(r, cx);
+                    self.list.remeasure_items(r..r + 1);
+                }
+                self.after_change(cx);
+                return;
+            }
             Some(Updated::Built(old)) => old,
             None => std::mem::replace(
                 &mut self.transcript,
@@ -820,11 +835,18 @@ impl TranscriptView {
                 },
             ),
         };
+        self.splice(&old.rows);
+        self.after_change(cx);
+    }
+
+    /// After the rows moved: the lightbox closes when its prompt left, the
+    /// pin and the ticker follow the rows, and a new latest prompt (after
+    /// the replay) follows the tail again.
+    fn after_change(&mut self, cx: &mut Context<Self>) {
         if !self.lightbox_still_shown() {
             self.lightbox = None;
         }
         self.pin = PinnedGroup::of(&self.transcript.rows);
-        self.splice(&old.rows);
         let t = &self.transcript;
         if !t.replaying && Some(&t.last_user_uuid) != self.anchored_user.as_ref() {
             if self.anchored_user.is_some() {

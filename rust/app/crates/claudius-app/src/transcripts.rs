@@ -8,21 +8,23 @@
 //! session, and nothing otherwise (another session's tab shows the live
 //! card until the chat switches to it).
 //!
-//! **Change hints (U05d, U04d).** The chat's snapshots share every message
-//! an event didn't write (`ChatState::messages` holds `Arc`s, copied on
-//! write), so a message whose `Arc` two snapshots share is unchanged
-//! between them. Each new snapshot read is diffed against the last one
-//! ([`changed_between`]): the same list length, the same message at each
-//! index and nothing else the transcript reads changed →
-//! [`Changed::Messages`] of the indices whose `Arc` differs (a stream delta
-//! names its reply alone), else [`Changed::Everything`]. A reader that saw
-//! an older revision gets the union of the changes since, while the log
-//! reaches back ([`CHANGE_LOG`]).
+//! **Change hints (U05d, U04d, U05w).** The chat's snapshots share every
+//! message an event didn't write (`ChatState::messages` holds `Arc`s,
+//! copied on write), so a message whose `Arc` two snapshots share is
+//! unchanged between them. Each new snapshot read is diffed against the
+//! last one ([`changed_between`]): the same message at each index and
+//! nothing else the transcript reads changed → [`Changed::Messages`] of the
+//! indices whose `Arc` differs (a stream delta names its reply alone); a
+//! message appended, a system entry appended or edited, the turn's start
+//! or end, a card's task or progress → [`Changed::Parts`]; anything else
+//! (a message removed or moved, a session switch) →
+//! [`Changed::Everything`]. A reader that saw an older revision gets the
+//! union of the changes since, while the log reaches back ([`CHANGE_LOG`]).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use claudius_chat::source::{Changed, Revision, new_epoch};
+use claudius_chat::source::{Changed, Revision, changed_between, new_epoch};
 use claudius_chat::{TranscriptChange, TranscriptSource};
 use claudius_client::state::ChatState;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -107,72 +109,6 @@ impl Revisions {
             _ => Changed::Everything,
         }
     }
-}
-
-/// What changed from `prev` to `next` as the transcript reads them: the
-/// indices of the messages whose `Arc` differs, when the list has the same
-/// length, each index holds the same message (by uuid: a reorder, or a
-/// delete and an insert, is not an edit) and nothing else the transcript
-/// reads changed; else everything.
-///
-/// Besides `messages`, `claudius-chat`'s rows read (`rows.rs`, `cards.rs`):
-/// `system_entries` (the pills), `has_more_above`, `loading_older`,
-/// `replaying`, `stream_status`, `pending` and `pending_asks` (the working
-/// row, the live question), `goal_uuids` / `suggested_uuids` (the
-/// badges), `transcript_path` (the compaction divider), `tasks`,
-/// `tool_progress` and `subagent_messages` (the cards); the source reads
-/// `session_id`. A field the rows start reading must join
-/// [`same_outside_messages`], or its change goes unseen by a hinted update
-/// (`tests/live_transcript_hints.rs` builds rows from the hints over the
-/// live engine and compares them with a fresh build).
-pub(crate) fn changed_between(prev: &ChatState, next: &ChatState) -> Changed {
-    if prev.messages.len() != next.messages.len() || !same_outside_messages(prev, next) {
-        return Changed::Everything;
-    }
-    let mut changed = Vec::new();
-    for (i, (a, b)) in prev.messages.iter().zip(&next.messages).enumerate() {
-        if Arc::ptr_eq(a, b) {
-            continue;
-        }
-        if a.uuid != b.uuid {
-            return Changed::Everything;
-        }
-        changed.push(i);
-    }
-    if changed.is_empty() {
-        Changed::Nothing
-    } else {
-        Changed::Messages(changed)
-    }
-}
-
-/// Whether everything the transcript reads besides `messages` is as it
-/// was (see [`changed_between`]). The maps and sets compare in order (the
-/// rows' lookups take the first or last match), and a subagent trail is
-/// unchanged when it holds the same message `Arc`s.
-fn same_outside_messages(prev: &ChatState, next: &ChatState) -> bool {
-    let same_trails = prev.subagent_messages.len() == next.subagent_messages.len()
-        && prev
-            .subagent_messages
-            .iter()
-            .zip(&next.subagent_messages)
-            .all(|((ka, a), (kb, b))| {
-                ka == kb && a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Arc::ptr_eq(x, y))
-            });
-    same_trails
-        && prev.session_id == next.session_id
-        && prev.stream_status == next.stream_status
-        && prev.pending == next.pending
-        && prev.replaying == next.replaying
-        && prev.loading_older == next.loading_older
-        && prev.has_more_above == next.has_more_above
-        && prev.transcript_path == next.transcript_path
-        && prev.pending_asks == next.pending_asks
-        && prev.goal_uuids.iter().eq(&next.goal_uuids)
-        && prev.suggested_uuids.iter().eq(&next.suggested_uuids)
-        && prev.system_entries == next.system_entries
-        && prev.tool_progress.iter().eq(&next.tool_progress)
-        && prev.tasks.iter().eq(&next.tasks)
 }
 
 /// The mounted live chat's transcript.
@@ -269,7 +205,7 @@ impl TranscriptSource for LiveTranscripts {
 mod tests {
     use std::sync::Arc;
 
-    use claudius_chat::source::{Changed, Revision};
+    use claudius_chat::source::{Changed, Parts, Revision};
     use claudius_client::state::{ChatState, Prompt};
     use claudius_client::task_status::TaskInfo;
     use claudius_client::{
@@ -355,10 +291,18 @@ mod tests {
     }
 
     #[test]
-    fn an_append_a_delete_or_a_reorder_is_everything() {
+    fn an_append_is_a_part_and_a_delete_or_a_reorder_is_everything() {
         let prev = base();
         let mut append = edit(&prev, 1);
         append.messages.push(message("m4", "new"));
+        assert_eq!(
+            changed_between(&prev, &append),
+            Changed::Parts(Parts {
+                messages: vec![1],
+                appended_from: Some(4),
+                ..Parts::default()
+            })
+        );
         let mut delete = prev.clone();
         delete.messages.remove(0);
         let mut reorder = prev.clone();
@@ -371,7 +315,6 @@ mod tests {
         let mut other = prev.clone();
         other.messages[2] = message("m2-again", "text");
         for (name, next) in [
-            ("append", append),
             ("delete", delete),
             ("reorder", reorder),
             ("replaced", replaced),
@@ -382,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_to_anything_else_the_transcript_reads_is_everything() {
+    fn a_field_the_rows_place_is_a_part_and_any_other_is_everything() {
         let progress = |id: &str| ToolProgressInfo {
             tool_use_id: id.into(),
             tool_name: "Bash".into(),
@@ -403,20 +346,16 @@ mod tests {
             with_maps.goal_uuids.insert(id.into());
             with_maps.suggested_uuids.insert(id.into());
         }
+        with_maps
+            .system_entries
+            .push(SystemEntry::new("e0", "m0", SystemEntryKind::Info, "note"));
         type Change = fn(&mut ChatState);
-        let changes: [(&str, Change); 22] = [
+        let everything: [(&str, Change); 10] = [
             ("session_id", |s| s.session_id = Some("s2".into())),
-            ("stream_status", |s| s.stream_status = "reconnecting"),
-            ("pending", |s| s.pending = true),
-            ("replaying", |s| s.replaying = !s.replaying),
             ("loading_older", |s| s.loading_older = true),
             ("has_more_above", |s| s.has_more_above = Some(json!(true))),
             ("transcript_path", |s| {
                 s.transcript_path = Some("/t.jsonl".into())
-            }),
-            ("pending_asks", |s| {
-                s.pending_asks
-                    .push(Prompt(json!({"requestId": "q1", "toolUseId": "tu"})))
             }),
             ("goal_uuids", |s| {
                 s.goal_uuids.insert("m1".into());
@@ -424,46 +363,16 @@ mod tests {
             ("suggested_uuids", |s| {
                 s.suggested_uuids.insert("m1".into());
             }),
-            ("system_entries", |s| {
-                s.system_entries
-                    .push(SystemEntry::new("e1", "m1", SystemEntryKind::Info, "note"))
-            }),
-            ("tool_progress", |s| {
-                s.tool_progress.get_mut("a").unwrap().elapsed_seconds = Some(2.0)
-            }),
-            ("tool_progress order", |s| {
-                s.tool_progress.swap_indices(0, 1)
-            }),
-            ("tasks", |s| {
-                s.tasks.get_mut("b").unwrap().status = "completed".into()
-            }),
-            ("tasks order", |s| s.tasks.swap_indices(0, 1)),
             ("goal_uuids order", |s| s.goal_uuids.swap_indices(0, 1)),
             ("suggested_uuids order", |s| {
                 s.suggested_uuids.swap_indices(0, 1)
             }),
-            ("a new trail", |s| {
-                s.subagent_messages
-                    .insert("task-2".into(), vec![message("sub-x", "x")]);
-            }),
-            ("a trail's message", |s| {
-                let trail = s.subagent_messages.get_mut("task-1").unwrap();
-                Arc::make_mut(&mut trail[0]).streaming = Some(true);
-            }),
-            ("a trail's message, copied", |s| {
-                let trail = s.subagent_messages.get_mut("task-1").unwrap();
-                trail[0] = Arc::new((*trail[0]).clone());
-            }),
-            ("a trail growing", |s| {
-                let trail = s.subagent_messages.get_mut("task-1").unwrap();
-                trail.push(message("sub-1", "more"));
-            }),
-            ("a trail renamed", |s| {
-                let trail = s.subagent_messages.shift_remove("task-1").unwrap();
-                s.subagent_messages.insert("task-9".into(), trail);
+            ("an entry removed", |s| s.system_entries.clear()),
+            ("an entry moved to another message", |s| {
+                s.system_entries[0].after_message_uuid = "m2".into()
             }),
         ];
-        for (name, change) in changes {
+        for (name, change) in everything {
             let mut next = edit(&with_maps, 1);
             change(&mut next);
             assert_eq!(
@@ -471,6 +380,126 @@ mod tests {
                 Changed::Everything,
                 "{name}"
             );
+        }
+        // Each with the delta to message 1, which the part keeps.
+        let part = |f: fn(&mut Parts)| {
+            let mut p = Parts {
+                messages: vec![1],
+                ..Parts::default()
+            };
+            f(&mut p);
+            Changed::Parts(p)
+        };
+        type Placed = (&'static str, Change, fn(&mut Parts));
+        let placed: [Placed; 16] = [
+            (
+                "stream_status",
+                |s| s.stream_status = "reconnecting",
+                |p| p.stream_status = true,
+            ),
+            ("pending", |s| s.pending = true, |p| p.pending = true),
+            (
+                "pending_asks",
+                |s| {
+                    s.pending_asks
+                        .push(Prompt(json!({"requestId": "q1", "toolUseId": "tu"})))
+                },
+                |p| p.pending = true,
+            ),
+            (
+                "replaying",
+                |s| s.replaying = !s.replaying,
+                |p| p.replaying = true,
+            ),
+            (
+                "an entry appended",
+                |s| {
+                    s.system_entries.push(SystemEntry::new(
+                        "e1",
+                        "m1",
+                        SystemEntryKind::Info,
+                        "note",
+                    ))
+                },
+                |p| p.entries_appended_from = Some(1),
+            ),
+            (
+                "an entry edited",
+                |s| s.system_entries[0].count = Some(2.0),
+                |p| p.entries = vec![0],
+            ),
+            (
+                "tool_progress",
+                |s| s.tool_progress.get_mut("a").unwrap().elapsed_seconds = Some(2.0),
+                |p| p.cards = true,
+            ),
+            (
+                "tool_progress order",
+                |s| s.tool_progress.swap_indices(0, 1),
+                |p| p.cards = true,
+            ),
+            (
+                "tasks",
+                |s| s.tasks.get_mut("b").unwrap().status = "completed".into(),
+                |p| p.cards = true,
+            ),
+            (
+                "tasks order",
+                |s| s.tasks.swap_indices(0, 1),
+                |p| p.cards = true,
+            ),
+            (
+                "a new trail",
+                |s| {
+                    s.subagent_messages
+                        .insert("task-2".into(), vec![message("sub-x", "x")]);
+                },
+                |p| p.cards = true,
+            ),
+            (
+                "a trail's message",
+                |s| {
+                    let trail = s.subagent_messages.get_mut("task-1").unwrap();
+                    Arc::make_mut(&mut trail[0]).streaming = Some(true);
+                },
+                |p| p.cards = true,
+            ),
+            (
+                "a trail's message, copied",
+                |s| {
+                    let trail = s.subagent_messages.get_mut("task-1").unwrap();
+                    trail[0] = Arc::new((*trail[0]).clone());
+                },
+                |p| p.cards = true,
+            ),
+            (
+                "a trail growing",
+                |s| {
+                    let trail = s.subagent_messages.get_mut("task-1").unwrap();
+                    trail.push(message("sub-1", "more"));
+                },
+                |p| p.cards = true,
+            ),
+            (
+                "a trail renamed",
+                |s| {
+                    let trail = s.subagent_messages.shift_remove("task-1").unwrap();
+                    s.subagent_messages.insert("task-9".into(), trail);
+                },
+                |p| p.cards = true,
+            ),
+            (
+                "a message appended",
+                |s| {
+                    s.messages.push(message("m4", "new"));
+                },
+                |p| p.appended_from = Some(4),
+            ),
+        ];
+        for (name, change, expect) in placed {
+            let mut next = edit(&with_maps, 1);
+            change(&mut next);
+            assert_eq!(changed_between(&with_maps, &next), part(expect), "{name}");
         }
         // What the transcript doesn't read leaves a delta's hint alone.
         let mut next = edit(&with_maps, 1);
@@ -499,14 +528,29 @@ mod tests {
         }
         let (now, c) = revs.read(&snap, Some(seen));
         assert_eq!((now.rev, c), (3, Changed::Messages(vec![1, 3])));
-        // An append among them makes it everything.
+        // An append among them makes it a part, with the edits since.
         let mut grown = (*snap).clone();
         grown.messages.push(message("m4", "new"));
         let grown = Arc::new(grown);
         let (at_grown, _) = revs.read(&grown, None);
         let next = Arc::new(edit(&grown, 0));
         revs.read(&next, None);
-        assert_eq!(revs.read(&next, Some(now)).1, Changed::Everything);
+        assert_eq!(
+            revs.read(&next, Some(now)).1,
+            Changed::Parts(Parts {
+                messages: vec![0],
+                appended_from: Some(4),
+                ..Parts::default()
+            })
+        );
+        assert_eq!(
+            revs.read(&next, Some(seen)).1,
+            Changed::Parts(Parts {
+                messages: vec![0, 1, 3],
+                appended_from: Some(4),
+                ..Parts::default()
+            })
+        );
         assert_eq!(
             revs.read(&next, Some(at_grown)).1,
             Changed::Messages(vec![0])
@@ -541,7 +585,12 @@ mod tests {
             let mut next = ChatState::new("tab-0");
             next.messages = (0..n).map(|i| message(&format!("m{i}"), "x")).collect();
             let (r, c) = revs.read(&Arc::new(next), Some(r1));
-            assert!(r.rev > r1.rev && c == Changed::Everything);
+            // Every message appended since the empty one.
+            let all = Changed::Parts(Parts {
+                appended_from: Some(0),
+                ..Parts::default()
+            });
+            assert!(r.rev > r1.rev && c == all, "{c:?}");
         }
     }
 }
