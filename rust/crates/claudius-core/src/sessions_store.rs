@@ -763,21 +763,58 @@ pub fn info(session_id: &str, dir: Option<&str>) -> Option<SessionInfo> {
     info_for(session_id, &found.file, found.project_path.as_deref())
 }
 
-/// `getSessionMessages(id, { dir, includeSystemMessages })` → `SessionMessage[]`,
-/// from the transcript [`crate::session_file::find`] picks (read through a
-/// symlink; a directory reads as `[]`).
-pub fn messages(session_id: &str, dir: Option<&str>, include_system: bool) -> Vec<Value> {
+/// The transcript `getSessionMessages(id, { dir })` reads: the file
+/// [`crate::session_file::find`] picks (read through a symlink).
+fn transcript_file(session_id: &str, dir: Option<&str>) -> Option<PathBuf> {
     if !is_uuid(session_id) {
-        return vec![];
+        return None;
     }
     let env = crate::sessions_list::ListEnv::from_process();
-    let Some(found) = crate::session_file::find(session_id, dir, &env) else {
-        return vec![];
-    };
-    let Ok(text) = crate::transcript::read_file(&found.file) else {
-        return vec![];
-    };
-    crate::transcript::session_messages(&text, include_system)
+    crate::session_file::find(session_id, dir, &env).map(|found| found.file)
+}
+
+/// `getSessionMessages(id, { dir, includeSystemMessages })` → `SessionMessage[]`,
+/// from the transcript [`crate::session_file::find`] picks (read through a
+/// symlink; a directory or a failed read is `[]`), through the plan cache
+/// ([`crate::transcript_cache`]).
+pub fn messages(session_id: &str, dir: Option<&str>, include_system: bool) -> Vec<Value> {
+    transcript_file(session_id, dir)
+        .and_then(|file| crate::transcript_cache::values(&file, include_system).ok())
+        .unwrap_or_default()
+}
+
+/// [`messages`] as `JSON.stringify` writes the array, appended to `out`,
+/// built straight from the messages' lines (no `Value` for the whole list).
+pub fn write_messages_json(
+    session_id: &str,
+    dir: Option<&str>,
+    include_system: bool,
+    out: &mut String,
+) {
+    out.push('[');
+    let at = out.len();
+    if let Some(file) = transcript_file(session_id, dir)
+        && crate::transcript_cache::write_all(&file, include_system, out).is_err()
+    {
+        out.truncate(at);
+    }
+    out.push(']');
+}
+
+/// The `limit` messages of [`messages`] before the one whose `uuid` is
+/// `before` (or the last `limit`): what `GET /api/sessions/:id/transcript`
+/// slices, read from the messages' own lines once the file's plan is cached.
+pub fn messages_page(
+    session_id: &str,
+    dir: Option<&str>,
+    include_system: bool,
+    before: Option<&str>,
+    limit: f64,
+) -> crate::transcript_cache::Page {
+    use crate::transcript_cache as cache;
+    transcript_file(session_id, dir)
+        .and_then(|file| cache::page(&file, include_system, before, limit).ok())
+        .unwrap_or_else(|| cache::empty_page(before, limit))
 }
 
 /// `remove(id, dir)` (`deleteSession`, [`crate::session_file::delete`]):

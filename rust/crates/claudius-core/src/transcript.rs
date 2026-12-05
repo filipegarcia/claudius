@@ -24,7 +24,7 @@ static RUN_ID_RE: LazyLock<Regex> =
 /// `AD` (0.3.312 `aL`) — synthetic tool_result / user texts that count as a
 /// "reply". 0.3.312 added the second one (a subagent cut off by the session's
 /// end).
-const INTERRUPT_PREFIXES: &[&str] = &[
+pub(crate) const INTERRUPT_PREFIXES: &[&str] = &[
     "[Request interrupted by user]",
     "[Request interrupted: the session ended before this agent finished. Nobody asked it to stop.]",
     "[Request interrupted by user for tool use]",
@@ -38,26 +38,26 @@ const INTERRUPT_PREFIXES: &[&str] = &[
 
 // ---------- small accessors ----------
 
-fn s<'a>(o: &'a Obj, k: &str) -> Option<&'a str> {
+pub(crate) fn s<'a>(o: &'a Obj, k: &str) -> Option<&'a str> {
     o.get(k).and_then(Value::as_str)
 }
-fn uuid(o: &Obj) -> &str {
+pub(crate) fn uuid(o: &Obj) -> &str {
     s(o, "uuid").unwrap_or_default()
 }
-fn ty(o: &Obj) -> Option<&str> {
+pub(crate) fn ty(o: &Obj) -> Option<&str> {
     s(o, "type")
 }
-fn is_true(o: &Obj, k: &str) -> bool {
+pub(crate) fn is_true(o: &Obj, k: &str) -> bool {
     o.get(k) == Some(&Value::Bool(true))
 }
 /// JS truthiness for a field.
-fn truthy(o: &Obj, k: &str) -> bool {
+pub(crate) fn truthy(o: &Obj, k: &str) -> bool {
     o.get(k).is_some_and(claudius_agent::js::truthy)
 }
 fn parent(o: &Obj) -> Option<&str> {
     s(o, "parentUuid").filter(|p| !p.is_empty())
 }
-fn is_turn(o: &Obj) -> bool {
+pub(crate) fn is_turn(o: &Obj) -> bool {
     matches!(ty(o), Some("user" | "assistant"))
 }
 fn ts(o: &Obj) -> &str {
@@ -126,7 +126,7 @@ fn is_interrupt_user(o: &Obj) -> bool {
 }
 
 /// `AN` — string field of a `queued_command` attachment.
-fn queued_attr<'a>(o: &'a Obj, field: &str) -> Option<&'a str> {
+pub(crate) fn queued_attr<'a>(o: &'a Obj, field: &str) -> Option<&'a str> {
     if ty(o) != Some("attachment") {
         return None;
     }
@@ -140,7 +140,7 @@ fn queued_attr<'a>(o: &'a Obj, field: &str) -> Option<&'a str> {
 }
 
 /// `pA` — origins that keep an `isMeta` entry visible.
-fn origin_keeps_meta(origin: Option<&Value>) -> bool {
+pub(crate) fn origin_keeps_meta(origin: Option<&Value>) -> bool {
     matches!(
         origin.and_then(|o| o.get("kind")).and_then(Value::as_str),
         Some("channel" | "observer" | "observer-activity" | "slack-ping" | "peer")
@@ -179,7 +179,7 @@ fn normalize_origin(origin: &Value) -> Value {
 // ---------- 1. parse + delivery bookkeeping ----------
 
 #[derive(Default)]
-struct Delivery {
+pub(crate) struct Delivery {
     counts: HashMap<String, i64>,
     copies: HashMap<String, String>,
     mixed: HashSet<String>,
@@ -189,7 +189,7 @@ struct Delivery {
 
 impl Delivery {
     /// `aU`
-    fn observe(&mut self, e: &Obj) {
+    pub(crate) fn observe(&mut self, e: &Obj) {
         if ty(e) == Some("queue-operation")
             && s(e, "operation") == Some("remove")
             && s(e, "reason") == Some("absorbed_mid_turn")
@@ -240,7 +240,7 @@ impl Delivery {
     }
 
     /// `lU`
-    fn finish(mut self) -> HashMap<String, i64> {
+    pub(crate) fn finish(mut self) -> HashMap<String, i64> {
         for m in &self.mixed {
             self.counts.remove(&format!("uuid:{m}"));
         }
@@ -741,16 +741,19 @@ fn local_command_kind(o: &Obj) -> Option<&'static str> {
         Value::String(s) => s.as_str(),
         _ => return None,
     };
-    [
-        ("<command-name>", "record"),
-        ("<local-command-stdout>", "output"),
-        ("<local-command-stderr>", "output"),
-        ("<local-command-caveat>", "caveat"),
-    ]
-    .iter()
-    .find(|(p, _)| text.starts_with(p))
-    .map(|(_, k)| *k)
+    LOCAL_COMMAND_TAGS
+        .iter()
+        .find(|(p, _)| text.starts_with(p))
+        .map(|(_, k)| *k)
 }
+
+/// `TN`'s tags: the text prefix and the kind it marks.
+pub(crate) const LOCAL_COMMAND_TAGS: &[(&str, &str)] = &[
+    ("<command-name>", "record"),
+    ("<local-command-stdout>", "output"),
+    ("<local-command-stderr>", "output"),
+    ("<local-command-caveat>", "caveat"),
+];
 
 /// `Pve` — indices of completed local-command records/outputs.
 fn completed_local_commands(e: &[Obj]) -> HashSet<usize> {
@@ -848,12 +851,20 @@ fn synthesize_queued(
     uuids: &mut HashSet<String>,
     keep_meta: bool,
 ) -> Obj {
+    synthesized_queued(x, delivered, uuids, keep_meta).unwrap_or_else(|| x.clone())
+}
+
+/// [`synthesize_queued`]'s user message, or `None` where it keeps `x`.
+pub(crate) fn synthesized_queued(
+    x: &Obj,
+    delivered: bool,
+    uuids: &mut HashSet<String>,
+    keep_meta: bool,
+) -> Option<Obj> {
     if !delivered || ty(x) != Some("attachment") {
-        return x.clone();
+        return None;
     }
-    let Some(att) = x.get("attachment").and_then(Value::as_object) else {
-        return x.clone();
-    };
+    let att = x.get("attachment").and_then(Value::as_object)?;
     let origin = att
         .get("origin")
         .filter(|o| o.get("kind").is_some_and(Value::is_string));
@@ -862,7 +873,7 @@ fn synthesize_queued(
         || (truthy(att, "isMeta") && !keep_meta && !origin_keeps_meta(origin))
         || !prompt.is_some_and(|p| p.is_string() || p.is_array())
     {
-        return x.clone();
+        return None;
     }
     // `bN`: forwarded intents are not shown.
     if att
@@ -871,7 +882,7 @@ fn synthesize_queued(
         .and_then(Value::as_str)
         .is_some_and(|l| !l.is_empty())
     {
-        return x.clone();
+        return None;
     }
     let new_uuid = att
         .get("source_uuid")
@@ -892,7 +903,7 @@ fn synthesize_queued(
         o.insert("runId".into(), json!(run));
     }
     if new_uuid != uuid(x) && uuids.contains(&new_uuid) {
-        return x.clone();
+        return None;
     }
     uuids.insert(new_uuid.clone());
     let mut m = Obj::new();
@@ -917,7 +928,7 @@ fn synthesize_queued(
             m.insert(k.into(), v.clone());
         }
     }
-    m
+    Some(m)
 }
 
 // ---------- public pipeline ----------
@@ -933,8 +944,19 @@ pub fn read_file(path: &std::path::Path) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
 }
 
-/// Full `getSessionMessages` pipeline over raw JSONL text.
+/// Full `getSessionMessages` pipeline over raw JSONL text, run by
+/// [`crate::transcript_index`] (one light record per line, the messages
+/// built from their own lines only).
 pub fn session_messages(text: &str, include_system: bool) -> Vec<Value> {
+    crate::transcript_index::messages_from_text(text, include_system)
+}
+
+/// [`session_messages`] the way it ran before F03: a `Value` per line,
+/// cloned through each step. Kept as the oracle the indexed pipeline is
+/// tested against (`transcript_index`'s differential tests); an SDK bump
+/// changes both, and those tests fail until they agree.
+#[doc(hidden)]
+pub fn reference_session_messages(text: &str, include_system: bool) -> Vec<Value> {
     let Parsed { entries, delivered } = parse(text);
     let Chain {
         messages: chain,
@@ -970,64 +992,67 @@ pub fn session_messages(text: &str, include_system: bool) -> Vec<Value> {
 
     synthesized
         .into_iter()
-        .filter(|x| {
-            // Lve
-            let kind_ok = is_turn(x) || (ty(x) == Some("system") && include_system);
-            kind_ok
-                && !(truthy(x, "isMeta")
-                    && !origin_keeps_meta(x.get("origin").filter(|o| !o.is_null())))
-                && !truthy(x, "isSidechain")
-                && !truthy(x, "teamName")
-        })
-        .map(|x| {
-            // EA
-            let mut m = Obj::new();
-            m.insert("type".into(), x.get("type").cloned().unwrap_or(Value::Null));
-            m.insert("uuid".into(), x.get("uuid").cloned().unwrap_or(Value::Null));
-            if let Some(v) = x.get("sessionId") {
-                m.insert("session_id".into(), v.clone());
-            }
-            if let Some(v) = x.get("message") {
-                m.insert("message".into(), v.clone());
-            }
-            m.insert("parent_tool_use_id".into(), Value::Null);
-            m.insert("parent_agent_id".into(), Value::Null);
-            if is_true(&x, "interruptedByShutdown") {
-                m.insert("interruptedByShutdown".into(), json!(true));
-            }
-            if s(&x, "toolDenialUnanswered") == Some("stream-closed") {
-                m.insert("toolDenialUnanswered".into(), json!("stream-closed"));
-            }
-            if is_true(&x, "isCompactSummary") {
-                m.insert("isCompactSummary".into(), json!(true));
-            }
-            if is_true(&x, "isMeta")
-                || is_true(&x, "isCompactSummary")
-                || is_true(&x, "isVisibleInTranscriptOnly")
-            {
-                m.insert("is_meta".into(), json!(true));
-            }
-            if is_true(&x, "isQueuedCommand") {
-                m.insert("isQueuedCommand".into(), json!(true));
-            }
-            if is_true(&x, "isCompletedLocalCommand") {
-                m.insert("isCompletedLocalCommand".into(), json!(true));
-            }
-            if let Some(v) = x.get("timestamp") {
-                m.insert("timestamp".into(), v.clone());
-            }
-            if let Some(o) = x.get("origin").filter(|o| !o.is_null()) {
-                let n = normalize_origin(o);
-                let truthy_origin = !matches!(n, Value::Null | Value::Bool(false))
-                    && !(n.is_string() && n.as_str() == Some(""))
-                    && !(n.is_number() && n.as_f64() == Some(0.0));
-                if truthy_origin {
-                    m.insert("origin".into(), n);
-                }
-            }
-            Value::Object(m)
-        })
+        .filter(|x| kept(x, include_system))
+        .map(session_message)
         .collect()
+}
+
+/// `Lve` — the entries `getSessionMessages` returns.
+pub(crate) fn kept(x: &Obj, include_system: bool) -> bool {
+    let kind_ok = is_turn(x) || (ty(x) == Some("system") && include_system);
+    kind_ok
+        && !(truthy(x, "isMeta") && !origin_keeps_meta(x.get("origin").filter(|o| !o.is_null())))
+        && !truthy(x, "isSidechain")
+        && !truthy(x, "teamName")
+}
+
+/// `EA` — an entry as a `SessionMessage` (it takes the entry's `message`).
+pub(crate) fn session_message(mut x: Obj) -> Value {
+    let mut m = Obj::new();
+    m.insert("type".into(), x.get("type").cloned().unwrap_or(Value::Null));
+    m.insert("uuid".into(), x.get("uuid").cloned().unwrap_or(Value::Null));
+    if let Some(v) = x.get("sessionId") {
+        m.insert("session_id".into(), v.clone());
+    }
+    if let Some(v) = x.remove("message") {
+        m.insert("message".into(), v);
+    }
+    m.insert("parent_tool_use_id".into(), Value::Null);
+    m.insert("parent_agent_id".into(), Value::Null);
+    if is_true(&x, "interruptedByShutdown") {
+        m.insert("interruptedByShutdown".into(), json!(true));
+    }
+    if s(&x, "toolDenialUnanswered") == Some("stream-closed") {
+        m.insert("toolDenialUnanswered".into(), json!("stream-closed"));
+    }
+    if is_true(&x, "isCompactSummary") {
+        m.insert("isCompactSummary".into(), json!(true));
+    }
+    if is_true(&x, "isMeta")
+        || is_true(&x, "isCompactSummary")
+        || is_true(&x, "isVisibleInTranscriptOnly")
+    {
+        m.insert("is_meta".into(), json!(true));
+    }
+    if is_true(&x, "isQueuedCommand") {
+        m.insert("isQueuedCommand".into(), json!(true));
+    }
+    if is_true(&x, "isCompletedLocalCommand") {
+        m.insert("isCompletedLocalCommand".into(), json!(true));
+    }
+    if let Some(v) = x.get("timestamp") {
+        m.insert("timestamp".into(), v.clone());
+    }
+    if let Some(o) = x.get("origin").filter(|o| !o.is_null()) {
+        let n = normalize_origin(o);
+        let truthy_origin = !matches!(n, Value::Null | Value::Bool(false))
+            && !(n.is_string() && n.as_str() == Some(""))
+            && !(n.is_number() && n.as_f64() == Some(0.0));
+        if truthy_origin {
+            m.insert("origin".into(), n);
+        }
+    }
+    Value::Object(m)
 }
 
 #[cfg(test)]

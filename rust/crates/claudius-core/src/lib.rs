@@ -143,6 +143,8 @@ pub mod thinking_replay;
 pub mod tls_cert_hint;
 pub mod todos;
 pub mod transcript;
+pub mod transcript_cache;
+pub mod transcript_index;
 pub mod trusted_cwd;
 pub mod ultrathink_keyword;
 pub mod updater;

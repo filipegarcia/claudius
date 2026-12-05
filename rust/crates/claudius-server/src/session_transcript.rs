@@ -20,6 +20,7 @@ use axum::extract::{Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use claudius_agent::js;
+use claudius_core::transcript_cache::{self, Page};
 use claudius_core::{log, sessions_store};
 use serde_json::Value;
 
@@ -108,10 +109,11 @@ pub fn page(all: &[Value], before: Option<&str>, limit: f64) -> Option<(usize, u
             .position(|m| m.get("uuid").and_then(Value::as_str) == Some(b))?,
         None => all.len(),
     };
-    let start = (end as f64 - limit).max(0.0);
-    Some((start as usize, end, start > 0.0))
+    Some(transcript_cache::page_bounds(end, limit))
 }
 
+/// The page: built from the page's own lines once the transcript's plan is
+/// cached ([`sessions_store::messages_page`]), not from every message.
 pub async fn transcript(
     State(app): State<AppState>,
     Path(id): Path<String>,
@@ -121,22 +123,21 @@ pub async fn transcript(
     let before = search_param(query, "before").filter(|b| !b.is_empty());
     let limit = page_limit(search_param(query, "limit").as_deref());
     let dir = project_dir(&app, &id, query);
-    let Some(all) = read_messages(id, dir, true).await else {
+    let page = tokio::task::spawn_blocking(move || {
+        sessions_store::messages_page(&id, dir.as_deref(), true, before.as_deref(), limit)
+    });
+    let Ok(page) = page.await else {
         return thrown();
     };
-    let Some((start, end, has_more)) = page(&all, before.as_deref(), limit) else {
+    let Page::Found { messages, has_more } = page else {
         return json_text(
             StatusCode::BAD_REQUEST,
             r#"{"error":"before uuid not found"}"#.into(),
         );
     };
-    let mut body = String::from(r#"{"messages":["#);
-    for (i, m) in all[start..end].iter().enumerate() {
-        if i > 0 {
-            body.push(',');
-        }
-        body.push_str(&js::stringify(m));
-    }
+    let mut body = String::with_capacity(messages.len() + 32);
+    body.push_str(r#"{"messages":["#);
+    body.push_str(&messages);
     body.push_str(r#"],"hasMore":"#);
     body.push_str(if has_more { "true}" } else { "false}" });
     json_text(StatusCode::OK, body)

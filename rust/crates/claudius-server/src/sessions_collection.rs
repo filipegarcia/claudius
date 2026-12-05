@@ -162,8 +162,21 @@ async fn export(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
 async fn transcript(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     let dir = dir_param(query.as_deref());
     let include_system = search_param(query.as_deref(), "system").as_deref() != Some("0");
-    match blocking(move || sessions_store::messages(&id, dir.as_deref(), include_system)).await {
-        Some(list) => json_text(StatusCode::OK, &json!({ "messages": list })),
+    // `JSON.stringify({ messages })`, the list written straight from the
+    // transcript's lines.
+    let body = blocking(move || {
+        let mut body = String::from(r#"{"messages":"#);
+        sessions_store::write_messages_json(&id, dir.as_deref(), include_system, &mut body);
+        body.push('}');
+        body
+    });
+    match body.await {
+        Some(body) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            body,
+        )
+            .into_response(),
         None => thrown(),
     }
 }

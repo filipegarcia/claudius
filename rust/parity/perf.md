@@ -341,3 +341,18 @@ The synthetic world, the pre-change and the final release binaries run back to b
 | 107 MB transcript, 4 at once | 2,784 | 3,093 | 2,688 | 3,187 |
 
 Steps after the search are noisy (macOS reclaimed pages under memory pressure in both runs). Search, the bench's row: p50 median 548 → 157 ms (final binary 139); server CPU per search 917–961 → 282–289 ms, steady to about ±3% between runs. Both targets met (≤ 100 MB added, ≤ 206 ms).
+
+## F03: transcript loads (5 Dec 2026)
+
+Release build, the claudius-core bench (`tests/transcript_perf.rs`, ignored; a fresh process per phase; "cold" = first call with the file in the OS page cache), load average 17–28, before → after:
+
+| target | compacted 107.5 MB | long chain 107.2 MB (47 MB body) | F01 world 107.0 MB | F01 long 15.5 MB |
+|---|---|---|---|---|
+| full load ≤ 500 ms (cold / warm) | 683 / 609 → 78 / 5.0 | 1020 / 981 → 210 / 131 | 932 / 886 → 94 / 7.3 | 224 / 156 → 49 / 34 |
+| warm page of 50 ≤ 50 ms | 580 → 2.2 | 659 → 1.4 | 790 → 1.0 | 127 → 1.1 |
+| page with `before=` | 595 → 0.9 | 517 → 2.5 | 824 → 1.4 | 128 → 1.0 |
+| cold page | 855 → 76 | 811 → 122 | 957 → 90 | 154 → 15 |
+| one load's peak above idle ≤ 300 MB | +605 → +124 MiB | +709 → +217 | +858 → +147 | +173 → +42 |
+| four cold loads at once (time, peak) | 1441 ms, +2300 → 82 ms, +129 | 1258, +2829 → 319, +492 | 1952, +3329 → 106, +152 | 333, +646 → 51, +84 |
+
+TS (baseline A): 509 ms full, 468 ms for the last 50. The bench's `same` phase checks the full body and the `before=` pages against the old pipeline on every world.
