@@ -166,7 +166,9 @@ export function shouldRecoverOrphanTask<
  * it — the exact "the running box took ages to appear" symptom.
  */
 export function isBackgroundedToolUse(block: ToolUseBlock | null, resultText?: string): boolean {
-  if (!block) return false;
+  // A Skill nested in a subagent isn't in the main transcript, so the lookup
+  // can miss it; the engine's forked-skill ack is specific enough on its own.
+  if (!block) return isSkillBackgroundAck(resultText);
   if ((block.input as { run_in_background?: unknown }).run_in_background === true) return true;
   if (block.name === "Workflow") return true;
   // CC 2.1.337 — a forked skill moved to the background ("Run in background",

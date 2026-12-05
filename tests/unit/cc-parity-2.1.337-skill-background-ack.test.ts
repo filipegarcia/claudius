@@ -58,6 +58,10 @@ describe("a backgrounded Skill's ack does not settle its task", () => {
     expect(isBackgroundedToolUse(skillBlock(), DONE)).toBe(false);
     // Only Skill rows: another tool echoing the phrase is not backgrounded.
     expect(isBackgroundedToolUse({ ...skillBlock(), name: "Bash" }, ACK)).toBe(false);
+    // A Skill nested in a subagent: the main-transcript lookup finds no block.
+    expect(isBackgroundedToolUse(null, ACK)).toBe(true);
+    expect(isBackgroundedToolUse(null, DONE)).toBe(false);
+    expect(isBackgroundedToolUse(null)).toBe(false);
   });
 
   test("reconcile leaves the forked task running on the ack, and settles it on a foreground result", () => {
