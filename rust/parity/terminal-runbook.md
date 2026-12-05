@@ -33,13 +33,11 @@ bun run test:e2e -- tests/e2e/prompt-color.spec.ts tests/e2e/composer-picker-key
 
 ## 2. Static export and the Rust static UI (N04, N05a)
 
-Needs N04's code merged (`output: "export"` wiring: `generateStaticParams` with `__ws__` / `__sid__` /
-`__cust__`, `dynamicParams = false`; see N05's "What N04 must deliver" in `rust/TODO.md`). Until then,
-skip this step.
+`bun run build:export` writes the export to `out/`, checks it, and clears its working files out of `.next/`. Don't run
+it while `bun start` or `make up` runs from this checkout: like `bun run build`, Next clears `.next/` first.
 
 ```sh
-unset NEXT_DIST_DIR
-bun run build 2>&1 | tee rust/target/runbook/2a-n04-export.log      # the export lands in out/
+bun run build:export 2>&1 | tee rust/target/runbook/2a-n04-export.log   # writes out/, checks it, clears .next/
 diff <(cd out && find . -type f ! -path './_next/*' | sort) \
      <(cd rust/crates/claudius-server/tests/fixtures/static-export && find . -type f ! -path './_next/*' | sort) \
   | tee rust/target/runbook/2b-n05a-filelist.diff
@@ -49,7 +47,11 @@ diff <(cd out && find . -type f ! -path './_next/*' | sort) \
   | tee rust/target/runbook/2c-n05a-smoke.log
 (cd rust && cargo build --release -p claudius-server --features embed-ui) 2>&1 \
   | tail -5 | tee rust/target/runbook/2d-n05a-embed.log
+bun run build 2>&1 | tail -3 | tee rust/target/runbook/2e-normal-build.log   # a normal build back in .next/
 ```
+
+In 2b, lines only in `out/` are expected (the fixture is a subset: about 50 more pages, their segment files, `public/`'s
+SVGs). A line only in the fixture (`>`) means N05 guessed a file name wrong: report it.
 
 ## 3. Full e2e on the Rust server (N07)
 

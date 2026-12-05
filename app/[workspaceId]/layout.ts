@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { WorkspaceIdGuard } from "@/components/nav/WorkspaceRedirects";
 
 /**
@@ -17,9 +17,13 @@ import { WorkspaceIdGuard } from "@/components/nav/WorkspaceRedirects";
  * falls back to a different workspace's data because the cookie's id
  * isn't in the store.
  *
- * A server component that reads nothing, so N04's static build can
- * add `generateStaticParams` here (a `"use client"` file can't export it).
+ * A `.ts` file (so `createElement`, no JSX) on purpose: the static export
+ * (`bun run build:export`, rust/TODO.md N04) builds with
+ * `pageExtensions: ["export.tsx", "tsx"]`, which skips this file and uses
+ * `layout.export.tsx` instead, the same guard plus the segment's
+ * `generateStaticParams` placeholder. A normal build sees only this one.
+ * See next.config.ts.
  */
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
-  return <WorkspaceIdGuard>{children}</WorkspaceIdGuard>;
+  return createElement(WorkspaceIdGuard, null, children);
 }

@@ -10,7 +10,7 @@
 //! | R1 | `/` | the active workspace, else the first one, else `/welcome` | `app/page.tsx` |
 //! | R2 | a bare scoped path (`/git`) | `/<cookie><path>`, else the active workspace's | `proxy.ts` job 2, the 20 stubs |
 //! | R3 | `/<wks_id>/…` | pass through, with the id written back to the cookie | `proxy.ts` job 1 |
-//! | R4 | `/<wks_id>/…`, unknown id | `/` | `app/[workspaceId]/layout.tsx` |
+//! | R4 | `/<wks_id>/…`, unknown id | `/` | `app/[workspaceId]/layout.ts` |
 //! | R5 | `/welcome` with a workspace | `/` | `app/welcome/page.tsx` |
 //! | R6 | `/customize/<id>/chat`, unknown id | `/customize` | `app/customize/[id]/chat/page.tsx` |
 //!

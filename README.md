@@ -98,7 +98,7 @@ Set `HOST`/`PORT` in your shell (or export them from your profile); `claudiusd` 
 
 **Next alone.** `CLAUDIUS_BACKEND=ts make up` runs only the Next.js server on `HOST:PORT`, as before the Rust front door. It stays supported until the Rust backend serves alone.
 
-**Without Next.** The Rust binary can also serve the UI itself, from a static export, so no Next server runs at all. It isn't ready for everyday use yet: the export build hasn't landed, and `make up` always starts Next. [rust/README.md](rust/README.md#serve-the-ui-without-next) covers it, and what still needs Node.
+**Without Next.** The Rust binary can also serve the UI itself, from a static export, so no Next server runs at all. It isn't ready for everyday use yet: the export is its own build (`bun run build:export`), not yet checked end to end, and `make up` always starts Next. [rust/README.md](rust/README.md#serve-the-ui-without-next) covers it, and what still needs Node.
 
 Started from inside the Claudius desktop app or a Claude Code session, `claudiusd` doesn't pass that parent's own environment on (`CLAUDE_*`, `CLAUDECODE`, the packaged app's `__NEXT_PRIVATE_*` config) — otherwise every Claude Code process the daemon spawns would run under that session and its profile. From a plain terminal your `CLAUDE_*` settings (for example `CLAUDE_CODE_USE_VERTEX`) pass through as usual; `CLAUDIUSD_KEEP_ENV=1` keeps them in the other case too.
 

@@ -67,9 +67,12 @@ cargo build --release -p claudius-server --features embed-ui
   `instrumentation.ts` would: the customization upgrade check, the workspace
   reconcile and the self-updater (`CLAUDIUS_UPDATER_DISABLED=1` keeps the
   updater off). Next isn't there to run them.
-- The export itself is N04's opt-in build, not merged yet: `bun run build`
-  doesn't write `out/` today. [Runbook](parity/terminal-runbook.md) step 2
-  builds it and checks this mode against it.
+- The export is its own opt-in build: `bun run build:export` writes `out/`
+  (`CLAUDIUS_STATIC_EXPORT=1`, see `next.config.ts`), checks it, and clears
+  its working files out of `.next/`, so run `bun run build` before
+  `bun start` again (`make up` rebuilds on its own).
+  [Runbook](parity/terminal-runbook.md) step 2 builds it and checks this
+  mode against it.
 - There is no hot reload in this mode: for UI work, use the Develop setup
   (with `--no-ui` if the binary was built with `embed-ui`).
 - `make up` always starts Next behind the front door; it has no static-UI

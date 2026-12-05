@@ -9,6 +9,35 @@ import { join } from "node:path";
 // Default web builds stay unchanged.
 const packaged = process.env.CLAUDIUS_PACKAGED === "1";
 
+// Static export of the UI for the Rust server (rust/TODO.md N04; served by
+// `claudius --ui-dir out` or the `embed-ui` build, N05). Opt-in:
+// `bun run build:export` (scripts/build-static-export.mjs) sets
+// CLAUDIUS_STATIC_EXPORT=1. Without it the config below is exactly what it
+// was, so `bun run build` / `bun run dev`, the packaged standalone build and
+// the e2e servers don't change. With it:
+//  - `output: "export"` writes the UI as static files to `out/`. Next 16
+//    makes a non-default `distDir` the export folder itself, so NEXT_DIST_DIR
+//    (`.next-e2e`, …) is ignored here: the export always lands in `out/`.
+//    The build's working files still go to `.next/`, replacing a normal
+//    production build there (the build script clears them afterwards).
+//  - `pageExtensions: ["export.tsx", "tsx"]`: Next (and Turbopack, which
+//    splits a file name at its first dot) then sees only `.tsx` route files
+//    and the `*.export.tsx` ones. Route handlers (`app/api/**/route.ts`),
+//    `proxy.ts` and `instrumentation.ts` drop out, as an export can't have
+//    them. The `layout.export.tsx` files only exist for this build: each
+//    gives a dynamic segment its one placeholder param (`__ws__`, `__sid__`,
+//    `__cust__`, the catch-alls' empty match) and `dynamicParams = false`,
+//    which a normal build must not see (it would 404 every real id).
+//    `app/[workspaceId]/layout.ts` is the normal build's layout for the
+//    segment whose `layout.export.tsx` replaces it here.
+const staticExport = process.env.CLAUDIUS_STATIC_EXPORT === "1";
+if (staticExport && packaged) {
+  throw new Error(
+    "CLAUDIUS_STATIC_EXPORT=1 and CLAUDIUS_PACKAGED=1 can't be combined: the static export " +
+      "and the desktop app's standalone build are different outputs. Unset one of them.",
+  );
+}
+
 // Claudius "release" counter — the per-release ordinal for the current SDK
 // version: the highest `.N` among the `v<version>.N` release tags (one tag is
 // minted per push to main by auto-tag.yml), see scripts/claudius-release.mjs.
@@ -127,6 +156,15 @@ const nextConfig: NextConfig = {
   // and copies them under `.next/standalone/`, which the Electron build
   // ships verbatim as an extraResource.
   ...(packaged ? { output: "standalone" as const } : {}),
+  // The static export (see `staticExport` above). Spread over `distDir` so
+  // the key keeps its place; adds nothing without the switch.
+  ...(staticExport
+    ? {
+        output: "export" as const,
+        distDir: ".next",
+        pageExtensions: ["export.tsx", "tsx"],
+      }
+    : {}),
   // Dynamic `fs`/`path` operations in some route handlers make Next's
   // file tracer conservatively pull the ENTIRE project root into the
   // standalone output (it warns: "the whole project was traced

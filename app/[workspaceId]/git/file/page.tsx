@@ -16,7 +16,8 @@ import { pathSegment } from "@/lib/shared/route-params";
  * A client page: the workspace id comes from the pathname (not `params`,
  * see lib/shared/route-params.ts) and the query from `useSearchParams()`,
  * which the root layout's `<Suspense>` covers. Workspace-id validation is
- * inherited from `app/[workspaceId]/layout.tsx`.
+ * inherited from the `[workspaceId]` layout (`app/[workspaceId]/layout.ts`;
+ * `layout.export.tsx` in the static export).
  */
 
 function parseMode(v: string): DiffSelection["mode"] | null {

@@ -131,10 +131,11 @@ function decodeSegment(seg: string): string {
 }
 
 /**
- * `app/[workspaceId]/layout.tsx`: render the workspace's pages only for a
- * workspace that exists, else `router.replace("/")` (R4). Without it, a
- * bookmark to a deleted workspace would mount the chat, whose boot creates a
- * session in whatever workspace the server resolves.
+ * The `[workspaceId]` layout (`app/[workspaceId]/layout.ts`; `layout.export.tsx`
+ * in the static export): render the workspace's pages only for a workspace
+ * that exists, else `router.replace("/")` (R4). Without it, a bookmark to a
+ * deleted workspace would mount the chat, whose boot creates a session in
+ * whatever workspace the server resolves.
  *
  * - An id in the shared `useWorkspaces` list, which the pages load anyway,
  *   renders at once: a real id costs no extra request.

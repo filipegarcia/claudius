@@ -639,7 +639,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 ## Known gaps (parity debt)
 
 **Static UI (N05)**
-- Tested only against a hand-made fixture of N04's planned export (N05a). The embedded bundle answers Range with a full 200; the disk backend sends no ETag (Last-Modified only). In static mode there is no HMR: use `--no-ui` with `next dev`.
+- Tested only against a hand-made fixture of N04's export; the real one (`bun run build:export`, N04) is checked by N05a (runbook step 2). The placeholders (`WS` / `SID` / `CUST`) are pinned on the TS side by `tests/unit/static-export-routes.test.ts`, which reads `static_ui.rs` and the fixture. The embedded bundle answers Range with a full 200; the disk backend sends no ETag (Last-Modified only). In static mode there is no HMR: use `--no-ui` with `next dev`.
 
 **Allocator (F04)**
 - `rust/app` compiles jemalloc's C because it depends on `claudius-server` (cargo has no bin-only dependencies); it doesn't link it.
