@@ -471,8 +471,11 @@ impl Shell {
         let Some(target) = source.target(&tab) else {
             return;
         };
-        self.prompts
-            .push((tab, ChatPrompts::new(target, theme, cx)));
+        let prompts = ChatPrompts::new(target, theme, cx);
+        // What the focused field holds, for the cards' focus (U08e).
+        let probe = crate::composer_host::field_probe(&self.slash);
+        prompts.overlays.update(cx, |v, _| v.set_field_probe(probe));
+        self.prompts.push((tab, prompts));
         if self.prompts.len() > KEPT_CHAT_VIEWS {
             self.prompts.remove(0);
         }
@@ -716,14 +719,19 @@ impl Shell {
                 window,
                 |this: &mut Shell, _, e, window, cx| this.on_composer_event(e, window, cx),
             ));
+            // What the cards' field probe reads (U08e).
+            self.slash.track(&view);
             self.composer = Some(view);
         }
         let composer = self.composer.clone().expect("made above");
         let tab = self.chat_tab();
         let host = self.composer_host_facts(cx);
+        let page = self.chat_page();
         composer.update(cx, |v, cx| {
             v.set_theme(theme, cx);
             v.set_host_facts(host);
+            // Leaving ChatSurface's page remounts PromptInput (U07n).
+            v.set_page(page.as_deref(), window, cx);
             v.set_session(tab.as_deref(), window, cx);
         });
     }

@@ -1307,6 +1307,7 @@ dependencies = [
  "anyhow",
  "claudius-agent",
  "claudius-client",
+ "claudius-composer",
  "claudius-core",
  "claudius-gpui-theme",
  "claudius-theme",

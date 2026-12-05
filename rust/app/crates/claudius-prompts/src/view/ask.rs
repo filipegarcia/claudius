@@ -1,12 +1,12 @@
 //! The AskUserQuestion card on screen (`AskUserQuestionPrompt.tsx`): the
 //! live ask inline at the end of the transcript, or the resurrected modal.
 
-use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FontWeight,
-    InteractiveElement as _, IntoElement, MouseMoveEvent, ParentElement as _, Render,
+    AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Div, Entity,
+    EventEmitter, ExternalPaths, FocusHandle, Focusable, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
@@ -16,8 +16,8 @@ use claudius_theme::chat::ChatSize;
 use super::preview::HtmlPreview;
 use super::style::{Colors, Look, a, button, caps, clickable, h, icon, step, tint, white};
 use crate::ask::{
-    AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, PreviewContent, RightPane,
-    session_chip,
+    AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, DroppedFile, PreviewContent,
+    RightPane, session_chip,
 };
 
 /// What the card asks for.
@@ -48,10 +48,22 @@ pub struct AskView {
     /// The focused option's HTML preview, parsed (U08b); kept while another
     /// kind of preview shows.
     html_preview: Option<HtmlPreview>,
+    /// The card's focus (U08e): where the TS's option buttons hold it. A
+    /// press anywhere on the card takes it (Chromium focuses a clicked
+    /// button), and the resurrected modal takes it when it opens (its
+    /// first option's `focus()`, AskUserQuestionPrompt.tsx:183). While the
+    /// card has it, a paste goes into "Other" (`onPaste`).
+    focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<AskEvent> for AskView {}
+
+impl Focusable for AskView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
 
 impl AskView {
     pub fn new(
@@ -60,6 +72,7 @@ impl AskView {
         mode: AskMode,
         session_label: Option<String>,
         colors: Colors,
+        cx: &mut Context<Self>,
     ) -> Self {
         AskView {
             form: AskForm::new(request_id, questions),
@@ -73,6 +86,7 @@ impl AskView {
             other_for: None,
             focused_gen: 0,
             html_preview: None,
+            focus: cx.focus_handle(),
             _subs: Vec::new(),
         }
     }
@@ -100,7 +114,7 @@ impl AskView {
         self.html_preview.as_ref()
     }
 
-    pub fn other_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+    pub fn other_focused(&self, window: &Window, cx: &App) -> bool {
         self.other
             .as_ref()
             .is_some_and(|o| o.focus_handle(cx).is_focused(window))
@@ -173,6 +187,70 @@ impl AskView {
         taken
     }
 
+    /// A clipboard pasted on the card: its text (`getData("text/plain")`,
+    /// AskUserQuestionPrompt.tsx:138) through [`Self::paste`]. An image or
+    /// copied files carry no text, so nothing is taken (the TS reads only
+    /// the text).
+    pub fn paste_item(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+        let text: String = item
+            .entries()
+            .iter()
+            .filter_map(|e| match e {
+                ClipboardEntry::String(s) => Some(s.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        self.paste(&text, cx)
+    }
+
+    /// Files dropped on the resurrected modal (`onDrop`,
+    /// AskUserQuestionPrompt.tsx:166): the ones that aren't images go into
+    /// "Other" as `@path`. The inline card takes no drop (:167): the chat's
+    /// drop zone gives its files to the composer.
+    pub fn drop_paths(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) -> bool {
+        if self.mode != AskMode::Modal {
+            return false;
+        }
+        let files: Vec<DroppedFile> = paths
+            .paths()
+            .iter()
+            .map(|p| {
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                DroppedFile {
+                    path: Some(p.to_string_lossy().into_owned()),
+                    image: claudius_composer::intake::image_media_type(&name).is_some(),
+                    name,
+                }
+            })
+            .collect();
+        let taken = self.form.drop_files(&files);
+        if taken {
+            cx.notify();
+        }
+        taken
+    }
+
+    /// A key on the card. The TS's `onPaste` sits on the card's root
+    /// (AskUserQuestionPrompt.tsx:321): it hears a paste whose target is
+    /// inside the card, and returns for a field's own (:134). Here the
+    /// card's key listener sees Cmd+V (Ctrl+V off macOS, the inputs'
+    /// binding) only while the card itself has focus: a focused field
+    /// inside it (the "Other" box) takes its `Paste` binding first. The
+    /// key goes on to the window's listeners: the browser's paste is an
+    /// event of its own, and the keydown still bubbles.
+    fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let ks = &e.keystroke;
+        if ks.key == "v"
+            && ks.modifiers == Modifiers::secondary_key(cx)
+            && let Some(item) = cx.read_from_clipboard()
+        {
+            self.paste_item(&item, cx);
+        }
+    }
+
     /// Keeps the "Other" field on the active question's draft, and focuses
     /// it when the form asked to.
     fn sync_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -211,7 +289,14 @@ impl AskView {
         };
         let custom = self.form.working().custom;
         if self.other_for != Some(self.form.active) || other.read(cx).value().as_ref() != custom {
-            other.update(cx, |o, cx| o.set_value(custom, window, cx));
+            // A controlled textarea's programmatic value puts the caret at
+            // the end (HTML's value setter), so text pasted on the card and
+            // then typed follows it (U08e).
+            let end = custom.len();
+            other.update(cx, |o, cx| {
+                o.set_value(custom, window, cx);
+                o.set_selected_range(end..end, cx);
+            });
             self.other_for = Some(self.form.active);
         }
         if self.form.focus_other != self.focused_gen {
@@ -691,6 +776,8 @@ impl Render for AskView {
 
         let mut card = div()
             .debug_selector(|| "ask-user-question".into())
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key))
             .flex()
             .flex_col()
             .w_full()
@@ -779,6 +866,12 @@ impl Render for AskView {
             .bg(gpui_kit::black().opacity(0.6))
             .occlude()
             .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Dismiss)))
+            // `onDrop` on the modal's root, the dimmed area included
+            // (AskUserQuestionPrompt.tsx:325): the backdrop sits over the
+            // chat, so a drop here never reaches the chat's drop zone.
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.drop_paths(paths, cx);
+            }))
             .child(
                 div()
                     .id("ask-modal")

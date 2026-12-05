@@ -15,6 +15,9 @@ claudius-client.workspace = true
 # `js_string` (UTF-16 lengths, `JSON.stringify(v, null, 2)`) and the
 # hidden-name set (`visualize_hidden_name_unicode`) and `parse_ask_questions`.
 claudius-core.workspace = true
+# `resolveDroppedPath` and `File.type`'s image rule for a file dropped on
+# the resurrected ask (U08e): the composer's, as the TS shares them.
+claudius-composer.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"

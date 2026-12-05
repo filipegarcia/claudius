@@ -17,7 +17,7 @@ use std::time::Duration;
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::overlays::OverlayKind;
-use claudius_app::route::Route;
+use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::status::FixtureShellStatus;
 use claudius_chat::TranscriptSource;
@@ -336,11 +336,15 @@ fn the_help_overlay_keeps_the_focus_until_it_closes() {
 
 #[test]
 fn off_the_chat_page_the_composer_takes_neither_focus_nor_keys() {
-    // PromptInput is the chat page's: its listeners go with it. Coming
-    // back mounts it again, and its become-ready effect focuses the box.
+    // PromptInput is the chat page's: its listeners go with it, and so do
+    // its pickers (U07n: leaving the page unmounts it). Coming back mounts
+    // it again: the seed brings the draft back, `refreshPickerState` its
+    // picker (PromptInput.tsx:713), and its become-ready effect focuses the
+    // box.
     let mut app = app();
     let mut p = open(&mut app, "");
     p.typed("/re");
+    p.keys("down");
     let chat_route = p.cx.read(|cx| p.shell.read(cx).state().route().clone());
     p.shell
         .update(p.cx, |s, cx| s.navigate(Route::Settings, cx));
@@ -349,14 +353,35 @@ fn off_the_chat_page_the_composer_takes_neither_focus_nor_keys() {
     settle(p.cx);
     p.reactivate();
     assert!(!p.box_focused());
-    let hi = |p: &mut Page<'_>| match p.menu() {
-        Some(Menu::Slash(m)) => m.hi,
-        other => panic!("{other:?}"),
-    };
-    let before = hi(&mut p);
+    assert!(p.menu().is_none(), "the picker went with the page");
     p.keys("down");
-    assert_eq!(hi(&mut p), before, "the hidden picker took nothing");
-    p.shell.update(p.cx, |s, cx| s.navigate(chat_route, cx));
+    assert!(p.menu().is_none(), "the keys open nothing");
+    assert_eq!(p.text(), "");
+    let back = chat_route.clone();
+    p.shell.update(p.cx, |s, cx| s.navigate(back, cx));
     settle(p.cx);
     assert!(p.box_focused());
+    assert_eq!(p.text(), "/re");
+    match p.menu() {
+        Some(Menu::Slash(m)) => assert_eq!(m.hi, 0, "a new picker, from its top"),
+        other => panic!("{other:?}"),
+    }
+    // Another page of the same workspace isn't ChatSurface's either.
+    let Route::Workspace { id, .. } = chat_route.clone() else {
+        panic!("{chat_route:?}")
+    };
+    p.shell.update(p.cx, |s, cx| {
+        s.navigate(
+            Route::Workspace {
+                id,
+                page: WorkspacePage::Git,
+            },
+            cx,
+        )
+    });
+    settle(p.cx);
+    assert!(p.menu().is_none());
+    p.shell.update(p.cx, |s, cx| s.navigate(chat_route, cx));
+    settle(p.cx);
+    assert_eq!(p.text(), "/re");
 }

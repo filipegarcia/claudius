@@ -19,6 +19,14 @@ pub fn is_before_prompt_armed(event_ms: f64, armed_at: Option<f64>) -> bool {
     }
 }
 
+/// What a host's [`crate::view::FieldProbe`] answers for a focused text
+/// field whose text it can't read (a focus handle can't read another
+/// view's field): not blank, so [`is_typing_in_field`] holds and no card
+/// takes the focus from it. The TS reads every field's `value` and still
+/// takes focus from an empty one; erring here keeps a card from being
+/// answered by an Enter meant for that field (CC 2.1.299).
+pub const UNREAD_FIELD: &str = "\u{2026}";
+
 /// `isTypingInField(el)` (typing-focus.ts:35) for the native app: the
 /// focused element is a text field holding non-whitespace text (`value`
 /// is its text, `None` when the focus isn't a text field). An empty field
@@ -47,5 +55,7 @@ mod tests {
         assert!(!is_typing_in_field(Some("")));
         assert!(!is_typing_in_field(Some(" \n\t\u{feff}")));
         assert!(is_typing_in_field(Some(" x ")));
+        // A field the host can't read counts as typed in.
+        assert!(is_typing_in_field(Some(UNREAD_FIELD)));
     }
 }

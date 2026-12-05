@@ -15,9 +15,11 @@ use std::time::{Duration, Instant};
 
 use claudius_gpui_theme::ThemeName;
 use futures::StreamExt as _;
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, Styled as _, Subscription, Task, Window, div, px,
+    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, Styled as _, Subscription, Task, WeakEntity, Window,
+    div, px,
 };
 use serde_json::{Value, json};
 
@@ -41,8 +43,12 @@ use crate::target::{PromptState, PromptTarget};
 pub const TOAST_MS: u64 = 2200;
 
 /// The focused text field's text, `None` when the focus isn't a text field
-/// (the composer, U07, answers it). `isTypingInField` and the ask modal's
-/// `inField` read it.
+/// (`document.activeElement` as `isTypingInField`, typing-focus.ts:30, and
+/// the ask modal's `inField`, AskUserQuestionPrompt.tsx:268, read it). The
+/// host answers it for the fields that aren't the cards' (U08e: the
+/// composer's box, its other fields); a field whose text it can't read
+/// answers [`crate::arm::UNREAD_FIELD`]. The cards read their own
+/// ([`PromptOverlays::focused_field`]).
 pub type FieldProbe = Rc<dyn Fn(&Window, &App) -> Option<String>>;
 
 /// Starts listening to a target's changes; `f` runs after each that
@@ -91,7 +97,12 @@ pub struct PromptOverlays {
     epoch: Instant,
     /// A `defaultToNo` permission card waiting to take focus.
     focus_decline: bool,
+    /// The resurrected modal waiting to take focus (its first option's,
+    /// AskUserQuestionPrompt.tsx:181).
+    focus_ask: bool,
     field_probe: Option<FieldProbe>,
+    /// The chat's live ask, whose "Other" is a field the cards read.
+    inline: Option<WeakEntity<InlineAsk>>,
     /// The links the elicitation card opened (most recent last).
     opened: Vec<String>,
     subs: Vec<(String, Subscription)>,
@@ -115,7 +126,9 @@ impl PromptOverlays {
             armed: Vec::new(),
             epoch: cx.background_executor().now(),
             focus_decline: false,
+            focus_ask: false,
             field_probe: None,
+            inline: None,
             opened: Vec::new(),
             subs: Vec::new(),
             _listen: listen,
@@ -149,6 +162,55 @@ impl PromptOverlays {
     /// The composer's seam: what the focused text field holds.
     pub fn set_field_probe(&mut self, probe: FieldProbe) {
         self.field_probe = Some(probe);
+    }
+
+    /// The chat's live ask, for [`Self::focused_field`].
+    pub(super) fn set_inline(&mut self, inline: WeakEntity<InlineAsk>) {
+        self.inline = Some(inline);
+    }
+
+    /// The focused text field's text, `None` when the focus isn't in one
+    /// (`document.activeElement`, typing-focus.ts:30): one of the cards'
+    /// fields (the live or the resurrected ask's "Other", the plan's
+    /// editor, the deny feedback, an elicitation field), else what the
+    /// host's [`FieldProbe`] answers.
+    pub fn focused_field(&self, window: &Window, cx: &App) -> Option<String> {
+        fn area(e: Option<Entity<TextareaState>>, window: &Window, cx: &App) -> Option<String> {
+            let e = e?;
+            e.focus_handle(cx)
+                .is_focused(window)
+                .then(|| e.read(cx).value().to_string())
+        }
+        let inline = || {
+            let i = self.inline.as_ref()?.upgrade()?;
+            let v = i.read(cx).view()?;
+            area(v.read(cx).other_input(), window, cx)
+        };
+        inline()
+            .or_else(|| {
+                area(
+                    self.resurrected_view.as_ref()?.read(cx).other_input(),
+                    window,
+                    cx,
+                )
+            })
+            .or_else(|| area(self.plan.as_ref()?.read(cx).editor(), window, cx))
+            .or_else(|| {
+                area(
+                    self.permission.as_ref()?.read(cx).feedback_input(),
+                    window,
+                    cx,
+                )
+            })
+            .or_else(|| {
+                let v = self.elicitation.as_ref()?.read(cx);
+                v.inputs().find_map(|e| {
+                    e.focus_handle(cx)
+                        .is_focused(window)
+                        .then(|| e.read(cx).value().to_string())
+                })
+            })
+            .or_else(|| self.field_probe.as_ref().and_then(|p| p(window, cx)))
     }
 
     pub fn state(&self) -> &PromptState {
@@ -336,13 +398,14 @@ impl PromptOverlays {
         }
         let r = self.resurrected.clone().expect("shows");
         let (colors, label) = (self.colors, self.target.session_label());
-        let v = cx.new(|_| {
+        let v = cx.new(|cx| {
             AskView::new(
                 r.request_id.clone(),
                 r.questions.clone(),
                 AskMode::Modal,
                 label,
                 colors,
+                cx,
             )
         });
         let sub = cx.subscribe(&v, |this: &mut Self, _, e: &AskEvent, cx| {
@@ -358,6 +421,8 @@ impl PromptOverlays {
         });
         self.subs.push(("resurrected".into(), sub));
         self.resurrected_view = Some(v);
+        // Mounted: its focus effect runs (once per request).
+        self.focus_ask = true;
     }
 
     fn on_permission(&mut self, request_id: String, action: PermissionAction) {
@@ -479,20 +544,19 @@ impl PromptOverlays {
                 _ => None,
             };
             if let Some(key) = key {
-                let in_field = v.read(cx).other_focused(window, cx)
-                    || self
-                        .field_probe
-                        .as_ref()
-                        .is_some_and(|p| p(window, cx).is_some());
+                // `inField` (AskUserQuestionPrompt.tsx:268): any text
+                // field, its own "Other" or another.
+                let in_field = self.focused_field(window, cx).is_some();
                 handled |= v.update(cx, |v, cx| v.key(key, in_field, cx));
             }
         }
         handled
     }
 
+    /// `isTypingInField(document.activeElement)`: the mid-draft guard
+    /// (CC 2.1.299) on a card's own focus.
     fn typing(&self, window: &Window, cx: &App) -> bool {
-        let value = self.field_probe.as_ref().and_then(|p| p(window, cx));
-        crate::arm::is_typing_in_field(value.as_deref())
+        crate::arm::is_typing_in_field(self.focused_field(window, cx).as_deref())
     }
 }
 
@@ -511,6 +575,19 @@ impl Render for PromptOverlays {
                 if go {
                     window.focus(&handle, cx);
                 }
+            }
+        }
+        // The resurrected modal's first option takes focus once per
+        // request, "so the keyboard shortcuts and a paste have an anchor
+        // inside the card", unless the user is typing in a field
+        // (AskUserQuestionPrompt.tsx:180–186): here the card's focus.
+        if self.focus_ask {
+            self.focus_ask = false;
+            if let Some(v) = &self.resurrected_view
+                && !self.typing(window, cx)
+            {
+                let handle = v.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
             }
         }
         let c = self.colors;
@@ -615,7 +692,7 @@ impl InlineAsk {
             return;
         }
         let (colors, label) = (self.colors, self.target.session_label());
-        let v = cx.new(|_| AskView::new(id, questions, AskMode::Inline, label, colors));
+        let v = cx.new(|cx| AskView::new(id, questions, AskMode::Inline, label, colors, cx));
         let sub = cx.subscribe(&v, |this: &mut Self, v, e: &AskEvent, cx| {
             let id = v.read(cx).request_id().to_owned();
             let answers = match e {

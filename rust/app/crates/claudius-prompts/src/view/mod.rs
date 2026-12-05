@@ -40,10 +40,16 @@ pub struct ChatPrompts {
 
 impl ChatPrompts {
     pub fn new(target: Arc<dyn PromptTarget>, theme: ThemeName, cx: &mut App) -> Self {
+        let inline = cx.new(|cx| InlineAsk::new(target.clone(), theme, cx));
+        let weak = inline.downgrade();
         ChatPrompts {
             banner: cx.new(|cx| PlanBanner::new(target.clone(), theme, cx)),
-            inline: cx.new(|cx| InlineAsk::new(target.clone(), theme, cx)),
-            overlays: cx.new(|cx| PromptOverlays::new(target, theme, cx)),
+            inline,
+            overlays: cx.new(|cx| {
+                let mut o = PromptOverlays::new(target, theme, cx);
+                o.set_inline(weak);
+                o
+            }),
         }
     }
 

@@ -79,6 +79,15 @@ pub use menus::{AtMenuView, EmojiMenu, Menu, SlashMenu, SlashRow};
 pub const DRAFT_SAVE_MS: f64 = 500.0;
 /// Double Escape's window (PromptInput.tsx:1440).
 pub const DOUBLE_ESCAPE_MS: f64 = 500.0;
+/// No Escape to pair with: `lastEscapeRef`'s `0` (PromptInput.tsx:420,
+/// and the reset after a double, :1454) on the TS's clock. That clock is
+/// `performance.now()`, which counts from the page's load, not from
+/// PromptInput's mount: the page has been up longer than 500 ms by the
+/// time the box can take a key (a remount after a route change keeps the
+/// clock), so `now - 0` is never a double. The view's clock starts with
+/// the view, where `0` would make an Escape in its first 500 ms a double;
+/// minus infinity keeps the TS's outcome on any clock (U07m).
+pub const NO_ESCAPE: f64 = f64::NEG_INFINITY;
 /// The invisible-characters notice's life (PromptInput.tsx:1316).
 pub const NOTICE_MS: f64 = 4000.0;
 /// `announce`'s delay before the live region speaks, and its life
@@ -357,6 +366,9 @@ pub struct Composer {
     save_timer: Option<TimerId>,
     injection_applied: bool,
     // ---- the rest ----
+    /// `lastEscapeRef` (PromptInput.tsx:420): when the last Escape went to
+    /// the double-Escape tracker, on the view's clock;
+    /// [`NO_ESCAPE`] when none counts.
     last_escape: f64,
     /// A handler's `requestAnimationFrame(() => taRef.current?.focus())`
     /// waiting for the view ([`Composer::take_focus_request`], U07f).
@@ -548,7 +560,7 @@ impl Composer {
             pending_draft: None,
             save_timer: None,
             injection_applied: false,
-            last_escape: 0.0,
+            last_escape: NO_ESCAPE,
             focus_request: false,
             sudo_prompt: None,
             bash_running: false,
@@ -961,6 +973,39 @@ impl Composer {
         out
     }
 
+    /// PromptInput unmounting and mounting again (U07n): ChatSurface's page
+    /// (`app/[workspaceId]/page.tsx`) gave way to another route or another
+    /// workspace's page. The unmount's cleanups first
+    /// ([`Self::unmount`]: the debounce cleared, the pending draft flushed
+    /// to its session); then everything is as a fresh mount has it, the
+    /// state of ChatSurface the composer holds too (it unmounts with the
+    /// page): no session bound (the next [`Self::bind`] seeds its draft
+    /// and loads its color), an empty box with no images or paste ranges,
+    /// the pickers closed (the SDK commands, the agents and the emoji
+    /// setting load again), the history cursor, the stashed, cleared and
+    /// failed drafts and the failure hint gone, the lifted history, the
+    /// sudo step, a running `!` command's lock, the hidden-characters
+    /// notice, the dismissed hints, the image ordinals, the Escape clock,
+    /// a queued focus, the announcement, the prompt colors, the send
+    /// facts.
+    ///
+    /// Kept: the `cleared:<id>` keys (the window's `sessionStorage`
+    /// outlives the page), and the request ids, so a reply to a request
+    /// the old mount made finds nothing here (a React state setter on an
+    /// unmounted component does nothing). [`Self::text_rev`] moves on, so
+    /// the editor takes the empty text.
+    pub fn remount(&mut self) -> Vec<Out> {
+        let out = self.unmount(false);
+        let fresh = Composer {
+            text_rev: self.text_rev + 1,
+            next_id: self.next_id,
+            cleared_from: self.cleared_from.clone(),
+            ..Composer::new()
+        };
+        *self = fresh;
+        out
+    }
+
     /// `/color`'s optimistic set for the bound session.
     pub fn set_prompt_color(&mut self, color: Option<PromptColor>) {
         if let Some(id) = &self.session_id {
@@ -1203,7 +1248,9 @@ impl Composer {
             if gap < DOUBLE_ESCAPE_MS {
                 o.handled = true;
                 self.clear_input(&mut o.out);
-                self.last_escape = 0.0;
+                // `lastEscapeRef.current = 0` (:1454): a third press needs
+                // another pair.
+                self.last_escape = NO_ESCAPE;
                 self.commit_into(&mut o.out);
             }
             return o;

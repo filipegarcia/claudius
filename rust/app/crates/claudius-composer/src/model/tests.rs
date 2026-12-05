@@ -416,6 +416,63 @@ fn double_escape_clears_within_500ms() {
 }
 
 #[test]
+fn the_first_escape_is_never_a_double() {
+    // U07m: `lastEscapeRef = useRef(0)` (PromptInput.tsx:420) against
+    // `performance.now()`, the page's clock: the first Escape is never
+    // within 500 ms of 0. On a clock starting with the view, at 0 ms and
+    // at 499 ms.
+    for start in [0.0, 1.0, 499.0] {
+        let mut c = seeded();
+        typed(&mut c, "draft");
+        let v = view(false);
+        let esc = Key::named("Escape");
+        let sel = Selection { start: 5, end: 5 };
+        assert!(!c.key(&esc, sel, &v, start, false).handled, "{start}");
+        assert_eq!(c.value(), "draft");
+        // The second within 500 ms is.
+        assert!(c.key(&esc, sel, &v, start + 499.0, false).handled);
+        assert_eq!(c.value(), "");
+        // After a double (:1454), the next press needs another pair, even
+        // at once.
+        typed(&mut c, "again");
+        assert!(!c.key(&esc, sel, &v, start + 499.0, false).handled);
+        assert_eq!(c.value(), "again");
+        assert!(c.key(&esc, sel, &v, start + 500.0, false).handled);
+        assert_eq!(c.value(), "");
+    }
+}
+
+#[test]
+fn a_remount_drops_the_old_mounts_replies_and_keeps_the_window_storage() {
+    // U07n: a reply to a request the old PromptInput made lands on an
+    // unmounted component (its state setter does nothing); the
+    // `cleared:<id>` keys are the window's `sessionStorage`, which outlives
+    // the page.
+    let storage = Arc::new(MemSessionStorage::default());
+    storage.set_item(&crate::cleared::cleared_key("s1"), "s0");
+    let mut c = Composer::new();
+    c.set_session_storage(storage.clone());
+    let seed_get = |outs: &[Out]| {
+        reqs(outs)
+            .iter()
+            .find(|r| r.url.ends_with("/prompt-draft") && r.method == "GET")
+            .map(|r| r.id)
+            .expect("the seed")
+    };
+    let old = seed_get(&c.bind(Some("s1")));
+    let rev = c.text_rev();
+    c.remount();
+    assert_ne!(c.text_rev(), rev, "the editor takes the empty text");
+    let new = seed_get(&c.bind(Some("s1")));
+    assert_ne!(old, new);
+    c.fetch_settled(old, &ok(r#"{"text":"stale","images":[]}"#));
+    assert_eq!(c.value(), "", "the old mount's seed lands nowhere");
+    c.fetch_settled(new, &ok(r#"{"text":"fresh","images":[]}"#));
+    assert_eq!(c.value(), "fresh");
+    assert_eq!(c.cleared_from("s1").as_deref(), Some("s0"));
+}
+
+#[test]
 fn keys_during_ime_composition_are_left_to_the_ime() {
     let mut c = seeded();
     typed(&mut c, "x");

@@ -109,10 +109,16 @@ pub type FocusProbe = Rc<dyn Fn(&Window, &App) -> HostFocus>;
 /// text field (any element under an `Input` key context: gpui-component's
 /// inputs, textareas and code editors), or elsewhere.
 pub fn focus_at(window: &Window, cx: &App, editor: &FocusHandle) -> FocusAt {
+    focus_where(window, cx, Some(editor))
+}
+
+/// [`focus_at`] on a page with no composer drawn (`editor` `None`): a
+/// text field or elsewhere.
+pub fn focus_where(window: &Window, cx: &App, editor: Option<&FocusHandle>) -> FocusAt {
     let Some(focused) = window.focused(cx) else {
         return FocusAt::Elsewhere;
     };
-    if focused == *editor {
+    if editor == Some(&focused) {
         return FocusAt::Box;
     }
     if window.context_stack().iter().any(|c| c.contains("Input")) {
@@ -239,6 +245,9 @@ pub struct ComposerView {
     disabled: bool,
     /// ChatSurface's toast (`onNotice`), until the next send.
     toast: Option<String>,
+    /// The keys' clock's origin (`performance.now()`'s, for the
+    /// double-Escape tracker): the executor's clock, so a test's virtual
+    /// time drives it.
     started: Instant,
     timers: HashMap<TimerId, Task<()>>,
     /// The become-ready effect's deps as last seen, and the focus frames
@@ -259,6 +268,8 @@ pub struct ComposerView {
     thumbs: HashMap<String, Option<Arc<Image>>>,
     /// The chip open in the lightbox (its image id).
     lightbox: Option<String>,
+    /// The chat page the composer is on ([`Self::set_page`], U07n).
+    page: Option<String>,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
 }
@@ -363,7 +374,7 @@ impl ComposerView {
             placeholder,
             disabled: false,
             toast: None,
-            started: Instant::now(),
+            started: cx.background_executor().now(),
             timers: HashMap::new(),
             focus_deps: ReadyDeps::default(),
             pending_focus: Pending::default(),
@@ -375,6 +386,7 @@ impl ComposerView {
             send_paused: false,
             thumbs: HashMap::new(),
             lightbox: None,
+            page: None,
             _subs: vec![
                 on_edit,
                 on_sudo,
@@ -443,6 +455,49 @@ impl ComposerView {
             self.pending_focus.cancel();
         }
         self.follow_ready(window, cx);
+    }
+
+    /// The chat page the composer is drawn on (U07n): the workspace whose
+    /// chat route shows it, `None` on any other route. ChatSurface is the
+    /// page of `app/[workspaceId]/page.tsx`, keyed by the workspace (Next
+    /// remounts a page whose dynamic segment changes), so leaving it for
+    /// another route or another workspace unmounts PromptInput, and coming
+    /// back mounts a new one: a change away from a page is
+    /// [`Self::remount`]. The host calls it before [`Self::set_session`].
+    pub fn set_page(&mut self, page: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.as_deref() == page {
+            return;
+        }
+        let left = std::mem::replace(&mut self.page, page.map(str::to_owned));
+        if left.is_some() {
+            self.remount(window, cx);
+        }
+    }
+
+    /// PromptInput unmounted and mounted anew (U07n, [`Self::set_page`]):
+    /// [`Composer::remount`], and the
+    /// view's own state as a new mount has it: the textarea's text, undo
+    /// history and selection, the sudo field, the timers (cancelled), the
+    /// toast (ChatSurface's), the lightbox, a queued focus (the become-ready
+    /// effect runs again on the next bind), the picker's scroll, the
+    /// thumbnails. Kept: the host's facts, its send pause and the theme.
+    pub fn remount(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let outs = self.model.remount();
+        self.run(outs, window, cx);
+        self.timers.clear();
+        self.toast = None;
+        self.lightbox = None;
+        self.thumbs.clear();
+        self.pending_focus.cancel();
+        self.focus_deps = ReadyDeps::default();
+        self.menu_scroll = ScrollHandle::new();
+        self.scrolled_to = None;
+        // `set_value` clears the editor's undo history, as a new textarea
+        // has none (`sync_editor` skips an editor already empty, and takes
+        // the moved `text_rev` on the next bind).
+        self.editor.update(cx, |s, cx| s.set_value("", window, cx));
+        self.sudo.update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
     }
 
     /// How the host answers the focus frame's checks (U07f; none: no
@@ -797,8 +852,9 @@ impl ComposerView {
         }
     }
 
-    fn now_ms(&self) -> f64 {
-        self.started.elapsed().as_secs_f64() * 1000.0
+    fn now_ms(&self, cx: &App) -> f64 {
+        let now = cx.background_executor().now();
+        now.saturating_duration_since(self.started).as_secs_f64() * 1000.0
     }
 
     /// The keystroke as the TS's `KeyboardEvent` reads it, for the keys a
@@ -871,7 +927,7 @@ impl ComposerView {
             start: sel.start,
             end: sel.end,
         };
-        let now = self.now_ms();
+        let now = self.now_ms(cx);
         if key == "Enter" {
             self.refresh_facts();
         }

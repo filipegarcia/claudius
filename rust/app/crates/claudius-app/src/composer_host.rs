@@ -14,7 +14,17 @@
 //!
 //! The composer's focus (U07f) asks the shell whether the shown chat has a
 //! permission card up and whether a window overlay holds the keys
-//! ([`focus_probe`]).
+//! ([`focus_probe`]). The prompt cards ask it what the focused text field
+//! holds (U08e, [`field_probe`]): the mid-draft guard on their own focus
+//! and the resurrected ask's in-field check.
+//!
+//! The composer is PromptInput on ChatSurface's page: the shell tells it
+//! which chat page it is on ([`Shell::chat_page`]), and leaving that page
+//! (another route, another workspace) remounts it (U07n). A push through
+//! `RootPage` (`/rewind`, `/resume`, the cleared-from banner's Rewind)
+//! comes straight back to the same page here, so the composer stays (a
+//! session switch) and keeps ChatSurface's "Resuming previous session…"
+//! toast, which the TS's remount loses once its navigation commits.
 //!
 //! Named seams (nothing visible yet, the request is kept for tests):
 //! the overlays U10b hasn't built (`skills`, `cost`, `status`, `rename`,
@@ -22,16 +32,23 @@
 //! that isn't a download (none today; `/export` with nothing to fetch it
 //! over).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use claudius_composer::dispatch::{Host, PickerClaim};
-use claudius_composer::focus::HostFocus;
-use claudius_composer::{ComposerEvent, FocusProbe, HostFacts};
+use claudius_composer::focus::{FocusAt, HostFocus};
+use claudius_composer::view::focus_where;
+use claudius_composer::{ComposerEvent, ComposerView, FocusProbe, HostFacts};
 use claudius_gpui_theme::ThemeName;
+use claudius_prompts::arm::UNREAD_FIELD;
+use claudius_prompts::view::FieldProbe;
 use claudius_status::view::Popup;
-use gpui_kit::{ClipboardItem, Context, Subscription, Window};
+use gpui_kit::{
+    App, ClipboardItem, Context, Entity, Focusable as _, Subscription, WeakEntity, Window,
+};
 
 use crate::nav::FocusLevel;
+use crate::route::{Route, WorkspacePage};
 use crate::shell::{Appearance, Shell};
 
 /// A host request a seam took.
@@ -49,6 +66,8 @@ pub enum Seam {
 pub(crate) struct SlashHost {
     pub(crate) sub: Option<Subscription>,
     seams: Vec<Seam>,
+    /// The composer, for the cards' [`field_probe`].
+    composer: Rc<RefCell<Option<WeakEntity<ComposerView>>>>,
 }
 
 /// The composer's focus frame asks the page (U07f): is a permission card
@@ -69,7 +88,78 @@ pub(crate) fn focus_probe(cx: &mut Context<Shell>) -> FocusProbe {
     })
 }
 
+/// What the prompt cards ask the page (U08e) about a field that isn't
+/// theirs: the focused text field's text, as `document.activeElement.value`
+/// (typing-focus.ts:30; the ask modal's `inField`,
+/// AskUserQuestionPrompt.tsx:268), `None` when the focus isn't in a field
+/// ([`focus_where`]). The composer's box answers its text; its sudo field
+/// the password masked, so only its blankness shows; any other field (the
+/// goal editor, the find bar, a rename, ...) [`UNREAD_FIELD`]: a focus
+/// handle can't read another view's text, and counting it as typed in
+/// keeps a card from taking the focus an Enter meant for that field would
+/// then answer (CC 2.1.299). The cards' own fields are theirs to read
+/// ([`claudius_prompts::view::PromptOverlays::focused_field`]).
+///
+/// It reads the composer through the host's slot ([`SlashHost::track`]),
+/// never the shell: the cards ask while the shell is leased (its key
+/// listener runs the cards' keys).
+pub(crate) fn field_probe(host: &SlashHost) -> FieldProbe {
+    let slot = host.composer.clone();
+    Rc::new(move |window, cx| {
+        let composer = slot.borrow().as_ref().and_then(|w| w.upgrade());
+        let editor = composer.as_ref().map(|c| c.focus_handle(cx));
+        match focus_where(window, cx, editor.as_ref()) {
+            FocusAt::Elsewhere => None,
+            FocusAt::Box => composer.map(|c| c.read(cx).model().value().to_owned()),
+            FocusAt::Field => Some(
+                composer
+                    .and_then(|c| sudo_text(&c, window, cx))
+                    .unwrap_or_else(|| UNREAD_FIELD.to_owned()),
+            ),
+        }
+    })
+}
+
+/// The composer's sudo field's text when it has the focus, every
+/// character but whitespace masked.
+fn sudo_text(composer: &Entity<ComposerView>, window: &Window, cx: &App) -> Option<String> {
+    let sudo = composer.read(cx).sudo_input();
+    sudo.focus_handle(cx).is_focused(window).then(|| {
+        sudo.read(cx)
+            .value()
+            .chars()
+            .map(|ch| {
+                if claudius_agent::js::is_whitespace(ch) {
+                    ch
+                } else {
+                    '\u{2022}'
+                }
+            })
+            .collect()
+    })
+}
+
+impl SlashHost {
+    /// The composer the cards' [`field_probe`] reads.
+    pub(crate) fn track(&self, composer: &Entity<ComposerView>) {
+        *self.composer.borrow_mut() = Some(composer.downgrade());
+    }
+}
+
 impl Shell {
+    /// The chat page on screen (U07n): its workspace while the route is
+    /// the workspace chat, `None` on any other route
+    /// ([`claudius_composer::ComposerView::set_page`]).
+    pub(crate) fn chat_page(&self) -> Option<String> {
+        match self.state().route() {
+            Route::Workspace {
+                id,
+                page: WorkspacePage::Chat { .. },
+            } => Some(id.clone()),
+            _ => None,
+        }
+    }
+
     /// Whether the shown chat has a permission card up.
     pub fn permission_up(&self, cx: &gpui_kit::App) -> bool {
         self.chat_tab()

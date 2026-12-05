@@ -9,6 +9,35 @@ use serde_json::{Map, Value, json};
 
 use crate::unicode::strip_invisible_unicode;
 
+/// A file dropped on the resurrected ask's modal, as `onDrop` reads it
+/// (AskUserQuestionPrompt.tsx:166): its OS path
+/// (`bridge.files.getPath(f)`, `None` when unknown), its name, and whether
+/// its `File.type` starts with `image/`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DroppedFile {
+    pub path: Option<String>,
+    pub name: String,
+    pub image: bool,
+}
+
+/// `onDrop`'s text (AskUserQuestionPrompt.tsx:170–173): every file that
+/// isn't an image (an image has no answer slot) as `@` and
+/// `resolveDroppedPath(path, name, null)` (the OS path, else the name:
+/// with no workspace it is never made relative), joined by spaces, in drop
+/// order; `None` when no such file was dropped (`if (paths.length)`).
+pub fn drop_text(files: &[DroppedFile]) -> Option<String> {
+    let paths: Vec<String> = files
+        .iter()
+        .filter(|f| !f.image)
+        .map(|f| {
+            let p =
+                claudius_composer::intake::resolve_dropped_path(f.path.as_deref(), &f.name, None);
+            format!("@{p}")
+        })
+        .collect();
+    (!paths.is_empty()).then(|| paths.join(" "))
+}
+
 /// `AskQuestionOption`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskOption {
@@ -424,6 +453,19 @@ impl AskForm {
         true
     }
 
+    /// Files dropped on the resurrected modal (`onDrop`): what
+    /// [`drop_text`] makes of them goes into "Other"; whether anything
+    /// did.
+    pub fn drop_files(&mut self, files: &[DroppedFile]) -> bool {
+        match drop_text(files) {
+            Some(text) => {
+                self.append_to_other(&text);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// `rightMode`.
     pub fn right_pane(&self) -> RightPane {
         let Some(q) = self.question() else {
@@ -805,6 +847,55 @@ mod tests {
         m.pick("A");
         m.paste("p");
         assert_eq!(m.working().selected_labels, ["A"]);
+    }
+
+    fn dropped(path: Option<&str>, name: &str, image: bool) -> DroppedFile {
+        DroppedFile {
+            path: path.map(str::to_owned),
+            name: name.into(),
+            image,
+        }
+    }
+
+    #[test]
+    fn drop_text_mentions_the_files_that_are_not_images() {
+        // AskUserQuestionPrompt.tsx:170–173: images filtered out, each other
+        // file `@` + `resolveDroppedPath(getPath(f) ?? null, f.name, null)`,
+        // joined by spaces.
+        let files = [
+            dropped(Some("/w/notes.md"), "notes.md", false),
+            dropped(Some("/w/shot.png"), "shot.png", true),
+            dropped(Some("/tmp/a b.txt"), "a b.txt", false),
+            // No OS path: the name; an empty path is none (`!absPath`).
+            dropped(None, "only-name.rs", false),
+            dropped(Some(""), "empty.rs", false),
+        ];
+        assert_eq!(
+            drop_text(&files).as_deref(),
+            Some("@/w/notes.md @/tmp/a b.txt @only-name.rs @empty.rs")
+        );
+        // Only images, or nothing: no text (`if (paths.length)`).
+        assert_eq!(drop_text(&[dropped(Some("/w/x.gif"), "x.gif", true)]), None);
+        assert_eq!(drop_text(&[]), None);
+    }
+
+    #[test]
+    fn dropped_files_go_into_other_as_a_paste_does() {
+        // `appendToOther`, the same as the paste (:144).
+        let mut f = AskForm::new("r", vec![q("Q?", "", &["A", "B"], false)]);
+        f.pick("A");
+        let focus = f.focus_other;
+        assert!(f.drop_files(&[dropped(Some("/w/a.rs"), "a.rs", false)]));
+        assert_eq!(f.working().custom, "@/w/a.rs");
+        assert!(f.working().show_other);
+        assert!(f.working().selected_labels.is_empty());
+        assert_eq!(f.focus_other, focus + 1, "Other takes focus");
+        assert!(f.drop_files(&[dropped(Some("/w/b.rs"), "b.rs", false)]));
+        assert_eq!(f.working().custom, "@/w/a.rs @/w/b.rs");
+        // Only images: nothing changes, not even the focus.
+        assert!(!f.drop_files(&[dropped(Some("/w/c.png"), "c.png", true)]));
+        assert_eq!(f.working().custom, "@/w/a.rs @/w/b.rs");
+        assert_eq!(f.focus_other, focus + 2);
     }
 
     #[test]

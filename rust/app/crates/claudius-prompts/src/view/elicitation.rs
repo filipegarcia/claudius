@@ -65,6 +65,11 @@ impl ElicitationView {
             .map(|(_, i)| i.clone())
     }
 
+    /// The text fields' inputs drawn so far.
+    pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
+        self.inputs.iter().map(|(_, i)| i)
+    }
+
     pub fn set_colors(&mut self, colors: Colors) {
         self.colors = colors;
     }
