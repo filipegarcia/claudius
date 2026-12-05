@@ -43,11 +43,11 @@ use claudius_theme::chat::ChatSize;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewStyle};
+use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState, TextViewStyle};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, BoxShadow, Context, Div,
+    AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, BoxShadow, Context, Div, Entity,
     FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
     InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ObjectFit,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
@@ -405,6 +405,23 @@ impl TranscriptView {
 
     pub fn markdown_stats(&self) -> MarkdownStats {
         self.md.stats()
+    }
+
+    /// The live parsed state of reply `uuid`'s text block `index` as it's
+    /// shown (its fold applied), if it has one (for the tests).
+    pub fn markdown_state(&self, uuid: &str, index: usize) -> Option<Entity<TextViewState>> {
+        self.transcript.rows.iter().find_map(|r| match r {
+            Row::Assistant(m) if m.uuid == uuid => m.blocks.iter().find_map(|b| match b {
+                AssistantBlock::Text {
+                    index: i,
+                    text,
+                    fold,
+                    ..
+                } if *i == index => self.md.state(&shown_block("t", uuid, index, text, fold).0),
+                _ => None,
+            }),
+            _ => None,
+        })
     }
 
     /// The rasterized formulas (U05b).
@@ -779,6 +796,7 @@ impl TranscriptView {
             Some(Updated::Rows(rows)) => {
                 if !rows.is_empty() {
                     for &r in &rows {
+                        self.feed(r, cx);
                         self.list.remeasure_items(r..r + 1);
                     }
                     let now = self.clock_ms();
@@ -816,6 +834,29 @@ impl TranscriptView {
         }
         self.sync_ticker(cx);
         cx.notify();
+    }
+
+    /// Feeds patched row `r`'s live markdown states their new text, as
+    /// `assistant` renders a reply's text blocks, so a delta's parse runs
+    /// before the frame that shows it ([`MarkdownCache::feed`], U05s).
+    fn feed(&mut self, r: usize, cx: &mut Context<Self>) {
+        let (rows, md) = (&self.transcript.rows, &mut self.md);
+        let Some(Row::Assistant(m)) = rows.get(r) else {
+            return;
+        };
+        for b in &m.blocks {
+            if let AssistantBlock::Text {
+                index,
+                text,
+                fold,
+                too_deep: false,
+                ..
+            } = b
+            {
+                let (key, shown) = shown_block("t", &m.uuid, *index, text, fold);
+                md.feed(&key, &shown, cx);
+            }
+        }
     }
 
     fn splice(&mut self, old: &[Row]) {
@@ -1407,21 +1448,11 @@ impl TranscriptView {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (key, shown, button) = match fold {
-            Fold::Whole => (format!("{kind}:{uuid}:{index}"), full.clone(), None),
-            Fold::Expanded => (
-                format!("{kind}:{uuid}:{index}"),
-                full.clone(),
-                Some("Show less".to_owned()),
-            ),
-            Fold::Folded {
-                shown,
-                hidden_bytes,
-            } => (
-                format!("fold:{kind}:{uuid}:{index}"),
-                shown.clone(),
-                Some(format!("Show more ({})", kb(*hidden_bytes))),
-            ),
+        let (key, shown) = shown_block(kind, uuid, index, full, fold);
+        let button = match fold {
+            Fold::Whole => None,
+            Fold::Expanded => Some("Show less".to_owned()),
+            Fold::Folded { hidden_bytes, .. } => Some(format!("Show more ({})", kb(*hidden_bytes))),
         };
         let md = if too_deep {
             plain_fallback(&shown, text, c)
@@ -1931,6 +1962,21 @@ impl TranscriptView {
             col = col.child(list);
         }
         col.into_any_element()
+    }
+}
+
+/// A text block's markdown cache key and the text it shows, its fold
+/// applied (`folded_text` renders it; [`TranscriptView::feed`] feeds it).
+fn shown_block(
+    kind: &str,
+    uuid: &str,
+    index: usize,
+    full: &Arc<str>,
+    fold: &Fold,
+) -> (String, Arc<str>) {
+    match fold {
+        Fold::Whole | Fold::Expanded => (format!("{kind}:{uuid}:{index}"), full.clone()),
+        Fold::Folded { shown, .. } => (format!("fold:{kind}:{uuid}:{index}"), shown.clone()),
     }
 }
 

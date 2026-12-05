@@ -92,6 +92,56 @@ impl MarkdownCache {
         self.entries.contains_key(key)
     }
 
+    /// Block `key`'s live state, if any (for the tests).
+    pub fn state(&self, key: &str) -> Option<Entity<TextViewState>> {
+        self.entries.get(key).map(|e| e.state.clone())
+    }
+
+    /// Brings `e`'s state up to date with `text`.
+    fn bring<V: 'static>(
+        e: &mut Entry,
+        stats: &mut MarkdownStats,
+        text: &Arc<str>,
+        cx: &mut Context<V>,
+    ) {
+        match update(&e.text, text) {
+            Update::Same => {}
+            Update::Append(delta) => {
+                e.state.update(cx, |s, cx| s.push_str(delta, cx));
+                stats.appended += 1;
+            }
+            Update::Replace => {
+                e.state.update(cx, |s, cx| s.set_text(text, cx));
+                stats.replaced += 1;
+            }
+        }
+        e.text = text.clone();
+    }
+
+    /// Brings block `key`'s live state up to date with `text` ahead of its
+    /// render, as [`Self::get`] would at that render; whether it had one.
+    /// No state is created and its age is left alone, so only the blocks
+    /// rendered lately are fed and the eviction order stays the renders'.
+    ///
+    /// A stream delta's row is fed as the view takes the delta (U05s), so
+    /// gpui-base's background parse of the delta runs before the next
+    /// frame instead of starting during it: the frame shows the delta
+    /// already parsed (one draw a delta, not one with the old text and
+    /// another once the parse lands), and two frames in a row lay out the
+    /// growing block afresh, so GPUI's frame-to-frame line cache still
+    /// holds its unchanged lines (a frame that reuses gpui-base's retained
+    /// layout doesn't touch them, and the next fresh layout of the block
+    /// then shapes every line again).
+    pub fn feed<V: 'static>(&mut self, key: &str, text: &Arc<str>, cx: &mut Context<V>) -> bool {
+        match self.entries.get_mut(key) {
+            Some(e) => {
+                Self::bring(e, &mut self.stats, text, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The state for block `key` showing `text`, created or brought up to
     /// date.
     pub fn get<V: 'static>(
@@ -104,18 +154,7 @@ impl MarkdownCache {
         let tick = self.tick;
         if let Some(e) = self.entries.get_mut(key) {
             e.used = tick;
-            match update(&e.text, text) {
-                Update::Same => {}
-                Update::Append(delta) => {
-                    e.state.update(cx, |s, cx| s.push_str(delta, cx));
-                    self.stats.appended += 1;
-                }
-                Update::Replace => {
-                    e.state.update(cx, |s, cx| s.set_text(text, cx));
-                    self.stats.replaced += 1;
-                }
-            }
-            e.text = text.clone();
+            Self::bring(e, &mut self.stats, text, cx);
             return e.state.clone();
         }
         let state = cx.new(|cx| TextViewState::markdown(text, cx));

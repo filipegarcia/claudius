@@ -839,3 +839,101 @@ fn a_hinted_reply_opens_its_new_blocks_and_starts_its_timer() {
         "the timer ticks"
     );
 }
+
+/// A finished reply too long to show whole is folded; a hint that patches
+/// its row (its card's timer starting) feeds the folded state the cut it
+/// shows, so the frame has nothing to bring in (U05s). "Show more" then
+/// opens a state of its own on the whole text, and the folded one stays
+/// for "Show less".
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folded_block_in_a_patched_row_is_fed_what_it_shows() {
+    use claudius_chat::TranscriptView;
+    use claudius_chat::rows::Fold;
+    use gpui::{VisualTestContext, px, size};
+
+    let long = "word ".repeat(1200);
+    let mut s = script::Script::new("h", DEMO_START_MS);
+    s.user("Run it.");
+    // One message, so the text and the card share a row.
+    s.event(
+        serde_json::json!({"type": "sdk", "at": DEMO_START_MS + 5000.0, "message": {
+        "type": "assistant", "session_id": "h", "parent_tool_use_id": null, "uuid": "a-long",
+        "message": {"id": "msg_long", "type": "message", "role": "assistant",
+            "model": "claude-opus-4-5", "stop_reason": null,
+            "content": [
+                {"type": "text", "text": long},
+                {"type": "tool_use", "id": "toolu_L", "name": "Bash", "input": {"command": "ls"}},
+            ],
+            "usage": {"input_tokens": 10, "output_tokens": 5,
+                "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}}),
+    );
+    s.result();
+    let state = state_of("h", &s.lines());
+    let k = state.messages.len() - 1;
+    assert_eq!(state.messages[k].role, Role::Assistant);
+    let uuid = state.messages[k].uuid.clone();
+    let src = Arc::new(Hinted {
+        state: std::sync::Mutex::new((state, 1, Changed::Everything)),
+        subscribers: Default::default(),
+    });
+    let source: Arc<dyn claudius_chat::TranscriptSource> = src.clone();
+    let mut cx = test_app();
+    let (view, vcx) = cx.add_window_view(|_, cx| {
+        TranscriptView::new(source, "h", claudius_gpui_theme::ThemeName::Dark, cx)
+    });
+    vcx.simulate_resize(size(px(900.), px(2000.)));
+    vcx.run_until_parked();
+    let brought = |v: &TranscriptView| {
+        let s = v.markdown_stats();
+        (s.created, s.appended, s.replaced)
+    };
+    let (shown, before) = view.update(vcx, |v, _| {
+        let Some(Row::Assistant(m)) = v.transcript().rows.get(row_of(v.transcript(), &uuid)) else {
+            panic!("the reply's row");
+        };
+        let Some(AssistantBlock::Text {
+            fold: Fold::Folded { shown, .. },
+            ..
+        }) = m.blocks.first()
+        else {
+            panic!("a folded text block first");
+        };
+        (shown.clone(), brought(v))
+    });
+    let source = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        let state = view.update(vcx, |v, _| v.markdown_state(&uuid, 0).expect("a state"));
+        vcx.update(|_, cx| state.read(cx).rendered_text().source().to_owned())
+    };
+    assert_eq!(source(vcx), *shown);
+    // The card's timer starts: a hint for the reply only.
+    src.change(|s| {
+        if let DisplayBlock::ToolUse { started_at, .. } =
+            &mut Arc::make_mut(&mut s.messages[k]).blocks[1]
+        {
+            *started_at = Some(DEMO_START_MS + 6000.0);
+        }
+        Changed::Messages(vec![k])
+    });
+    view.update(vcx, |v, cx| {
+        let old = v.transcript().clone();
+        v.refresh(cx);
+        // Patched in place: only the reply's row is a new one.
+        assert_eq!(
+            remade(&old, v.transcript()),
+            vec![row_of(v.transcript(), &uuid)]
+        );
+        assert_eq!(brought(v), before);
+    });
+    vcx.run_until_parked();
+    view.update(vcx, |v, _| assert_eq!(brought(v), before));
+    assert_eq!(source(vcx), *shown);
+    view.update(vcx, |v, cx| {
+        v.toggle(Toggle::Fold(uuid.clone(), 0).key(), cx)
+    });
+    vcx.run_until_parked();
+    let after = view.update(vcx, |v, _| brought(v));
+    assert_eq!(after, (before.0 + 1, before.1, before.2));
+    assert_eq!(source(vcx), long);
+}
