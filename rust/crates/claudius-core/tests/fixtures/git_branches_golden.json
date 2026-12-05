@@ -16,7 +16,7 @@
   "LC_ALL": "C",
   "TZ": "UTC"
  },
- "fakeGit": "#!/bin/sh\nd='@ROOT@/fakemarks'\nrec=$(pwd -P)\nfor a in \"$@\"; do rec=\"$rec$(printf '\\037')$a\"; done\nprintf '%s\\036' \"$rec\" >> '@ROOT@/fakelog'\nfor f in \"$d\"/kill-\"$1\"-* \"$d\"/slow-\"$1\"-*; do\n  [ -e \"$f\" ] || continue\n  pat=$(cat \"$f\" 2>/dev/null) || continue\n  case \" $* \" in *\" $pat \"*) ;; *) continue ;; esac\n  rm -f \"$f\"\n  case \"$f\" in \"$d\"/kill-*) exec sleep 30 ;; esac\n  sleep 16\n  break\ndone\nk=\"$1\"\nif [ -e \"$d/out-$k\" ] || [ -e \"$d/err-$k\" ] || [ -e \"$d/exit-$k\" ]; then\n  c=0\n  if [ -e \"$d/out-$k\" ]; then cat \"$d/out-$k\"; fi\n  if [ -e \"$d/err-$k\" ]; then cat \"$d/err-$k\" >&2; fi\n  if [ -e \"$d/exit-$k\" ]; then c=$(cat \"$d/exit-$k\"); fi\n  rm -f \"$d/out-$k\" \"$d/err-$k\" \"$d/exit-$k\"\n  exit \"$c\"\nfi\nexec '@GIT@' \"$@\"\n",
+ "fakeGit": "#!/bin/sh\nd='@ROOT@/fakemarks'\nrec=$(pwd -P)\nfor a in \"$@\"; do rec=\"$rec$(printf '\\037')$a\"; done\nrec=\"$rec$(printf '\\037')env GIT_OPTIONAL_LOCKS=${GIT_OPTIONAL_LOCKS-unset}\"\nprintf '%s\\036' \"$rec\" >> '@ROOT@/fakelog'\nfor f in \"$d\"/kill-\"$1\"-* \"$d\"/slow-\"$1\"-*; do\n  [ -e \"$f\" ] || continue\n  pat=$(cat \"$f\" 2>/dev/null) || continue\n  case \" $* \" in *\" $pat \"*) ;; *) continue ;; esac\n  rm -f \"$f\"\n  case \"$f\" in \"$d\"/kill-*) exec sleep 30 ;; esac\n  sleep 16\n  break\ndone\nk=\"$1\"\nif [ -e \"$d/out-$k\" ] || [ -e \"$d/err-$k\" ] || [ -e \"$d/exit-$k\" ]; then\n  c=0\n  if [ -e \"$d/out-$k\" ]; then cat \"$d/out-$k\"; fi\n  if [ -e \"$d/err-$k\" ]; then cat \"$d/err-$k\" >&2; fi\n  if [ -e \"$d/exit-$k\" ]; then c=$(cat \"$d/exit-$k\"); fi\n  rm -f \"$d/out-$k\" \"$d/err-$k\" \"$d/exit-$k\"\n  exit \"$c\"\nfi\nexec '@GIT@' \"$@\"\n",
  "stateCmds": [
   [
    "for-each-ref",
@@ -1800,7 +1800,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
@@ -1808,7 +1809,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -1840,7 +1842,8 @@
      [
       "$ROOT/repos/br/sub",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
@@ -1848,7 +1851,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -1867,7 +1871,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
@@ -1875,7 +1880,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -1894,7 +1900,8 @@
      [
       "$ROOT/repos/br-wt",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br-wt",
@@ -1902,7 +1909,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -1921,7 +1929,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
@@ -1929,7 +1938,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -1948,7 +1958,8 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
@@ -1956,7 +1967,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -1975,7 +1987,8 @@
      [
       "$ROOT/repos/empty",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
@@ -1983,7 +1996,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2002,7 +2016,8 @@
      [
       "$ROOT/repos/bare.git",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2021,7 +2036,8 @@
      [
       "$ROOT/repos/corrupt",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/corrupt",
@@ -2029,7 +2045,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2048,7 +2065,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2093,7 +2111,8 @@
      [
       "$ROOT/servercwd",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/servercwd",
@@ -2101,7 +2120,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2135,21 +2155,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..feat/x"
+      "main..feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "feat/x..main"
+      "feat/x..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2157,7 +2180,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...feat/x"
+      "main...feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2177,21 +2201,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "feat/x..main"
+      "feat/x..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..feat/x"
+      "main..feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2199,7 +2226,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "feat/x...main"
+      "feat/x...main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2219,21 +2247,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..main"
+      "main..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..main"
+      "main..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2241,7 +2272,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...main"
+      "main...main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2261,21 +2293,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "origin/main..main"
+      "origin/main..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..origin/main"
+      "main..origin/main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2283,7 +2318,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "origin/main...main"
+      "origin/main...main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2303,21 +2339,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..trail"
+      "main..trail",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "trail..main"
+      "trail..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2325,7 +2364,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...trail"
+      "main...trail",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2345,21 +2385,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..trailnel"
+      "main..trailnel",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "trailnel..main"
+      "trailnel..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2367,7 +2410,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...trailnel"
+      "main...trailnel",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2387,14 +2431,18 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "trailnel"
+      "trailnel",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2414,21 +2462,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "café..日本"
+      "café..日本",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "日本..café"
+      "日本..café",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2436,7 +2487,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "café...日本"
+      "café...日本",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2456,21 +2508,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "v1..HEAD"
+      "v1..HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "HEAD..v1"
+      "HEAD..v1",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2478,7 +2533,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "v1...HEAD"
+      "v1...HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2498,21 +2554,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..origin/only-remote"
+      "main..origin/only-remote",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "origin/only-remote..main"
+      "origin/only-remote..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2520,7 +2579,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...origin/only-remote"
+      "main...origin/only-remote",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2540,14 +2600,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..nope"
+      "main..nope",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2567,14 +2629,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "nope..main"
+      "nope..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2594,7 +2658,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2614,7 +2679,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2634,7 +2700,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2654,7 +2721,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2674,7 +2742,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2694,7 +2763,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2714,7 +2784,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2734,7 +2805,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2754,21 +2826,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..nelx"
+      "main..nelx",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "nelx..main"
+      "nelx..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -2776,7 +2851,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...nelx"
+      "main...nelx",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2796,7 +2872,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -2816,21 +2893,24 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "main..side"
+      "main..side",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "side..main"
+      "side..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
@@ -2838,7 +2918,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...side"
+      "main...side",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2858,21 +2939,24 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "main..heads/dup"
+      "main..heads/dup",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "heads/dup..main"
+      "heads/dup..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
@@ -2880,7 +2964,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...heads/dup"
+      "main...heads/dup",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2900,21 +2985,24 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "main..dup"
+      "main..dup",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "dup..main"
+      "dup..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
@@ -2922,7 +3010,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...dup"
+      "main...dup",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2942,21 +3031,24 @@
      [
       "$ROOT/repos/colors",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/colors",
       "log",
       "--oneline",
       "--no-color",
-      "main..other"
+      "main..other",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/colors",
       "log",
       "--oneline",
       "--no-color",
-      "other..main"
+      "other..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/colors",
@@ -2964,7 +3056,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...other"
+      "main...other",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -2984,14 +3077,16 @@
      [
       "$ROOT/repos/empty",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
       "log",
       "--oneline",
       "--no-color",
-      "main..main"
+      "main..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3011,21 +3106,24 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "main..orphan"
+      "main..orphan",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
       "log",
       "--oneline",
       "--no-color",
-      "orphan..main"
+      "orphan..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/ambig",
@@ -3033,7 +3131,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...orphan"
+      "main...orphan",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3053,14 +3152,18 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "main"
+      "main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3080,14 +3183,18 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "feat/x"
+      "feat/x",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3102,19 +3209,23 @@
    "got": {
     "status": 400,
     "type": "application/json",
-    "body": "{\"error\":\"fatal: ambiguous argument 'nope': unknown revision or path not in the working tree.\\nUse '--' to separate paths from revisions, like this:\\n'git <command> [<revision>...] -- [<file>...]'\",\"code\":\"git-failed\"}",
+    "body": "{\"error\":\"fatal: bad revision 'nope'\",\"code\":\"git-failed\"}",
     "calls": [
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "nope"
+      "nope",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3134,7 +3245,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3147,21 +3259,25 @@
    "id": "wks_br",
    "query": "mode=diff&head=f.txt",
    "got": {
-    "status": 200,
+    "status": 400,
     "type": "application/json",
-    "body": "{\"ok\":true,\"output\":\"(no differences between f.txt and the working tree)\"}",
+    "body": "{\"error\":\"fatal: bad revision 'f.txt'\",\"code\":\"git-failed\"}",
     "calls": [
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "f.txt"
+      "f.txt",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3176,12 +3292,13 @@
    "got": {
     "status": 400,
     "type": "application/json",
-    "body": "{\"error\":\"The argument 'args[3]' must be a string without null bytes. Received 'a\\\\x00'\",\"code\":\"git-failed\"}",
+    "body": "{\"error\":\"The argument 'args[4]' must be a string without null bytes. Received 'a\\\\x00'\",\"code\":\"git-failed\"}",
     "calls": [
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3194,28 +3311,72 @@
    "id": "wks_ambig",
    "query": "mode=diff&head=side",
    "got": {
-    "status": 400,
+    "status": 200,
     "type": "application/json",
-    "body": "{\"error\":\"fatal: ambiguous argument 'side': both revision and filename\\nUse '--' to separate paths from revisions, like this:\\n'git <command> [<revision>...] -- [<file>...]'\",\"code\":\"git-failed\"}",
+    "body": "{\"ok\":true,\"output\":\"diff --git a/s.txt b/s.txt\\ndeleted file mode 100644\\nindex 2299c37..0000000\\n--- a/s.txt\\n+++ /dev/null\\n@@ -1 +0,0 @@\\n-side\"}",
     "calls": [
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "side"
+      "side",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
   },
   {
+   "op": "write",
+   "path": "repos/ambig/HEAD",
+   "text": "a file named HEAD\n"
+  },
+  {
    "op": "req",
-   "label": "diff: the external diff runs",
+   "label": "diff: HEAD with a top-level file named HEAD",
+   "method": "GET",
+   "route": "branch-compare",
+   "id": "wks_ambig",
+   "query": "mode=diff&head=HEAD",
+   "got": {
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"ok\":true,\"output\":\"(no differences between HEAD and the working tree)\"}",
+    "calls": [
+     [
+      "$ROOT/repos/ambig",
+      "rev-parse",
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
+     ],
+     [
+      "$ROOT/repos/ambig",
+      "diff-index",
+      "-p",
+      "--no-color",
+      "--no-textconv",
+      "HEAD",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
+     ]
+    ]
+   }
+  },
+  {
+   "op": "rm",
+   "path": "repos/ambig/HEAD"
+  },
+  {
+   "op": "req",
+   "label": "diff: diff-index runs no external diff",
    "method": "GET",
    "route": "branch-compare",
    "id": "wks_colors",
@@ -3223,19 +3384,23 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"ok\":true,\"output\":\"EXTERNAL a.txt a.txt\\nEXTERNAL b.txt /dev/null\"}",
+    "body": "{\"ok\":true,\"output\":\"diff --git a/a.txt b/a.txt\\nindex 98aa243..efb7a34 100644\\n--- a/a.txt\\n+++ b/a.txt\\n@@ -1 +1 @@\\n-lower case, changed on other\\n+lower case\\ndiff --git a/b.txt b/b.txt\\ndeleted file mode 100644\\nindex dd52526..0000000\\n--- a/b.txt\\n+++ /dev/null\\n@@ -1 +0,0 @@\\n-new on other\"}",
     "calls": [
      [
       "$ROOT/repos/colors",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/colors",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "other"
+      "other",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3250,19 +3415,23 @@
    "got": {
     "status": 400,
     "type": "application/json",
-    "body": "{\"error\":\"fatal: ambiguous argument 'main': unknown revision or path not in the working tree.\\nUse '--' to separate paths from revisions, like this:\\n'git <command> [<revision>...] -- [<file>...]'\",\"code\":\"git-failed\"}",
+    "body": "{\"error\":\"fatal: bad revision 'main'\",\"code\":\"git-failed\"}",
     "calls": [
      [
       "$ROOT/repos/empty",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "main"
+      "main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3282,14 +3451,18 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "main"
+      "main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3379,21 +3552,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..feat/x"
+      "main..feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "feat/x..main"
+      "feat/x..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -3401,7 +3577,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...feat/x"
+      "main...feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3435,21 +3612,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..main"
+      "main..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..main"
+      "main..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -3457,7 +3637,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...main"
+      "main...main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3477,14 +3658,18 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "main"
+      "main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3504,14 +3689,18 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
-      "diff",
+      "diff-index",
+      "-p",
       "--no-color",
       "--no-textconv",
-      "main"
+      "main",
+      "--",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3531,7 +3720,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3551,7 +3741,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3571,7 +3762,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3591,14 +3783,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..%ZZ"
+      "main..%ZZ",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3618,14 +3812,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..�"
+      "main..�",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3645,21 +3841,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "main..feat/x"
+      "main..feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
       "log",
       "--oneline",
       "--no-color",
-      "feat/x..main"
+      "feat/x..main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
       "$ROOT/repos/br",
@@ -3667,7 +3866,8 @@
       "--stat",
       "--no-color",
       "--no-textconv",
-      "main...feat/x"
+      "main...feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -3715,7 +3915,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3735,7 +3936,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3755,7 +3957,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -3775,7 +3978,8 @@
      [
       "$ROOT/repos/bare.git",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4142,7 +4346,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4162,7 +4367,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4182,7 +4388,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4202,7 +4409,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4222,7 +4430,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4242,7 +4451,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4262,7 +4472,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4282,7 +4493,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4302,7 +4514,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4322,7 +4535,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4342,7 +4556,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4362,7 +4577,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4382,21 +4598,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/nope"
+      "refs/heads/nope",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/nope"
+      "refs/remotes/nope",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4416,21 +4635,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/nope"
+      "refs/heads/nope",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/nope"
+      "refs/remotes/nope",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4450,21 +4672,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/origin"
+      "refs/heads/origin",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/origin"
+      "refs/remotes/origin",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4484,7 +4709,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4504,7 +4730,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4524,7 +4751,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4544,21 +4772,24 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/heads/dup"
+      "refs/heads/heads/dup",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/heads/dup"
+      "refs/remotes/heads/dup",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4578,21 +4809,24 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/remotes/rem/main"
+      "refs/heads/remotes/rem/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/remotes/rem/main"
+      "refs/remotes/remotes/rem/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4612,21 +4846,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/nope-bom"
+      "refs/heads/nope-bom",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/nope-bom"
+      "refs/remotes/nope-bom",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4646,21 +4883,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/nope-two-boms"
+      "refs/heads/nope-two-boms",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/nope-two-boms"
+      "refs/remotes/nope-two-boms",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4680,21 +4920,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/nope-dup"
+      "refs/heads/nope-dup",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/nope-dup"
+      "refs/remotes/nope-dup",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4714,21 +4957,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/x�y"
+      "refs/heads/x�y",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/x�y"
+      "refs/remotes/x�y",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4748,21 +4994,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/�x"
+      "refs/heads/�x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/�x"
+      "refs/remotes/�x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4796,21 +5045,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/nope-deep"
+      "refs/heads/nope-deep",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/nope-deep"
+      "refs/remotes/nope-deep",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4876,21 +5128,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/loose"
+      "refs/heads/loose",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/loose"
+      "refs/remotes/loose",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -4946,21 +5201,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/origin/-x"
+      "refs/heads/origin/-x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/origin/-x"
+      "refs/remotes/origin/-x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -5016,19 +5274,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5084,19 +5345,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5152,19 +5416,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/feat/x"
+      "refs/heads/feat/x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "feat/x"
+      "feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5220,19 +5487,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5288,34 +5558,39 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/origin/only-remote"
+      "refs/heads/origin/only-remote",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/origin/only-remote"
+      "refs/remotes/origin/only-remote",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/only-remote"
+      "refs/heads/only-remote",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "--track",
-      "origin/only-remote"
+      "origin/only-remote",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5371,33 +5646,38 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/origin/only-remote"
+      "refs/heads/origin/only-remote",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/origin/only-remote"
+      "refs/remotes/origin/only-remote",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/only-remote"
+      "refs/heads/only-remote",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "only-remote"
+      "only-remote",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5453,33 +5733,38 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/origin/feat/x"
+      "refs/heads/origin/feat/x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/origin/feat/x"
+      "refs/remotes/origin/feat/x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/feat/x"
+      "refs/heads/feat/x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "feat/x"
+      "feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5535,34 +5820,39 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/team/a/tonly"
+      "refs/heads/team/a/tonly",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/team/a/tonly"
+      "refs/remotes/team/a/tonly",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/a/tonly"
+      "refs/heads/a/tonly",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "--track",
-      "team/a/tonly"
+      "team/a/tonly",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5618,34 +5908,39 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/team/a/main"
+      "refs/heads/team/a/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/team/a/main"
+      "refs/remotes/team/a/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/a/main"
+      "refs/heads/a/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "--track",
-      "team/a/main"
+      "team/a/main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5701,34 +5996,39 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/origin/HEAD"
+      "refs/heads/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/origin/HEAD"
+      "refs/remotes/origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/HEAD"
+      "refs/heads/HEAD",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "--track",
-      "origin/HEAD"
+      "origin/HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5784,19 +6084,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/café"
+      "refs/heads/café",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "café"
+      "café",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5852,19 +6155,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/日本"
+      "refs/heads/日本",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "日本"
+      "日本",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5920,19 +6226,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/emoji-😀"
+      "refs/heads/emoji-😀",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "emoji-😀"
+      "emoji-😀",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -5988,19 +6297,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/q\"uote"
+      "refs/heads/q\"uote",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "q\"uote"
+      "q\"uote",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6056,19 +6368,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/it's"
+      "refs/heads/it's",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "it's"
+      "it's",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6124,19 +6439,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/a$b#c!"
+      "refs/heads/a$b#c!",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "a$b#c!"
+      "a$b#c!",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6192,19 +6510,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/nelx"
+      "refs/heads/nelx",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "nelx"
+      "nelx",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6260,19 +6581,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll"
+      "refs/heads/llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll"
+      "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6328,19 +6652,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6396,19 +6723,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/wtbr"
+      "refs/heads/wtbr",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "wtbr"
+      "wtbr",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6464,19 +6794,22 @@
      [
       "$ROOT/repos/br-wt",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br-wt",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/wtbr"
+      "refs/heads/wtbr",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br-wt",
       "switch",
-      "wtbr"
+      "wtbr",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6532,19 +6865,22 @@
      [
       "$ROOT/repos/br-wt",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br-wt",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br-wt",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6600,19 +6936,22 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/dup"
+      "refs/heads/dup",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "switch",
-      "dup"
+      "dup",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6668,19 +7007,22 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/rem/main"
+      "refs/heads/rem/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "switch",
-      "rem/main"
+      "rem/main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6736,19 +7078,22 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6814,19 +7159,22 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/side"
+      "refs/heads/side",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "switch",
-      "side"
+      "side",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6882,19 +7230,22 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -6959,19 +7310,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/feat/x"
+      "refs/heads/feat/x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "feat/x"
+      "feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7027,19 +7381,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/café"
+      "refs/heads/café",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "café"
+      "café",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7095,19 +7452,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7163,13 +7523,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "dirty-new"
+      "dirty-new",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7225,19 +7587,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7308,19 +7673,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/feat/x"
+      "refs/heads/feat/x",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "feat/x"
+      "feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7393,19 +7761,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/merged-br"
+      "refs/heads/merged-br",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "merged-br"
+      "merged-br",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7461,19 +7832,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7550,7 +7924,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
@@ -7558,7 +7933,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7601,19 +7977,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7669,13 +8048,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "new1"
+      "new1",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7731,14 +8112,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
       "new2",
-      "origin/feat/x"
+      "origin/feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7794,14 +8177,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
       "new3",
-      "v1"
+      "v1",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7857,14 +8242,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
       "new4",
-      "nope"
+      "nope",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7920,13 +8307,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -7982,13 +8371,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "new5"
+      "new5",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8044,13 +8435,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "HEAD"
+      "HEAD",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8070,13 +8463,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "a/.b"
+      "a/.b",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8096,13 +8491,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "@"
+      "@",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8122,13 +8519,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "a\u0001b"
+      "a\u0001b",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8148,7 +8547,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8168,7 +8568,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8188,13 +8589,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8214,13 +8617,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
       "-c",
-      "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀a"
+      "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀a",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8240,21 +8645,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/new6"
+      "refs/heads/new6",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/new6"
+      "refs/remotes/new6",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8274,21 +8682,24 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/new6"
+      "refs/heads/new6",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/new6"
+      "refs/remotes/new6",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8308,19 +8719,22 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "switch",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8376,13 +8790,15 @@
      [
       "$ROOT/repos/empty",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
       "switch",
       "-c",
-      "first"
+      "first",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8438,21 +8854,24 @@
      [
       "$ROOT/repos/empty",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/main"
+      "refs/remotes/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8508,21 +8927,24 @@
      [
       "$ROOT/repos/corrupt",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/corrupt",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/main"
+      "refs/heads/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/corrupt",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/remotes/main"
+      "refs/remotes/main",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8578,7 +9000,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8598,7 +9021,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8618,7 +9042,8 @@
      [
       "$ROOT/repos/bare.git",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -8652,19 +9077,22 @@
      [
       "$ROOT/servercwd",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/servercwd",
       "show-ref",
       "--verify",
       "--quiet",
-      "refs/heads/srv-side"
+      "refs/heads/srv-side",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/servercwd",
       "switch",
-      "srv-side"
+      "srv-side",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8872,14 +9300,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "merged-br",
-      "renamed-br"
+      "renamed-br",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8935,14 +9365,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "renamed-br",
-      "feat/x"
+      "feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -8998,14 +9430,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "renamed-br",
-      "renamed-br"
+      "renamed-br",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9061,14 +9495,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "renamed-br",
-      "feat"
+      "feat",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9124,14 +9560,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "renamed-br",
-      "main/sub"
+      "main/sub",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9187,14 +9625,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "nope",
-      "nope2"
+      "nope2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9250,14 +9690,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "main",
-      "trunk"
+      "trunk",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9313,14 +9755,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "trunk",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9376,14 +9820,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "pushed",
-      "pushed-renamed"
+      "pushed-renamed",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9439,14 +9885,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "wtbr",
-      "wtbr2"
+      "wtbr2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9502,14 +9950,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "renamed-br",
-      "r2"
+      "r2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9565,14 +10015,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "café",
-      "café-2"
+      "café-2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9628,7 +10080,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -9648,7 +10101,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -9668,7 +10122,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -9688,7 +10143,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -9708,7 +10164,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -9728,14 +10185,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "r2",
-      "a/.b"
+      "a/.b",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9791,14 +10250,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "r2",
-      "@"
+      "@",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9854,14 +10315,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "r2",
-      "x.lock/y"
+      "x.lock/y",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9917,14 +10380,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-m",
       "r2",
-      "r\u0001"
+      "r\u0001",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -9980,7 +10445,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -10000,7 +10466,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -10020,14 +10487,16 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "branch",
       "-m",
       "dup",
-      "dup2"
+      "dup2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10083,14 +10552,16 @@
      [
       "$ROOT/repos/empty",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
       "branch",
       "-m",
       "first",
-      "unborn"
+      "unborn",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10146,7 +10617,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -10166,7 +10638,8 @@
      [
       "$ROOT/repos/bare.git",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -10268,13 +10741,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "r2"
+      "r2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10330,13 +10805,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "unmerged"
+      "unmerged",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10392,13 +10869,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "unmerged"
+      "unmerged",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10454,13 +10933,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-D",
-      "unmerged"
+      "unmerged",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10516,13 +10997,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "pushed-renamed"
+      "pushed-renamed",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10578,13 +11061,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10640,13 +11125,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-D",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10702,13 +11189,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "wtbr2"
+      "wtbr2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10764,13 +11253,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "nope"
+      "nope",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10826,13 +11317,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "origin/feat/x"
+      "origin/feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10888,13 +11381,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "origin/feat/x"
+      "origin/feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -10950,13 +11445,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "gonebr"
+      "gonebr",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -11012,13 +11509,15 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "branch",
       "-d",
-      "new3"
+      "new3",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -11074,7 +11573,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11094,7 +11594,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11114,13 +11615,15 @@
      [
       "$ROOT/repos/ambig",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/ambig",
       "branch",
       "-D",
-      "dup2"
+      "dup2",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -11176,13 +11679,15 @@
      [
       "$ROOT/repos/empty",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/empty",
       "branch",
       "-d",
-      "nope"
+      "nope",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -11202,7 +11707,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11222,7 +11728,8 @@
      [
       "$ROOT/repos/bare.git",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11257,14 +11764,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "origin",
       "--delete",
-      "feat/deep/nested"
+      "feat/deep/nested",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -11356,14 +11865,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "origin",
       "--delete",
-      "nope"
+      "nope",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -11455,14 +11966,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "nosuch",
       "--delete",
-      "x"
+      "x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -11554,7 +12067,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11646,7 +12160,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11738,7 +12253,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11830,7 +12346,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -11922,7 +12439,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -12014,7 +12532,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -12106,14 +12625,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "origin",
       "--delete",
-      "pushed"
+      "pushed",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -12205,14 +12726,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       ".",
       "--delete",
-      "tokill"
+      "tokill",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -12304,14 +12827,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       ".",
       "--delete",
-      "main"
+      "main",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -12403,14 +12928,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "team",
       "--delete",
-      "a/tonly"
+      "a/tonly",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -12502,14 +13029,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "sub",
       "--delete",
-      "x"
+      "x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -12601,7 +13130,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -12703,14 +13233,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "origin",
       "--delete",
-      "feat/x"
+      "feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -12816,14 +13348,16 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
       "push",
       "origin",
       "--delete",
-      "feat/x"
+      "feat/x",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -12970,7 +13504,8 @@
      [
       "$ROOT/plain",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ]
     ]
    }
@@ -12989,7 +13524,8 @@
      [
       "$ROOT/repos/br",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/br",
@@ -12997,7 +13533,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13021,7 +13558,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13029,7 +13567,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13053,7 +13592,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13061,7 +13601,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13085,7 +13626,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13093,7 +13635,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13117,7 +13660,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13125,7 +13669,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13149,7 +13694,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13157,7 +13703,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13181,7 +13728,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13189,7 +13737,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13213,7 +13762,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13221,7 +13771,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13245,7 +13796,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13253,7 +13805,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13277,7 +13830,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13285,7 +13839,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13309,7 +13864,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13317,7 +13873,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13341,7 +13898,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13349,7 +13907,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13373,7 +13932,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13381,7 +13941,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13405,7 +13966,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13413,7 +13975,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13447,7 +14010,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13455,7 +14019,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13479,7 +14044,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13487,7 +14053,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13516,7 +14083,8 @@
      [
       "$ROOT/repos/slow",
       "rev-parse",
-      "--show-toplevel"
+      "--show-toplevel",
+      "env GIT_OPTIONAL_LOCKS=unset"
      ],
      [
       "$ROOT/repos/slow",
@@ -13524,7 +14092,8 @@
       "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
       "--sort=-committerdate",
       "refs/heads",
-      "refs/remotes"
+      "refs/remotes",
+      "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
    }
@@ -13546,8 +14115,8 @@
   },
   {
    "op": "write",
-   "path": "fakemarks/kill-diff-3",
-   "text": "--no-textconv three"
+   "path": "fakemarks/kill-diff-index-3",
+   "text": "-p --no-color --no-textconv three --"
   },
   {
    "op": "write",
@@ -13617,7 +14186,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"git diff killed by SIGTERM\",\"code\":\"git-failed\"}"
+      "body": "{\"error\":\"git diff-index killed by SIGTERM\",\"code\":\"git-failed\"}"
      }
     },
     {
@@ -13704,21 +14273,16 @@
      "$ROOT/repos/slow",
      "branch",
      "-d",
-     "five"
+     "five",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
      "branch",
      "-m",
      "four",
-     "four2"
-    ],
-    [
-     "$ROOT/repos/slow",
-     "diff",
-     "--no-color",
-     "--no-textconv",
-     "three"
+     "four2",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
@@ -13726,7 +14290,18 @@
      "--stat",
      "--no-color",
      "--no-textconv",
-     "main...two"
+     "main...two",
+     "env GIT_OPTIONAL_LOCKS=0"
+    ],
+    [
+     "$ROOT/repos/slow",
+     "diff-index",
+     "-p",
+     "--no-color",
+     "--no-textconv",
+     "three",
+     "--",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
@@ -13734,100 +14309,117 @@
      "--format=%(refname)%00%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(committerdate:iso8601)%00%(HEAD)",
      "--sort=-committerdate",
      "refs/heads",
-     "refs/remotes"
+     "refs/remotes",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
      "log",
      "--oneline",
      "--no-color",
-     "main..one"
+     "main..one",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
      "log",
      "--oneline",
      "--no-color",
-     "main..two"
+     "main..two",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
      "log",
      "--oneline",
      "--no-color",
-     "two..main"
+     "two..main",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
      "push",
      "origin",
      "--delete",
-     "six"
+     "six",
+     "env GIT_OPTIONAL_LOCKS=0"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "rev-parse",
-     "--show-toplevel"
+     "--show-toplevel",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "show-ref",
      "--verify",
      "--quiet",
-     "refs/heads/one"
+     "refs/heads/one",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "show-ref",
      "--verify",
      "--quiet",
-     "refs/remotes/one"
+     "refs/remotes/one",
+     "env GIT_OPTIONAL_LOCKS=unset"
     ],
     [
      "$ROOT/repos/slow",
      "switch",
      "-c",
-     "slowbr"
+     "slowbr",
+     "env GIT_OPTIONAL_LOCKS=0"
     ]
    ]
   },

@@ -680,6 +680,8 @@ G("repos/extdiff", "add", "a.txt");
 G("repos/extdiff", "commit", "-qm", "a");
 G("repos/extdiff", "config", "diff.external", "../../tools/ext.sh");
 W("repos/extdiff/a.txt", "a changed\n");
+W("repos/extdiff/b.txt", "b\n");
+G("repos/extdiff", "add", "b.txt");
 
 MKDIR("repos/quotepath");
 G("repos/quotepath", "init", "-q");
@@ -916,7 +918,10 @@ DIFF("submodule staged", "wks_sup", "sub", "staged");
 DIFF("inside the submodule", "wks_sub", "s.txt", "staged");
 DIFF("textconv ignored", "wks_textconv", "a.txt", "worktree");
 DIFF("textconv ignored, untracked", "wks_textconv", "new.txt", "untracked");
-DIFF("diff.external runs", "wks_extdiff", "a.txt", "worktree");
+// The worktree diff is plumbing (`diff-files -p`, CC 2.1.314): no external
+// driver. The staged one is porcelain `diff --cached`, which runs it.
+DIFF("diff.external: diff-files doesn't run it", "wks_extdiff", "a.txt", "worktree");
+DIFF("diff.external: diff --cached runs it", "wks_extdiff", "b.txt", "staged");
 DIFF("quotepath false", "wks_quotepath", NIHON + ".txt", "worktree");
 DIFF("quotepath false, untracked", "wks_quotepath", E_ACUTE + ".txt", "untracked");
 DIFF("corrupt index", "wks_corrupt", "c.txt", "worktree");

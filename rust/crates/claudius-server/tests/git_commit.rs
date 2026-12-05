@@ -14,7 +14,8 @@
 //! and stdin files are the recorder's fixed paths. Each request must answer
 //! the same status, content type and body text (`threw` is Next's empty
 //! 500), with the root shown as `$ROOT`, and run the same git calls, in
-//! order, in the same dirs. A `commit-message` request must also hand the
+//! order, in the same dirs, each with `GIT_OPTIONAL_LOCKS=0` or without it
+//! as in TS (CC 2.1.314: set on every run but the `execFileP` probes). A `commit-message` request must also hand the
 //! CLI the same argv and stdin lines (the `initialize` request and the
 //! prompt; strings past 2000 units by length, FNV-1a and ends) and the same
 //! variables the SDK sets (its own version as `$SDK_VERSION`). `state` reads a repo back with real git, `ls` a
@@ -28,6 +29,7 @@
 #![cfg(unix)]
 
 mod common;
+mod git_env;
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -72,6 +74,7 @@ const OPTIONS: &[&str] = &[
     "--no-color",
     "--no-textconv",
     "--no-index",
+    "-p",
 ];
 
 /// Keys the SDK host adds to the CLI env that the Rust host doesn't (as in
@@ -610,7 +613,10 @@ fn coarse(v: &Value) -> Value {
 /// No request input reaches git as an option: every `-` argument is one the
 /// routes add, or comes after `--`.
 fn assert_no_injected_options(call: &[String]) {
-    for a in call[2..].iter().take_while(|a| *a != "--") {
+    for a in git_env::checked_argv(&call[2..], git_env::Caller::GitTs)
+        .iter()
+        .take_while(|a| *a != "--")
+    {
         assert!(
             !a.starts_with('-') || OPTIONS.contains(&a.as_str()),
             "an option reached git: {call:?}"
@@ -748,6 +754,9 @@ fn replays_the_ts_golden() {
         assert_no_injected_options(call);
     }
     assert!(all_calls.len() >= 290, "{}", all_calls.len());
+    // Both kinds of call ran: `git()` / `diffNoIndex` runs, and probes.
+    let (set, unset) = git_env::tally(all_calls.iter().map(|c| (&c[2..], git_env::Caller::GitTs)));
+    assert!(set >= 100 && unset >= 150, "{set} {unset}");
 
     // Only the TS methods; the rest is axum's 405, as Next answers it.
     for (route, allowed) in [

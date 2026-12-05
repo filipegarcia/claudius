@@ -29,7 +29,9 @@
 // `ls` and `dbs` (every project dir under `home/.claude/projects`, with the
 // `commit_drafts` rows of its database). `got` is the status, content type
 // and body text, or `threw` (Next's empty 500), plus `calls`: every git the
-// handler ran, in order (cwd, then argv), and for `commit-message` `cli`:
+// handler ran, in order (cwd, then argv, then `env GIT_OPTIONAL_LOCKS=<its
+// value, or unset>`: `git()` and `diffNoIndex` set it, the `execFileP`
+// probes don't, CC 2.1.314), and for `commit-message` `cli`:
 // the fake CLI's argv, its stdin lines (request ids numbered, strings past
 // 2000 units as `{$big, fnv, head, tail}`) and `sdkEnv`, the variables the
 // SDK set or changed (its version as `$SDK_VERSION`). The root shows as `$ROOT`, its project-dir encoding
@@ -194,6 +196,7 @@ const FAKE_GIT = [
   "cwd=$(pwd -P)",
   "rec=\"git$(printf '\\037')$cwd\"",
   "for a in \"$@\"; do rec=\"$rec$(printf '\\037')$a\"; done",
+  "rec=\"$rec$(printf '\\037')env GIT_OPTIONAL_LOCKS=${GIT_OPTIONAL_LOCKS-unset}\"",
   "printf '%s\\036' \"$rec\" >> '@ROOT@/fakelog'",
   "exec '@GIT@' \"$@\"",
   "",

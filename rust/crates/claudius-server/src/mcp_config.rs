@@ -9,6 +9,9 @@
 //! * `POST /api/mcp {scope, name, config, cwd?}`: add or replace a server.
 //! * `DELETE /api/mcp/:name?scope=&cwd=`: 404 `not found` when the scope's
 //!   file doesn't have it.
+//!
+//!   Adds and removes on one file wait for each other (the core's per-file
+//!   lock), so overlapping requests keep every server.
 //! * `POST /api/mcp/:name/toggle {sessionId, enabled}` and
 //!   `POST /api/mcp/:name/reconnect?sessionId=`: the `mcp_toggle` /
 //!   `mcp_reconnect` control request on that one live session (404 for any
@@ -139,8 +142,10 @@ async fn upsert(body: Bytes) -> Response {
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     // `[name]: config`: the key is `String(name)`, which can throw.
-    let upserted = mcp_config::property_key(&checked["name"])
-        .and_then(|name| mcp_config::upsert_server(scope, &cwd, &name, &b["config"]));
+    let upserted = match mcp_config::property_key(&checked["name"]) {
+        Ok(name) => mcp_config::upsert_server(scope, &cwd, &name, &b["config"]).await,
+        Err(e) => Err(e),
+    };
     match upserted {
         Ok(()) => ok(),
         Err(e) => failed("mcp", &e),
@@ -157,7 +162,7 @@ async fn remove(Path(name): Path<String>, RawQuery(query): RawQuery) -> Response
     let Some(scope) = scope.as_deref().and_then(Scope::parse) else {
         return error(StatusCode::BAD_REQUEST, "invalid scope");
     };
-    match mcp_config::remove_server(scope, &cwd, &name) {
+    match mcp_config::remove_server(scope, &cwd, &name).await {
         Ok(true) => ok(),
         Ok(false) => error(StatusCode::NOT_FOUND, "not found"),
         Err(e) => failed("mcp/[name]", &e),

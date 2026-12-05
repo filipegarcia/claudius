@@ -22,8 +22,10 @@
 //   HEAD, status, worktrees, branch config, read by real git) and `ls`.
 //   `got` is the status, content type and body text, or `threw` (Next's
 //   empty 500), plus `calls`: every git the handler ran, in order (cwd, then
-//   argv), as the wrapper logged them (sorted for a `par` step). The root
-//   shows as `$ROOT` (and `$ROOT_REL` without its leading slash).
+//   argv, then `env GIT_OPTIONAL_LOCKS=<its value, or unset>`: `git()` sets
+//   it, the `execFileP` probes don't, CC 2.1.314), as the wrapper logged
+//   them (sorted for a `par` step). The root shows as `$ROOT` (and
+//   `$ROOT_REL` without its leading slash).
 //
 // Every request runs with PATH = `$ROOT/fakebin` first. Its `git` (the
 // fixture's `fakeGit`, with `@ROOT@` / `@GIT@` filled in) logs the call and
@@ -277,6 +279,7 @@ const FAKE_GIT = [
   "d='@ROOT@/fakemarks'",
   "rec=$(pwd -P)",
   "for a in \"$@\"; do rec=\"$rec$(printf '\\037')$a\"; done",
+  "rec=\"$rec$(printf '\\037')env GIT_OPTIONAL_LOCKS=${GIT_OPTIONAL_LOCKS-unset}\"",
   "printf '%s\\036' \"$rec\" >> '@ROOT@/fakelog'",
   "for f in \"$d\"/kill-\"$1\"-* \"$d\"/slow-\"$1\"-*; do",
   "  [ -e \"$f\" ] || continue",
@@ -712,7 +715,13 @@ CMP("diff: dash head", "wks_br", { mode: "diff", head: "--output=x" });
 CMP("diff: a path, not a ref", "wks_br", { mode: "diff", head: "f.txt" });
 CMP("diff: NUL head", "wks_br", { mode: "diff", head: "a\0" });
 CMP("diff: a ref and a file of one name", "wks_ambig", { mode: "diff", head: "side" });
-CMP("diff: the external diff runs", "wks_colors", { mode: "diff", head: "other" });
+// CC 2.1.319: the trailing `--` keeps a top-level file named HEAD from making
+// the revision ambiguous.
+W(`${AM}/HEAD`, "a file named HEAD\n");
+CMP("diff: HEAD with a top-level file named HEAD", "wks_ambig", { mode: "diff", head: "HEAD" });
+RM(`${AM}/HEAD`);
+// Plumbing `diff-index -p` (CC 2.1.314) runs no external diff driver.
+CMP("diff: diff-index runs no external diff", "wks_colors", { mode: "diff", head: "other" });
 CMP("diff: empty repo", "wks_empty", { mode: "diff", head: "main" });
 CMP("diff: base is ignored", "wks_br", { mode: "diff", head: "main", base: "-x" });
 CMPQ("no query", "wks_br", "");
@@ -1034,7 +1043,7 @@ DIR("fakemarks");
 // -- the timeouts: one request per git call site, all at once --
 MARK("kill-for-each-ref-1", "for-each-ref");
 MARK("kill-log-2", "--no-color main..one");
-MARK("kill-diff-3", "--no-textconv three");
+MARK("kill-diff-index-3", "-p --no-color --no-textconv three --");
 MARK("kill-diff-4", "main...two");
 MARK("kill-switch-5", "-c slowbr");
 MARK("kill-show-ref-6", "refs/heads/one");

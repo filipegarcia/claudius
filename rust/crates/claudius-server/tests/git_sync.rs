@@ -17,7 +17,10 @@
 //! auth) are never reachable, and removing a fake is a missing CLI. Each
 //! request must answer the same status, content type and body text
 //! (`threw` is Next's empty 500), with the root shown as `$ROOT`, and run the
-//! same git / gh / glab calls, in order, in the same dirs. A `par` step
+//! same git / gh / glab calls, in order, in the same dirs, each git with
+//! `GIT_OPTIONAL_LOCKS=0` or without it as in TS (CC 2.1.314: `git.ts` sets
+//! it on every run but its `execFileP` probes; `pr-status.ts`' own branch
+//! read has none; the wrapper logs it). A `par` step
 //! sends its requests at once and compares the calls as a sorted list. After
 //! each mutating request, `state` reads the repo back with real git (every
 //! ref, HEAD, status, MERGE_HEAD / REBASE_HEAD, branch and remote config) and
@@ -31,6 +34,7 @@
 #![cfg(unix)]
 
 mod common;
+mod git_env;
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -456,7 +460,7 @@ fn sort_calls(calls: &mut [Vec<String>]) {
 /// No request input reaches git as an option: every `-` argument is one the
 /// routes add, or the `-`-named remote / branch git itself reported, in the
 /// `push -u <remote> <branch>` of the fallback.
-fn assert_no_injected_options(call: &[String]) {
+fn assert_no_injected_options(call: &[String], caller: git_env::Caller) {
     let (prog, args) = (call[0].as_str(), &call[2..]);
     if prog != "git" {
         // gh / glab: `pr view <branch> --json <fields>` / `mr view <branch> -F json`.
@@ -483,6 +487,7 @@ fn assert_no_injected_options(call: &[String]) {
         );
         return;
     }
+    let args = git_env::checked_argv(args, caller);
     let fallback = args.len() == 4 && args[0] == "push" && args[1] == "-u";
     for (i, a) in args.iter().enumerate() {
         if !a.starts_with('-') || OPTIONS.contains(&a.as_str()) {
@@ -531,6 +536,8 @@ fn replays_the_ts_golden() {
     let mut known_seen = 0;
     let mut marks: HashMap<String, Instant> = HashMap::new();
     let mut all_calls: Vec<Vec<String>> = vec![];
+    // Who ran each call, for its `GIT_OPTIONAL_LOCKS`.
+    let mut callers: Vec<git_env::Caller> = vec![];
     let compare = |what: String, want: &Value, got: &Value, failures: &mut Vec<String>| {
         if want == got {
             return 0;
@@ -566,6 +573,12 @@ fn replays_the_ts_golden() {
                 let got = shape(&world, send(port, &method, &path, body.as_deref()));
                 let calls = world.take_calls();
                 all_calls.extend(calls.iter().cloned());
+                let caller = if s["route"] == "pr-status" {
+                    git_env::Caller::PrStatus
+                } else {
+                    git_env::Caller::GitTs
+                };
+                callers.extend(calls.iter().map(|_| caller));
                 let what = format!("#{i} {label} ({method} {path})");
                 if let Some((_, st, rust_body)) = KNOWN.iter().find(|(l, ..)| *l == label) {
                     known_seen += 1;
@@ -605,6 +618,7 @@ fn replays_the_ts_golden() {
                 }
                 let mut calls = world.take_calls();
                 all_calls.extend(calls.iter().cloned());
+                callers.extend(calls.iter().map(|_| git_env::Caller::Mixed));
                 sort_calls(&mut calls);
                 if s["calls"] != json!(calls) && same_git {
                     failures.push(format!(
@@ -658,14 +672,23 @@ fn replays_the_ts_golden() {
     );
     assert_eq!(known_seen, KNOWN.len());
 
-    for call in &all_calls {
-        assert_no_injected_options(call);
+    for (call, caller) in all_calls.iter().zip(&callers) {
+        assert_no_injected_options(call, *caller);
     }
     let progs = |p: &str| all_calls.iter().filter(|c| c[0] == p).count();
     assert!(
         progs("git") > 550 && progs("gh") >= 20 && progs("glab") >= 4,
         "{all_calls:?}"
     );
+    // Both kinds of git call ran: `git()` runs, and probes.
+    let (set, unset) = git_env::tally(
+        all_calls
+            .iter()
+            .zip(callers)
+            .filter(|(c, _)| c[0] == "git")
+            .map(|(c, caller)| (&c[2..], caller)),
+    );
+    assert!(set >= 180 && unset >= 280, "{set} {unset}");
 
     // Only the TS methods; the rest is axum's 405, as Next answers it.
     for (route, allowed) in [

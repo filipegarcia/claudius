@@ -9,8 +9,10 @@
 //! per-commit dates, so the hashes match). Each request must answer the same
 //! status, content type and body text (`threw` is Next's empty 500), with
 //! the root shown as `$ROOT`, and run the same git calls, in order, in the
-//! same dirs: the server's PATH starts with the recorder's git wrapper
-//! (`fakeGit`), which logs each call and obeys the same one-shot markers
+//! same dirs, each with `GIT_OPTIONAL_LOCKS=0` or without it as in TS (CC
+//! 2.1.314: set on every run but the `execFileP` probes): the server's PATH
+//! starts with the recorder's git wrapper (`fakeGit`), which logs each call
+//! (and that variable) and obeys the same one-shot markers
 //! (canned for-each-ref output, a call killed at the 15 s timeout, a push
 //! that only the 10 min hook timeout lets finish). A `par` step sends its
 //! requests at once and compares the calls as a sorted list. After each
@@ -24,6 +26,7 @@
 #![cfg(unix)]
 
 mod common;
+mod git_env;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -82,6 +85,8 @@ const OPTIONS: &[&str] = &[
     "--no-color",
     "--stat",
     "--no-textconv",
+    "-p",
+    "--",
     "-c",
     "--track",
     "-m",
@@ -559,7 +564,10 @@ fn replays_the_ts_golden() {
 
     // No name or ref ever reached git as an option.
     for call in &all_calls {
-        for arg in call.iter().skip(2) {
+        for arg in git_env::checked_argv(&call[1..], git_env::Caller::GitTs)
+            .iter()
+            .skip(1)
+        {
             assert!(
                 !arg.starts_with('-')
                     || OPTIONS.contains(&arg.as_str())
@@ -569,6 +577,9 @@ fn replays_the_ts_golden() {
         }
     }
     assert!(all_calls.len() > 400, "{}", all_calls.len());
+    // Both kinds of call ran: `git()` runs, and probes.
+    let (set, unset) = git_env::tally(all_calls.iter().map(|c| (&c[1..], git_env::Caller::GitTs)));
+    assert!(set >= 150 && unset >= 250, "{set} {unset}");
 
     // Only the TS methods; the rest is axum's 405, as Next answers it.
     for (route, allowed) in [

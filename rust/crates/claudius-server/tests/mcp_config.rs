@@ -8,13 +8,20 @@
 //! scope is `<root>/home/.claude`) and umask 022, like the recorder.
 //!
 //! Each request checks the status, content type and body byte for byte
-//! (`threw` is Next's empty 500, and a V8 `TypeError` / `SyntaxError` must
-//! be the text the server logs), every watched path the request changed
-//! (kind, mode, bytes, symlink target), the `mcp_*` control requests the
-//! session's CLI got (ids as `$ID`) and the reminder its next turn carries
-//! (a probe turn after each request in the `probes` group; elsewhere one
-//! probe at the end, which drains them all). Each group's watched paths must
-//! end as the TS left them.
+//! (`threw` is Next's empty 500, and a V8 `TypeError` / `SyntaxError` or a
+//! Node fs `Error` must be the text the server logs), every watched path the
+//! request changed (kind, mode, bytes, symlink target), the `mcp_*` control
+//! requests the session's CLI got (ids as `$ID`) and the reminder its next
+//! turn carries (a probe turn after each request in the `probes` group;
+//! elsewhere one probe at the end, which drains them all). Each group's
+//! watched paths must end as the TS left them.
+//!
+//! A `concurrent` step sends its requests at once (one thread each, released
+//! together) and checks each answer, then the batch's changes: overlapping
+//! adds and removes on one file must all apply (the per-file lock). The
+//! server's own temp files (`.<name>.tmp-<pid>-<n>`) read `.tmp-PID-N` in
+//! paths, file text and logged errors, as the recorder masks its own; any
+//! other temp keeps its name, so one left behind shows up as a change.
 #![cfg(unix)]
 
 mod common;
@@ -97,6 +104,8 @@ struct World {
     root_text: String,
     /// The live session's id, once created.
     live: String,
+    /// The server's pid, once spawned: its temp files' names carry it.
+    pid: u32,
 }
 
 impl World {
@@ -115,6 +124,7 @@ impl World {
             root,
             root_text,
             live: String::new(),
+            pid: 0,
         };
         for d in layout["dirs"].as_array().unwrap() {
             std::fs::create_dir_all(w.path(d.as_str().unwrap())).unwrap();
@@ -137,7 +147,24 @@ impl World {
     }
 
     fn rel(&self, s: &str) -> String {
-        s.replace(&self.root_text, "$ROOT")
+        self.mask_temps(&s.replace(&self.root_text, "$ROOT"))
+    }
+
+    /// The recorder's `maskTemps`: `.tmp-<server pid>-<digits>` reads
+    /// `.tmp-PID-N`.
+    fn mask_temps(&self, s: &str) -> String {
+        let needle = format!(".tmp-{}-", self.pid);
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s;
+        while let Some(i) = rest.find(&needle) {
+            let after = &rest[i + needle.len()..];
+            let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+            out.push_str(&rest[..i]);
+            out.push_str(if digits > 0 { ".tmp-PID-N" } else { &needle });
+            rest = &after[digits..];
+        }
+        out.push_str(rest);
+        out
     }
 
     fn apply(&self, op: &Value) {
@@ -187,18 +214,16 @@ impl World {
             return;
         }
         let abs = self.path(rel);
+        let key = self.mask_temps(rel);
         let Ok(meta) = std::fs::symlink_metadata(&abs) else {
             return;
         };
         let mode = meta.permissions().mode() & 0o777;
         if meta.file_type().is_symlink() {
             let target = std::fs::read_link(&abs).unwrap().display().to_string();
-            snap.insert(
-                rel.into(),
-                json!({"kind": "symlink", "target": self.rel(&target)}),
-            );
+            snap.insert(key, json!({"kind": "symlink", "target": self.rel(&target)}));
         } else if meta.is_dir() {
-            snap.insert(rel.into(), json!({"kind": "dir", "mode": mode}));
+            snap.insert(key, json!({"kind": "dir", "mode": mode}));
             let mut names: Vec<String> = std::fs::read_dir(&abs)
                 .unwrap()
                 .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -213,7 +238,7 @@ impl World {
                 Ok(text) => json!({"kind": "file", "mode": mode, "text": self.rel(&text)}),
                 Err(e) => json!({"kind": "file", "mode": mode, "bytes": e.into_bytes()}),
             };
-            snap.insert(rel.into(), entry);
+            snap.insert(key, entry);
         }
     }
 }
@@ -383,12 +408,15 @@ fn open_stream(port: u16, id: &str) -> TcpStream {
     sse
 }
 
-/// A recorded throw whose text Rust words the same (V8's `TypeError` and
-/// `SyntaxError`), which the server logs with the route's prefix.
-fn v8_error(got: &Value) -> Option<&str> {
-    got["threw"]
-        .as_str()
-        .filter(|t| t.starts_with("TypeError: ") || t.starts_with("SyntaxError: "))
+/// A recorded throw whose text Rust words the same, as the server logs it
+/// after the route's prefix: V8's `TypeError` and `SyntaxError` whole, a
+/// Node fs `Error` by its message (`EACCES: permission denied, open …`).
+fn logged_error(got: &Value) -> Option<&str> {
+    let t = got["threw"].as_str()?;
+    if t.starts_with("TypeError: ") || t.starts_with("SyntaxError: ") {
+        return Some(t);
+    }
+    t.strip_prefix("Error: ")
 }
 
 /// The server's output from byte `from` on.
@@ -408,6 +436,36 @@ fn expected(got: &Value) -> (u16, Option<String>, String) {
         got["type"].as_str().map(str::to_owned),
         got["body"].as_str().unwrap().to_owned(),
     )
+}
+
+/// A `concurrent` batch: every request on its own connection, all sent
+/// together; each answer as [`expected`] reads a recorded one, in the
+/// batch's order.
+fn concurrently(world: &World, port: u16, batch: &[Value]) -> Vec<(u16, Option<String>, String)> {
+    let go = std::sync::Barrier::new(batch.len());
+    std::thread::scope(|s| {
+        let threads: Vec<_> = batch
+            .iter()
+            .map(|r| {
+                let req = &r["request"];
+                let method = req["method"].as_str().unwrap();
+                let url = world.sub(req["url"].as_str().unwrap());
+                let body = req.get("body").map(|b| world.sub(b.as_str().unwrap()));
+                let go = &go;
+                s.spawn(move || {
+                    go.wait();
+                    request(port, method, &url, body.as_deref())
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .map(|t| {
+                let (status, ctype, text) = t.join().unwrap();
+                (status, ctype, world.rel(&text))
+            })
+            .collect()
+    })
 }
 
 /// A group's tally: requests replayed, and how many matched.
@@ -430,6 +488,7 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         v => Some(v.to_string()),
     };
     let server = spawn(&world, &log, script, session != Some("none"));
+    world.pid = server.child.id();
     let mut sse = None;
     if session.is_some() {
         let (st, _, body) = request(
@@ -478,6 +537,22 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
             }
             continue;
         }
+        if let Some(batch) = step.get("concurrent") {
+            let batch = batch.as_array().unwrap();
+            let before = world.snapshot();
+            let got = concurrently(&world, server.port, batch);
+            let after = world.snapshot();
+            let want: Vec<_> = batch.iter().map(|r| expected(&r["got"])).collect();
+            assert_eq!(
+                (got, changes(&before, &after)),
+                (want, step["changes"].clone()),
+                "{name} step {i}: {} requests at once",
+                batch.len()
+            );
+            tally.requests += batch.len();
+            tally.matched += batch.len();
+            continue;
+        }
         let req = &step["request"];
         let method = req["method"].as_str().unwrap();
         let url = world.sub(req["url"].as_str().unwrap());
@@ -486,9 +561,9 @@ fn replay_group(fx: &Value, group: &Value) -> Tally {
         let from = log_lines(&log).len();
         let out_from = std::fs::metadata(&out).map_or(0, |m| m.len() as usize);
         let (status, ctype, text) = request(server.port, method, &url, body.as_deref());
-        let want_error = v8_error(&step["got"]).map(|t| world.sub(t));
+        let want_error = logged_error(&step["got"]).map(|t| world.sub(t));
         let logged = want_error.as_ref().map(|t| {
-            let o = output_since(&out, out_from);
+            let o = world.mask_temps(&output_since(&out, out_from));
             if o.contains(&format!("] {t}\n")) {
                 t.clone()
             } else {
@@ -581,6 +656,6 @@ fn the_routes_replay_the_ts_handlers() {
             "stale gap {g} / {label}: {why}"
         );
     }
-    assert!(requests >= 400, "{requests} requests");
+    assert!(requests >= 500, "{requests} requests");
     println!("{matched} of {requests} recorded requests match");
 }

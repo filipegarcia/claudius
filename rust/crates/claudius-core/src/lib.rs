@@ -12,6 +12,7 @@ pub mod agents;
 pub mod asset_ingest;
 pub mod asset_list;
 pub mod asset_store;
+pub mod atomic_write;
 pub mod auto_memory;
 pub mod auto_mode_disabled;
 pub mod bash_mode;

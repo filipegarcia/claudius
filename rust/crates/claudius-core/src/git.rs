@@ -4,11 +4,16 @@
 //! branch-rename,checkout}` (D07), and the stage / commit / commit-message
 //! diff behind `git/{stage,commit,commit-message}` (D08).
 //!
-//! The wrapper is TS's `git()` over `execFile("git", args, {cwd, maxBuffer,
-//! timeout, encoding: "utf8"})`, with what that implies:
-//! * the child inherits the server's environment as is (no `LANG` / `LC_ALL`
-//!   or pager switches; stdout is a pipe, so git never pages) and gets a
-//!   stdin pipe that stays open until it exits, unless `input` is written
+//! The wrapper is TS's `git()` over `execFile("git", args, {cwd, env:
+//! gitEnv(), maxBuffer, timeout, encoding: "utf8"})`, with what that implies:
+//! * the child inherits the server's environment plus `GIT_OPTIONAL_LOCKS=0`
+//!   ([`GIT_ENV`], CC 2.1.314: `git status` no longer refreshes the index
+//!   under `index.lock` while the agent runs its own `git add`; commands that
+//!   must lock still do). Nothing else changes (no `LANG` / `LC_ALL` or pager
+//!   switches; stdout is a pipe, so git never pages). The `execFileP` probes
+//!   (`--version`, `rev-parse --show-toplevel`, `config --get
+//!   remote.origin.url`, `show-ref`) don't set it, as in TS. The child gets
+//!   a stdin pipe that stays open until it exits, unless `input` is written
 //!   and closed;
 //! * stdout and stderr are read in pipe-sized chunks and decoded as UTF-8
 //!   with U+FFFD for bad bytes (`setEncoding("utf8")`);
@@ -26,16 +31,21 @@
 //! request) doesn't stop git, as in Node. [`crate::exec_file`] is
 //! `promisify(execFile)` for other programs on the same run.
 //!
+//! The worktree diffs are plumbing (CC 2.1.314): porcelain `git diff`
+//! refreshes the index for stat-dirty files and ignores `GIT_OPTIONAL_LOCKS`
+//! for that write, so the worktree view is `diff-files -p`, and the
+//! commit-message and branch-against-worktree diffs are `diff-index -p`.
+//!
 //! User input never reaches git as an option: `diff` passes the path after
 //! `--`. `show` has no `--` in TS (`git show <ref>:<path>`), so a ref that
 //! starts with `-` would be parsed as an option (`--output=<file>` writes a
 //! file); here it is refused with the message git gives an unknown option.
-//! The branch commands take no `--` either (in TS or here): every name and
+//! The other branch commands take no `--` (in TS or here): every name and
 //! ref goes through [`is_valid_ref_name`] first, which refuses a leading
 //! `-`, and each argument that carries one starts with a checked name
-//! (`<base>..<head>` too) or with `refs/`, so none can be an option. A `--`
-//! would change what git does with a name that is also a path (`diff
-//! <name>` diffs the path), so none is added.
+//! (`<base>..<head>` too) or with `refs/`, so none can be an option. Only
+//! the branch-against-worktree diff ends its revision with `--` (CC 2.1.319:
+//! a branch named like a top-level file or folder was "ambiguous").
 
 use std::path::Path;
 use std::process::Stdio;
@@ -59,6 +69,10 @@ const EXEC_FILE_MAX_BUFFER: usize = 1024 * 1024;
 const INSTALLED_TIMEOUT_MS: u64 = 1_500;
 /// libuv reads a pipe 64 KiB at a time.
 const READ_CHUNK: usize = 64 * 1024;
+/// `gitEnv()`'s addition to the server's environment, on every `git()` run
+/// and `diffNoIndex` (CC 2.1.314): no optional index refresh under
+/// `index.lock`.
+pub const GIT_ENV: &[(&str, &str)] = &[("GIT_OPTIONAL_LOCKS", "0")];
 
 /// `GitError.code`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -350,7 +364,20 @@ async fn run(
     timeout: Duration,
     max_buffer: usize,
 ) -> Result<Run, String> {
-    spawn_run(program, args, cwd, input, timeout, max_buffer)
+    run_env(program, args, cwd, input, timeout, max_buffer, &[]).await
+}
+
+/// [`run`] with `env: {...process.env, ...env}`.
+async fn run_env(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    input: Option<&str>,
+    timeout: Duration,
+    max_buffer: usize,
+    env: &[(&str, &str)],
+) -> Result<Run, String> {
+    spawn_run_env(program, args, cwd, input, timeout, max_buffer, env)
         .await
         .map_err(|e| e.message)
 }
@@ -494,13 +521,21 @@ fn terminate(child: &mut tokio::process::Child, _pid: Option<u32>) {
     let _ = child.start_kill();
 }
 
-/// TS `git(args, cwd, opts)`: resolves on exit 0; otherwise a
-/// [`GitFailure`] carrying both streams.
+/// TS `git(args, cwd, opts)`: under [`GIT_ENV`]; resolves on exit 0;
+/// otherwise a [`GitFailure`] carrying both streams.
 pub async fn git(args: &[&str], cwd: &Path, opts: GitOpts<'_>) -> Result<GitOutput, ExecError> {
     let timeout = Duration::from_millis(opts.timeout_ms.unwrap_or(TIMEOUT_MS));
-    let run = run("git", args, Some(cwd), opts.input, timeout, MAX_BUFFER)
-        .await
-        .map_err(ExecError::Thrown)?;
+    let run = run_env(
+        "git",
+        args,
+        Some(cwd),
+        opts.input,
+        timeout,
+        MAX_BUFFER,
+        GIT_ENV,
+    )
+    .await
+    .map_err(ExecError::Thrown)?;
     failure_of(args, run)
 }
 
@@ -533,7 +568,8 @@ fn failure_of(args: &[&str], run: Run) -> Result<GitOutput, ExecError> {
 }
 
 /// `execFileP("git", args, …)`: the stdout of a run that exited 0 without
-/// tripping `maxBuffer`; `None` for every other outcome.
+/// tripping `maxBuffer`; `None` for every other outcome. No [`GIT_ENV`]: the
+/// TS probes pass no `env`.
 async fn exec_file_ok(args: &[&str], cwd: Option<&Path>, timeout_ms: u64) -> Option<String> {
     let run = run(
         "git",
@@ -867,7 +903,12 @@ pub fn has_binary_line(s: &str) -> bool {
         .any(|(at, _)| at == 0 || s[..at].ends_with(is_line_terminator))
 }
 
-/// `getDiff`: `git diff [--cached] --no-color --no-textconv -- <path>`, or
+/// `getDiff`: `git diff --cached --no-color --no-textconv -- <path>` for
+/// `staged`; for `worktree` the plumbing `git diff-files -p --no-color
+/// --no-textconv -- <path>` (the same unified diff, "Binary files … differ"
+/// included, and a stat-only-dirty file is skipped too, but it never writes
+/// the index: CC 2.1.314; being plumbing, it runs no `diff.external` and
+/// finds no renames, so a moved file reads as a deletion and an addition);
 /// for `untracked` a `--no-index` diff against `/dev/null`. The path is
 /// never an option; git's pathspec magic and globs still apply, and as in
 /// TS, `--no-index` reads a path outside the repository too.
@@ -891,7 +932,14 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
             path,
         ]
     } else {
-        &["diff", "--no-color", "--no-textconv", "--", path]
+        &[
+            "diff-files",
+            "-p",
+            "--no-color",
+            "--no-textconv",
+            "--",
+            path,
+        ]
     };
     match git(args, Path::new(&root), GitOpts::default()).await {
         Ok(out) => Ok(Diff::of(out.stdout)),
@@ -899,9 +947,10 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
     }
 }
 
-/// `diffNoIndex`: exit 1 ("they differ", and also "could not access") is a
-/// success like 0; any other exit rejects with stderr, or `git diff
-/// --no-index exited <code>` (`null` when a signal killed it).
+/// `diffNoIndex`: under [`GIT_ENV`] too. Exit 1 ("they differ", and also
+/// "could not access") is a success like 0; any other exit rejects with
+/// stderr, or `git diff --no-index exited <code>` (`null` when a signal
+/// killed it).
 pub async fn diff_no_index(root: &str, path: &str) -> Result<Diff, String> {
     let args = [
         "diff",
@@ -912,13 +961,14 @@ pub async fn diff_no_index(root: &str, path: &str) -> Result<Diff, String> {
         "/dev/null",
         path,
     ];
-    let run = run(
+    let run = run_env(
         "git",
         &args,
         Some(Path::new(root)),
         None,
         Duration::from_millis(TIMEOUT_MS),
         MAX_BUFFER,
+        GIT_ENV,
     )
     .await?;
     match run.exit {
@@ -1329,9 +1379,13 @@ pub async fn compare_branches(cwd: &str, base: &str, head: &str) -> Result<Strin
     Ok(lines.join("\n"))
 }
 
-/// `diffBranchAgainstWorktree`: `git diff --no-color --no-textconv <branch>`
-/// (the branch's tip against the working tree; a name that is only a path
-/// diffs that path), trimmed. A repo's `diff.external` runs.
+/// `diffBranchAgainstWorktree`: `git diff-index -p --no-color --no-textconv
+/// <branch> --` (the branch's tip against the working tree), trimmed. The
+/// plumbing `diff-index -p` is `git diff <branch>` without the index
+/// refresh under `index.lock` (CC 2.1.314), so it doesn't run a repo's
+/// `diff.external` either; the `--` keeps a branch named like a top-level
+/// file or folder (`docs`, `HEAD`) from being "ambiguous" (CC 2.1.319). A
+/// name that is only a path is a bad revision.
 pub async fn diff_branch_against_worktree(cwd: &str, branch: &str) -> Result<String, GitError> {
     let Some(root) = get_repo_root(cwd).await else {
         return Err(not_a_repo());
@@ -1339,7 +1393,15 @@ pub async fn diff_branch_against_worktree(cwd: &str, branch: &str) -> Result<Str
     if !is_valid_ref_name(branch) {
         return Err(GitError::failed("invalid branch name"));
     }
-    let out = stdout_of(&["diff", "--no-color", "--no-textconv", branch], &root).await?;
+    let args = [
+        "diff-index",
+        "-p",
+        "--no-color",
+        "--no-textconv",
+        branch,
+        "--",
+    ];
+    let out = stdout_of(&args, &root).await?;
     let out = js::trim(&out);
     Ok(if out.is_empty() {
         format!("(no differences between {branch} and the working tree)")
@@ -1798,10 +1860,13 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
 
 /// `getDiffForCommit(cwd, paths)`: one diff of the given paths for the
 /// commit-message model. Tracked ones (anything status doesn't list as
-/// untracked) are `diff HEAD --no-color --no-textconv --`, from HEAD to the
-/// working tree; each untracked one is its `--no-index` diff against
-/// `/dev/null`. The non-empty parts are joined with a newline. Status runs
-/// on `cwd` (it finds the root again); the first failure is the error.
+/// untracked) are `diff-index -p --no-color --no-textconv HEAD --`, from
+/// HEAD to the working tree (plumbing: `git diff HEAD` without the index
+/// refresh, CC 2.1.314; with no HEAD yet it fails, `git diff-index exited
+/// 128: fatal: bad revision 'HEAD'`); each untracked one is its
+/// `--no-index` diff against `/dev/null`. The non-empty parts are joined
+/// with a newline. Status runs on `cwd` (it finds the root again); the
+/// first failure is the error.
 pub async fn get_diff_for_commit(cwd: &str, paths: &[String]) -> Result<String, GitError> {
     if paths.is_empty() {
         return Ok(String::new());
@@ -1822,7 +1887,10 @@ pub async fn get_diff_for_commit(cwd: &str, paths: &[String]) -> Result<String, 
         .partition(|p| untracked.contains(p));
     let mut parts = vec![];
     if !tracked.is_empty() {
-        let args = with_paths(&["diff", "HEAD", "--no-color", "--no-textconv"], &tracked);
+        let args = with_paths(
+            &["diff-index", "-p", "--no-color", "--no-textconv", "HEAD"],
+            &tracked,
+        );
         let out = git(&args, Path::new(&root), GitOpts::default())
             .await
             .map_err(|e| GitError::failed(e.message()))?;

@@ -8161,6 +8161,1775 @@
    }
   },
   {
+   "name": "writes",
+   "session": null,
+   "script": null,
+   "probes": false,
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.mcp.json",
+       "text": "{\"mcpServers\":{\"s\":{\"command\":\"s\"}}}"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.mcp.json",
+       "mode": 416
+      }
+     ],
+     "label": "modes"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 416,
+        "text": "{\n  \"mcpServers\": {\n    \"s\": {\n      \"command\": \"s\"\n    },\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.mcp.json",
+       "mode": 489
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/a?scope=project"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 489,
+        "text": "{\n  \"mcpServers\": {\n    \"s\": {\n      \"command\": \"s\"\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.mcp.json",
+       "mode": 292
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"b\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 292,
+        "text": "{\n  \"mcpServers\": {\n    \"s\": {\n      \"command\": \"s\"\n    },\n    \"b\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/s?scope=project"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 292,
+        "text": "{\n  \"mcpServers\": {\n    \"b\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.mcp.json",
+       "mode": 420
+      },
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"mcpServers\":{\"l\":{\"command\":\"l\"}}}"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 292
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"local\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 292,
+        "text": "{\n  \"mcpServers\": {\n    \"l\": {\n      \"command\": \"l\"\n    },\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/l?scope=local"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 292,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"mcpServers\":{\"u\":{\"command\":\"u\"}}}"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude/settings.json",
+       "mode": 416
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 416,
+        "text": "{\n  \"mcpServers\": {\n    \"u\": {\n      \"command\": \"u\"\n    },\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/u?scope=user"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 416,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "shared/mcp.json",
+       "text": "{\"mcpServers\":{\"s\":{\"command\":\"s\"}}}"
+      },
+      {
+       "op": "chmod",
+       "path": "shared/mcp.json",
+       "mode": 384
+      },
+      {
+       "op": "symlink",
+       "path": "project/.mcp.json",
+       "target": "../shared/mcp.json"
+      }
+     ],
+     "label": "symlinks"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "shared/mcp.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"s\": {\n      \"command\": \"s\"\n    },\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"b\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "shared/mcp.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"s\": {\n      \"command\": \"s\"\n    },\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    },\n    \"b\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/s?scope=project"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "shared/mcp.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    },\n    \"b\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "shared/mcp.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    },\n    \"b\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    },\n    \"c\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "symlink",
+       "path": "shared/hop.json",
+       "target": "mcp.json"
+      },
+      {
+       "op": "symlink",
+       "path": "project/.mcp.json",
+       "target": "$ROOT/shared/hop.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"d\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "shared/mcp.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    },\n    \"b\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    },\n    \"c\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    },\n    \"d\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared/mcp.json",
+       "mode": 292
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.mcp.json'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/a?scope=project"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.mcp.json'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared/mcp.json",
+       "mode": 420
+      },
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "shared/hop.json"
+      },
+      {
+       "op": "rm",
+       "path": "shared/mcp.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "ws/.mcp.json",
+       "text": "{\"mcpServers\":{\"w\":{\"command\":\"w\"}}}"
+      },
+      {
+       "op": "chmod",
+       "path": "ws",
+       "mode": 365
+      }
+     ],
+     "label": "read-only folders"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws\"}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/w?scope=project&cwd=$ROOT/ws"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/mcp?cwd=$ROOT/ws"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[{\"scope\":\"project\",\"name\":\"w\",\"config\":{\"command\":\"w\"}}],\"status\":null,\"statusError\":null}"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "ws",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws\"}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "ws/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"w\": {\n      \"command\": \"w\"\n    },\n    \"x\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "ws/.mcp.json"
+      },
+      {
+       "op": "chmod",
+       "path": "ws",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws\"}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "ws",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"mcpServers\":{\"u\":{\"command\":\"u\"}}}"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/.settings.json.tmp-PID-N'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/u?scope=user"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/.settings.json.tmp-PID-N'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"mcpServers\":{\"l\":{\"command\":\"l\"}}}"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"local\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-PID-N'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/l?scope=local"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-PID-N'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "ws-extra"
+      },
+      {
+       "op": "chmod",
+       "path": ".",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws-extra\"}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, mkdir '$ROOT/ws-extra'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"local\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws-extra\"}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, mkdir '$ROOT/ws-extra'"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": ".",
+       "mode": 493
+      },
+      {
+       "op": "mkdir",
+       "path": "ws-extra"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.mcp.json",
+       "text": "{\"mcpServers\":{\"s\":{\"command\":\"s\"}}}"
+      },
+      {
+       "op": "write",
+       "path": "project/..mcp.json.tmp-1-0",
+       "text": "{\"stale\":"
+      },
+      {
+       "op": "write",
+       "path": "home/.claude/.settings.json.tmp-1-0",
+       "text": "{"
+      }
+     ],
+     "label": "stale temps"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"s\": {\n      \"command\": \"s\"\n    },\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/s?scope=project"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/mcp"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/..mcp.json.tmp-1-0"
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/.settings.json.tmp-1-0"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "write",
+       "path": "project/.mcp.json/inside",
+       "text": "x"
+      }
+     ],
+     "label": "folders in the way"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "threw": "Error: EISDIR: illegal operation on a directory, read"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/a?scope=project"
+     },
+     "got": {
+      "threw": "Error: EISDIR: illegal operation on a directory, read"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "mkdir",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/mcp",
+      "body": "{\"scope\":\"local\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+     },
+     "got": {
+      "threw": "Error: EISDIR: illegal operation on a directory, read"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "/api/mcp/a?scope=local"
+     },
+     "got": {
+      "threw": "Error: EISDIR: illegal operation on a directory, read"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"mcpServers\":{\"a\":{\"command\":\"a\"},\"b\":{\"command\":\"b\"},\"c\":{\"command\":\"c\"},\"d\":{\"command\":\"d\"}}}"
+      },
+      {
+       "op": "write",
+       "path": "project/.mcp.json",
+       "text": "{\"mcpServers\":{\"p\":{\"command\":\"p\"},\"q\":{\"command\":\"q\"},\"r\":{\"command\":\"r\"}}}"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"mcpServers\":{\"l\":{\"command\":\"l\"},\"m\":{\"command\":\"m\"}}}"
+      }
+     ],
+     "label": "overlapping"
+    },
+    {
+     "concurrent": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"a2\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"b\",\"config\":{\"command\":\"b2\"},\"cwd\":\"$ROOT/ws\"}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/c?scope=user"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/d?scope=user&cwd=$ROOT/ws-extra"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws\"}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/nope?scope=user"
+       },
+       "got": {
+        "status": 404,
+        "type": "application/json",
+        "body": "{\"error\":\"not found\"}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"p\",\"config\":{\"command\":\"p2\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/q?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"s\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/l?scope=local"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"local\",\"name\":\"n\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      }
+     ],
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"a2\"\n    },\n    \"b\": {\n      \"command\": \"b2\"\n    },\n    \"e\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ],
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"m\": {\n      \"command\": \"m\"\n    },\n    \"n\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ],
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"p\": {\n      \"command\": \"p2\"\n    },\n    \"r\": {\n      \"command\": \"r\"\n    },\n    \"s\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/mcp"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"a2\"}},{\"scope\":\"user\",\"name\":\"b\",\"config\":{\"command\":\"b2\"}},{\"scope\":\"user\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"p\",\"config\":{\"command\":\"p2\"}},{\"scope\":\"project\",\"name\":\"r\",\"config\":{\"command\":\"r\"}},{\"scope\":\"project\",\"name\":\"s\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"local\",\"name\":\"m\",\"config\":{\"command\":\"m\"}},{\"scope\":\"local\",\"name\":\"n\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.mcp.json",
+       "text": "{\"mcpServers\":{\"k0\":{\"command\":\"k0\"},\"k1\":{\"command\":\"k1\"},\"k2\":{\"command\":\"k2\"},\"k3\":{\"command\":\"k3\"},\"k4\":{\"command\":\"k4\"},\"k5\":{\"command\":\"k5\"},\"k6\":{\"command\":\"k6\"},\"k7\":{\"command\":\"k7\"},\"r0\":{\"command\":\"r0\"},\"r1\":{\"command\":\"r1\"},\"r2\":{\"command\":\"r2\"},\"r3\":{\"command\":\"r3\"},\"r4\":{\"command\":\"r4\"},\"r5\":{\"command\":\"r5\"},\"r6\":{\"command\":\"r6\"},\"r7\":{\"command\":\"r7\"}}}"
+      }
+     ]
+    },
+    {
+     "concurrent": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r0?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r1?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r2?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r3?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r4?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r5?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r6?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r7?scope=project"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"project\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      }
+     ],
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"k0\": {\n      \"command\": \"k02\"\n    },\n    \"k1\": {\n      \"command\": \"k12\"\n    },\n    \"k2\": {\n      \"command\": \"k22\"\n    },\n    \"k3\": {\n      \"command\": \"k32\"\n    },\n    \"k4\": {\n      \"command\": \"k42\"\n    },\n    \"k5\": {\n      \"command\": \"k52\"\n    },\n    \"k6\": {\n      \"command\": \"k62\"\n    },\n    \"k7\": {\n      \"command\": \"k72\"\n    },\n    \"new\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"mcpServers\":{\"k0\":{\"command\":\"k0\"},\"k1\":{\"command\":\"k1\"},\"k2\":{\"command\":\"k2\"},\"k3\":{\"command\":\"k3\"},\"k4\":{\"command\":\"k4\"},\"k5\":{\"command\":\"k5\"},\"k6\":{\"command\":\"k6\"},\"k7\":{\"command\":\"k7\"},\"r0\":{\"command\":\"r0\"},\"r1\":{\"command\":\"r1\"},\"r2\":{\"command\":\"r2\"},\"r3\":{\"command\":\"r3\"},\"r4\":{\"command\":\"r4\"},\"r5\":{\"command\":\"r5\"},\"r6\":{\"command\":\"r6\"},\"r7\":{\"command\":\"r7\"}}}"
+      }
+     ]
+    },
+    {
+     "concurrent": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"},\"cwd\":\"$ROOT/ws\"}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"},\"cwd\":\"$ROOT/ws\"}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"},\"cwd\":\"$ROOT/ws\"}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"},\"cwd\":\"$ROOT/ws\"}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r0?scope=user"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r1?scope=user&cwd=$ROOT/ws-extra"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r2?scope=user"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r3?scope=user&cwd=$ROOT/ws-extra"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r4?scope=user"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r5?scope=user&cwd=$ROOT/ws-extra"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r6?scope=user"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "DELETE",
+        "url": "/api/mcp/r7?scope=user&cwd=$ROOT/ws-extra"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      },
+      {
+       "request": {
+        "method": "POST",
+        "url": "/api/mcp",
+        "body": "{\"scope\":\"user\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
+       },
+       "got": {
+        "status": 200,
+        "type": "application/json",
+        "body": "{\"ok\":true}"
+       }
+      }
+     ],
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"k0\": {\n      \"command\": \"k02\"\n    },\n    \"k1\": {\n      \"command\": \"k12\"\n    },\n    \"k2\": {\n      \"command\": \"k22\"\n    },\n    \"k3\": {\n      \"command\": \"k32\"\n    },\n    \"k4\": {\n      \"command\": \"k42\"\n    },\n    \"k5\": {\n      \"command\": \"k52\"\n    },\n    \"k6\": {\n      \"command\": \"k62\"\n    },\n    \"k7\": {\n      \"command\": \"k72\"\n    },\n    \"new\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/mcp"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"}},{\"scope\":\"user\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"}},{\"scope\":\"user\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"}},{\"scope\":\"user\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"}},{\"scope\":\"user\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"}},{\"scope\":\"user\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"}},{\"scope\":\"user\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"}},{\"scope\":\"user\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"}},{\"scope\":\"user\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"}},{\"scope\":\"project\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"}},{\"scope\":\"project\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"}},{\"scope\":\"project\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"}},{\"scope\":\"project\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"}},{\"scope\":\"project\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"}},{\"scope\":\"project\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"}},{\"scope\":\"project\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"}},{\"scope\":\"project\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"local\",\"name\":\"m\",\"config\":{\"command\":\"m\"}},{\"scope\":\"local\",\"name\":\"n\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+     },
+     "changes": [],
+     "wire": [],
+     "reminder": null
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.mcp.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      }
+     ]
+    }
+   ],
+   "final": {
+    "home": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"mcpServers\":{\"projsettings\":{\"command\":\"no\"}}}\n"
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws-extra": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "shared": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"mcpServers\":{\"decoy\":{\"command\":\"decoy\"}}}\n"
+    },
+    "config/mcp.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"mcpServers\":{\"decoy2\":{\"command\":\"decoy\"}}}\n"
+    }
+   }
+  },
+  {
    "name": "live",
    "session": "live",
    "script": null,

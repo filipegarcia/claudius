@@ -30,7 +30,10 @@
 //   branch and remote config, read by real git) and `ls`. `got` is the
 //   status, content type and body text, or `threw` (Next's empty 500), plus
 //   `calls`: every git, gh and glab the handler ran, in order (program, cwd,
-//   then argv; gh / glab add the env they saw), as the wrappers logged them
+//   then argv; git adds `env GIT_OPTIONAL_LOCKS=<its value, or unset>`, which
+//   git.ts's `git()` sets and its `execFileP` probes and pr-status.ts's own
+//   branch read don't, CC 2.1.314; gh / glab add the env they saw), as the
+//   wrappers logged them
 //   (sorted for a `par` step). The root shows as `$ROOT`.
 //
 // Every request runs with PATH = `$ROOT/fakebin:$ROOT/sysbin` (no other
@@ -433,6 +436,7 @@ const FAKE_GIT = [
   "h=${cwd##*/}",
   "rec=\"git$(printf '\\037')$cwd\"",
   "for a in \"$@\"; do rec=\"$rec$(printf '\\037')$a\"; done",
+  "rec=\"$rec$(printf '\\037')env GIT_OPTIONAL_LOCKS=${GIT_OPTIONAL_LOCKS-unset}\"",
   "printf '%s\\036' \"$rec\" >> '@ROOT@/fakelog'",
   "f=\"$d/hold-$h-$1\"",
   "if [ -e \"$f\" ]; then",

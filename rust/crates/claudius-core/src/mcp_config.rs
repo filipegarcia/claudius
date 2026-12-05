@@ -14,9 +14,17 @@
 //! `JSON.stringify(value, null, 2) + "\n"`, so numbers, key order and the
 //! untouched rest of the file come out as the TS writes them. A `.mcp.json`
 //! that is empty or only whitespace counts as missing; an empty settings
-//! file doesn't parse. The settings files go through
-//! [`settings::write_settings`] (atomic, through symlinks, mode kept); a
-//! `.mcp.json` is written in place, like `fs.writeFile`.
+//! file doesn't parse. Both writers save through a temp file and a rename
+//! (CC 2.1.319, main's `d2955de1`), written through a symlink and keeping
+//! the file's mode: the settings files with [`settings::write_settings`], a
+//! `.mcp.json` with [`atomic_write::save`] (`writeJson`), so a failed save
+//! leaves the old file whole.
+//!
+//! An add or a remove is a read-modify-write of one file, so the two are
+//! serialized per file (CC 2.1.318, `withFileLock`): overlapping requests
+//! (a double submit, two tabs) can't drop each other's server. The lock is
+//! in-process, as in TS: it can't stop the CLI writing the file between
+//! our read and write.
 //!
 //! The odd shapes follow the JS the TS runs on them: `name in servers`
 //! also finds `Object.prototype` (and, for an array, `Array.prototype`)
@@ -26,13 +34,18 @@
 //! `TypeError` (`in` on a primitive, a property set on a primitive file,
 //! a `null` settings file) the call fails ([`McpConfigError::Type`]).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
+use tokio::sync::OwnedMutexGuard;
 
+use crate::node_fs::{self, NodeError};
 use crate::settings::{self, Scope};
-use crate::{paths, safe_path};
+use crate::{atomic_write, paths, safe_path};
 
 /// `Object.getOwnPropertyNames(Object.prototype)` (node 22): what
 /// `key in object` finds on every object besides its own keys.
@@ -100,8 +113,10 @@ pub const ARRAY_PROTOTYPE_KEYS: [&str; 40] = [
 /// TS handler that threw: Next's empty 500.
 #[derive(Debug, thiserror::Error)]
 pub enum McpConfigError {
+    /// An fs call's error, in Node's words (`EISDIR: illegal operation on a
+    /// directory, read`; a save's `mkdir`, temp `open`, `chmod`, `rename`).
     #[error(transparent)]
-    Io(#[from] std::io::Error),
+    Fs(#[from] NodeError),
     /// `readJson`'s `JSON.parse` threw (V8's message).
     #[error("SyntaxError: {0}")]
     Parse(String),
@@ -189,9 +204,9 @@ pub fn user_mcp_json_path() -> Option<PathBuf> {
 /// `"/" + sep`), so a `/` workspace can't read its `.mcp.json`.
 fn read_text(base: &str, rel: &str) -> Result<(String, Option<String>)> {
     let target = safe_path::assert_within(base, rel).map_err(McpConfigError::PathInjection)?;
-    match std::fs::read(&target) {
+    match node_fs::sys::read_file(Path::new(&target)) {
         Ok(bytes) => Ok((target, Some(String::from_utf8_lossy(&bytes).into_owned()))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((target, None)),
+        Err(e) if e.code == "ENOENT" => Ok((target, None)),
         Err(e) => Err(e.into()),
     }
 }
@@ -210,15 +225,16 @@ fn read_json(base: &str, rel: &str) -> Result<Option<Value>> {
         .map_err(McpConfigError::Parse)
 }
 
-/// `writeJson(p, value)`: `JSON.stringify(value, null, 2) + "\n"`, written
-/// in place (through a symlink, keeping the mode) after `mkdir -p` of its
-/// directory.
+/// `writeSeq`: `writeJson`'s temp names, `..mcp.json.tmp-<pid>-<n>`.
+static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// `writeJson(p, value)`: `JSON.stringify(value, null, 2) + "\n"`, saved
+/// by [`atomic_write::save`] (`mkdir -p`, a temp file renamed over the old
+/// one with its mode, a symlink written through).
 fn write_json(base: &str, rel: &str, value: &Value) -> Result<()> {
     let target = safe_path::assert_within(base, rel).map_err(McpConfigError::PathInjection)?;
-    if let Some(dir) = Path::new(&target).parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&target, format!("{}\n", js::stringify_pretty(value)))?;
+    let body = format!("{}\n", js::stringify_pretty(value));
+    atomic_write::save(Path::new(&target), body.as_bytes(), &WRITE_SEQ)?;
     Ok(())
 }
 
@@ -434,10 +450,116 @@ pub fn list_configured(cwd: &str) -> Result<Vec<ConfiguredServer>> {
     Ok(out)
 }
 
-/// `upsertServer(scope, cwd, name, config)`: set `mcpServers[name]` in the
-/// scope's file (a new key goes last, an existing one keeps its place).
-/// `name` is the property key the TS computes (`String(name)`).
-pub fn upsert_server(scope: Scope, cwd: &str, name: &str, config: &Value) -> Result<()> {
+/// One file's lock, and how many callers hold or wait for it.
+struct FileLockEntry {
+    lock: Arc<tokio::sync::Mutex<()>>,
+    users: usize,
+}
+
+/// `fileChains`: the per-file locks. A file has an entry only while
+/// someone holds or waits for its lock (TS deletes a chain once its last
+/// link settles), so the map doesn't grow with every file ever written.
+static FILE_LOCKS: LazyLock<Mutex<HashMap<PathBuf, FileLockEntry>>> =
+    LazyLock::new(Default::default);
+
+fn file_locks() -> MutexGuard<'static, HashMap<PathBuf, FileLockEntry>> {
+    FILE_LOCKS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A caller's place in a file's queue. Leaving it, done, failed or
+/// cancelled while waiting, drops the file's entry once nobody else is in
+/// it.
+struct Ticket {
+    file: PathBuf,
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let mut locks = file_locks();
+        if let Some(entry) = locks.get_mut(&self.file) {
+            entry.users -= 1;
+            if entry.users == 0 {
+                locks.remove(&self.file);
+            }
+        }
+    }
+}
+
+/// A held file lock ([`lock_file`]); dropping it lets the next caller in.
+pub struct FileLock {
+    // Fields drop in order: the lock is released before the ticket leaves
+    // the queue, so a file keeps its entry for as long as its lock is held.
+    // (The other order would be as safe: the caller's work is done by the
+    // time this drops.)
+    _guard: OwnedMutexGuard<()>,
+    _ticket: Ticket,
+}
+
+/// `withFileLock(file, …)`'s wait: the lock on `file`, once every earlier
+/// caller on it is done (first come, first served; a failed call doesn't
+/// wedge it). Keyed on the path as given, which [`target_file`] resolves
+/// as `assertWithin` does, never through `realpath`.
+pub async fn lock_file(file: &Path) -> FileLock {
+    let (lock, ticket) = {
+        let mut locks = file_locks();
+        let entry = locks
+            .entry(file.to_path_buf())
+            .or_insert_with(|| FileLockEntry {
+                lock: Arc::default(),
+                users: 0,
+            });
+        entry.users += 1;
+        (
+            entry.lock.clone(),
+            Ticket {
+                file: file.to_path_buf(),
+            },
+        )
+    };
+    FileLock {
+        _guard: lock.lock_owned().await,
+        _ticket: ticket,
+    }
+}
+
+/// How many callers hold or wait for `file`'s lock; `None` once nobody
+/// does and its entry is gone.
+pub fn file_lock_users(file: &Path) -> Option<usize> {
+    file_locks().get(file).map(|e| e.users)
+}
+
+/// `mcpTargetFile(scope, cwd)`: the file an add or remove in `scope`
+/// rewrites, and so the lock it takes: `projectMcpJsonPath(cwd)` or
+/// `pathFor("user" | "local", cwd)`. Every cwd shares the user scope's.
+pub fn target_file(scope: Scope, cwd: &str) -> Result<PathBuf> {
+    let (base, rel) = match scope {
+        Scope::Project => (cwd.to_owned(), ".mcp.json"),
+        Scope::User | Scope::Local => settings_file(scope, cwd),
+    };
+    safe_path::assert_within(&base, rel)
+        .map(PathBuf::from)
+        .map_err(McpConfigError::PathInjection)
+}
+
+/// `upsertServer(scope, cwd, name, config)`: [`upsert_server_unlocked`]
+/// under the scope file's lock.
+pub async fn upsert_server(scope: Scope, cwd: &str, name: &str, config: &Value) -> Result<()> {
+    let _lock = lock_file(&target_file(scope, cwd)?).await;
+    upsert_server_unlocked(scope, cwd, name, config)
+}
+
+/// `removeServer(scope, cwd, name)`: [`remove_server_unlocked`] under the
+/// scope file's lock.
+pub async fn remove_server(scope: Scope, cwd: &str, name: &str) -> Result<bool> {
+    let _lock = lock_file(&target_file(scope, cwd)?).await;
+    remove_server_unlocked(scope, cwd, name)
+}
+
+/// `upsertServerUnlocked(scope, cwd, name, config)`: set
+/// `mcpServers[name]` in the scope's file (a new key goes last, an
+/// existing one keeps its place). `name` is the property key the TS
+/// computes (`String(name)`).
+fn upsert_server_unlocked(scope: Scope, cwd: &str, name: &str, config: &Value) -> Result<()> {
     if scope == Scope::Project {
         // `(await readJson(path)) ?? {}`
         let mut current = match read_json(cwd, ".mcp.json")? {
@@ -477,10 +599,10 @@ pub fn upsert_server(scope: Scope, cwd: &str, name: &str, config: &Value) -> Res
     Ok(())
 }
 
-/// `removeServer(scope, cwd, name)`: `false` when the scope's file has no
-/// truthy `mcpServers` or `name in mcpServers` fails; otherwise the entry
-/// is deleted, the file rewritten, and `true`.
-pub fn remove_server(scope: Scope, cwd: &str, name: &str) -> Result<bool> {
+/// `removeServerUnlocked(scope, cwd, name)`: `false` when the scope's file
+/// has no truthy `mcpServers` or `name in mcpServers` fails; otherwise the
+/// entry is deleted, the file rewritten, and `true`.
+fn remove_server_unlocked(scope: Scope, cwd: &str, name: &str) -> Result<bool> {
     if scope == Scope::Project {
         let Some(mut current) = read_json(cwd, ".mcp.json")? else {
             return Ok(false);
@@ -599,7 +721,11 @@ mod tests {
             assert_eq!(project_mcp_json_path(root), None);
             for scope in [Scope::Project, Scope::Local] {
                 assert_eq!(
-                    refused(remove_server(scope, root, "x")),
+                    refused(remove_server_unlocked(scope, root, "x")),
+                    "path escapes base directory"
+                );
+                assert_eq!(
+                    refused(target_file(scope, root)),
                     "path escapes base directory"
                 );
                 assert_eq!(
@@ -654,6 +780,30 @@ mod tests {
             user_mcp_json_path().unwrap(),
             paths::claude_home().join("mcp.json")
         );
+    }
+
+    /// `mcpTargetFile`: what an add or remove locks. The resolved path (not
+    /// a realpath), the same for every cwd in the user scope.
+    #[test]
+    fn the_lock_is_keyed_on_the_resolved_scope_file() {
+        for cwd in ["/w/p", "/w/p/", "/w/./q/../p", "//w/p"] {
+            assert_eq!(
+                target_file(Scope::Project, cwd).unwrap(),
+                PathBuf::from("/w/p/.mcp.json"),
+                "{cwd}"
+            );
+            assert_eq!(
+                target_file(Scope::Local, cwd).unwrap(),
+                PathBuf::from("/w/p/.claude/settings.local.json"),
+                "{cwd}"
+            );
+        }
+        for cwd in ["/w/p", "/elsewhere"] {
+            assert_eq!(
+                target_file(Scope::User, cwd).unwrap(),
+                paths::claude_home().join("settings.json")
+            );
+        }
     }
 
     #[test]

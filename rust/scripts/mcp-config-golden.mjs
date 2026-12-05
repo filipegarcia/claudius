@@ -40,7 +40,15 @@
 //   whose `query` is a real SDK `query()` against the fake CLI with the
 //   group's `script`, or none (`session: "none"`). A `setup` may carry a
 //   `label` naming the section it starts; `final` is every watched path at
-//   the end of the group.
+//   the end of the group. A `concurrent` step fires its requests at once
+//   (`Promise.all`) and records each one's `got`, then the batch's
+//   `changes`; each batch is built so that any order gives the same files.
+// - Temp files: the walk lists every directory entry by its real name, so
+//   a temp file a save leaves behind shows up. This process's own temp
+//   names (`.<name>.tmp-<pid>-<n>`, mcp.ts and settings.ts `writeSeq`) read
+//   `.tmp-PID-N` everywhere (paths, file text, thrown messages): the pid
+//   and the counter differ between runs and from the Rust server's. A temp
+//   of another pid (a stale one a setup wrote) keeps its name.
 //
 // Written to rust/crates/claudius-core/tests/fixtures/mcp_config_golden.json
 // and replayed by crates/claudius-core/tests/mcp_config_golden.rs
@@ -113,7 +121,7 @@ if (!process.env.MCP_CONFIG_GOLDEN_ROOT) {
   if (runs[0] !== runs[1]) throw new Error("the two recordings differ");
   const fixture = JSON.parse(runs[0]);
   writeFileSync(out, `${JSON.stringify(fixture, null, 1)}\n`);
-  const steps = fixture.groups.reduce((n, g) => n + g.steps.filter((s) => s.request).length, 0);
+  const steps = fixture.groups.reduce((n, g) => n + g.steps.reduce((m, s) => m + (s.request ? 1 : (s.concurrent?.length ?? 0)), 0), 0);
   console.log(
     `wrote ${out.slice(repo.length + 1)}: ${fixture.warnings.length} warning configs, ${fixture.groups.length} groups (${steps} requests, SDK ${fixture.sdkVersion})`,
   );
@@ -256,7 +264,10 @@ const warnings = WARNING_CONFIGS.map((config) => {
 // --------------------------------- worlds ---------------------------------
 
 const toAbs = (s) => s.replaceAll("$ROOT", ROOT).replaceAll("$LIVE", LIVE);
-const toRel = (s) => s.replaceAll(ROOT, "$ROOT");
+// The pid is a number, so the pattern is fixed text.
+const OWN_TEMP = new RegExp(String.raw`\.tmp-${process.pid}-\d+`, "g");
+const maskTemps = (s) => s.replace(OWN_TEMP, ".tmp-PID-N");
+const toRel = (s) => maskTemps(s.replaceAll(ROOT, "$ROOT"));
 
 /** The watched paths: everything the routes could touch, and decoys. */
 const WATCH = ["home", "project", "ws", "ws-extra", "untrusted", "shared", "config/settings.json", "config/mcp.json"];
@@ -268,6 +279,7 @@ function snapshot() {
   const visit = (rel) => {
     if (SKIP.has(rel)) return;
     const abs = join(ROOT, rel);
+    const key = maskTemps(rel);
     let st;
     try {
       st = lstatSync(abs);
@@ -275,9 +287,9 @@ function snapshot() {
       return;
     }
     if (st.isSymbolicLink()) {
-      snap[rel] = { kind: "symlink", target: toRel(readlinkSync(abs)) };
+      snap[key] = { kind: "symlink", target: toRel(readlinkSync(abs)) };
     } else if (st.isDirectory()) {
-      snap[rel] = { kind: "dir", mode: st.mode & 0o777 };
+      snap[key] = { kind: "dir", mode: st.mode & 0o777 };
       for (const e of readdirSync(abs).sort()) visit(`${rel}/${e}`);
     } else {
       const buf = readFileSync(abs);
@@ -287,7 +299,7 @@ function snapshot() {
       } catch {
         // not UTF-8: recorded as bytes
       }
-      snap[rel] = text === null ? { kind: "file", mode: st.mode & 0o777, bytes: [...buf] } : { kind: "file", mode: st.mode & 0o777, text: toRel(text) };
+      snap[key] = text === null ? { kind: "file", mode: st.mode & 0o777, bytes: [...buf] } : { kind: "file", mode: st.mode & 0o777, text: toRel(text) };
     }
   };
   for (const w of WATCH) visit(w);
@@ -477,10 +489,21 @@ async function runGroup(group) {
   // `sessions.get(id)`: a Map lookup, so only the exact string matches.
   sessionManager.get = (id) => (host && id === host.id ? host : undefined);
   const steps = [];
+  const recorded = (r) => ({ method: r.method, url: r.url, ...(r.body !== undefined ? { body: r.body } : {}) });
   for (const step of group.steps) {
     if (step.setup) {
       for (const op of step.setup) apply(op);
       steps.push(step);
+      continue;
+    }
+    if (step.concurrent) {
+      const before = snapshot();
+      const gots = await Promise.all(step.concurrent.map((r) => call(r)));
+      const after = snapshot();
+      steps.push({
+        concurrent: step.concurrent.map((r, i) => ({ request: recorded(r), got: gots[i] })),
+        changes: changes(before, after),
+      });
       continue;
     }
     const before = snapshot();
@@ -488,7 +511,7 @@ async function runGroup(group) {
     const got = await call(step);
     const after = snapshot();
     steps.push({
-      request: { method: step.method, url: step.url, ...(step.body !== undefined ? { body: step.body } : {}) },
+      request: recorded(step),
       got,
       changes: changes(before, after),
       wire: q ? wireSince(q.log, from) : [],
@@ -533,6 +556,8 @@ const TOGGLE = (name, body) => ({ method: "POST", url: `/api/mcp/${enc(name)}/to
 const RECONNECT = (name, query) => ({ method: "POST", url: `/api/mcp/${enc(name)}/reconnect${query ? `?${query}` : ""}` });
 
 const add = (scope, name, config, extra = {}) => POST({ scope, name, config, ...extra });
+/** Requests fired at once. */
+const C = (...requests) => ({ concurrent: requests });
 const CFG = { command: "node", args: ["server.js"] };
 /** Reset the four config files. */
 const CLEAN = S(RM(USER), RM(UMCP), RM(PROJ), RM(LOCAL));
@@ -999,6 +1024,129 @@ const CONFIG_STEPS = [
   GET(),
 ];
 
+// ---- saves (CC 2.1.318 / 2.1.319, main's d2955de1): temp + rename, one at a time per file ----
+
+/** A config file with these servers. */
+const servers = (...names) => J({ mcpServers: Object.fromEntries(names.map((n) => [n, { command: n }])) });
+const K = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `k${i}`);
+const R = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `r${i}`);
+
+const WRITE_STEPS = [
+  // ---- a save keeps the file's mode: the temp is chmod'ed, then renamed over ----
+  SL("modes", W(PROJ, servers("s")), CH(PROJ, 0o640)),
+  add("project", "a", CFG),
+  S(CH(PROJ, 0o751)),
+  DEL("a", "scope=project"),
+  // a read-only file in a writable folder: replaced, and still read-only
+  S(CH(PROJ, 0o444)),
+  add("project", "b", CFG),
+  DEL("s", "scope=project"),
+  S(CH(PROJ, 0o644), RM(PROJ)),
+  // the settings files the same (writeSettings)
+  S(MK("project/.claude"), W(LOCAL, servers("l")), CH(LOCAL, 0o444)),
+  add("local", "a", CFG),
+  DEL("l", "scope=local"),
+  S(W(USER, servers("u")), CH(USER, 0o640)),
+  add("user", "a", CFG),
+  DEL("u", "scope=user"),
+  CLEAN,
+
+  // ---- a symlink is written through, never replaced ----
+  SL("symlinks", W("shared/mcp.json", servers("s")), CH("shared/mcp.json", 0o600), LN(PROJ, "../shared/mcp.json")),
+  add("project", "a", CFG),
+  // the link's folder read-only: no temp is made there, so the save lands
+  S(CH("project", 0o555)),
+  add("project", "b", CFG),
+  DEL("s", "scope=project"),
+  S(CH("project", 0o755)),
+  // the target's folder read-only: the target itself is writable
+  S(CH("shared", 0o555)),
+  add("project", "c", CFG),
+  S(CH("shared", 0o755)),
+  // a link to a link
+  S(RM(PROJ), LN("shared/hop.json", "mcp.json"), LN(PROJ, "$ROOT/shared/hop.json")),
+  add("project", "d", CFG),
+  // a link to a read-only file: written through, so the open fails
+  S(CH("shared/mcp.json", 0o444)),
+  add("project", "e", CFG),
+  DEL("a", "scope=project"),
+  S(CH("shared/mcp.json", 0o644), RM(PROJ), RM("shared/hop.json"), RM("shared/mcp.json")),
+
+  // ---- a read-only folder: the temp can't be made, the save fails, the file stays whole ----
+  SL("read-only folders", W(WSPROJ, servers("w")), CH("ws", 0o555)),
+  add("project", "x", CFG, { cwd: "$ROOT/ws" }),
+  DEL("w", "scope=project&cwd=$ROOT/ws"),
+  GET("cwd=$ROOT/ws"),
+  // the failures left the lock free
+  S(CH("ws", 0o755)),
+  add("project", "x", CFG, { cwd: "$ROOT/ws" }),
+  // no file yet: the folder exists, so mkdir is fine, the temp isn't
+  S(RM(WSPROJ), CH("ws", 0o555)),
+  add("project", "x", CFG, { cwd: "$ROOT/ws" }),
+  S(CH("ws", 0o755)),
+  // the settings folders
+  S(W(USER, servers("u")), CH("home/.claude", 0o555)),
+  add("user", "x", CFG),
+  DEL("u", "scope=user"),
+  S(CH("home/.claude", 0o755)),
+  S(MK("project/.claude"), W(LOCAL, servers("l")), CH("project/.claude", 0o555)),
+  add("local", "x", CFG),
+  DEL("l", "scope=local"),
+  S(CH("project/.claude", 0o755)),
+  // a trusted root that doesn't exist, in a read-only folder: mkdir -p fails
+  S(RM("ws-extra"), CH(".", 0o555)),
+  add("project", "x", CFG, { cwd: "$ROOT/ws-extra" }),
+  add("local", "x", CFG, { cwd: "$ROOT/ws-extra" }),
+  S(CH(".", 0o755), MK("ws-extra")),
+  CLEAN,
+
+  // ---- another process's temp (pid 1) is left alone ----
+  SL("stale temps", W(PROJ, servers("s")), W("project/..mcp.json.tmp-1-0", '{"stale":'), W("home/.claude/.settings.json.tmp-1-0", "{")),
+  add("project", "a", CFG),
+  DEL("s", "scope=project"),
+  add("user", "a", CFG),
+  GET(),
+  CLEAN,
+  S(RM("project/..mcp.json.tmp-1-0"), RM("home/.claude/.settings.json.tmp-1-0")),
+
+  // ---- a folder in the way: the read fails first, nothing is written ----
+  SL("folders in the way", MK(PROJ), W(`${PROJ}/inside`, "x")),
+  add("project", "a", CFG),
+  DEL("a", "scope=project"),
+  S(RM(PROJ), MK(LOCAL)),
+  add("local", "a", CFG),
+  DEL("a", "scope=local"),
+  S(RM(LOCAL)),
+
+  // ---- overlapping adds and removes on one file all apply ----
+  SL("overlapping", W(USER, servers("a", "b", "c", "d")), W(PROJ, servers("p", "q", "r")), W(LOCAL, servers("l", "m"))),
+  C(
+    add("user", "a", { command: "a2" }),
+    add("user", "b", { command: "b2" }, { cwd: "$ROOT/ws" }),
+    DEL("c", "scope=user"),
+    DEL("d", "scope=user&cwd=$ROOT/ws-extra"),
+    add("user", "e", CFG, { cwd: "$ROOT/ws" }),
+    DEL("nope", "scope=user"),
+    add("project", "p", { command: "p2" }),
+    DEL("q", "scope=project"),
+    add("project", "s", CFG),
+    DEL("l", "scope=local"),
+    add("local", "n", CFG),
+  ),
+  GET(),
+  // many on one file: each k replaced, each r removed, one server added
+  S(W(PROJ, servers(...K, ...R))),
+  C(...K.map((k) => add("project", k, { command: `${k}2` })), ...R.map((r) => DEL(r, "scope=project")), add("project", "new", CFG)),
+  S(W(USER, servers(...K, ...R))),
+  C(
+    ...K.map((k, i) => add("user", k, { command: `${k}2` }, i % 2 ? { cwd: "$ROOT/ws" } : {})),
+    ...R.map((r, i) => DEL(r, i % 2 ? "scope=user&cwd=$ROOT/ws-extra" : "scope=user")),
+    add("user", "new", CFG),
+  ),
+  GET(),
+  CLEAN,
+];
+
 const toggle = (name, body) => TOGGLE(name, body);
 const LIVE_STEPS = [
   GET("sessionId=$LIVE"),
@@ -1104,6 +1252,7 @@ const NO_QUERY_STEPS = [
 
 const GROUPS = [
   { name: "config", steps: CONFIG_STEPS },
+  { name: "writes", steps: WRITE_STEPS },
   { name: "live", session: "live", probes: true, steps: LIVE_STEPS },
   { name: "errors", session: "live", script: ERROR_SCRIPT, steps: ERROR_STEPS },
   ...STATUS_REPLIES.map(([name, script]) => ({
