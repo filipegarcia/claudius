@@ -1,0 +1,17 @@
+{
+  "about": "Config for third-party-notices.mjs (N09b). allow: crates accepted although the licence check fails, each pinned to one version with the reason it is fine; an optional \"text\" (a path relative to this file) adds a licence file from this repo, e.g. one copied from the crate's upstream repository. copy: files also written on their own next to THIRD-PARTY-NOTICES.txt (release.yml's smoke checks jemalloc-COPYING). notes: a line printed under the crate in the list.",
+  "allow": [],
+  "copy": [
+    {
+      "crate": "tikv-jemalloc-sys",
+      "file": "jemalloc/COPYING",
+      "as": "jemalloc-COPYING",
+      "about": "jemalloc's licence (BSD-2-Clause), from tikv-jemalloc-sys"
+    }
+  ],
+  "notes": {
+    "libsqlite3-sys": "Builds the bundled SQLite (sqlite3/, C), which is in the public domain, and links it statically. sqlcipher/ is not compiled (the bundled-sqlcipher feature is off); its LICENSE is reproduced below only because the crate ships it.",
+    "ring": "Builds its C and assembly (from BoringSSL and fiat-crypto) and links them statically; their licences are among this crate's texts.",
+    "tikv-jemalloc-sys": "Builds jemalloc (C, BSD-2-Clause: jemalloc/COPYING, also in jemalloc-COPYING) and links it statically as the binary's allocator."
+  }
+}

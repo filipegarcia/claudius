@@ -99,6 +99,34 @@ still needed:
   `bin/claudiusd build-rust`).
 - `/doctor` still reports a missing `node` as a failed check.
 
+## Third-party notices
+
+A binary distribution of `claudius` has to carry the licence notices of the
+crates it links. `scripts/third-party-notices.mjs` writes them (N09b), and
+`release.yml` ships them next to the binary, in
+`Claudius.app/Contents/Resources/bin/licenses/`:
+
+```sh
+node scripts/third-party-notices.mjs --target aarch64-apple-darwin --out-dir target/licenses
+```
+
+- `THIRD-PARTY-NOTICES.txt` lists every crate the release build links for the
+  target (per `cargo tree -e normal,no-proc-macro`), then the proc macros
+  those crates use, each with its licence expression. After the lists come
+  the texts of every licence, copyright and notice file those crates ship,
+  each text once. Build dependencies (`cc`, ...) and the proc macros' own
+  dependencies (`syn`, ...) run only on the build machine and are left out.
+  The same folder gets `jemalloc-COPYING` and `rust-std-COPYRIGHT.html` (the
+  standard library's notices, from the toolchain).
+- The script fails when a crate has no licence expression, has a licence the
+  script doesn't classify, or ships no text for a licence that needs one in a
+  binary (MIT, Apache-2.0, BSD, ISC, Unicode, ...). A justified exception goes
+  in the `allow` list of `scripts/third-party-notices.json`, pinned to the
+  crate's version, with the reason, and optionally a licence text copied from
+  upstream.
+- It doesn't compile anything (only `cargo metadata` and `cargo tree`), and two
+  runs give the same bytes.
+
 ## Tests
 
 ```sh

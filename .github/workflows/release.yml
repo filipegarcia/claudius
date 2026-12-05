@@ -36,7 +36,8 @@
 # (rust/crates/claudius-server) for its own arch (arm64 natively, x64
 # cross-compiled on the same arm64 runner, so no lipo), signs it adhoc like
 # the app, and ships it at `Claudius.app/Contents/Resources/bin/claudius`,
-# where electron/rust-server.ts (N08) looks for it. Both smoke jobs then
+# where electron/rust-server.ts (N08) looks for it, with its third-party
+# licence notices in `bin/licenses/` (N09b). Both smoke jobs then
 # check it. Every N09 step is gated on the input, so tag pushes and
 # auto-tag's dispatch (which never passes it) build exactly what they did
 # before, and the input is refused on a tag ref, so a Rust build can't be
@@ -214,7 +215,7 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: cargo build --release --locked -p claudius-server
 
-      # Stage `claudius` + jemalloc's licence in $RUNNER_TEMP/rust-backend,
+      # Stage `claudius` + its licence notices in $RUNNER_TEMP/rust-backend,
       # which the package step copies to Contents/Resources/bin.
       #
       # Signing: build/after-pack.js's adhoc `codesign --deep` seals files
@@ -230,13 +231,23 @@ jobs:
       # those rules. The binary needs no entitlement of its own (no JIT, no
       # DYLD_* variables, only system libraries).
       #
-      # jemalloc is BSD-2-Clause and statically linked (F04), so its notice
-      # ships next to the binary.
+      # Licences (N09b): rust/scripts/third-party-notices.mjs writes
+      # licenses/THIRD-PARTY-NOTICES.txt (every crate compiled into
+      # `claudius` for this target, per `cargo tree`, with the licence and
+      # notice files each one ships), jemalloc-COPYING (jemalloc is
+      # BSD-2-Clause and statically linked, F04) and rust-std-COPYRIGHT.html
+      # (the standard library's notices, from this toolchain). It fails the
+      # step when a crate has no licence expression, or no text for a licence
+      # that needs one in a binary (MIT, Apache-2.0, BSD, ISC, Unicode, ...)
+      # and no entry in rust/scripts/third-party-notices.json's allowlist.
+      # cargo tree / metadata only: no compile, the build above fetched every
+      # crate.
       - name: Sign and stage the Rust backend (bundle_rust_backend)
         if: inputs.bundle_rust_backend
         env:
           CLAUDIUS_BIN: rust/target/release/claudius
           EXPECT_ARCH: arm64
+          RUST_TARGET: aarch64-apple-darwin
         run: |
           set -euo pipefail
           STAGE="$RUNNER_TEMP/rust-backend"
@@ -253,14 +264,7 @@ jobs:
             --identifier network.claudius.desktop.claudius \
             "$STAGE/claudius"
           codesign --verify --strict --verbose=2 "$STAGE/claudius"
-          VER="$(awk '$0 == "name = \"tikv-jemalloc-sys\"" { getline; gsub(/^version = "|"$/, ""); print; exit }' rust/Cargo.lock)"
-          shopt -s nullglob
-          NOTICE=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"tikv-jemalloc-sys-$VER"/jemalloc/COPYING)
-          if [ "${#NOTICE[@]}" -eq 0 ]; then
-            echo "::error::no jemalloc COPYING for tikv-jemalloc-sys '$VER' under the cargo registry"
-            exit 1
-          fi
-          cp "${NOTICE[0]}" "$STAGE/licenses/jemalloc-COPYING"
+          node rust/scripts/third-party-notices.mjs --target "$RUST_TARGET" --out-dir "$STAGE/licenses"
           ls -lR "$STAGE"
 
       # Package arm64 zip, unsigned (adhoc via build/after-pack.js), no notarize.
@@ -579,11 +583,13 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: cargo build --release --locked -p claudius-server --target x86_64-apple-darwin
 
+      # The notices are this target's (x86_64-apple-darwin), as built above.
       - name: Sign and stage the Rust backend (bundle_rust_backend)
         if: inputs.bundle_rust_backend
         env:
           CLAUDIUS_BIN: rust/target/x86_64-apple-darwin/release/claudius
           EXPECT_ARCH: x86_64
+          RUST_TARGET: x86_64-apple-darwin
         run: |
           set -euo pipefail
           STAGE="$RUNNER_TEMP/rust-backend"
@@ -600,14 +606,7 @@ jobs:
             --identifier network.claudius.desktop.claudius \
             "$STAGE/claudius"
           codesign --verify --strict --verbose=2 "$STAGE/claudius"
-          VER="$(awk '$0 == "name = \"tikv-jemalloc-sys\"" { getline; gsub(/^version = "|"$/, ""); print; exit }' rust/Cargo.lock)"
-          shopt -s nullglob
-          NOTICE=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"tikv-jemalloc-sys-$VER"/jemalloc/COPYING)
-          if [ "${#NOTICE[@]}" -eq 0 ]; then
-            echo "::error::no jemalloc COPYING for tikv-jemalloc-sys '$VER' under the cargo registry"
-            exit 1
-          fi
-          cp "${NOTICE[0]}" "$STAGE/licenses/jemalloc-COPYING"
+          node rust/scripts/third-party-notices.mjs --target "$RUST_TARGET" --out-dir "$STAGE/licenses"
           ls -lR "$STAGE"
 
       # Package x64-only, unsigned (adhoc via build/after-pack.js), no notarize.
@@ -1014,7 +1013,9 @@ jobs:
 
       # N09, only with bundle_rust_backend: the zip carries the Rust backend
       # where electron/rust-server.ts looks for it, built for this arch,
-      # signed, with its licence, and it serves /api/rust/health on its own
+      # signed, with its licence notices (N09b: this target's
+      # THIRD-PARTY-NOTICES.txt, jemalloc's COPYING, the standard library's
+      # notices), and it serves /api/rust/health on its own
       # (no Next behind it, an empty HOME). Runs even when the Playwright
       # smoke above failed, so both results show. The app's outer seal is
       # reported, not enforced: a fresh unzip should verify, but nothing
@@ -1024,6 +1025,7 @@ jobs:
         env:
           APP_BINARY: ${{ steps.extract.outputs.binary }}
           EXPECT_ARCH: arm64
+          EXPECT_TRIPLE: aarch64-apple-darwin
         run: |
           set -euo pipefail
           CONTENTS="$(dirname "$(dirname "$APP_BINARY")")"
@@ -1044,6 +1046,26 @@ jobs:
             echo "::error::jemalloc's licence (Resources/bin/licenses/jemalloc-COPYING) is missing"
             exit 1
           fi
+          NOTICES="$CONTENTS/Resources/bin/licenses/THIRD-PARTY-NOTICES.txt"
+          if [ ! -s "$NOTICES" ]; then
+            echo "::error::the third-party notices (Resources/bin/licenses/THIRD-PARTY-NOTICES.txt) are missing"
+            exit 1
+          fi
+          if ! grep -qx "Target: $EXPECT_TRIPLE" "$NOTICES"; then
+            echo "::error::THIRD-PARTY-NOTICES.txt isn't the $EXPECT_TRIPLE one: $(grep -m1 '^Target: ' "$NOTICES" || echo 'no Target line')"
+            exit 1
+          fi
+          for CRATE in ring rustls tikv-jemalloc-sys tokio; do
+            if ! grep -qE "^$CRATE [0-9]" "$NOTICES"; then
+              echo "::error::THIRD-PARTY-NOTICES.txt doesn't list $CRATE"
+              exit 1
+            fi
+          done
+          if [ ! -s "$CONTENTS/Resources/bin/licenses/rust-std-COPYRIGHT.html" ]; then
+            echo "::error::the Rust standard library's notices (Resources/bin/licenses/rust-std-COPYRIGHT.html) are missing"
+            exit 1
+          fi
+          echo "licences: $(grep -m1 '^CRATES COMPILED' "$NOTICES"), $(stat -f %z "$NOTICES") bytes of notices"
           codesign --display --verbose=2 "$BIN" 2>&1
           codesign --verify --strict --verbose=2 "$BIN"
           if ! codesign --verify --deep --strict "$APP" > app-seal.log 2>&1; then
@@ -1168,6 +1190,7 @@ jobs:
         env:
           APP_BINARY: ${{ steps.extract.outputs.binary }}
           EXPECT_ARCH: x86_64
+          EXPECT_TRIPLE: x86_64-apple-darwin
         run: |
           set -euo pipefail
           CONTENTS="$(dirname "$(dirname "$APP_BINARY")")"
@@ -1188,6 +1211,26 @@ jobs:
             echo "::error::jemalloc's licence (Resources/bin/licenses/jemalloc-COPYING) is missing"
             exit 1
           fi
+          NOTICES="$CONTENTS/Resources/bin/licenses/THIRD-PARTY-NOTICES.txt"
+          if [ ! -s "$NOTICES" ]; then
+            echo "::error::the third-party notices (Resources/bin/licenses/THIRD-PARTY-NOTICES.txt) are missing"
+            exit 1
+          fi
+          if ! grep -qx "Target: $EXPECT_TRIPLE" "$NOTICES"; then
+            echo "::error::THIRD-PARTY-NOTICES.txt isn't the $EXPECT_TRIPLE one: $(grep -m1 '^Target: ' "$NOTICES" || echo 'no Target line')"
+            exit 1
+          fi
+          for CRATE in ring rustls tikv-jemalloc-sys tokio; do
+            if ! grep -qE "^$CRATE [0-9]" "$NOTICES"; then
+              echo "::error::THIRD-PARTY-NOTICES.txt doesn't list $CRATE"
+              exit 1
+            fi
+          done
+          if [ ! -s "$CONTENTS/Resources/bin/licenses/rust-std-COPYRIGHT.html" ]; then
+            echo "::error::the Rust standard library's notices (Resources/bin/licenses/rust-std-COPYRIGHT.html) are missing"
+            exit 1
+          fi
+          echo "licences: $(grep -m1 '^CRATES COMPILED' "$NOTICES"), $(stat -f %z "$NOTICES") bytes of notices"
           codesign --display --verbose=2 "$BIN" 2>&1
           codesign --verify --strict --verbose=2 "$BIN"
           if ! codesign --verify --deep --strict "$APP" > app-seal.log 2>&1; then
