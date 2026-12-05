@@ -1,0 +1,2 @@
+{"kind":"rust","readyMs":200}
+{"label":"rust","hol":{"quiet":{"n":2159,"p50":0.9,"p95":6.5,"p99":16.8,"max":60.1,"over100":0},"loaded":{"n":7274,"p50":0.6,"p95":6.7,"p99":18.6,"max":128.6,"over100":4},"heavyLoads":88}}

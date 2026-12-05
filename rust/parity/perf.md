@@ -18,6 +18,7 @@ Re-run after each F task and add a section below. Name the task, the commit, and
 - **first:** the first call on a freshly started server, before any in-process cache is warm. The OS file cache is warm from earlier runs. This is round 1's figure.
 - **warm-up:** then 2 warm-up calls, or 1 for the full 107 MB transcript, the search and the cost overview.
 - **p50 / p95:** then *n* timed calls. The p50 and p95 are the mean of the 2 rounds.
+- **CPU ms:** the server's CPU time per timed call, the mean of the 2 rounds. Unlike p50 and p95, it barely depends on the machine's load; see "CPU per request" under Method. Baselines A and B predate it.
 - **response:** the body's size.
 
 | Request | Route | *n* | What it exercises |
@@ -34,12 +35,12 @@ Re-run after each F task and add a section below. Name the task, the commit, and
 | files, name search | `GET /api/workspaces/<id>/files?search=route` | 20 | a walk of the repo's file names |
 | cost overview | `GET /api/cost/overview` | 10 | every workspace's transcripts through `.claudius-cost-cache.json`. "first" is cold in memory; the cache file may already exist. |
 
-**Requests, many at once:** *c* clients send back-to-back requests for 5 s. req/s counts 200s only; p50 and p95 are per request.
+**Requests, many at once:** *c* clients send back-to-back requests for 5 s. req/s counts 200s only; p50 and p95 are per request. CPU ms is the server's CPU time over the 5 s divided by the requests answered.
 
 **Memory and CPU over the bench:**
 
 - **RSS:** the summed RSS of the server's process tree, sampled every 250 ms. "At start" is before the first request, "after" is after the concurrent part, and "peak" is the highest sample.
-- **CPU:** the tree's user + system CPU time over the bench, and again over 15 s with no requests.
+- **CPU:** the tree's user + system CPU time over the bench, and again over 15 s with no requests. The bench figure is not a cost per request. Each concurrent part serves as many requests as the machine allows in its 5 s, so the total moves with the load: 14.7, 17.9 and 32.1 s in the three rounds of the CPU check below. To compare work, use CPU ms.
 - **Footprint:** macOS's `footprint` figure matched RSS within 1% on 23 Nov.
 
 **Memory per step** (`phase-probe.mjs`): one fresh server runs these steps in this order. RSS is sampled every 50 ms. "peak" is the step's highest sample, and "after" is the RSS 1.5 s after the step ends. Memory the allocator keeps shows up as a flat "after" that never falls.
@@ -54,7 +55,34 @@ Re-run after each F task and add a section below. Name the task, the commit, and
 - **Scheduling:** one server runs at a time, started fresh. Backends alternate: 5 cold starts each, then 2 bench rounds each (TS, Rust, TS, Rust). The phase probe and the head-of-line probe each start one more fresh server per backend.
 - **Ports:** 3192 (TS), 3193 (Rust), 3194/3195 (combo).
 - **Not measured:** running a Claude session (the `claude` CLI's time; both backends start it the same way), live streaming (SSE), and the UI (the same React app on both).
-- **Noise:** timings depend on the machine's load, so record `uptime` with each run. Memory figures depend on the data and the allocator, and barely on load.
+- **Noise:** timings depend on the machine's load, so record `uptime` with each run. Memory figures depend on the data and the allocator, and barely on load. So does CPU ms per request; on a busy machine, judge a speed-up by it.
+
+### CPU per request
+
+For each timed series, `bench.mjs` reads the user + system CPU time of the server's process tree just before the series and just after it. The difference, divided by the series' request count, is `cpuMs` in each `seq` and `conc` row. A `seq` series is the *n* timed calls, after the first call and the warm-up. A `conc` series is the 5 s of back-to-back requests. On macOS the time comes from `ps -o time=`, which counts centiseconds. On Linux it comes from `/proc/<pid>/stat` (utime + stime), because Linux's `ps` prints whole seconds. `summarize.mjs` adds a CPU ms column only when the rows carry the field, so older results print as before.
+
+**Why it holds under load:** wall-clock time counts every moment the server and the client spent ready to run but waiting for a core. With the load average several times the core count, that wait can be most of a request's time, and it changes from minute to minute. CPU time counts only the time the server actually ran, so it measures the request's work. F02 found this first: under the agents' load, wall-clock p50s swung ±40% while the CPU per search stayed within ±3%.
+
+**The check (5 Dec 2026):** `run-all.sh … rust` ran on a `--scale 0.1` synthetic world (25 MB; the largest file is 11 MB). The binary was a release `claudius` from F05's work in progress, and the workspace a clone of `989ec1ec`. The load average was 98 at the start and 135 at the end, on 18 cores. A third round ran 1 min later, at a load average of 123, falling to 77. The raw results are in `rust/scripts/perf/results/2026-12-05-cpu-check-rust/`; the third round is `perf-round3.jsonl`.
+
+| request | *n* | wall p50, rounds 1 / 2 | CPU ms, rounds 1 / 2 | round 3 wall p50 / CPU ms |
+|---|---|---|---|---|
+| session list (32) | 50 | 98.1 / 125.7 | 25.2 / 25.6 | 58.3 / 24 |
+| transcript page of 50, largest (11 MB) | 10 | 303.7 / 613.3 | 93 / 96 | 121.9 / 91 |
+| transcript, largest (11 MB) | 5 | 252.6 / 318.1 | 96 / 96 | 100.4 / 90 |
+| search all sessions | 10 | 61.1 / 57.3 | 96 / 95 | 46.2 / 93 |
+| files, name search | 20 | 109.6 / 124.9 | 49 / 50.5 | 82.2 / 71.5 |
+| session list, 8 clients | 5 s | 422.9 / 173.5 | 23.64 / 24 | 76.6 / 24 |
+| files, repo root, 16 clients | 5 s | 4.8 / 3.9 | 0.95 / 0.96 | 3.9 / 1.06 |
+| workspaces, 32 clients | 5 s | 12.1 / 9.2 | 0.22 / 0.23 | 6.2 / 0.2 |
+
+Between rounds 1 and 2, the wall-clock p50s moved by up to 2.4×, while the CPU ms of every row over 20 ms moved by under 4%. Round 3 kept the parse-bound rows within 7% of the first two. The limits:
+
+- **Resolution:** `ps` counts in 10 ms steps per process, so a row is exact to 10 / *n* ms. That's 0.03 ms for workspaces (*n* = 300), 0.5 ms for the median transcript (*n* = 20) and 2 ms for the 107 MB transcript (*n* = 5). The light rows' round-to-round differences (workspaces 0.30 / 0.33, median transcript 2.5 / 3.0, git status 4.33 / 4.0) are one step each. Sub-millisecond requests read better from the concurrent rows, which hold thousands of requests.
+- **Short-lived children aren't counted:** a child process that starts and exits inside a series isn't counted, because `ps` sees only live processes (macOS's `ps -S` doesn't add exited children either). So git status counts only the server's own share, about 4 ms, and not git's.
+- **Background work is counted:** everything the server runs inside the window counts, including work an earlier call started. Round 1's cost overview, the first one on the new world, cost 9 ms a call; rounds 2 and 3 cost 2.
+- **System time still feels contention:** time spent in the kernel (`readdir`, `stat`) grows when other processes keep the file system busy. Files, name search is about one third user time and two thirds system time. Three back-to-back runs of a separate diagnostic (not kept) held its user time at 19.0 ms while its system time ran 34–37 ms, and it reached 71.5 ms in round 3. The parse-bound rows (transcripts, search, session list) are mostly user time and are the steadiest.
+- **Parallel work:** a request that fans out over threads can cost more CPU than its wall time. Search did here: about 95 ms of CPU in 46–61 ms of wall time.
 
 ## Baseline A: 23 Nov 2026, real data, TS vs Rust
 
