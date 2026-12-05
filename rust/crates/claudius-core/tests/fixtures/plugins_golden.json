@@ -786,11 +786,11 @@
    },
    {
     "in": "{\"name\":\"npm\"}",
-    "out": "\"“npm” is reserved for plugins installed from an npm registry (<package>@npm) — use another name.\""
+    "out": null
    },
    {
     "in": "{\"name\":\"NPM\"}",
-    "out": "\"“NPM” is reserved for plugins installed from an npm registry (<package>@npm) — use another name.\""
+    "out": null
    },
    {
     "in": "{\"name\":\"Inline\"}",
@@ -810,27 +810,75 @@
    },
    {
     "in": "{\"name\":\"pip\"}",
-    "out": "\"“pip” is reserved for plugins installed from a Python package index — use another name.\""
+    "out": null
    },
    {
     "in": "{\"name\":\"uv\"}",
-    "out": "\"“uv” is reserved for plugins installed from a Python package index through uv — use another name.\""
+    "out": null
    },
    {
     "in": "{\"name\":\"cargo\"}",
-    "out": "\"“cargo” is reserved for plugins installed from a Rust crate registry — use another name.\""
+    "out": null
    },
    {
     "in": "{\"name\":\"github\"}",
-    "out": "\"“github” is reserved for plugins installed straight from a GitHub repository (<owner>/<repo>@github) — use another name.\""
+    "out": null
    },
    {
     "in": "{\"name\":\"gh\"}",
-    "out": "\"“gh” is reserved for plugins installed straight from a GitHub repository — use another name.\""
+    "out": null
+   },
+   {
+    "in": "{\"name\":\"GitHub\"}",
+    "out": null
+   },
+   {
+    "in": "{\"name\":\"GH\"}",
+    "out": null
+   },
+   {
+    "in": "{\"name\":\"Pip\"}",
+    "out": null
+   },
+   {
+    "in": "{\"name\":\"UV\"}",
+    "out": null
+   },
+   {
+    "in": "{\"name\":\"CARGO\"}",
+    "out": null
+   },
+   {
+    "in": "{\"name\":\"npm\",\"source\":{\"source\":\"github\",\"repo\":\"anthropics/npm\"}}",
+    "out": null
+   },
+   {
+    "in": "{\"name\":\"npm-tools\"}",
+    "out": null
    },
    {
     "in": "{\"name\":\"builtin\"}",
     "out": "\"“builtin” is reserved for built-in plugins — use another name.\""
+   },
+   {
+    "in": "{\"name\":\"BUILTIN\"}",
+    "out": "\"“BUILTIN” is reserved for built-in plugins — use another name.\""
+   },
+   {
+    "in": "{\"name\":\"Skills-Dir\"}",
+    "out": "\"“Skills-Dir” is reserved for plugins auto-loaded from .claude/skills/ — use another name.\""
+   },
+   {
+    "in": "{\"name\":\"SYNCED\"}",
+    "out": "\"“SYNCED” is reserved for plugins synced from your claude.ai account — use another name.\""
+   },
+   {
+    "in": "{\"name\":\"Claude-Plugin-Test\"}",
+    "out": "\"“Claude-Plugin-Test” is reserved for plugins loaded by claude plugin test — use another name.\""
+   },
+   {
+    "in": "{\"name\":\"inline\",\"source\":{\"source\":\"github\",\"repo\":\"anthropics/inline\"}}",
+    "out": "\"“inline” is reserved for --plugin-dir session plugins — use another name.\""
    },
    {
     "in": "{\"name\":\"npm2\"}",
@@ -1452,7 +1500,35 @@
    },
    {
     "in": "{\"name\":\"npm\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
-    "out": "{\"ok\":false,\"error\":\"“npm” is reserved for plugins installed from an npm registry (<package>@npm) — use another name.\"}"
+    "out": "{\"ok\":true,\"value\":{\"npm\":{\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}}}"
+   },
+   {
+    "in": "{\"name\":\"pip\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
+    "out": "{\"ok\":true,\"value\":{\"pip\":{\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}}}"
+   },
+   {
+    "in": "{\"name\":\"uv\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
+    "out": "{\"ok\":true,\"value\":{\"uv\":{\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}}}"
+   },
+   {
+    "in": "{\"name\":\"cargo\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
+    "out": "{\"ok\":true,\"value\":{\"cargo\":{\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}}}"
+   },
+   {
+    "in": "{\"name\":\"github\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
+    "out": "{\"ok\":true,\"value\":{\"github\":{\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}}}"
+   },
+   {
+    "in": "{\"name\":\"GH\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
+    "out": "{\"ok\":true,\"value\":{\"GH\":{\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}}}"
+   },
+   {
+    "in": "{\"name\":\"inline\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
+    "out": "{\"ok\":false,\"error\":\"“inline” is reserved for --plugin-dir session plugins — use another name.\"}"
+   },
+   {
+    "in": "{\"name\":\"builtin\",\"source\":{\"source\":\"github\",\"repo\":\"anthropics/builtin\"}}",
+    "out": "{\"ok\":false,\"error\":\"“builtin” is reserved for built-in plugins — use another name.\"}"
    },
    {
     "in": "{\"name\":\"healthcare\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}",
@@ -5175,11 +5251,20 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"add-extra\",\"name\":\"gh\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}"
      },
      "got": {
-      "status": 400,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"“gh” is reserved for plugins installed straight from a GitHub repository — use another name.\"}"
+      "body": "{\"ok\":true}"
      },
-     "changes": [],
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    }\n  }\n}\n"
+       }
+      ]
+     ],
      "wire": []
     },
     {
@@ -5199,7 +5284,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    }\n  }\n}\n"
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    }\n  }\n}\n"
        }
       ]
      ],
@@ -5250,7 +5335,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    }\n  }\n}\n"
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    }\n  }\n}\n"
        }
       ]
      ],
@@ -5273,7 +5358,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    }\n  }\n}\n"
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    }\n  }\n}\n"
        }
       ]
      ],
@@ -5296,7 +5381,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    }\n  }\n}\n"
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    }\n  }\n}\n"
        }
       ]
      ],
@@ -5361,7 +5446,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    }\n  }\n}\n"
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    }\n  }\n}\n"
        }
       ]
      ],
@@ -5374,9 +5459,55 @@
       "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"add-extra\",\"name\":\"NPM\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}"
      },
      "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"NPM\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/plugins",
+      "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"add-extra\",\"name\":\"Cargo\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"NPM\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"Cargo\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    }\n  }\n}\n"
+       }
+      ]
+     ],
+     "wire": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/plugins",
+      "body": "{\"kind\":\"marketplaces\",\"scope\":\"user\",\"op\":\"add-extra\",\"name\":\"Inline\",\"source\":{\"source\":\"github\",\"repo\":\"o/r\"}}"
+     },
+     "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"“NPM” is reserved for plugins installed from an npm registry (<package>@npm) — use another name.\"}"
+      "body": "{\"error\":\"“Inline” is reserved for --plugin-dir session plugins — use another name.\"}"
      },
      "changes": [],
      "wire": []
@@ -5412,7 +5543,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"healthcare\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"Anthropics/health\"\n      }\n    }\n  }\n}\n"
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"NPM\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"Cargo\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"healthcare\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"Anthropics/health\"\n      }\n    }\n  }\n}\n"
        }
       ]
      ],
@@ -5519,7 +5650,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"healthcare\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"Anthropics/health\"\n      }\n    },\n    \"inf\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\",\n        \"x\": null\n      }\n    }\n  }\n}\n"
+        "text": "{\n  \"extraKnownMarketplaces\": {\n    \"10\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"http://x\"\n      }\n    },\n    \"gh\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"mine\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"uni\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"中/😀\",\n        \"ref\": \" \"\n      }\n    },\n    \"url\": {\n      \"source\": {\n        \"source\": \"url\",\n        \"url\": \"https://x/m.json\",\n        \"n\": 1\n      }\n    },\n    \"prototype\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"NPM\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"Cargo\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\"\n      }\n    },\n    \"healthcare\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"Anthropics/health\"\n      }\n    },\n    \"inf\": {\n      \"source\": {\n        \"source\": \"github\",\n        \"repo\": \"o/r\",\n        \"x\": null\n      }\n    }\n  }\n}\n"
        }
       ]
      ],
@@ -5593,7 +5724,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"10\",\"kind\":\"url\",\"label\":\"http://x\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"mine\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"uni\",\"kind\":\"github\",\"label\":\"中/😀@ \",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"url\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"prototype\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"healthcare\",\"kind\":\"github\",\"label\":\"Anthropics/health\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"inf\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"p\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"10\",\"kind\":\"url\",\"label\":\"http://x\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"gh\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"mine\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"uni\",\"kind\":\"github\",\"label\":\"中/😀@ \",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"url\",\"kind\":\"url\",\"label\":\"https://x/m.json\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"prototype\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"NPM\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"Cargo\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"healthcare\",\"kind\":\"github\",\"label\":\"Anthropics/health\",\"headerKeys\":[],\"hasHeadersHelper\":false},{\"name\":\"inf\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[{\"name\":\"p\",\"kind\":\"github\",\"label\":\"o/r\",\"headerKeys\":[],\"hasHeadersHelper\":false}],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"enabledPlugins\":{},\"extraKnownMarketplaces\":[],\"strictKnownMarketplaces\":[],\"blockedMarketplaces\":[],\"legacyExtra\":false,\"pluginConfigs\":{}}],\"installed\":[],\"installedError\":null,\"pluginErrors\":[]}"
      },
      "changes": [],
      "wire": []

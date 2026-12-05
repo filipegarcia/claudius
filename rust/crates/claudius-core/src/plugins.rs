@@ -429,28 +429,17 @@ const RESERVED_MARKETPLACE_NAMES: [&str; 19] = [
     "claude-plugin-directory",
 ];
 
-/// `RESERVED_SOURCE_NAMES`: what each name is reserved for.
-const RESERVED_SOURCE_NAMES: [(&str, &str); 11] = [
+/// `RESERVED_SOURCE_NAMES`: the built-in plugin sources, refused whatever
+/// the source (compared lowercased), with what each is reserved for. CC
+/// 2.1.323 (main's `8abd8a01`) dropped the install-routing suffixes (`npm`,
+/// `pip`, `uv`, `cargo`, `github`, `gh`) from the engine's map, so those
+/// names are accepted now.
+const RESERVED_SOURCE_NAMES: [(&str, &str); 5] = [
     ("inline", "--plugin-dir session plugins"),
     ("builtin", "built-in plugins"),
     ("skills-dir", "plugins auto-loaded from .claude/skills/"),
     ("synced", "plugins synced from your claude.ai account"),
     ("claude-plugin-test", "plugins loaded by claude plugin test"),
-    (
-        "npm",
-        "plugins installed from an npm registry (<package>@npm)",
-    ),
-    ("pip", "plugins installed from a Python package index"),
-    (
-        "uv",
-        "plugins installed from a Python package index through uv",
-    ),
-    ("cargo", "plugins installed from a Rust crate registry"),
-    (
-        "github",
-        "plugins installed straight from a GitHub repository (<owner>/<repo>@github)",
-    ),
-    ("gh", "plugins installed straight from a GitHub repository"),
 ];
 
 /// `isAnthropicsGithubSource(source)`: a `github` source whose trimmed
@@ -1144,5 +1133,34 @@ mod tests {
             property_key(&json!({"valueOf": 1})).unwrap(),
             "[object Object]"
         );
+    }
+
+    /// CC 2.1.323 (main's `8abd8a01`, plugin-ref-lint.ts
+    /// `RESERVED_SOURCE_NAMES`): the install-routing suffixes are marketplace
+    /// names like any other; the built-in source names stay refused, in any
+    /// case and even from an `anthropics/` repo.
+    #[test]
+    fn only_built_in_source_names_are_reserved() {
+        let someone = json!({"source": "github", "repo": "o/r"});
+        for name in ["npm", "pip", "uv", "cargo", "github", "gh", "GitHub", "NPM"] {
+            assert_eq!(lint_marketplace_name(name, &someone), None, "{name}");
+            assert!(add_extra_entry(None, name, &someone).is_ok(), "{name}");
+        }
+        let anthropics = json!({"source": "github", "repo": "anthropics/x"});
+        for name in [
+            "inline",
+            "builtin",
+            "skills-dir",
+            "synced",
+            "claude-plugin-test",
+        ] {
+            for name in [name.to_owned(), name.to_ascii_uppercase()] {
+                let lint = lint_marketplace_name(&name, &anthropics).unwrap();
+                assert!(
+                    lint.starts_with(&format!("“{name}” is reserved for ")),
+                    "{lint}"
+                );
+            }
+        }
     }
 }
