@@ -41,7 +41,7 @@ type ResultFields = {
   subtype?: string;
   is_error?: boolean;
   result?: unknown;
-  permission_denials?: ReadonlyArray<{ auto_mode_unchecked?: unknown }>;
+  permission_denials?: ReadonlyArray<{ tool_name: string; auto_mode_unchecked?: unknown }>;
 };
 
 /**
