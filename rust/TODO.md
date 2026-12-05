@@ -3100,7 +3100,7 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
     The two processes held 1.34 GB after the bench, and Next grew although it served no API. On its own, Next serving only pages idled at 130–160 MB and scanned nothing.
   - **Fix:** re-run 3× (`run-combo.sh`), recording each process's memory separately. If the slowdown holds, find what Next still does with `CLAUDIUS_RUST_SCHEDULER=1` (instrumentation, watchers, seeding scans, the session manager), and what `claudius --next` does that `--no-next` doesn't. Then stop the duplicate work.
   - deps: F01
-- [ ] **F07** Memory budget: the acceptance for F02–F04. The user asked that Rust use less memory than the TS backend did. On the F01 world's phase probe, Rust must stay below TS at every step:
+- [!] **F07** waiting: runbook step 8 (the run with TS; the check is delivered). Memory budget: the acceptance for F02–F04. The user asked that Rust use less memory than the TS backend did. On the F01 world's phase probe, Rust must stay below TS at every step:
   - (F04b, 2026-12-05) Judge every budget on both RSS and `phys_footprint` from `perf-phases.jsonl` and fail on either: idle `phases[0].afterMiB` + `footprintMiB`; held the `held` entry with `s: 30` (`rssMiB`, `footprintMiB`, each ≤ 50% of TS's); peak the largest `peakMiB` + `footprintPeakMiB`. Rust today: idle 20 / 10, held 47 / 35, peak 169 / 162 MiB.
   - (F04, 2026-12-05) With jemalloc idle RSS is 21 MiB, just over the 20 MB idle budget: set the idle number with jemalloc in place.
   - held after the full sequence: ≤ 50% of TS's (TS 1.52 GB, so ≤ 760 MB);
@@ -3108,6 +3108,8 @@ The 23 Nov benchmark ran the production Next build against the release `claudius
   - idle: ≤ 20 MB.
 
   Add the phase probe with these thresholds to `rust/scripts/perf/` as a check that fails loudly, and run it before T01. deps: F02, F03, F04
+  — check delivered 2026-12-05 (claudius-9a agent, clone `par/9a-F07`; scripts only): `rust/scripts/perf/check-budget.mjs [--require-ts] <results-dir>` judges `perf-phases.jsonl` (runs told apart by `label`) and prints one row per budget and figure: idle `phases[0]` `afterMiB` / `footprintMiB`; held, the `held` entry at `s: 30`, `rssMiB` / `footprintMiB` ≤ 50% of TS's; peak, the largest `peakMiB` / `footprintPeakMiB` ≤ TS's. It exits 1 on any miss or missing figure, each named (no rust line, a probe from before F04b, no `s: 30`, footprint `null` on Linux, a line that isn't JSON). With several runs, Rust's highest figure is judged against TS's lowest. A missing TS figure falls back to the 23 Nov TS run (1,552 MiB held, 1,560 MiB peak; TS's RSS stands in for the footprint it never recorded), marked `fallback`; `--require-ts` (the acceptance) fails those rows. `run-all.sh` prints the verdict when Rust ran, without changing its exit status. Self-test `check-budget.test.mjs` 52/52 (20/20 repeats); hand mutation 46/46. F04b's Rust-only run passes all six rows: idle 20 / 10, held 47 / 35, peak 169 / 162 MiB.
+    - Idle limit (decided by delegate 2026-12-05 for the user, who may reverse it): idle RSS ≤ 24 MiB, room for jemalloc's own few MiB (it measured 20 and 21 MiB against the system allocator's 16–17; jemalloc was adopted in F04 for the held and peak figures, where the real saving is), and idle footprint ≤ 20 MiB (the TODO's "20 MB" in the probe's MiB; jemalloc 10). Both rows are judged; held and peak are unchanged. TS idles at ~180 MiB.
 
 ## 6. Retire the Next.js server (keep the React UI, drop Node at runtime)
 

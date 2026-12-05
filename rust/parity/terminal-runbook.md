@@ -122,6 +122,7 @@ scripts/perf/run-all.sh target/perf/world $D both 2>&1 | tee ../rust/target/runb
 for i in 1 2 3; do scripts/perf/run-combo.sh target/perf/world; done > $D/perf-combo.jsonl   # F06
 PROBE=phase-probe.mjs scripts/perf/run-backend.sh ts target/perf/world 3192 bench >> $D/perf-phases.jsonl  # F07: TS footprint + held 30 s
 node scripts/perf/summarize.mjs $D | tee ../rust/target/runbook/8b-summary.txt
+node scripts/perf/check-budget.mjs --require-ts $D 2>&1 | tee ../rust/target/runbook/8c-f07-budget.log   # F07: must end in a "PASS:" line
 scripts/perf/clean-world.sh
 cd ..
 ```

@@ -448,6 +448,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - **F03 (2026-12-05)**: on the 107 MB transcript a full load takes 94 ms (was 932), a warm page of 50 1.0 ms (was 790), one load's peak +147 MiB (was +858), four at once +152 MiB (was +3,329).
 - **F05 (2026-12-05)**: warm cost overview 5–6 ms (was 141–147; TS 17.5), first call with no cache file 0.74 s (was 3.34; TS 1.22).
 - **F04 (2026-12-05)**: the binary runs on jemalloc with a purge when quiet: held after the phase probe 117 MiB (was 3,025), footprint 107 (was 1,340), peak 2,794 (was 4,560).
+- **F07 check (2026-12-05)**: `rust/scripts/perf/check-budget.mjs` judges the phase probe against the memory budget: idle RSS ≤ 24 MiB and footprint ≤ 20 MiB, held 30 s ≤ 50% of TS's, peak ≤ TS's, each on RSS and footprint; `--require-ts` is the acceptance. F04b's Rust-only run passes all six rows against the 23 Nov TS figures. The run with TS is runbook step 8.
 - **Static UI (N05, `claudius_server::static_ui`)**: with `--ui-dir` or an `embed-ui` build, the pages N02's rules let through are served from Next's export (N04) instead of the proxy; ids map onto N04's placeholder files (`__ws__`, `__sid__`, `__cust__`) and the router's `.txt` payloads go through N02's rules too. `_next/static/**` is immutable, HTML/`.txt` `no-cache`, a missing page gets `404.html` with a 404; `/api/**` no Rust route takes still goes to Next.
   - **Rust wins:**
     - start-up: 49 ms against 0.99 s;

@@ -13,9 +13,11 @@ Benchmarks the TS backend (`next start`) against the Rust one (`claudius --no-ne
 | `hol-probe.mjs` | A tiny request's latency while two clients load the largest transcript. |
 | `prices-probe.mjs` | The cost overview twice, 6 s apart, and the price table's status; fails if the two answers differ. |
 | `ab.mjs`, `run-ab.sh` | Paired timing: two or more Rust binaries side by side on one world, every timed call sent to each in turn. |
-| `run-all.sh` | 5 cold starts per backend, the bench twice each, the phase and head-of-line probes. |
+| `run-all.sh` | 5 cold starts per backend, the bench twice each, the phase and head-of-line probes, then the memory budget check when Rust ran. |
 | `run-combo.sh` | The Rust front door with `next start` serving pages behind it. |
 | `summarize.mjs` | Markdown tables from a results dir (what `perf.md` records). The CPU ms, footprint, held and A/B tables appear only for results that have them. |
+| `check-budget.mjs` | F07's memory budget on a results dir's `perf-phases.jsonl`: Rust's idle, held and peak memory against fixed limits and TS's figures. Exits 1 on any miss or missing figure (see "Memory budget" below). |
+| `check-budget.test.mjs` | Its self-test: synthetic `perf-phases.jsonl` files through the real script. `node scripts/perf/check-budget.test.mjs`. |
 | `build-report.mjs`, `report-*` | The 23 Nov HTML report, rebuilt from a results dir. |
 | `clean-world.sh` | Deletes a world (only a dir holding setup-world's `.perf-world` marker). |
 | `results/<date>…/` | Raw results, `perf-*.jsonl`. |
@@ -33,6 +35,7 @@ scripts/perf/setup-world.sh                               # about 10 s
 out=scripts/perf/results/$(date +%F)-synthetic-rust
 scripts/perf/run-all.sh target/perf/world "$out" rust     # about 4 min
 node scripts/perf/summarize.mjs "$out"
+node scripts/perf/check-budget.mjs "$out"                  # TS figures: the 23 Nov fallback
 scripts/perf/clean-world.sh && rm -rf target/release
 ```
 
@@ -48,6 +51,7 @@ out=scripts/perf/results/$(date +%F)
 scripts/perf/run-all.sh target/perf/world "$out" both     # about 10 min
 scripts/perf/run-combo.sh target/perf/world > "$out/perf-combo.jsonl"
 node scripts/perf/summarize.mjs "$out"
+node scripts/perf/check-budget.mjs --require-ts "$out"     # F07's acceptance
 node scripts/perf/build-report.mjs target/perf/report.html "$out"
 scripts/perf/clean-world.sh
 ```
@@ -63,6 +67,25 @@ Both backends price the cost answers with the bundled `lib/server/litellm-prices
 ## Memory: RSS and footprint
 
 On macOS, RSS keeps counting the pages an allocator has handed back with `MADV_FREE_REUSABLE` until the kernel takes them, so it can stay high after memory was given back. `phys_footprint` is what Activity Monitor's "Memory" column and the kernel's memory limits count. `phase-probe.mjs` records both: per step, the RSS peak (sampled every 50 ms) and, 1.5 s after the step, the RSS (`afterMiB`) and the footprint (`footprintMiB`, from `footprint <pid>`); `footprintPeakMiB` is the process's `phys_footprint_peak` so far. After the last step it waits and records `held`: RSS and footprint 5 s and 30 s after the step ended. `PERF_HOLD_S` sets the second wait (default 30; 0 skips it). The footprint figures are `null` on Linux. `rust/parity/perf.md` ("F04") has the cases where the two figures disagree.
+
+## Memory budget (F07)
+
+`check-budget.mjs <results-dir>` judges the phase probe's figures in `perf-phases.jsonl` against F07's budget (`rust/TODO.md`; `rust/parity/perf.md`, "Targets for F02-F07"). Each budget is judged on both RSS and `phys_footprint`, in the probe's MiB, and a miss on either fails:
+
+| budget | Rust figure | limit |
+|---|---|---|
+| idle | the first step (`idle`): `afterMiB`; `footprintMiB` | 24 MiB RSS; 20 MiB footprint |
+| held | the `held` entry at `s: 30`: `rssMiB`, `footprintMiB` | 50% of TS's same figure |
+| peak | the largest step `peakMiB`; `footprintPeakMiB` (summarize's "peak RSS" and "peak footprint") | TS's same figure |
+
+It prints one row per budget and figure (Rust, TS, the limit, PASS or FAIL), then `PASS: ...` or `FAIL: ...` with every problem, and exits 0, 1 (a miss, or a figure missing) or 2 (usage).
+
+- **Runs:** lines are told apart by `label`, which `run-backend.sh` sets to `rust` or `ts`. Other labels are skipped, with a note. With several runs of a backend in the file, Rust's highest figure is judged against TS's lowest.
+- **A missing Rust figure fails, by name:** no `rust` line, a probe from before F04b (no `held`, no footprint), a `held` without `s: 30` (`PERF_HOLD_S` other than 30), footprint `null` (Linux, where `footprint(1)` doesn't exist), a line that isn't JSON.
+- **A missing TS figure falls back** to the 23 Nov TS run (baseline A): 1,552 MiB RSS after the sequence for held, 1,560 MiB for peak. That run recorded no footprint, so the same RSS figures stand in for TS's footprint. Each such row says `fallback`. `--require-ts` makes them fail: use it on a run with TS (`run-all.sh ... both`), which is F07's acceptance.
+- **Idle** (decided for the user on 2026-12-05): the TODO's "20 MB" holds for footprint, read in the probe's MiB like the TODO's other figures ("TS 1.52 GB" there is 1,552 MiB). RSS gets 24 MiB, room for jemalloc's own few MiB: with jemalloc (F04) idle RSS measured 20 and 21 MiB, against 16-17 with the system allocator, and footprint 10 MiB.
+- `run-all.sh` runs it at the end when Rust ran and prints its verdict, but its own exit status doesn't change: the results are complete either way. Run the check on its own to gate.
+- `node scripts/perf/check-budget.test.mjs` is its self-test: 52 synthetic files (each budget and figure at its limit and just over, several runs, every kind of missing figure, the fallback and `--require-ts`), through the real script.
 
 ## Paired A/B
 
