@@ -86,6 +86,14 @@ use crate::model::{
 };
 use crate::rules::{self, HintState};
 use crate::target::{ComposerTarget, SessionCall};
+use crate::wide_drop::WideDrop;
+
+mod fake_audio;
+mod voice;
+pub use fake_audio::FakeAudio;
+pub use voice::{
+    AudioSource, Capture, DEFAULT_LANGUAGE, MicLook, VoiceLink, VoiceStream, mic_look,
+};
 
 /// The editor's rows: one when empty, growing to the TS's 320 px cap.
 const MAX_ROWS: usize = 12;
@@ -270,6 +278,21 @@ pub struct ComposerView {
     lightbox: Option<String>,
     /// The chat page the composer is on ([`Self::set_page`], U07n).
     page: Option<String>,
+    /// `wideDropTarget` (U07c4): the host's chat container takes the file
+    /// drops and shows [`Self::drop_overlay`]; the composer itself takes
+    /// none ([`Self::set_wide_drop_target`]).
+    wide_drop_target: bool,
+    wide_drop: WideDrop,
+    /// Dictation (U07c3, [`Self::set_voice`]): the voice routes, the
+    /// microphone and `navigator.language`'s tag.
+    voice_link: Option<Arc<dyn VoiceLink>>,
+    audio: Option<Arc<dyn AudioSource>>,
+    voice_lang: String,
+    /// The open event source's reader (dropping it closes the source).
+    voice_stream: Option<Task<()>>,
+    /// The live microphone, and the task waiting for it then reading it.
+    capture: Option<Box<dyn Capture>>,
+    capture_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
 }
@@ -387,6 +410,14 @@ impl ComposerView {
             thumbs: HashMap::new(),
             lightbox: None,
             page: None,
+            wide_drop_target: false,
+            wide_drop: WideDrop::default(),
+            voice_link: None,
+            audio: None,
+            voice_lang: crate::voice::language_of(DEFAULT_LANGUAGE),
+            voice_stream: None,
+            capture: None,
+            capture_task: None,
             _subs: vec![
                 on_edit,
                 on_sudo,
@@ -729,6 +760,120 @@ impl ComposerView {
     ) {
         let files = paths.paths().iter().cloned().map(Attach::Path).collect();
         self.attach(files, window, cx);
+    }
+
+    // ------------------------------------------- the whole-chat drop zone
+
+    /// `wideDropTarget` (U07c4, PromptInput.tsx:1759): the host's chat
+    /// container is the drop zone. It hands this view its file drag's
+    /// moves ([`Self::wide_drag_moved`], [`Self::wide_drag_over_container`],
+    /// [`Self::wide_drag_settle`]) and its drops ([`Self::wide_drop`]), and
+    /// draws [`Self::drop_overlay`] over itself. The composer then takes no
+    /// drop of its own and doesn't tint (the TS's inner handlers are off in
+    /// that mode, :2056).
+    pub fn set_wide_drop_target(&mut self, on: bool) {
+        self.wide_drop_target = on;
+    }
+
+    pub fn wide_drop_target(&self) -> bool {
+        self.wide_drop_target
+    }
+
+    /// A file drag moved anywhere in the window ([`WideDrop::moved`]).
+    pub fn wide_drag_moved(&mut self) {
+        self.wide_drop.moved();
+    }
+
+    /// The container is under the file drag ([`WideDrop::over_container`]).
+    pub fn wide_drag_over_container(&mut self) {
+        self.wide_drop.over_container();
+    }
+
+    /// The drag's move is over ([`WideDrop::settle`]): whether the overlay
+    /// came or went.
+    pub fn wide_drag_settle(&mut self) -> bool {
+        self.wide_drop.settle()
+    }
+
+    /// The drag left the window: the overlay goes. Whether it showed.
+    pub fn wide_drag_end(&mut self) -> bool {
+        self.wide_drop.end()
+    }
+
+    /// `dragOver` (the overlay shows).
+    pub fn wide_drag_over(&self) -> bool {
+        self.wide_drop_target && self.wide_drop.over()
+    }
+
+    /// Files dropped on the chat container (`onDropEvt`): the overlay goes
+    /// and they attach as the composer's own drop does
+    /// (`ingestFilesRef.current(files)`).
+    pub fn wide_drop(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.wide_drop.end();
+        self.drop_paths(paths, window, cx);
+        cx.notify();
+    }
+
+    /// The whole-chat drop overlay (PromptInput.tsx:1956), for the host to
+    /// put over its chat container while [`Self::wide_drag_over`] and a
+    /// drag is still on (`dragging`: the window's drag, which a drag
+    /// leaving the window ends): an `accent/8` wash, a dashed accent frame
+    /// inset 16 px left and right, and "Drop files to attach". It takes no
+    /// pointer (`pointer-events-none`: no hitbox), so the container under
+    /// it takes the drop.
+    pub fn drop_overlay(&self, dragging: bool) -> Option<AnyElement> {
+        if !(dragging && self.wide_drag_over()) {
+            return None;
+        }
+        let c = self.colors();
+        // `m-4 h-full w-full` in a centring flex box: the margins shrink
+        // its width, but its height stays the container's, so the frame
+        // touches the top and bottom edges.
+        Some(
+            div()
+                .debug_selector(|| "prompt-wide-drop-overlay".into())
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(a(c.accent, 8.))
+                .child(
+                    div()
+                        .debug_selector(|| "prompt-wide-drop-frame".into())
+                        .mx(px(16.))
+                        .flex_1()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(16.))
+                        .border_2()
+                        .border_dashed()
+                        .border_color(h(c.accent))
+                        .child(
+                            div()
+                                .debug_selector(|| "prompt-wide-drop-label".into())
+                                .rounded(px(8.))
+                                .bg(a(c.panel, 95.))
+                                .px(px(16.))
+                                .py(px(8.))
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(h(c.accent))
+                                .shadow_lg()
+                                .child("Drop files to attach"),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The paperclip: the platform's open dialog (files, several), then
@@ -1074,6 +1219,7 @@ impl ComposerView {
                 }
                 Out::Notice(msg) => self.toast = Some(msg),
                 Out::Host(h) => cx.emit(ComposerEvent::Host(h)),
+                Out::Voice(v) => self.run_voice(v, window, cx),
             }
         }
         if self.model.take_focus_request() {
@@ -1342,6 +1488,8 @@ impl ComposerView {
                 .debug_selector(|| "composer-invisible-notice".into())
                 .child(n.to_owned())
                 .into_any_element()
+        } else if let Some(n) = self.model.voice().footer_notice() {
+            self.voice_notice(n, text, cx).into_any_element()
         } else if let Some((hint, state)) = self.model.hint() {
             match state {
                 HintState::Active => div()
@@ -1520,16 +1668,25 @@ impl ComposerView {
         let tokens = Tokens::of(self.theme);
         let bash = self.model.is_bash_mode();
         let focused = self.focus_handle(cx).is_focused(window);
-        let frame = composer_frame(
+        let state = ComposerState {
+            prompt_color: self.model.prompt_color(),
+            wide_drop_target: self.wide_drop_target,
+            drag_over: false,
+            bash_mode: bash,
+            focused,
+        };
+        let frame = composer_frame(&tokens, &state);
+        // `!wideDropTarget && dragOver` (PromptInput.tsx:2078): the frame's
+        // drag-over background.
+        let drag_bg = composer_frame(
             &tokens,
             &ComposerState {
-                prompt_color: self.model.prompt_color(),
-                wide_drop_target: true,
-                drag_over: false,
-                bash_mode: bash,
-                focused,
+                drag_over: true,
+                ..state
             },
-        );
+        )
+        .background;
+        let wide = self.wide_drop_target;
         let pending = self.view.pending;
         let send_disabled = self.model.send_button_disabled(&self.view);
         let amber400 = h(step("amber-400"));
@@ -1636,6 +1793,9 @@ impl ComposerView {
             .border_1()
             .border_color(h(frame.border))
             .bg(h(frame.background))
+            .when(!wide, |d| {
+                d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(h(drag_bg)))
+            })
             .px(px(12.))
             .py(px(8.))
             .children(chip)
@@ -1669,6 +1829,7 @@ impl ComposerView {
                     .line_height(gpui_kit::relative(1.7))
                     .child(editor),
             )
+            .children(self.mic_button(cx))
             .children(queue_btn)
             .child(end_btn)
     }
@@ -2009,7 +2170,7 @@ impl Render for ComposerView {
         let footer = self.footer(&c, text, cx);
         let chips = self.chips(&c, cx);
         let lightbox = self.lightbox_view(window, cx);
-        let drop_tint = a(c.accent, 8.);
+        let wide = self.wide_drop_target;
         div()
             .id("composer")
             .debug_selector(|| "composer".into())
@@ -2018,12 +2179,14 @@ impl Render for ComposerView {
             .w_full()
             .flex()
             .flex_col()
-            // The drop zone (ChatSurface's `wideDropTarget`, over the
-            // composer): a file drag tints it, a drop attaches.
-            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_tint))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                this.drop_paths(paths, window, cx);
-            }))
+            // Without the host's whole-chat drop zone (U07c4) the composer
+            // is the drop target (PromptInput.tsx:2060): a drop attaches
+            // (the frame tints while a file drag is over it).
+            .when(!wide, |d| {
+                d.on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                    this.drop_paths(paths, window, cx);
+                }))
+            })
             .children(suggestions.map(|s| column(div().px(px(16.))).child(s)))
             .children(queue.map(|q| column(div().px(px(16.))).child(q)))
             .child(

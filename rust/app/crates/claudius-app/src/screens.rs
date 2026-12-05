@@ -335,6 +335,8 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
             .children(crate::limits::cap_banner_el(this, cx))
             .children(this.composer())
             .children(prompts.map(|p| p.overlays))
+            // The whole chat is the composer's drop zone (U07c4).
+            .map(|d| crate::composer_host::drop_zone(this, d, cx))
             .into_any_element();
     }
     let session = state.sessions(&ws.id).iter().find(|s| s.id == tab.id);

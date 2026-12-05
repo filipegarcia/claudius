@@ -724,6 +724,8 @@ impl Shell {
             self.composer = Some(view);
         }
         let composer = self.composer.clone().expect("made above");
+        // The chat container's drops (U07c4) and dictation (U07c3).
+        crate::composer_host::sync_composer_host(self, &composer, cx);
         let tab = self.chat_tab();
         let host = self.composer_host_facts(cx);
         let page = self.chat_page();

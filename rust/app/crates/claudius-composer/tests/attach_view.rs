@@ -380,6 +380,33 @@ fn the_paperclip_opens_the_dialog_and_attaches_the_pick() {
 }
 
 #[test]
+fn only_the_wide_drop_target_shows_the_drop_overlay() {
+    // `wideDropTarget` (U07c4): without it the composer is its own drop
+    // target and the chat's overlay never shows; with it a file drag the
+    // container found shows "Drop files to attach" while the drag lasts.
+    let dir = Scratch::new("wide");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    let drag = |view: &Entity<ComposerView>, cx: &mut VisualTestContext| {
+        view.update(cx, |v, _| {
+            v.wide_drag_moved();
+            v.wide_drag_over_container();
+            v.wide_drag_settle();
+        });
+        cx.update(|_, cx| {
+            let v = view.read(cx);
+            (v.wide_drag_over(), v.drop_overlay(true).is_some())
+        })
+    };
+    assert_eq!(drag(&view, cx), (false, false));
+    view.update(cx, |v, _| v.set_wide_drop_target(true));
+    assert_eq!(drag(&view, cx), (true, true));
+    // No drag in flight (a drop ended it): no overlay.
+    assert!(cx.update(|_, cx| view.read(cx).drop_overlay(false).is_none()));
+}
+
+#[test]
 fn no_mic_button_until_voice_lands() {
     let dir = Scratch::new("mic");
     let t = Target::new(&dir.0);

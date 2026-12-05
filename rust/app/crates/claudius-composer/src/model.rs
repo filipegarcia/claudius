@@ -42,7 +42,14 @@
 //! ([`Composer::commit`]'s first step) keeps current through every edit
 //! and a send turns into `inline_pastes`. The paste ranges ride the
 //! cleared-draft and failed-send stashes as the TS's do (the server draft
-//! keeps text and images only). Voice dictation is a seam (U07c3).
+//! keeps text and images only).
+//!
+//! **Voice (U07c3).** The model owns `useVoice`'s state
+//! ([`crate::voice::Voice`]): [`Composer::toggle_voice`] is the mic
+//! button, the hook's events come back through [`Composer::voice_stream`]
+//! and friends, a transcript joins onto the typed text (`baseRef`) as a
+//! model write that counts as typing, and every send path stops dictation
+//! first (CC 2.1.311). What the host runs leaves as [`Out::Voice`].
 //! A picked slash command is inserted as the TS inserts it.
 //!
 //! **Dispatch (U07d).** A send goes through ChatSurface's `handleSend`
@@ -69,8 +76,10 @@ use crate::rules::{
     self, FailedSendPlacement, LiftedPrompt, NoticePlacement, PendingDraft, encode_uri_component,
 };
 use crate::target::SessionCall;
+use crate::voice::{self, Dictation, Voice};
 use crate::{emoji, mention, slash};
 
+mod dictation;
 mod menus;
 
 pub use menus::{AtMenuView, EmojiMenu, Menu, SlashMenu, SlashRow};
@@ -122,6 +131,12 @@ pub enum Out {
     /// A slash command's host half (U07d): an overlay, a page, a picker,
     /// the clipboard, ...
     Host(dispatch::Host),
+    /// What voice dictation does (U07c3): the stream, the microphone, a
+    /// chunk or close POST. Report back through [`Composer::voice_stream`],
+    /// [`Composer::voice_audio`], [`Composer::voice_chunk_settled`] and
+    /// [`Composer::voice_capture_failed`]. Never a
+    /// [`voice::VoiceOut::Transcript`]: the model applies those itself.
+    Voice(voice::VoiceOut),
 }
 
 /// The bound session as the composer reads it.
@@ -407,6 +422,11 @@ pub struct Composer {
     announce_timer: Option<TimerId>,
     /// The pickers' requests, out with the entry point's effects.
     menu_out: Vec<Out>,
+    // ---- voice dictation (U07c3)
+    /// `useVoice`'s state.
+    voice: Voice,
+    /// `baseRef` (PromptInput.tsx:795).
+    dictation: Dictation,
     // ---- bookkeeping ----
     /// The effect deps changed since the last commit.
     dirty: bool,
@@ -585,6 +605,8 @@ impl Composer {
             announce_next: String::new(),
             announce_timer: None,
             menu_out: Vec::new(),
+            voice: Voice::default(),
+            dictation: Dictation::default(),
             dirty: false,
             next_id: 0,
             fetches: HashMap::new(),
@@ -619,10 +641,15 @@ impl Composer {
         &self.paste_ranges
     }
 
-    /// Voice dictation (`useVoice`'s `supported`): off until U07c3, so
-    /// there is no mic button, as in a browser without `getUserMedia`.
-    pub fn voice_supported(&self) -> bool {
-        false
+    /// Voice dictation's state (U07c3): listening, the error and the
+    /// notice the mic button and the footer show.
+    pub fn voice(&self) -> &Voice {
+        &self.voice
+    }
+
+    /// `baseRef`: the text dictation joins onto.
+    pub fn dictation_base(&self) -> &str {
+        self.dictation.base()
     }
 
     pub fn session_id(&self) -> Option<&str> {
@@ -970,6 +997,8 @@ impl Composer {
         self.flush_pending(&mut out, unloading);
         let notice = self.notice_timer.take();
         self.clear_timer(&mut out, notice);
+        // `useVoice`'s unmount cleanup (useVoice.ts:497).
+        self.unmount_voice(&mut out);
         out
     }
 
@@ -1406,6 +1435,8 @@ impl Composer {
         if view.send_disabled {
             return out;
         }
+        // The dictation self-stop notice is about the draft being sent now.
+        self.voice.dismiss_notice();
         if self.value.starts_with('!') {
             self.submit_bash(&mut out);
             self.commit_into(&mut out);
@@ -1472,6 +1503,8 @@ impl Composer {
         if strip.removed_count > 0 {
             self.note_invisible(&mut out, strip.removed_count, true);
         }
+        // :1136.
+        self.stop_dictation_for_send(&mut out);
         self.set_value(String::new(), 0);
         self.dismissed_hints.clear();
         self.set_images(Vec::new());
@@ -1513,6 +1546,9 @@ impl Composer {
             return;
         }
         if rules::command_needs_sudo(&cmd) {
+            // The command is committed to the password card: dictation
+            // must not keep appending behind it (:930).
+            self.stop_dictation_for_send(out);
             self.sudo_prompt = Some(cmd);
             return;
         }
@@ -1525,6 +1561,8 @@ impl Composer {
             return;
         };
         self.bash_running = true;
+        // :946.
+        self.stop_dictation_for_send(out);
         self.set_value(String::new(), 0);
         self.dismissed_hints.clear();
         self.set_images(Vec::new());
@@ -1607,6 +1645,10 @@ impl Composer {
                 self.pending_paste = None;
                 self.paste_ranges = sent.paste_ranges;
                 self.prev_value = sent.text.clone();
+                // A dictation started after the send seeded its base from
+                // the emptied box: the next transcript appends to the
+                // restored message (:1230).
+                self.dictation.seed(&sent.text);
                 let len = sent.text.len();
                 self.set_value(sent.text, len);
                 self.close_pickers();

@@ -1310,9 +1310,238 @@ fn an_image_only_send_goes_out_and_skips_slash_routing() {
     assert!(!opts.as_slash_command, "images skip the slash routing");
 }
 
+// ------------------------------------------------------------ dictation
+
+fn said(ty: &str, text: &str) -> voice::StreamEvent {
+    voice::StreamEvent::Message {
+        event_type: "message".into(),
+        data: json!({"type": ty, "data": text}).to_string(),
+    }
+}
+
+fn voice_outs(outs: &[Out]) -> Vec<&voice::VoiceOut> {
+    outs.iter()
+        .filter_map(|o| match o {
+            Out::Voice(v) => Some(v),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The mic clicked in `c` (dictation session `v1`) and the upstream ready.
+fn dictating(c: &mut Composer) -> Vec<Out> {
+    let mut outs = c.toggle_voice("v1".into(), "en");
+    outs.extend(c.voice_stream(
+        "v1",
+        voice::StreamEvent::Message {
+            event_type: "ready".into(),
+            data: String::new(),
+        },
+    ));
+    outs
+}
+
 #[test]
-fn voice_is_not_supported_yet() {
-    assert!(!Composer::new().voice_supported());
+fn the_mic_opens_the_stream_then_asks_for_the_microphone() {
+    // toggleVoice (PromptInput.tsx:811) → start() (useVoice.ts:234).
+    let mut c = seeded();
+    let outs = c.toggle_voice("v1".into(), "en");
+    assert_eq!(
+        voice_outs(&outs),
+        vec![
+            &voice::VoiceOut::OpenStream {
+                session_id: "v1".into(),
+                url: "/api/voice/stream?id=v1&lang=en".into(),
+            },
+            &voice::VoiceOut::StartCapture {
+                session_id: "v1".into()
+            },
+        ]
+    );
+    assert!(c.voice().listening());
+    // The second click stops: the mic and a close POST, the stream kept
+    // for the final transcript; the button stays "listening" until the
+    // upstream's close tears down (useVoice.ts:454).
+    let outs = c.toggle_voice("v2".into(), "en");
+    assert_eq!(
+        voice_outs(&outs),
+        vec![
+            &voice::VoiceOut::StopCapture,
+            &voice::VoiceOut::PostClose {
+                session_id: "v1".into(),
+                url: "/api/voice/close?id=v1".into(),
+            },
+        ]
+    );
+    assert!(c.voice().listening());
+    c.voice_stream("v1", said("TranscriptText", "done"));
+    assert_eq!(c.value(), "done");
+    c.voice_stream(
+        "v1",
+        voice::StreamEvent::Message {
+            event_type: "close".into(),
+            data: r#"{"code":1000}"#.into(),
+        },
+    );
+    assert!(!c.voice().listening());
+    assert_eq!(c.voice().footer_notice(), None);
+}
+
+#[test]
+fn a_transcript_joins_the_text_typed_before_the_mic() {
+    // PromptInput.tsx:796-806, :813: the box's text is the base; an interim
+    // shows after it and a space, a final one is appended to it.
+    let mut c = seeded_to("s1", "draft");
+    dictating(&mut c);
+    assert_eq!(c.dictation_base(), "draft");
+    c.voice_stream("v1", said("TranscriptInterim", "hel"));
+    assert_eq!(c.value(), "draft hel");
+    let outs = c.voice_stream("v1", said("TranscriptText", "hello"));
+    assert_eq!(c.value(), "draft hello");
+    // The caret at the end, as setting a textarea's value leaves it.
+    assert_eq!(c.caret(), "draft hello".len());
+    // The debounced draft save follows the write.
+    timer(&outs);
+    c.voice_stream("v1", said("TranscriptInterim", "wor"));
+    assert_eq!(c.value(), "draft hello wor");
+    c.voice_stream("v1", said("TranscriptText", "world"));
+    assert_eq!(c.value(), "draft hello world");
+    assert_eq!(c.dictation_base(), "draft hello world");
+}
+
+#[test]
+fn dictation_counts_as_typing_so_a_late_seed_does_not_overwrite_it() {
+    // PromptInput.tsx:797: "Dictation bypasses the textarea's onChange, so
+    // flag activity here too" (the seed skips a box the user typed in,
+    // :700).
+    let mut c = Composer::new();
+    let outs = c.bind(Some("s1"));
+    let seed_id = reqs(&outs)
+        .iter()
+        .find(|r| r.url.ends_with("/prompt-draft"))
+        .map(|r| r.id)
+        .expect("the seed GET");
+    dictating(&mut c);
+    c.voice_stream("v1", said("TranscriptText", "spoken"));
+    c.fetch_settled(seed_id, &ok(r#"{"text":"saved","images":[]}"#));
+    assert_eq!(c.value(), "spoken");
+}
+
+#[test]
+fn a_send_stops_dictation_and_drops_what_still_arrives() {
+    // stopDictationForSend (PromptInput.tsx:830, :1136; CC 2.1.311): the
+    // close POST and the teardown with the send, the base emptied, and the
+    // transcript still in flight belongs to the message that left.
+    let mut c = seeded();
+    dictating(&mut c);
+    c.voice_stream("v1", said("TranscriptText", "hello"));
+    let outs = c.submit(&view(false));
+    assert_eq!(sent_text(&outs).as_deref(), Some("hello"));
+    assert_eq!(
+        voice_outs(&outs),
+        vec![
+            &voice::VoiceOut::PostClose {
+                session_id: "v1".into(),
+                url: "/api/voice/close?id=v1".into(),
+            },
+            &voice::VoiceOut::ReleaseCapture,
+            &voice::VoiceOut::CloseStream,
+        ]
+    );
+    assert!(!c.voice().listening());
+    assert_eq!(c.dictation_base(), "");
+    c.voice_stream("v1", said("TranscriptText", "late"));
+    assert_eq!(c.value(), "");
+}
+
+#[test]
+fn a_send_that_bounces_keeps_dictating() {
+    // :822: called from the post-dispatch reset, not the top of submit(), so
+    // a send held for review (hidden characters, :1068) keeps the mic live.
+    let mut c = seeded();
+    dictating(&mut c);
+    typed(&mut c, "a\u{200B}\u{202E}b");
+    let outs = c.submit(&view(false));
+    assert!(sent_text(&outs).is_none());
+    assert!(voice_outs(&outs).is_empty(), "{outs:?}");
+    assert!(c.voice().listening());
+    // A disabled send changes nothing either (:1030).
+    let disabled = SessionView {
+        send_disabled: true,
+        ..view(false)
+    };
+    assert!(c.submit(&disabled).is_empty());
+    assert!(c.voice().listening());
+}
+
+#[test]
+fn a_bash_command_stops_dictation_and_so_does_the_sudo_card() {
+    // runBashCommand (:946) and the sudo branch (:932): the command is
+    // committed, dictation must not keep appending behind it.
+    let mut c = seeded();
+    dictating(&mut c);
+    c.voice_stream("v1", said("TranscriptText", "!ls"));
+    let outs = c.submit(&view(false));
+    assert!(voice_outs(&outs).contains(&&voice::VoiceOut::CloseStream));
+    assert!(!c.voice().listening());
+    let mut c = seeded();
+    dictating(&mut c);
+    c.voice_stream("v1", said("TranscriptText", "!sudo ls"));
+    let outs = c.submit(&view(false));
+    assert!(c.sudo_prompt().is_some());
+    assert!(voice_outs(&outs).contains(&&voice::VoiceOut::CloseStream));
+    assert_eq!(c.dictation_base(), "");
+}
+
+#[test]
+fn submit_dismisses_the_self_stop_notice() {
+    // PromptInput.tsx:1033: the notice is about the draft being sent now.
+    let mut c = seeded();
+    dictating(&mut c);
+    c.voice_stream(
+        "v1",
+        voice::StreamEvent::Message {
+            event_type: "close".into(),
+            data: r#"{"code":1006,"reason":""}"#.into(),
+        },
+    );
+    assert!(c.voice().footer_notice().is_some());
+    typed(&mut c, "hi");
+    c.submit(&view(false));
+    assert_eq!(c.voice().footer_notice(), None);
+}
+
+#[test]
+fn a_bounced_send_restored_into_the_box_is_the_next_dictations_base() {
+    // :1227-1230: the send failed and its text came back; a dictation
+    // started meanwhile appends to the restored message.
+    let mut c = seeded();
+    typed(&mut c, "hello");
+    let outs = c.submit(&view(false));
+    let t = token(&outs);
+    dictating(&mut c);
+    assert_eq!(c.dictation_base(), "");
+    c.call_resolved(t, Some(json!({"ok": false, "error": "boom"})), 10_000.0);
+    assert_eq!(c.value(), "hello");
+    assert_eq!(c.dictation_base(), "hello");
+    c.voice_stream("v1", said("TranscriptText", "again"));
+    assert_eq!(c.value(), "hello again");
+}
+
+#[test]
+fn unmount_tears_dictation_down() {
+    // useVoice.ts:497: the unmount cleanup; no close POST.
+    let mut c = seeded();
+    dictating(&mut c);
+    let outs = c.unmount(false);
+    assert_eq!(
+        voice_outs(&outs),
+        vec![
+            &voice::VoiceOut::ReleaseCapture,
+            &voice::VoiceOut::CloseStream
+        ]
+    );
+    assert!(!c.voice().listening());
 }
 
 #[test]

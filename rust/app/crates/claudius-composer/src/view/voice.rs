@@ -1,0 +1,393 @@
+//! Voice dictation on screen (U07c3): what the host gives the composer to
+//! dictate with ([`VoiceLink`]: the voice routes; [`AudioSource`]: the
+//! microphone), the view running the model's [`VoiceOut`]s over them, the
+//! mic button (PromptInput.tsx:2249) and the footer's self-stop notice
+//! (:2385).
+//!
+//! Browser → native: `new EventSource(url)` is [`VoiceLink::event_source`]
+//! (its dispatched events, in order; dropping the [`VoiceStream`] is
+//! `es.close()`); `fetch(url, { method: "POST" })` is [`VoiceLink::post`];
+//! `getUserMedia` + the AudioWorklet is [`AudioSource::start`] (16 kHz
+//! mono Int16 chunks of 800 samples, as the worklet posts them, with the
+//! platform's echo cancellation, noise suppression and gain control where
+//! it has them); `track.stop()` is [`Capture::stop`], and dropping the
+//! [`Capture`] is `cleanup()`'s release.
+
+use std::sync::Arc;
+
+use claudius_client::env::{ClientEnv as _, SystemEnv};
+use claudius_theme::{Rgba, Theme as Tokens, color};
+use futures::StreamExt as _;
+use futures::channel::{mpsc, oneshot};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+
+use super::{ComposerView, a, h, icon, step, tip};
+use crate::voice::{self, CaptureError, MicTone, StreamEvent, VoiceOut};
+
+/// The voice routes, as the page's `fetch` and `EventSource` reach them.
+pub trait VoiceLink: Send + Sync + 'static {
+    /// `new EventSource(url)` (origin-relative): its events as the browser
+    /// dispatches them, until the returned stream is dropped (`close()`).
+    fn event_source(&self, url: &str) -> VoiceStream;
+
+    /// `fetch(url, { method: "POST", body })`: the response's status, or
+    /// `None` when the fetch rejects. A body goes as
+    /// `application/octet-stream`. The request runs to its end even if the
+    /// receiver is dropped (fire and forget).
+    fn post(&self, url: &str, body: Option<Vec<u8>>) -> oneshot::Receiver<Option<u16>>;
+}
+
+/// An open event source: its events, and its `close()` (run on drop).
+pub struct VoiceStream {
+    pub events: mpsc::UnboundedReceiver<StreamEvent>,
+    close: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl VoiceStream {
+    /// `events`, closed by `close` when dropped.
+    pub fn new(
+        events: mpsc::UnboundedReceiver<StreamEvent>,
+        close: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        VoiceStream {
+            events,
+            close: Some(Box::new(close)),
+        }
+    }
+}
+
+impl Drop for VoiceStream {
+    fn drop(&mut self) {
+        if let Some(close) = self.close.take() {
+            close();
+        }
+    }
+}
+
+/// The microphone, as `getUserMedia` and the worklet give it.
+pub trait AudioSource: Send + Sync + 'static {
+    /// Starts capturing (the OS may ask for the microphone first): the
+    /// chunks go to `chunks` (16 kHz mono Int16, little-endian, 800
+    /// samples each, as the worklet posts them) until the capture is
+    /// stopped or dropped. The receiver gets the live capture or why it
+    /// failed; a capture that can't be handed over (the receiver is gone)
+    /// is dropped, which stops it.
+    fn start(
+        &self,
+        chunks: mpsc::UnboundedSender<Vec<u8>>,
+    ) -> oneshot::Receiver<Result<Box<dyn Capture>, CaptureError>>;
+}
+
+/// A live microphone. Dropping it releases the device.
+pub trait Capture: Send {
+    /// `track.stop()`: no more chunks are captured.
+    fn stop(&mut self);
+}
+
+/// `navigator.language` where the host doesn't say (the port's locale is
+/// en-US elsewhere: dates, numbers).
+pub const DEFAULT_LANGUAGE: &str = "en-US";
+
+/// The mic button's look (PromptInput.tsx:2273): its background, its
+/// icon's colour, the hover background, whether it pulses, its icon.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MicLook {
+    pub background: Option<Rgba>,
+    pub foreground: Rgba,
+    pub hover: Option<Rgba>,
+    pub pulse: bool,
+    pub icon: &'static str,
+}
+
+/// [`MicLook`] for `tone` in `theme`: listening is `bg-red-500/90
+/// text-white animate-pulse` with `MicOff`; an error or notice
+/// `text-amber-500`, else `text-[var(--muted)]`, both with
+/// `hover:bg-[var(--panel)]` and `Mic`.
+pub fn mic_look(tone: MicTone, theme: &Tokens) -> MicLook {
+    let p = theme.palette;
+    match tone {
+        MicTone::Listening => MicLook {
+            background: Some(color::with_opacity(step("red-500"), 90.0)),
+            foreground: Rgba::from_rgb8(255, 255, 255),
+            hover: None,
+            pulse: true,
+            icon: "MicOff",
+        },
+        MicTone::Warn => MicLook {
+            background: None,
+            foreground: step("amber-500"),
+            hover: Some(p.panel),
+            pulse: false,
+            icon: "Mic",
+        },
+        MicTone::Idle => MicLook {
+            background: None,
+            foreground: p.muted,
+            hover: Some(p.panel),
+            pulse: false,
+            icon: "Mic",
+        },
+    }
+}
+
+impl ComposerView {
+    /// Dictation over `link` and `audio` (U07c3), in `language`
+    /// (`navigator.language`, e.g. `en-US`): the mic button shows
+    /// (`voice.supported`).
+    pub fn set_voice(
+        &mut self,
+        link: Arc<dyn VoiceLink>,
+        audio: Arc<dyn AudioSource>,
+        language: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.voice_link = Some(link);
+        self.audio = Some(audio);
+        self.voice_lang = voice::language_of(language);
+        cx.notify();
+    }
+
+    /// `voice.supported`: the host gave the composer a microphone and the
+    /// voice routes.
+    pub fn voice_supported(&self) -> bool {
+        self.voice_link.is_some() && self.audio.is_some()
+    }
+
+    /// The mic button's click (`toggleVoice`).
+    pub fn toggle_voice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.voice_supported() {
+            return;
+        }
+        let sid = voice::session_id_of(&SystemEnv.random_uuid());
+        let lang = self.voice_lang.clone();
+        let outs = self.model.toggle_voice(sid, &lang);
+        self.run(outs, window, cx);
+    }
+
+    /// The footer notice's "· dismiss".
+    pub fn dismiss_voice_notice(&mut self, cx: &mut Context<Self>) {
+        self.model.dismiss_voice_notice();
+        cx.notify();
+    }
+
+    /// Whether a microphone is live (for tests: the capture the source
+    /// handed over and not yet released).
+    pub fn capture_held(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    /// Whether an event source is open.
+    pub fn voice_stream_open(&self) -> bool {
+        self.voice_stream.is_some()
+    }
+
+    /// Runs one of the hook's outs.
+    pub(super) fn run_voice(&mut self, out: VoiceOut, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(link), Some(audio)) = (self.voice_link.clone(), self.audio.clone()) else {
+            return;
+        };
+        match out {
+            VoiceOut::OpenStream { session_id, url } => {
+                let mut stream = link.event_source(&url);
+                self.voice_stream = Some(cx.spawn_in(window, async move |this, cx| {
+                    while let Some(ev) = stream.events.next().await {
+                        let sid = session_id.clone();
+                        let ok = this.update_in(cx, |this, window, cx| {
+                            let outs = this.model.voice_stream(&sid, ev);
+                            this.run(outs, window, cx);
+                        });
+                        if ok.is_err() {
+                            break;
+                        }
+                    }
+                    drop(stream);
+                }));
+            }
+            VoiceOut::CloseStream => self.voice_stream = None,
+            VoiceOut::StartCapture { session_id } => {
+                let (tx, mut chunks) = mpsc::unbounded();
+                let started = audio.start(tx);
+                self.capture_task = Some(cx.spawn_in(window, async move |this, cx| {
+                    let result = started
+                        .await
+                        .unwrap_or_else(|_| Err(CaptureError::Failed("capture ended".into())));
+                    let live = this
+                        .update_in(cx, |this, window, cx| match result {
+                            Ok(capture) => {
+                                if this.model.voice().capture_live(&session_id) {
+                                    this.capture = Some(capture);
+                                    true
+                                } else {
+                                    // The session ended while the OS asked:
+                                    // no live mic for nothing.
+                                    drop(capture);
+                                    false
+                                }
+                            }
+                            Err(e) => {
+                                let outs = this.model.voice_capture_failed(&session_id, &e);
+                                this.run(outs, window, cx);
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if !live {
+                        return;
+                    }
+                    while let Some(chunk) = chunks.next().await {
+                        let ok = this.update_in(cx, |this, window, cx| {
+                            let outs = this.model.voice_audio(&chunk);
+                            this.run(outs, window, cx);
+                        });
+                        if ok.is_err() {
+                            break;
+                        }
+                    }
+                }));
+            }
+            VoiceOut::StopCapture => {
+                if let Some(c) = self.capture.as_mut() {
+                    c.stop();
+                }
+            }
+            VoiceOut::ReleaseCapture => {
+                if let Some(mut c) = self.capture.take() {
+                    c.stop();
+                }
+                self.capture_task = None;
+            }
+            VoiceOut::PostChunk {
+                session_id,
+                url,
+                bytes,
+            } => {
+                let rx = link.post(&url, Some(bytes));
+                cx.spawn_in(window, async move |this, cx| {
+                    let status = rx.await.ok().flatten();
+                    this.update_in(cx, |this, window, cx| {
+                        let outs = this.model.voice_chunk_settled(&session_id, status);
+                        this.run(outs, window, cx);
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            VoiceOut::PostClose { url, .. } => drop(link.post(&url, None)),
+            // The model applies transcripts itself.
+            VoiceOut::Transcript { .. } => {}
+        }
+    }
+
+    /// The mic button (PromptInput.tsx:2249): a 28 px square after the
+    /// editor, its title the error, "Stop dictation", the notice or "Voice
+    /// dictation"; red and pulsing while listening, amber after an error or
+    /// a self-stop.
+    pub(super) fn mic_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.voice_supported() {
+            return None;
+        }
+        let v = self.model.voice();
+        let tone = v.mic_tone();
+        let look = mic_look(tone, &Tokens::of(self.theme));
+        let tone_name = match tone {
+            MicTone::Listening => "listening",
+            MicTone::Warn => "warn",
+            MicTone::Idle => "idle",
+        };
+        let glyph = div()
+            .debug_selector(move || format!("composer-mic-{tone_name}"))
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(icon(look.icon, 14., h(look.foreground)));
+        // A test finds the pulse by its box.
+        let glyph = if look.pulse {
+            div()
+                .debug_selector(|| "composer-mic-pulse".into())
+                .child(glyph)
+        } else {
+            glyph
+        };
+        let hover = look.hover;
+        let button = div()
+            .id("composer-mic")
+            .debug_selector(|| "composer-mic".into())
+            .size(px(28.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .when_some(look.background, |d, bg| d.bg(h(bg)))
+            .when_some(hover, |d, bg| d.hover(move |s| s.bg(h(bg))))
+            .tooltip(tip(v.mic_title()))
+            .child(glyph)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_voice(window, cx)));
+        Some(if look.pulse {
+            pulsing(button)
+        } else {
+            button.into_any_element()
+        })
+    }
+
+    /// The footer's self-stop notice (PromptInput.tsx:2397): `MicOff` at
+    /// 1.1 em of the footer's `text` × 0.79, the notice (truncated, its
+    /// title the whole), "· dismiss".
+    pub(super) fn voice_notice(&self, notice: &str, text: f32, cx: &mut Context<Self>) -> Div {
+        let c = self.colors();
+        let amber = h(step("amber-400"));
+        let muted70 = a(c.muted, 70.);
+        let fg = h(c.foreground);
+        let label = notice.to_owned();
+        div()
+            .debug_selector(|| "composer-voice-stop-notice".into())
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.))
+            .text_color(amber)
+            .children(icon("MicOff", text * 0.79 * 1.1, amber))
+            .child(
+                div()
+                    .id("composer-voice-stop-notice-text")
+                    .min_w_0()
+                    .truncate()
+                    .tooltip(tip(label.clone()))
+                    .child(label),
+            )
+            .child(
+                div()
+                    .id("composer-voice-stop-notice-dismiss")
+                    .debug_selector(|| "composer-voice-stop-notice-dismiss".into())
+                    .flex_none()
+                    .text_color(muted70)
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(fg))
+                    .tooltip(tip("Dismiss".into()))
+                    .child("\u{b7} dismiss")
+                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_voice_notice(cx))),
+            )
+    }
+}
+
+/// `animate-pulse` on the whole button, background and glyph
+/// (claudius-chat's curve). Reduce motion holds it at full opacity (GPUI's
+/// rule for a repeating animation).
+fn pulsing(el: gpui_kit::Stateful<Div>) -> AnyElement {
+    use gpui_kit::{Animation, AnimationExt as _};
+    el.with_animation(
+        "composer-mic-pulse",
+        Animation::new(std::time::Duration::from_secs_f32(
+            claudius_chat::cards::PULSE_SECS,
+        ))
+        .repeat()
+        .with_max_fps(30.),
+        |el, phase| el.opacity(claudius_chat::cards::pulse_opacity(phase)),
+    )
+    .into_any_element()
+}

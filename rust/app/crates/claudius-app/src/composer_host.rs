@@ -26,6 +26,21 @@
 //! session switch) and keeps ChatSurface's "Resuming previous session…"
 //! toast, which the TS's remount loses once its navigation commits.
 //!
+//! The chat container is PromptInput's whole-chat drop zone (U07c4,
+//! `wideDropTarget`, [`drop_zone`]): a file drag over it shows the
+//! composer's "Drop files to attach" overlay, and a drop attaches the
+//! files as a drop on the composer does. The prompt cards sit over it: the
+//! resurrected ask's backdrop takes its drops first, the permission / plan
+//! / elicitation backdrops occlude it (no overlay, no drop), the inline ask
+//! takes none, so files dropped on it reach the composer.
+//!
+//! Dictation (U07c3) runs over the mounted chat's voice routes
+//! ([`LiveVoice`]: `/api/voice/stream`'s event source and the chunk /
+//! close POSTs over the chat's transport) with the host's microphone
+//! ([`Shell::set_audio_source`]; the platform's capture where there is
+//! one, [`platform_audio`]). Without a microphone the mic button doesn't
+//! show (`voice.supported`). [`sync_composer_host`] wires both each render.
+//!
 //! Named seams (nothing visible yet, the request is kept for tests):
 //! the overlays U10b hasn't built (`skills`, `cost`, `status`, `rename`,
 //! `context`, `worktrees`, `diff`, `output-style`, `mobile`) and a page
@@ -34,19 +49,26 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use claudius_composer::dispatch::{Host, PickerClaim};
 use claudius_composer::focus::{FocusAt, HostFocus};
-use claudius_composer::view::focus_where;
+use claudius_composer::view::{AudioSource, DEFAULT_LANGUAGE, VoiceLink, VoiceStream, focus_where};
+use claudius_composer::voice::{StreamEvent, posix_language};
 use claudius_composer::{ComposerEvent, ComposerView, FocusProbe, HostFacts};
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::arm::UNREAD_FIELD;
 use claudius_prompts::view::FieldProbe;
 use claudius_status::view::Popup;
+use claudius_transport::Request;
+use claudius_transport::event_source::{EventSource, EventSourceEvent, EventSourceOptions};
+use futures::channel::{mpsc, oneshot};
 use gpui_kit::{
-    App, ClipboardItem, Context, Entity, Focusable as _, Subscription, WeakEntity, Window,
+    App, ClipboardItem, Context, Div, Entity, ExternalPaths, FileDropEvent, Focusable as _,
+    InteractiveElement as _, MouseMoveEvent, ParentElement as _, Subscription, WeakEntity, Window,
 };
 
+use crate::chat::LiveChat;
 use crate::nav::FocusLevel;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Appearance, Shell};
@@ -68,6 +90,126 @@ pub(crate) struct SlashHost {
     seams: Vec<Seam>,
     /// The composer, for the cards' [`field_probe`].
     composer: Rc<RefCell<Option<WeakEntity<ComposerView>>>>,
+    /// Dictation's voice routes, over the mounted chat (U07c3).
+    voice: LiveVoice,
+    /// The microphone [`Shell::set_audio_source`] gave, its revision, and
+    /// the revision the composer was given (`None`: not yet).
+    audio: Option<Arc<dyn AudioSource>>,
+    audio_rev: u64,
+    wired: Option<u64>,
+}
+
+/// The voice routes over the mounted chat's transport, on its runtime, as
+/// the page's `fetch` and `EventSource` reach them (U07c3). Without a chat
+/// an event source fails at once and a POST rejects.
+#[derive(Clone, Default)]
+pub(crate) struct LiveVoice {
+    chat: Arc<Mutex<Option<LiveChat>>>,
+}
+
+impl LiveVoice {
+    fn set_chat(&self, chat: Option<LiveChat>) {
+        *self.chat.lock().unwrap_or_else(|e| e.into_inner()) = chat;
+    }
+
+    fn chat(&self) -> Option<LiveChat> {
+        self.chat.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+impl VoiceLink for LiveVoice {
+    fn event_source(&self, url: &str) -> VoiceStream {
+        let (tx, rx) = mpsc::unbounded();
+        let Some((transport, rt)) = self.chat().map(|c| c.transport()) else {
+            let _ = tx.unbounded_send(StreamEvent::Error);
+            return VoiceStream::new(rx, || {});
+        };
+        let url = url.to_owned();
+        let task = rt.spawn(async move {
+            let mut es = EventSource::open(transport, url, EventSourceOptions::default());
+            while let Some(ev) = es.recv().await {
+                let ev = match ev {
+                    EventSourceEvent::Open => StreamEvent::Open,
+                    EventSourceEvent::Message {
+                        data, event_type, ..
+                    } => StreamEvent::Message { event_type, data },
+                    EventSourceEvent::Error { .. } => StreamEvent::Error,
+                };
+                if tx.unbounded_send(ev).is_err() {
+                    break;
+                }
+            }
+        });
+        // `es.close()`: the task (and the source it owns) is aborted.
+        VoiceStream::new(rx, move || task.abort())
+    }
+
+    fn post(&self, url: &str, body: Option<Vec<u8>>) -> oneshot::Receiver<Option<u16>> {
+        let (tx, rx) = oneshot::channel();
+        let Some((transport, rt)) = self.chat().map(|c| c.transport()) else {
+            let _ = tx.send(None);
+            return rx;
+        };
+        let mut req = Request::post(url);
+        if let Some(bytes) = body {
+            req = req
+                .header("content-type", "application/octet-stream")
+                .body(bytes);
+        }
+        rt.spawn(async move {
+            let status = transport.fetch(req).await.ok().map(|r| r.status);
+            let _ = tx.send(status);
+        });
+        rx
+    }
+}
+
+/// The platform's microphone (16 kHz mono with echo cancellation, noise
+/// suppression and gain control). None yet: the CoreAudio capture is
+/// U07c3a's, so the mic button shows only when a host gives a source
+/// ([`Shell::set_audio_source`]). macOS asks for the microphone only once
+/// the app bundle's `Contents/Info.plist` carries
+/// `NSMicrophoneUsageDescription` (electron-builder.yml's `mac.extendInfo`
+/// text) and, under the hardened runtime, the signature carries the
+/// `com.apple.security.device.audio-input` entitlement
+/// (`build/entitlements.mac.plist`): U18's bundle.
+pub(crate) fn platform_audio() -> Option<Arc<dyn AudioSource>> {
+    None
+}
+
+/// `navigator.language` (`$LANG`, else en-US).
+fn language() -> String {
+    posix_language(std::env::var("LANG").ok().as_deref(), DEFAULT_LANGUAGE)
+}
+
+/// The composer's host wiring, each render (shell.rs `sync_composer`):
+/// the chat container takes the file drops (U07c4, `wideDropTarget`), and
+/// dictation follows the mounted chat with the host's microphone (U07c3).
+pub(crate) fn sync_composer_host(
+    this: &mut Shell,
+    composer: &Entity<ComposerView>,
+    cx: &mut Context<Shell>,
+) {
+    let host = &mut this.slash;
+    host.voice
+        .set_chat(this.chat.as_ref().map(|c| c.chat.clone()));
+    if host.audio.is_none() && host.wired.is_none() {
+        host.audio = platform_audio();
+    }
+    let wire = match &host.audio {
+        Some(a) if host.wired != Some(host.audio_rev) => {
+            host.wired = Some(host.audio_rev);
+            let link: Arc<dyn VoiceLink> = Arc::new(host.voice.clone());
+            Some((link, a.clone()))
+        }
+        _ => None,
+    };
+    composer.update(cx, |v, cx| {
+        v.set_wide_drop_target(true);
+        if let Some((link, audio)) = wire {
+            v.set_voice(link, audio, &language(), cx);
+        }
+    });
 }
 
 /// The composer's focus frame asks the page (U07f): is a permission card
@@ -139,6 +281,51 @@ fn sudo_text(composer: &Entity<ComposerView>, window: &Window, cx: &App) -> Opti
     })
 }
 
+/// ChatSurface's `<main data-pane-name="chat-area">` as PromptInput's
+/// whole-chat drop zone (U07c4, PromptInput.tsx:1759): `el` (the chat
+/// container, `relative`) hands the composer its file drags and drops and
+/// carries the composer's overlay on top ([`ComposerView::drop_overlay`]).
+/// A drag's move asks the container's hit test whether the pointer is over
+/// it (see `claudius_composer::wide_drop`): the capture listener starts
+/// the move at "not over", the container's own move listener (it runs
+/// only while the container is hovered, so not under a modal card's
+/// backdrop) says "over", and the move's end settles the overlay. GPUI's
+/// drop listeners run innermost first and the first one takes the drop:
+/// the resurrected ask's backdrop gets its own.
+pub(crate) fn drop_zone(this: &Shell, el: Div, cx: &mut Context<Shell>) -> Div {
+    let Some(composer) = this.composer() else {
+        return el;
+    };
+    let overlay = composer.read(cx).drop_overlay(cx.has_active_drag());
+    let (moved, over, dropped, exited) = (
+        composer.clone(),
+        composer.clone(),
+        composer.clone(),
+        composer,
+    );
+    el.on_drag_move::<ExternalPaths>(move |_, window, cx| {
+        moved.update(cx, |v, _| v.wide_drag_moved());
+        let c = moved.clone();
+        window.defer(cx, move |window, cx| {
+            if c.update(cx, |v, _| v.wide_drag_settle()) {
+                window.refresh();
+            }
+        });
+    })
+    .on_mouse_move(move |_: &MouseMoveEvent, _, cx| {
+        over.update(cx, |v, _| v.wide_drag_over_container());
+    })
+    .on_drop(move |paths: &ExternalPaths, window, cx| {
+        dropped.update(cx, |v, cx| v.wide_drop(paths, window, cx));
+    })
+    .on_file_drop_exit(move |_: &FileDropEvent, window, cx| {
+        if exited.update(cx, |v, _| v.wide_drag_end()) {
+            window.refresh();
+        }
+    })
+    .children(overlay)
+}
+
 impl SlashHost {
     /// The composer the cards' [`field_probe`] reads.
     pub(crate) fn track(&self, composer: &Entity<ComposerView>) {
@@ -147,6 +334,14 @@ impl SlashHost {
 }
 
 impl Shell {
+    /// Dictation's microphone (U07c3): the composer's mic button shows and
+    /// captures from `audio` (tests and the shots give the fake one).
+    pub fn set_audio_source(&mut self, audio: Arc<dyn AudioSource>, cx: &mut Context<Self>) {
+        self.slash.audio = Some(audio);
+        self.slash.audio_rev += 1;
+        cx.notify();
+    }
+
     /// The chat page on screen (U07n): its workspace while the route is
     /// the workspace chat, `None` on any other route
     /// ([`claudius_composer::ComposerView::set_page`]).

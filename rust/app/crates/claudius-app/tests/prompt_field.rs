@@ -5,7 +5,8 @@
 //! the resurrected ask's keys stand back while a field has focus (:268); a
 //! paste on the ask goes into "Other" (:132) and one in a field stays
 //! there; files dropped on the resurrected ask go into "Other" as `@path`
-//! (:166), and neither the inline ask nor the other cards take a drop.
+//! (:166), and neither the inline ask nor the other cards take a drop (the
+//! inline ask's reach the composer through the chat's drop zone, U07c4).
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -557,9 +558,9 @@ fn files_dropped_on_the_resurrected_ask_go_into_other_as_mentions() {
 #[test]
 fn the_inline_ask_and_the_permission_card_take_no_drop() {
     // The inline card leaves drops to the chat area's drop target (:160,
-    // `if (inline …) return`), which is U07c4's; the permission card has
-    // no drop target (the TS's window then navigates to the file, not
-    // mirrored): here neither takes it, and the composer doesn't either.
+    // `if (inline …) return`), the composer's (U07c4); the permission card
+    // has no drop target (the TS's window then navigates to the file, not
+    // mirrored): here it lands nowhere, the composer doesn't take it either.
     let dir = Scratch::new("inline");
     let notes = dir.file("notes.md");
     let mut a = app();
@@ -568,7 +569,7 @@ fn the_inline_ask_and_the_permission_card_take_no_drop() {
     let at = p.center("ask-user-question-inline");
     p.drop_at(at, vec![notes.clone()]);
     assert_eq!(p.other(&v), (false, String::new()));
-    assert_eq!(p.box_text(), "");
+    assert_eq!(p.box_text(), format!("@{} ", notes.display()));
     // Nor would it if a drop reached it (`if (inline …) return`).
     let paths = ExternalPaths(vec![notes.clone()].into());
     let taken =

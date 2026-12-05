@@ -27,8 +27,16 @@
 //!   checks, a dropped file's `@path`, the large pastes' ranges and the
 //!   send's `inline_pastes`), replayed against the TS. A clipboard image or
 //!   file paste, a file drop and the paperclip's open dialog attach through
-//!   [`model::Composer::ingest`]; voice dictation is a seam (no mic button,
-//!   as the TS without `getUserMedia`).
+//!   [`model::Composer::ingest`].
+//!
+//! - [`voice`] (U07c3): voice dictation, pure (`useVoice`'s session, the
+//!   upload batches, the SSE transcript, the self-stop notice, the
+//!   worklet's resampler, the join onto typed text); the model owns one,
+//!   the view runs it over the host's [`view::VoiceLink`] and
+//!   [`view::AudioSource`] and draws the mic button.
+//!
+//! - [`wide_drop`] (U07c4): the whole-chat drop zone's `dragOver`; the
+//!   host's chat container takes the drops and draws the view's overlay.
 //!
 //! - [`focus`] (U07f, U07h): PromptInput's focus rules (the box takes focus
 //!   when the session becomes ready and when the window regains focus,
@@ -46,6 +54,8 @@ pub mod rules;
 pub mod slash;
 pub mod target;
 pub mod view;
+pub mod voice;
+pub mod wide_drop;
 
 pub use cleared::{MemSessionStorage, SessionStorage};
 pub use model::{Composer, Out, SessionView};

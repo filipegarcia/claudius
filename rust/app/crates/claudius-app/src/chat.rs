@@ -338,6 +338,13 @@ impl LiveChat {
         rx
     }
 
+    /// The chat's transport and runtime, for the page's requests a
+    /// `FetchRequest` can't carry: U07c3's binary voice chunks and the
+    /// voice stream's `EventSource` (`composer_host::LiveVoice`).
+    pub fn transport(&self) -> (Arc<dyn Transport>, tokio::runtime::Handle) {
+        (self.inner.transport.clone(), self.inner.rt.clone())
+    }
+
     /// Runs `f` on the machine (an action, `switch_session`, ...) after
     /// every earlier call, and the effects it asks for; its sequence number
     /// (see [`ChatSnapshot::applied`]).
