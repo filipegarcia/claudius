@@ -533,7 +533,7 @@ impl TranscriptView {
     pub fn set_show_timestamps(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.opts.show_timestamps != on {
             self.opts.show_timestamps = on;
-            self.refresh(cx);
+            self.redraw(cx);
         }
     }
 
@@ -542,7 +542,7 @@ impl TranscriptView {
     pub fn set_levers(&mut self, levers: Levers, cx: &mut Context<Self>) {
         if self.opts.levers != levers {
             self.opts.levers = levers;
-            self.refresh(cx);
+            self.redraw(cx);
         }
     }
 
@@ -552,8 +552,16 @@ impl TranscriptView {
     pub fn set_auto_continue(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.opts.auto_continue != on {
             self.opts.auto_continue = on;
-            self.refresh(cx);
+            self.redraw(cx);
         }
+    }
+
+    /// After an option the view reads as it draws and no row reads
+    /// (`show_timestamps`, `levers`, `auto_continue`): the rows patch to
+    /// themselves (U05y), so the frame is asked for here.
+    fn redraw(&mut self, cx: &mut Context<Self>) {
+        self.refresh(cx);
+        cx.notify();
     }
 
     /// The row under the pointer ([`Row::key`]).
@@ -781,10 +789,11 @@ impl TranscriptView {
         self.seen = seen;
         self.rebuilds += 1;
         let old = match updated {
-            // Only these replies changed, each in place under its key: no
-            // prompt (the pin, the lightbox's thumbnail) or pill moved. A
-            // timer one of them started starts the ticker; one that ended
-            // is the ticker's next check (U05d).
+            // Only these rows changed, each in place under its key: no row
+            // moved, so the pin and the lightbox (by uuid) hold (a prompt
+            // in place has a new badge, U05y). A timer one of them started
+            // starts the ticker; one that ended is the ticker's next check
+            // (U05d).
             Some(Updated::Rows(rows)) => {
                 if !rows.is_empty() {
                     for &r in &rows {

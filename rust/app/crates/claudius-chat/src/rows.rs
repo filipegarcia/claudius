@@ -37,7 +37,7 @@ use claudius_client::{
 };
 use serde_json::Value;
 
-use crate::cards::{self, Card, CardKind, FileLink};
+use crate::cards::{self, Card, CardKind, FileLink, Reads};
 use crate::math;
 use crate::prepass;
 use crate::rate_limit::{self, Levers};
@@ -192,8 +192,8 @@ pub enum Updated {
     /// A full build replaced it; the transcript it replaced.
     Built(Transcript),
     /// Only these rows (indices into its `rows`) were replaced, each by
-    /// its message's new row under the same key; none when no shown
-    /// message changed.
+    /// its new row under the same key (a message's, or the working row's
+    /// when the stream dropped, U05y); none when no shown row changed.
     Rows(Vec<usize>),
     /// Patched without a full build (U05w): `splices` (in order, each at
     /// an index into the rows the ones before it left), then `rows`
@@ -501,9 +501,10 @@ impl ToolRow {
 }
 
 /// [`rows`] that keeps what didn't change between builds: a message equal
-/// to the last build's (and kept the same blocks), under the same options
-/// and session-wide inputs, keeps its row; a rebuilt row keeps the `Arc`
-/// of any text that didn't change. So a streaming delta rebuilds one row
+/// to the last build's (and kept the same blocks), under the same level,
+/// fold size and toggles, keeps its row unless it read a session-wide
+/// input that moved (U05y, [`Stale`]); a rebuilt row keeps the `Arc` of
+/// any text that didn't change. So a streaming delta rebuilds one row
 /// (U00a: the stream must not cost the whole transcript per delta).
 ///
 /// [`Self::update`] takes the source's hint (U05d): when only some
@@ -670,6 +671,9 @@ struct Memo {
     kept: Vec<usize>,
     /// What the message's cards read besides it, one per `tool_use` block.
     joins: Vec<Join>,
+    /// The session-wide inputs its row read (U05y; none for a prompt's,
+    /// whose inputs are its badges and the pin, by uuid).
+    reads: Reads,
     row: Option<Row>,
 }
 
@@ -813,13 +817,19 @@ fn same_message(a: &Arc<DisplayMessage>, b: &Arc<DisplayMessage>) -> bool {
     Arc::ptr_eq(a, b) || message_eq(a, b)
 }
 
-/// `a == b` but for the toggle sets (U05w): a toggle key changes only the
-/// rows of the message or pill it names ([`key_owner`]). Every field is
-/// named, so a new option fails to compile here until it's compared.
-fn same_but_toggles(a: &ViewOptions, b: &ViewOptions) -> bool {
+/// What a change of options moves (U05w, U05y): `None` when every row
+/// reads it (the level: which messages, blocks and pills show and every
+/// card's default; the fold size: every long text), else the rows' reads
+/// it touches and whether the rate-limit pills' threshold moved. The
+/// rest reads nothing a message row shows: `catching_up` only the
+/// placeholder (no message rows), the toggles only their owners' rows
+/// ([`key_owner`]), and `show_timestamps`, `levers` and `auto_continue`
+/// are read as the view draws. Every field is named, so a new option
+/// fails to compile here until it's sorted.
+fn moved_options(a: &ViewOptions, b: &ViewOptions) -> Option<(Reads, bool)> {
     let ViewOptions {
         verbose,
-        catching_up,
+        catching_up: _,
         fold_bytes,
         rate_limit_warning_pct,
         toggled: _,
@@ -828,21 +838,89 @@ fn same_but_toggles(a: &ViewOptions, b: &ViewOptions) -> bool {
         editor,
         workflow_size,
         opened_live: _,
-        show_timestamps,
-        levers,
-        auto_continue,
+        show_timestamps: _,
+        levers: _,
+        auto_continue: _,
     } = a;
-    *verbose == b.verbose
-        && *catching_up == b.catching_up
-        && *fold_bytes == b.fold_bytes
-        && *rate_limit_warning_pct == b.rate_limit_warning_pct
-        && *file_link == b.file_link
-        && *show_previews == b.show_previews
-        && *editor == b.editor
-        && *workflow_size == b.workflow_size
-        && *show_timestamps == b.show_timestamps
-        && *levers == b.levers
-        && *auto_continue == b.auto_continue
+    if *verbose != b.verbose || *fold_bytes != b.fold_bytes {
+        return None;
+    }
+    let reads = Reads {
+        file_link: *file_link != b.file_link,
+        show_previews: *show_previews != b.show_previews,
+        editor: *editor != b.editor,
+        workflow_size: *workflow_size != b.workflow_size,
+        ..Reads::default()
+    };
+    Some((reads, *rate_limit_warning_pct != b.rate_limit_warning_pct))
+}
+
+/// The uuids in one set and not the other: the prompts whose goal or
+/// suggestion badge may have changed (`UserMessage`'s `fromGoal` /
+/// `suggested`, `MessageList.tsx:699-700`).
+fn badge_moves<'a>(
+    old: &'a indexmap::IndexSet<String>,
+    new: &'a indexmap::IndexSet<String>,
+    out: &mut HashSet<&'a str>,
+) {
+    if old != new {
+        out.extend(old.symmetric_difference(new).map(String::as_str));
+    }
+}
+
+/// Which kept rows a build makes again for the session-wide inputs that
+/// changed since the last one (U05y).
+enum Stale<'a> {
+    /// Every row: a first build, a new level or fold size, or a toggle (a
+    /// build doesn't sort those by owner; a patch does).
+    All,
+    /// The replies whose row read an input that moved, the prompts the
+    /// pin left or took, and those whose badge changed.
+    Some {
+        reads: Reads,
+        pin: Option<(&'a str, &'a str)>,
+        badges: HashSet<&'a str>,
+    },
+}
+
+impl<'a> Stale<'a> {
+    fn between(old: Option<&'a Inputs>, new: &'a Inputs) -> Stale<'a> {
+        let Some(old) = old else {
+            return Stale::All;
+        };
+        let Some((mut reads, _)) = moved_options(&old.opts, &new.opts) else {
+            return Stale::All;
+        };
+        if old.opts.toggled != new.opts.toggled || old.opts.opened_live != new.opts.opened_live {
+            return Stale::All;
+        }
+        reads.disconnected = old.disconnected != new.disconnected;
+        reads.pending_ask = old.pending_ask != new.pending_ask;
+        let mut badges = HashSet::new();
+        badge_moves(&old.goals, &new.goals, &mut badges);
+        badge_moves(&old.suggested, &new.suggested, &mut badges);
+        Stale::Some {
+            reads,
+            pin: (old.last_user != new.last_user)
+                .then_some((old.last_user.as_str(), new.last_user.as_str())),
+            badges,
+        }
+    }
+
+    /// Whether `memo`'s row must be made again.
+    fn covers(&self, memo: &Memo) -> bool {
+        let Stale::Some { reads, pin, badges } = self else {
+            return true;
+        };
+        let uuid = memo.message.uuid.as_str();
+        match &memo.row {
+            Some(Row::Assistant(_)) => memo.reads.meets(*reads),
+            Some(Row::User(_)) => {
+                pin.is_some_and(|(a, b)| uuid == a || uuid == b) || badges.contains(uuid)
+            }
+            _ => true,
+        }
+    }
 }
 
 /// Whose rows a toggle key ([`Toggle::key`], a card part's
@@ -950,20 +1028,26 @@ impl RowBuilder {
         self.rebuilt
     }
 
-    /// `t` brought up to `state` without a full build (U05d, U05w); `None`
-    /// (and `t` as it was) when a full build must decide: new options
-    /// (other than toggles), ultra-compact's collapse, a transcript it
-    /// didn't build, or a change it can't place (a message that moved, an
-    /// edited prompt, a message appended before the end of the order or
-    /// past "Beginning of conversation"'s 20, the stream dropping, another
-    /// live question or badge).
+    /// `t` brought up to `state` without a full build (U05d, U05w, U05x,
+    /// U05y); `None` (and `t` as it was) when a full build must decide: a
+    /// new level or fold size (every row reads them, [`moved_options`]),
+    /// a transcript it didn't build or a placeholder, or a change it can't
+    /// place (a message that moved, an edited prompt, a message appended
+    /// before the end of the order or past "Beginning of conversation"'s
+    /// 20).
     ///
     /// It rebuilds in place the rows of the edited replies, of the cards
     /// whose task, progress or subagent trail moved, of the messages a
-    /// toggle names, and of the prompt the pin leaves for an appended one;
-    /// and splices in or out the rows of the appended messages (before the
-    /// working row), of a reply that shows or hides, the pills of the
-    /// messages whose system entries changed, and the working row.
+    /// toggle names, of the prompt the pin leaves for an appended one, and
+    /// those that read a session-wide input that moved (U05y: the replies
+    /// whose [`Reads`] name it, the prompts whose badge changed, the
+    /// working row when the stream drops or comes back); and splices in or
+    /// out the rows of the appended messages (before the working row), of
+    /// a reply that shows or hides, the pills of the messages whose system
+    /// entries changed (or the rate-limit pills, for a new threshold), and
+    /// the working row. At ultra-compact the runs an edit or an append
+    /// touches are collapsed again first ([`Self::collapse`], U05x), so a
+    /// reply that takes its run over hides the one before it.
     fn patch(
         &mut self,
         t: &mut Transcript,
@@ -982,10 +1066,10 @@ impl RowBuilder {
         };
         let last = self.last.as_ref()?;
         let inputs = self.inputs.as_ref()?;
-        if !same_but_toggles(&inputs.opts, opts)
-            || opts.verbose == Verbose::UltraCompact
-            || last.rows != t.rows.len()
-        {
+        // What new options move (U05y): a new level or fold size is a
+        // build; the rest rebuilds the rows that read it, if any.
+        let (mut reads, threshold_moved) = moved_options(&inputs.opts, opts)?;
+        if last.rows != t.rows.len() {
             return None;
         }
         // The keys clicked or opened since (a streaming block's fold, a
@@ -1011,14 +1095,13 @@ impl RowBuilder {
             .first()
             .and_then(|p| p.0.get("toolUseId"))
             .and_then(Value::as_str);
-        // What every row reads, as the last build read it.
-        if disconnected != inputs.disconnected
-            || pending_ask != inputs.pending_ask.as_deref()
-            || state.goal_uuids != inputs.goals
-            || state.suggested_uuids != inputs.suggested
-        {
-            return None;
-        }
+        // The session-wide inputs some rows read (U05y): the stream
+        // dropping or coming back, another live question, the badges.
+        reads.disconnected = disconnected != inputs.disconnected;
+        reads.pending_ask = pending_ask != inputs.pending_ask.as_deref();
+        let mut badges: HashSet<&str> = HashSet::new();
+        badge_moves(&inputs.goals, &state.goal_uuids, &mut badges);
+        badge_moves(&inputs.suggested, &state.suggested_uuids, &mut badges);
         // An append: after every message there was, in order.
         if parts.appended_from.unwrap_or(new_len) != old_len || new_len < old_len {
             return None;
@@ -1066,9 +1149,11 @@ impl RowBuilder {
             let pos = *last.pos_of.get(i)?;
             let memo = self.memo.get(pos)?.as_ref()?;
             let old = &memo.message;
-            // (A prompt's memo row is a `Row::User`: refused here.)
+            // A prompt (edited, or a reply that became one, or the other
+            // way round) is refused: it moves the pin and ends a run.
             let same_place = old.uuid == m.uuid
                 && m.role == Role::Assistant
+                && old.role == Role::Assistant
                 && old.created_at.map(f64::to_bits) == m.created_at.map(f64::to_bits);
             if !same_place || !in_t(pos, memo) {
                 return None;
@@ -1084,6 +1169,15 @@ impl RowBuilder {
                 shown: memo.row.is_some(),
             });
         }
+        let mut appended_kept: Vec<Option<Vec<usize>>> = appended
+            .iter()
+            .map(|m| verbose::kept_if_shown(m, opts.verbose))
+            .collect();
+        if opts.verbose == Verbose::UltraCompact {
+            self.collapse(&mut work, &mut appended_kept, appended, old_len, &in_t)?;
+        }
+        // The rows whose showing is settled: the edited replies, and the
+        // ones ultra-compact's collapse shows or hides.
         let edited = work.len();
         let tasks = cards::task_index(state);
         // The messages a changed key can belong to, and the pills.
@@ -1107,9 +1201,12 @@ impl RowBuilder {
                 return None;
             }
             let changed = parts.entries.iter().map(|&k| &entries[k]);
-            let toggled = entries
-                .iter()
-                .filter(|e| !pill_keys.is_empty() && pill_keys.contains(e.uuid.as_str()));
+            // A pill clicked, or a rate-limit pill when its threshold
+            // moved (U05y: whether it shows, `shouldShowRateLimitPill`).
+            let toggled = entries.iter().filter(|e| {
+                (!pill_keys.is_empty() && pill_keys.contains(e.uuid.as_str()))
+                    || (threshold_moved && e.kind == SystemEntryKind::RateLimit)
+            });
             changed
                 .chain(&entries[from..])
                 .chain(toggled)
@@ -1129,7 +1226,13 @@ impl RowBuilder {
             runs.push(None);
         }
         let old_pin = last.user.uuid();
-        if parts.cards || pin_moved || !anchors.is_empty() || !owners.is_empty() {
+        if parts.cards
+            || pin_moved
+            || !anchors.is_empty()
+            || !owners.is_empty()
+            || reads.any()
+            || !badges.is_empty()
+        {
             let mut more = Vec::new();
             for (pos, memo) in self.memo.iter().enumerate().take(old_len) {
                 let memo = memo.as_ref()?;
@@ -1143,7 +1246,13 @@ impl RowBuilder {
                     && matches!(row, Row::Assistant(_))
                     && !joins_match(&memo.joins, m, &tasks, state);
                 let clicked = owners.contains(m.uuid.as_str());
-                if (pinned || joined || clicked) && !work[..edited].iter().any(|w| w.pos == pos) {
+                // U05y: a reply that read an input that moved, a prompt
+                // whose badge changed.
+                let read = matches!(row, Row::Assistant(_)) && memo.reads.meets(reads);
+                let badged = matches!(row, Row::User(_)) && badges.contains(m.uuid.as_str());
+                if (pinned || joined || clicked || read || badged)
+                    && !work[..edited].iter().any(|w| w.pos == pos)
+                {
                     if !in_t(pos, memo) {
                         return None;
                     }
@@ -1164,14 +1273,7 @@ impl RowBuilder {
         // Build: the rows in place first, then the splices' rows.
         self.rebuilt = 0;
         let last_user = user.uuid().to_owned();
-        let ctx = cards::Ctx {
-            opts,
-            state,
-            tasks: &tasks,
-            disconnected,
-            expand_all: verbose::expand_all(opts.verbose),
-            pending_ask,
-        };
+        let ctx = cards::Ctx::new(opts, state, &tasks, disconnected, pending_ask);
         let mut last = self.last.take()?;
         let pills = |b: &mut RowBuilder, anchor: &str, out: &mut Vec<Row>| {
             for e in &state.system_entries {
@@ -1192,13 +1294,13 @@ impl RowBuilder {
         let mut replaced = Vec::with_capacity(work.len());
         for w in work {
             let m = &w.message;
-            let row = w.kept.as_ref().map(|kept| {
-                if m.role == Role::User {
-                    Row::User(Arc::new(user_row(m, &last_user, state, opts, self)))
-                } else {
-                    Row::Assistant(Arc::new(assistant_row(m, kept, &ctx, self)))
+            let (row, reads) = match &w.kept {
+                Some(kept) => {
+                    let (row, reads) = message_row(m, kept, &last_user, &ctx, self);
+                    (Some(row), reads)
                 }
-            });
+                None => (None, Reads::default()),
+            };
             match (&row, last.row_at[w.pos]) {
                 (Some(row), Some(r)) => {
                     t.rows[r] = row.clone();
@@ -1233,20 +1335,21 @@ impl RowBuilder {
                     Vec::new()
                 },
                 message: w.message,
+                reads,
                 row,
             }));
         }
         let mut added = Vec::new();
         let mut placed = Vec::new();
         for (j, m) in appended.iter().enumerate() {
-            let kept = verbose::kept_if_shown(m, opts.verbose);
-            let row = kept.as_ref().map(|kept| {
-                if m.role == Role::User {
-                    Row::User(Arc::new(user_row(m, &last_user, state, opts, self)))
-                } else {
-                    Row::Assistant(Arc::new(assistant_row(m, kept, &ctx, self)))
+            let kept = appended_kept[j].take();
+            let (row, reads) = match &kept {
+                Some(kept) => {
+                    let (row, reads) = message_row(m, kept, &last_user, &ctx, self);
+                    (Some(row), reads)
                 }
-            });
+                None => (None, Reads::default()),
+            };
             last.pos_of.push(old_len + j);
             last.row_at.push(None);
             if let Some(row) = &row {
@@ -1264,6 +1367,7 @@ impl RowBuilder {
                 } else {
                     Vec::new()
                 },
+                reads,
                 row,
             })));
         }
@@ -1343,7 +1447,14 @@ impl RowBuilder {
                 last.row_at[pos] = Some(at + offset);
             }
         }
-        let replaced: Vec<usize> = replaced.iter().filter_map(|&p| last.row_at[p]).collect();
+        let mut replaced: Vec<usize> = replaced.iter().filter_map(|&p| last.row_at[p]).collect();
+        // The working row that stays, when the stream dropped or came back
+        // (U05y: `WorkingRow`'s `useStreamDisconnected`).
+        if working && was_working && reads.disconnected {
+            let at = t.rows.len() - 1;
+            t.rows[at] = Row::Working { disconnected };
+            replaced.push(at);
+        }
         let structural = !splices.is_empty() || pin_moved || t.replaying != state.replaying;
         t.replaying = state.replaying;
         t.last_user_uuid.clone_from(&last_user);
@@ -1353,8 +1464,19 @@ impl RowBuilder {
         self.last = Some(last);
         if let Some(inputs) = self.inputs.as_mut() {
             inputs.last_user = last_user;
-            inputs.opts.toggled.clone_from(&opts.toggled);
-            inputs.opts.opened_live.clone_from(&opts.opened_live);
+            if inputs.opts != *opts {
+                inputs.opts.clone_from(opts);
+            }
+            if inputs.goals != state.goal_uuids {
+                inputs.goals.clone_from(&state.goal_uuids);
+            }
+            if inputs.suggested != state.suggested_uuids {
+                inputs.suggested.clone_from(&state.suggested_uuids);
+            }
+            if inputs.pending_ask.as_deref() != pending_ask {
+                inputs.pending_ask = pending_ask.map(str::to_owned);
+            }
+            inputs.disconnected = disconnected;
         }
         // The texts the patch kept or made join the cache (the next full
         // build drops the ones nothing reads).
@@ -1368,6 +1490,146 @@ impl RowBuilder {
         } else {
             Updated::Rows(replaced)
         })
+    }
+
+    /// Ultra-compact's run collapse, again over the runs a patch touches
+    /// (U05x). `collapseTurnsToLastAssistant` (`lib/shared/verbose.ts:158`)
+    /// keeps every prompt and, of each run of replies between two prompts,
+    /// only the last one left with a block after the level's filter
+    /// (`filterMessagesByVerbose`, `verbose.ts:126-149`). A patch never
+    /// edits, adds before the end or moves a prompt, so an edited reply or
+    /// an appended message changes which reply shows only inside its own
+    /// run, however far back that run starts: those runs are collapsed
+    /// again, and every other run keeps the reply it shows.
+    ///
+    /// `work` comes in holding the edited replies, each with the blocks it
+    /// keeps before the collapse, and `appended_kept` the appended
+    /// messages'; each reply that isn't its run's last loses its blocks
+    /// (it hides), and the run's reply that stops or starts showing joins
+    /// `work`. Positions `old_len..` are the appended messages, in order.
+    /// `None` when a position has no memo or its row isn't the one the
+    /// transcript holds (`in_t`).
+    fn collapse(
+        &self,
+        work: &mut Vec<Work>,
+        appended_kept: &mut [Option<Vec<usize>>],
+        appended: &[Arc<DisplayMessage>],
+        old_len: usize,
+        in_t: &dyn Fn(usize, &Memo) -> bool,
+    ) -> Option<()> {
+        let level = Verbose::UltraCompact;
+        let new_len = old_len + appended.len();
+        let memo = |pos: usize| self.memo.get(pos).and_then(|m| m.as_deref());
+        // `m.role === "user"` (`verbose.ts:162`): a run's ends.
+        let prompt = |pos: usize| -> Option<bool> {
+            let role = match pos.checked_sub(old_len) {
+                None => memo(pos)?.message.role,
+                Some(j) => appended.get(j)?.role,
+            };
+            Some(role == Role::User)
+        };
+        let start_of = |mut pos: usize| -> Option<usize> {
+            while pos > 0 && !prompt(pos - 1)? {
+                pos -= 1;
+            }
+            Some(pos)
+        };
+        let end_of = |mut pos: usize| -> Option<usize> {
+            while pos < new_len && !prompt(pos)? {
+                pos += 1;
+            }
+            Some(pos)
+        };
+        let edited = work.len();
+        let is_edited = |work: &[Work], pos: usize| work[..edited].iter().any(|w| w.pos == pos);
+        // The runs, as position ranges: each edited reply's, and from the
+        // run the appended messages continue on to the end (an appended
+        // prompt ends one and starts the next).
+        let mut runs = Vec::new();
+        for w in &work[..edited] {
+            let a = start_of(w.pos)?;
+            runs.push((a, end_of(a)?));
+        }
+        if !appended.is_empty() {
+            let mut a = start_of(old_len)?;
+            loop {
+                let b = end_of(a)?;
+                runs.push((a, b));
+                if b >= new_len {
+                    break;
+                }
+                a = b + 1;
+            }
+        }
+        runs.sort_unstable();
+        runs.dedup();
+        for (a, b) in runs {
+            // `lastAssistant = m` (`verbose.ts:172`): the last reply the
+            // level's filter left shows.
+            let mut shows = None;
+            for pos in (a..b).rev() {
+                let kept = match pos.checked_sub(old_len) {
+                    Some(j) => appended_kept[j].is_some(),
+                    None => match work[..edited].iter().find(|w| w.pos == pos) {
+                        Some(w) => w.kept.is_some(),
+                        None => verbose::kept_if_shown(&memo(pos)?.message, level).is_some(),
+                    },
+                };
+                if kept {
+                    shows = Some(pos);
+                    break;
+                }
+            }
+            // The one that showed: the run's only reply with a row.
+            let mut showed = None;
+            for pos in (a..b.min(old_len)).rev() {
+                if memo(pos)?.row.is_some() {
+                    showed = Some(pos);
+                    break;
+                }
+            }
+            // The run's other replies hide.
+            for w in work[..edited].iter_mut() {
+                if (a..b).contains(&w.pos) && Some(w.pos) != shows {
+                    w.kept = None;
+                }
+            }
+            for pos in a.max(old_len)..b {
+                if Some(pos) != shows {
+                    appended_kept[pos - old_len] = None;
+                }
+            }
+            if showed == shows {
+                continue;
+            }
+            if let Some(pos) = showed.filter(|&p| !is_edited(work, p)) {
+                let m = memo(pos)?;
+                if !in_t(pos, m) {
+                    return None;
+                }
+                work.push(Work {
+                    pos,
+                    message: m.message.clone(),
+                    kept: None,
+                    real: Some(m.real),
+                    shown: true,
+                });
+            }
+            if let Some(pos) = shows.filter(|&p| p < old_len && !is_edited(work, p)) {
+                let m = memo(pos)?;
+                if !in_t(pos, m) {
+                    return None;
+                }
+                work.push(Work {
+                    pos,
+                    message: m.message.clone(),
+                    kept: verbose::kept_if_shown(&m.message, level),
+                    real: Some(m.real),
+                    shown: false,
+                });
+            }
+        }
+        Some(())
     }
 
     /// Takes the last build's memo of `uuid`: the next one in order when it
@@ -1542,20 +1804,11 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
         pending_ask: pending_ask.map(str::to_owned),
         disconnected,
     };
-    let fresh = b.inputs.as_ref() != Some(&inputs);
-    if fresh {
-        b.inputs = Some(inputs);
-    }
-    let expand_all = verbose::expand_all(opts.verbose);
+    // The kept rows that read an input that moved are made again (U05y).
+    let old_inputs = b.inputs.take();
+    let stale = Stale::between(old_inputs.as_ref(), &inputs);
     let tasks = cards::task_index(state);
-    let ctx = cards::Ctx {
-        opts,
-        state,
-        tasks: &tasks,
-        disconnected,
-        expand_all,
-        pending_ask,
-    };
+    let ctx = cards::Ctx::new(opts, state, &tasks, disconnected, pending_ask);
     let mut visible = verbose::visible_messages(&messages, opts.verbose)
         .into_iter()
         .peekable();
@@ -1572,7 +1825,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
                 memo
             }
             (Some(memo), Some(kept))
-                if !fresh
+                if !stale.covers(&memo)
                     && memo.row.is_some()
                     && memo.kept == kept
                     && joins_match(&memo.joins, m, &tasks, state) =>
@@ -1581,13 +1834,13 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
             }
             (_, kept) => {
                 b.rebuilt += usize::from(kept.is_some());
-                let row = kept.as_ref().map(|kept| {
-                    if m.role == Role::User {
-                        Row::User(Arc::new(user_row(m, &last_user, state, opts, b)))
-                    } else {
-                        Row::Assistant(Arc::new(assistant_row(m, kept, &ctx, b)))
+                let (row, reads) = match &kept {
+                    Some(kept) => {
+                        let (row, reads) = message_row(m, kept, &last_user, &ctx, b);
+                        (Some(row), reads)
                     }
-                });
+                    None => (None, Reads::default()),
+                };
                 Box::new(Memo {
                     message: arcs[i].clone(),
                     real: real[i],
@@ -1597,6 +1850,7 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
                     } else {
                         Vec::new()
                     },
+                    reads,
                     row,
                 })
             }
@@ -1610,6 +1864,8 @@ fn build(state: &ChatState, opts: &ViewOptions, b: &mut RowBuilder) -> (Transcri
         }
         b.memo_next.push(Some(memo));
     }
+    drop(stale);
+    b.inputs = Some(inputs);
     // The working row closes the last turn (or stands alone with no turn),
     // and hides while a question waits: the agent is blocked on the user.
     if state.pending && state.pending_asks.is_empty() {
@@ -1663,6 +1919,24 @@ fn fold(
         shown: b.text(format!("fold:{uuid}:{index}"), &shown),
         hidden_bytes: text.len() - cut,
     }
+}
+
+/// `m`'s row from its kept blocks, and the session-wide inputs it read
+/// (U05y: a prompt's are its badges and the pin, by uuid, so none).
+fn message_row(
+    m: &DisplayMessage,
+    kept: &[usize],
+    last_user: &str,
+    ctx: &cards::Ctx,
+    b: &mut RowBuilder,
+) -> (Row, Reads) {
+    if m.role == Role::User {
+        let row = user_row(m, last_user, ctx.state, ctx.opts, b);
+        return (Row::User(Arc::new(row)), Reads::default());
+    }
+    ctx.reads.set(Reads::default());
+    let row = Row::Assistant(Arc::new(assistant_row(m, kept, ctx, b)));
+    (row, ctx.reads.take())
 }
 
 fn user_row(
@@ -1852,7 +2126,7 @@ fn assistant_row(
             } => {
                 // The live AskUserQuestion's row merges into the inline
                 // question form (U08), so it hides while the ask is live.
-                if name == "AskUserQuestion" && ctx.pending_ask == Some(id.as_str()) {
+                if name == "AskUserQuestion" && ctx.pending_ask() == Some(id.as_str()) {
                     continue;
                 }
                 let key = Toggle::Tool(m.uuid.clone(), index).key();
@@ -1867,7 +2141,7 @@ fn assistant_row(
     }
     AssistantRow {
         uuid: m.uuid.clone(),
-        streaming_live: streaming && !ctx.disconnected,
+        streaming_live: streaming && !ctx.disconnected(),
         aborted: m.aborted == Some(true),
         error_label: m
             .error_tag

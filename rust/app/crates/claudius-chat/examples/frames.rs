@@ -29,7 +29,9 @@
 //! `cargo run --release -p claudius-chat --features bench --example frames`
 //! (from rust/app). `BENCH_EVENTS` is the synthetic history's size (20 ≈ 11
 //! rows, 2200 ≈ 1k, 22000 ≈ 10k); `BENCH_FENCE` repeats the fenced block's
-//! body (1: 40 lines); `BENCH_REPEAT` runs it again. macOS only.
+//! body (1: 40 lines); `BENCH_REPEAT` runs it again; `BENCH_VERBOSE` is
+//! the chat's level (an id: `ultra-compact`, …; default `normal`). macOS
+//! only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -262,7 +264,11 @@ The rest of the list keeps its rows and their measured heights, so the frame aft
             },
             cx,
             move |_, cx| {
-                let view = cx.new(|cx| TranscriptView::new(source, "live", ThemeName::Dark, cx));
+                let view = cx.new(|cx| {
+                    let mut view = TranscriptView::new(source, "live", ThemeName::Dark, cx);
+                    view.set_verbose(level(), cx);
+                    view
+                });
                 cx.new(|_| Probe {
                     view,
                     stamps: probe_stamps,
@@ -308,6 +314,14 @@ The rest of the list keeps its rows and their measured heights, so the frame aft
             Some(ev) => format!("{ty}/{ev}"),
             None => ty.to_owned(),
         }
+    }
+
+    /// `BENCH_VERBOSE`: the level the view shows (default normal).
+    fn level() -> claudius_chat::verbose::Verbose {
+        std::env::var("BENCH_VERBOSE")
+            .ok()
+            .and_then(|id| claudius_chat::verbose::Verbose::from_id(&id))
+            .unwrap_or_default()
     }
 
     fn delta_ms() -> f64 {
@@ -548,8 +562,12 @@ The rest of the list keeps its rows and their measured heights, so the frame aft
 
     fn report(run: &Run) {
         println!(
-            "## {} mode, {} rows, load {} -> {}",
-            run.mode, run.rows, run.load.0, run.load.1
+            "## {} mode, {} rows ({}), load {} -> {}",
+            run.mode,
+            run.rows,
+            level().id(),
+            run.load.0,
+            run.load.1
         );
         for (name, kind) in [
             ("text deltas", Some(Kind::Text)),

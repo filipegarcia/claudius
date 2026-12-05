@@ -163,17 +163,23 @@ fn a_delete_or_a_rewind_keeps_the_rows_left() {
     b.update(&mut t, &rewound, &opts, &Changed::Everything);
     assert_eq!(b.rebuilt(), 0);
     assert_eq!(t, rows(&rewound, &opts));
-    // A rewind past it: another prompt is the latest (it pins), and every
-    // row reads which one is, so all of them rebuild.
+    // A rewind past it: another prompt is the latest, and pins. Only the
+    // prompts read which one is (U05y): that one rebuilds, the old pin is
+    // gone.
     rewound.messages.truncate(last_prompt);
+    let before = t.clone();
     b.update(&mut t, &rewound, &opts, &Changed::Everything);
-    let messages = t
-        .rows
-        .iter()
-        .filter(|r| matches!(r, Row::User(_) | Row::Assistant(_)))
-        .count();
-    assert_eq!(b.rebuilt(), messages);
+    assert_eq!(b.rebuilt(), 1);
     assert_eq!(t, rows(&rewound, &opts));
+    let pinned = row_of(&t, &t.last_user_uuid);
+    let Row::User(now) = &t.rows[pinned] else {
+        panic!("the pinned prompt's row");
+    };
+    assert!(now.pinned);
+    let Row::User(was) = &before.rows[pinned] else {
+        panic!("the same prompt's row before");
+    };
+    assert!(!was.pinned && !Arc::ptr_eq(was, now));
 }
 
 #[test]
@@ -240,18 +246,19 @@ fn a_hint_the_rows_cannot_take_falls_back_to_a_build() {
             o.fold_bytes += 1;
             Changed::Messages(vec![k])
         }),
-        ("ultra-compact", |s, o| {
-            o.verbose = Verbose::UltraCompact;
-            let k = *texts(s).last().unwrap();
-            append_text(s, k, "!");
+        // A run's end at ultra-compact, and the pin (U05x).
+        ("a prompt that became a reply", |s, _| {
+            let k = s
+                .messages
+                .iter()
+                .rposition(|m| m.role == Role::User)
+                .unwrap();
+            Arc::make_mut(&mut s.messages[k]).role = Role::Assistant;
             Changed::Messages(vec![k])
         }),
     ];
     for (name, change) in cases {
         let mut o = opts.clone();
-        if name == "ultra-compact" {
-            o.verbose = Verbose::UltraCompact;
-        }
         let (mut state, mut b, mut t) = built(&o);
         let hint = change(&mut state, &mut o);
         assert!(
@@ -480,13 +487,185 @@ fn blocks_log() -> Vec<EventLine> {
     log[..stop].to_vec()
 }
 
+/// A session-wide input changed on a copy of the state or the options
+/// (U05y), or `None` when the state has nothing to change it on.
+type Input = (
+    &'static str,
+    fn(&mut ChatState, &mut ViewOptions) -> Option<()>,
+);
+
+/// Each session-wide input the rows read (U05y): the pin, the live
+/// question, the badges, the stream dropping, and every option but the
+/// toggles (which the harness opens itself).
+fn inputs() -> Vec<Input> {
+    fn prompt(s: &ChatState) -> Option<String> {
+        let m = s.messages.iter().rev().find(|m| m.role == Role::User)?;
+        Some(m.uuid.clone())
+    }
+    vec![
+        ("the pin (rewound to the prompt before)", |s, _| {
+            let last = s.messages.iter().rposition(|m| m.role == Role::User)?;
+            s.messages
+                .iter()
+                .take(last)
+                .any(|m| m.role == Role::User)
+                .then_some(())?;
+            s.messages.truncate(last);
+            Some(())
+        }),
+        ("a goal badge", |s, _| {
+            let u = prompt(s)?;
+            if !s.goal_uuids.shift_remove(&u) {
+                s.goal_uuids.insert(u);
+            }
+            Some(())
+        }),
+        ("a suggestion badge", |s, _| {
+            let u = prompt(s)?;
+            if !s.suggested_uuids.shift_remove(&u) {
+                s.suggested_uuids.insert(u);
+            }
+            Some(())
+        }),
+        ("the live question", |s, _| {
+            if !s.pending_asks.is_empty() {
+                s.pending_asks.clear();
+                return Some(());
+            }
+            // An AskUserQuestion call the transcript holds, if any.
+            let id = s
+                .messages
+                .iter()
+                .flat_map(|m| &m.blocks)
+                .find_map(|b| match b {
+                    DisplayBlock::ToolUse { id, name, .. } if name == "AskUserQuestion" => {
+                        Some(id.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| "toolu_none".into());
+            s.pending_asks.push(claudius_client::state::Prompt(
+                serde_json::json!({"requestId": "q", "toolUseId": id}),
+            ));
+            Some(())
+        }),
+        ("the stream dropping", |s, _| {
+            s.stream_status = if s.stream_status == "reconnecting" {
+                "live"
+            } else {
+                "reconnecting"
+            };
+            Some(())
+        }),
+        ("verbose", |_, o| {
+            o.verbose = o.verbose.next();
+            Some(())
+        }),
+        ("catching_up", |_, o| {
+            o.catching_up = !o.catching_up;
+            Some(())
+        }),
+        ("fold_bytes", |_, o| {
+            o.fold_bytes = 64;
+            Some(())
+        }),
+        ("rate_limit_warning_pct", |_, o| {
+            o.rate_limit_warning_pct = 95.0;
+            Some(())
+        }),
+        ("file_link", |_, o| {
+            o.file_link = match o.file_link {
+                Some(_) => None,
+                None => Some(link()),
+            };
+            Some(())
+        }),
+        ("show_previews", |_, o| {
+            o.show_previews = !o.show_previews;
+            Some(())
+        }),
+        ("editor", |_, o| {
+            o.editor = "zed".into();
+            Some(())
+        }),
+        ("workflow_size", |_, o| {
+            o.workflow_size = "large".into();
+            Some(())
+        }),
+        ("show_timestamps", |_, o| {
+            o.show_timestamps = !o.show_timestamps;
+            Some(())
+        }),
+        ("levers", |_, o| {
+            o.levers.model = Some("opus".into());
+            Some(())
+        }),
+        ("auto_continue", |_, o| {
+            o.auto_continue = !o.auto_continue;
+            Some(())
+        }),
+    ]
+}
+
+/// The cards logs' workspace (their paths link, and their finished calls
+/// on a file preview).
+fn link() -> claudius_chat::cards::FileLink {
+    claudius_chat::cards::FileLink {
+        workspace_id: "w".into(),
+        cwd: fixture::CARDS_ROOT.into(),
+    }
+}
+
+/// The updates an input's changes (`[0]`) and undos (`[1]`) made over a
+/// list (not a placeholder, which a patch never takes).
+#[derive(Default)]
+struct Injected {
+    patched: [usize; 2],
+    built: [usize; 2],
+}
+
+/// Each input changed at this point of a log and changed back, rows from
+/// the source's hint checked against a fresh build both ways (U05y).
+fn inject(
+    b: &mut RowBuilder,
+    t: &mut Transcript,
+    state: &ChatState,
+    opts: &ViewOptions,
+    tally: &mut std::collections::BTreeMap<&'static str, Injected>,
+    at: &str,
+) {
+    for (name, change) in inputs() {
+        let (mut s, mut o) = (state.clone(), opts.clone());
+        if change(&mut s, &mut o).is_none() {
+            continue;
+        }
+        let e = tally.entry(name).or_default();
+        for (k, (from, to, o)) in [(state, &s, &o), (&s, state, opts)].into_iter().enumerate() {
+            let list = t.placeholder == claudius_chat::rows::Placeholder::List;
+            let u = b.update(t, to, o, &hint(from, to));
+            if list {
+                match u {
+                    Updated::Built(_) => e.built[k] += 1,
+                    _ => e.patched[k] += 1,
+                }
+            }
+            assert_eq!(*t, rows(to, o), "{name} at {at}");
+        }
+    }
+}
+
 /// Every log streamed event by event through the source, at every level
 /// and with every fold open or none: the rows the hint patches are the
-/// rows a fresh build makes, after every event.
+/// rows a fresh build makes, after every event; and at every 9th event
+/// and the last, after each session-wide input changes and changes back
+/// (U05y).
 #[test]
 fn hinted_rows_are_a_fresh_builds_over_every_log() {
     let (mut patched, mut spliced, mut built) = (0usize, 0usize, 0usize);
-    // The builds past the first message at the levels a patch takes.
+    let mut tally = std::collections::BTreeMap::new();
+    // The builds past the first message, at every level (U05x: ultra-compact
+    // patches too), but for the list crossing "Beginning of conversation"'s
+    // 20 messages.
     let mut built_listed = Vec::new();
     for (id, log) in fixture::logs() {
         for level in Verbose::ALL {
@@ -495,6 +674,7 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
                 src.insert_streaming(&id, &[], log.clone());
                 let mut opts = ViewOptions {
                     verbose: level,
+                    file_link: Some(link()),
                     ..ViewOptions::default()
                 };
                 let mut b = RowBuilder::default();
@@ -506,6 +686,7 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
                 };
                 let mut seen: Option<Revision> = None;
                 let mut step = 0;
+                let mut len = 0;
                 loop {
                     assert!(src.read_since(&id, seen, &mut |state, rev, changed| {
                         if open {
@@ -522,16 +703,20 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
                             Updated::Spliced { .. } => spliced += 1,
                             Updated::Built(_) => {
                                 built += 1;
-                                if level != Verbose::UltraCompact && state.messages.len() > 1 {
+                                let n = state.messages.len();
+                                let crossed = (len <= 20) != (n <= 20);
+                                if n > 1 && !crossed {
                                     built_listed.push(format!("{id}/{level:?}/{step}"));
                                 }
                             }
                         }
-                        assert_eq!(
-                            t,
-                            rows(state, &opts),
-                            "{id} at {level:?}, folds open {open}, after event {step}"
-                        );
+                        len = state.messages.len();
+                        let at =
+                            format!("{id} at {level:?}, folds open {open}, after event {step}");
+                        assert_eq!(t, rows(state, &opts), "{at}");
+                        if step % 9 == 0 {
+                            inject(&mut b, &mut t, state, &opts, &mut tally, &at);
+                        }
                         seen = Some(rev);
                     }));
                     if !src.advance(&id) {
@@ -539,16 +724,42 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
                     }
                     step += 1;
                 }
+                // And at the log's end.
+                let at = format!("{id} at {level:?}, folds open {open}, at the end");
+                src.read(&id, &mut |state| {
+                    inject(&mut b, &mut t, state, &opts, &mut tally, &at);
+                });
             }
         }
     }
     // The hint did the work: the deltas patched.
     println!(
         "{patched} patched, {spliced} spliced, {built} built ({} past the first message \
-         outside ultra-compact: {built_listed:?})",
+         and not crossing 20 messages: {built_listed:?})",
         built_listed.len()
     );
     assert!(patched > 1200, "{patched} patched, {built} built");
+    assert!(built_listed.is_empty(), "{built_listed:?}");
+    // Each input, changed and changed back: a new level or fold size and
+    // what the source says is everything (a rewind, the badges) build;
+    // the rest patch.
+    for (name, e) in &tally {
+        println!(
+            "  {name}: changed {} patched / {} built, back {} patched / {} built",
+            e.patched[0], e.built[0], e.patched[1], e.built[1]
+        );
+        let n = e.patched[0] + e.built[0];
+        assert!(n > 100, "{name}: injected {n} times");
+        match *name {
+            // Every row reads these.
+            "verbose" | "fold_bytes" => assert_eq!(e.patched, [0, 0], "{name}"),
+            // A shorter list (and the badges, U05y1) is everything to the
+            // source; the way back is an append.
+            "the pin (rewound to the prompt before)" => assert_eq!(e.patched[0], 0, "{name}"),
+            "a goal badge" | "a suggestion badge" => assert_eq!(e.patched, [0, 0], "{name}"),
+            _ => assert_eq!(e.built, [0, 0], "{name}"),
+        }
+    }
 }
 
 /// A reader that skips events folds their changes; one that falls behind
@@ -1153,8 +1364,8 @@ fn the_turns_start_and_end_splice_the_working_row() {
     let n = t.rows.len();
     assert_eq!(splices(&step(&mut b, &mut t, &prev, &next)), [(n, 0, 1)]);
     assert_eq!(b.rebuilt(), 0);
-    // A question waiting hides it (the live AskUserQuestion is its own
-    // card's: another live question is a build).
+    // A question waiting hides it; another live question rebuilds only
+    // the rows with an AskUserQuestion call (U05y: none here).
     let mut ended = next.clone();
     ended.pending = false;
     assert_eq!(splices(&step(&mut b, &mut t, &next, &ended)), [(n, 1, 0)]);
@@ -1163,10 +1374,8 @@ fn the_turns_start_and_end_splice_the_working_row() {
     asked.pending_asks = vec![claudius_client::state::Prompt(
         serde_json::json!({"requestId": "q1", "toolUseId": "toolu_nowhere"}),
     )];
-    assert!(matches!(
-        step(&mut b, &mut t, &ended, &asked),
-        Updated::Built(_)
-    ));
+    assert_eq!(step(&mut b, &mut t, &ended, &asked), Updated::Rows(vec![]));
+    assert_eq!(b.rebuilt(), 0);
 }
 
 #[test]
@@ -1188,7 +1397,7 @@ fn the_replay_ending_changes_no_row() {
 }
 
 #[test]
-fn the_stream_dropping_is_a_build_and_another_stream_status_is_nothing() {
+fn the_stream_dropping_patches_the_rows_that_read_it_and_another_stream_status_is_nothing() {
     let (prev, mut b, mut t) = built(&ViewOptions::default());
     let mut next = prev.clone();
     next.stream_status = if prev.stream_status == "connecting" {
@@ -1197,12 +1406,32 @@ fn the_stream_dropping_is_a_build_and_another_stream_status_is_nothing() {
         "connecting"
     };
     assert_eq!(step(&mut b, &mut t, &prev, &next), Updated::Rows(vec![]));
+    // Every call finished, nothing streams (U05y): no row reads it.
     let mut dropped = next.clone();
     dropped.stream_status = "reconnecting";
-    assert!(matches!(
-        step(&mut b, &mut t, &next, &dropped),
-        Updated::Built(_)
-    ));
+    assert_eq!(step(&mut b, &mut t, &next, &dropped), Updated::Rows(vec![]));
+    assert_eq!(b.rebuilt(), 0);
+    // A turn running: the working row says so, in place.
+    let (mut running, mut b, mut t) = running();
+    let n = t.rows.len();
+    running.stream_status = "live";
+    b.update(
+        &mut t,
+        &running,
+        &ViewOptions::default(),
+        &Changed::Everything,
+    );
+    let mut down = running.clone();
+    down.stream_status = "reconnecting";
+    assert_eq!(
+        step(&mut b, &mut t, &running, &down),
+        Updated::Rows(vec![n - 1])
+    );
+    assert_eq!(t.rows[n - 1], Row::Working { disconnected: true });
+    assert_eq!(
+        step(&mut b, &mut t, &down, &running),
+        Updated::Rows(vec![n - 1])
+    );
 }
 
 fn entry(uuid: &str, after: &str) -> claudius_client::SystemEntry {
@@ -1546,41 +1775,89 @@ fn a_fold_inside_a_card_names_the_cards_message() {
     assert_eq!(t, rows(&state, &o.1));
 }
 
+/// U05y: a new level or fold size is a build (every row reads them);
+/// any other option rebuilds the rows that read it, here none but the
+/// calls with a path for the file link (`ToolCall`'s `useFileLink`), and
+/// the options the view reads as it draws rebuild nothing.
 #[test]
-fn a_new_option_besides_a_toggle_is_a_build() {
+fn a_new_level_or_fold_size_is_a_build_and_any_other_option_patches() {
     let opts = ViewOptions::default();
     let (state, mut b, mut t) = built(&opts);
-    type Change = fn(&mut ViewOptions);
-    let changes: [(&str, Change); 11] = [
-        ("verbose", |o| o.verbose = Verbose::Verbose),
-        ("catching_up", |o| o.catching_up = true),
-        ("fold_bytes", |o| o.fold_bytes += 1),
-        ("rate_limit_warning_pct", |o| {
-            o.rate_limit_warning_pct += 1.0
-        }),
-        ("file_link", |o| {
-            o.file_link = Some(claudius_chat::cards::FileLink {
-                workspace_id: "w".into(),
-                cwd: "/".into(),
+    let linked = state
+        .messages
+        .iter()
+        .filter(|m| {
+            m.blocks.iter().any(|b| {
+                matches!(b, DisplayBlock::ToolUse { input, .. } if input.get("file_path").is_some())
             })
-        }),
-        ("show_previews", |o| o.show_previews = !o.show_previews),
-        ("editor", |o| o.editor = "zed".into()),
-        ("workflow_size", |o| o.workflow_size = "large".into()),
-        ("show_timestamps", |o| {
-            o.show_timestamps = !o.show_timestamps
-        }),
-        ("levers", |o| o.levers.model = Some("opus".into())),
-        ("auto_continue", |o| o.auto_continue = !o.auto_continue),
+        })
+        .count();
+    assert!(linked > 0);
+    type Change = fn(&mut ViewOptions);
+    // (the option, a full build, the rows it rebuilds)
+    let changes: [(&str, Change, bool, usize); 11] = [
+        ("verbose", |o| o.verbose = Verbose::Verbose, true, 0),
+        ("fold_bytes", |o| o.fold_bytes += 1, true, 0),
+        ("catching_up", |o| o.catching_up = true, false, 0),
+        (
+            "rate_limit_warning_pct",
+            |o| o.rate_limit_warning_pct += 1.0,
+            false,
+            0,
+        ),
+        (
+            "file_link",
+            |o| {
+                o.file_link = Some(claudius_chat::cards::FileLink {
+                    workspace_id: "w".into(),
+                    cwd: "/".into(),
+                })
+            },
+            false,
+            linked,
+        ),
+        (
+            "show_previews",
+            |o| o.show_previews = !o.show_previews,
+            false,
+            0,
+        ),
+        ("editor", |o| o.editor = "zed".into(), false, 0),
+        (
+            "workflow_size",
+            |o| o.workflow_size = "large".into(),
+            false,
+            0,
+        ),
+        (
+            "show_timestamps",
+            |o| o.show_timestamps = !o.show_timestamps,
+            false,
+            0,
+        ),
+        ("levers", |o| o.levers.model = Some("opus".into()), false, 0),
+        (
+            "auto_continue",
+            |o| o.auto_continue = !o.auto_continue,
+            false,
+            0,
+        ),
     ];
-    for (name, change) in changes {
+    for (name, change, builds, made) in changes {
         let mut o = opts.clone();
         change(&mut o);
-        let u = b.update(&mut t, &state, &o, &Changed::Nothing);
-        assert!(matches!(u, Updated::Built(_)), "{name}");
-        assert_eq!(t, rows(&state, &o), "{name}");
-        let u = b.update(&mut t, &state, &opts, &Changed::Nothing);
-        assert!(matches!(u, Updated::Built(_)), "{name} back");
+        for (o, way) in [(&o, "there"), (&opts, "back")] {
+            let u = b.update(&mut t, &state, o, &Changed::Nothing);
+            assert_eq!(
+                matches!(u, Updated::Built(_)),
+                builds,
+                "{name} {way}: {u:?}"
+            );
+            assert_eq!(t, rows(&state, o), "{name} {way}");
+            if !builds {
+                assert_eq!(b.rebuilt(), made, "{name} {way}");
+            }
+        }
     }
 }
 
@@ -1730,34 +2007,18 @@ fn a_change_the_hint_does_not_name_is_still_a_build() {
     let (state, mut b, mut t) = built(&opts);
     let len = state.messages.len();
     type Change = fn(&mut ChatState);
-    let cases: [(&str, Change, Changed); 3] = [
-        (
-            "a goal badge",
-            |s| {
-                let u = s.messages[0].uuid.clone();
-                s.goal_uuids.insert(u);
-            },
-            Changed::Nothing,
-        ),
-        (
-            "a suggestion badge",
-            |s| {
-                let u = s.messages[0].uuid.clone();
-                s.suggested_uuids.insert(u);
-            },
-            Changed::Nothing,
-        ),
-        (
-            "a message gone, hinted as an append",
-            |s| {
-                s.messages.pop();
-            },
-            Changed::Parts(Parts {
-                appended_from: Some(len),
-                ..Parts::default()
-            }),
-        ),
-    ];
+    // (A badge the hint doesn't name is compared and patched, U05y:
+    // `tests/input_hints.rs`.)
+    let cases: [(&str, Change, Changed); 1] = [(
+        "a message gone, hinted as an append",
+        |s| {
+            s.messages.pop();
+        },
+        Changed::Parts(Parts {
+            appended_from: Some(len),
+            ..Parts::default()
+        }),
+    )];
     for (name, change, hint) in cases {
         let mut next = state.clone();
         change(&mut next);

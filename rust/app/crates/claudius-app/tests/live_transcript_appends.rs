@@ -5,7 +5,9 @@
 //! superseded message (the list shrinking, as a rewind leaves it), an
 //! interrupt and a session switch. `LiveTranscripts` hints each snapshot,
 //! the rows patch from the hints, and after every read they are a fresh
-//! build's.
+//! build's: at every level with folds closed and open (U05x: ultra-compact
+//! patches too), and, on two of those, after each session-wide input
+//! changes and changes back on the state read (U05y).
 //!
 //! One test: one world per process.
 
@@ -20,8 +22,10 @@ use claudius_app::chat::LiveChat;
 use claudius_app::data::ShellData as _;
 use claudius_app::transcripts::LiveTranscripts;
 use claudius_chat::TranscriptSource as _;
-use claudius_chat::rows::{RowBuilder, Transcript, Updated, ViewOptions, rows};
-use claudius_chat::source::{Changed, Revision};
+use claudius_chat::rows::{RowBuilder, Toggle, Transcript, Updated, ViewOptions, rows};
+use claudius_chat::source::{Changed, Revision, changed_between};
+use claudius_chat::verbose::Verbose;
+use claudius_client::state::ChatState;
 use futures::executor::block_on;
 use serde_json::{Value, json};
 use world::{wait_for, world};
@@ -156,27 +160,180 @@ struct Seen {
     built: usize,
 }
 
-/// The rows a reader keeps from read to read.
-struct Reader {
+/// One reader's rows, at one level with folds closed or all open.
+struct Lane {
+    opts: ViewOptions,
+    open: bool,
     builder: RowBuilder,
     t: Option<Transcript>,
+    /// Also change each session-wide input on every state read (U05y).
+    inject: bool,
+    patched: usize,
+    built: usize,
+}
+
+/// The rows readers keep from read to read: the first lane (normal,
+/// folds closed) is the one `Seen` counts.
+struct Reader {
+    lanes: Vec<Lane>,
     since: Option<Revision>,
-    opts: ViewOptions,
+}
+
+/// A session-wide input changed on copies of the state and the options
+/// (U05y); `None` when the state has nothing to change it on.
+type Input = (
+    &'static str,
+    fn(&mut ChatState, &mut ViewOptions) -> Option<()>,
+);
+
+fn inputs() -> [Input; 12] {
+    [
+        ("the pin (rewound)", |s, _| {
+            let last = s
+                .messages
+                .iter()
+                .rposition(|m| m.role == claudius_client::Role::User)?;
+            s.messages.truncate(last);
+            Some(())
+        }),
+        ("a goal badge", |s, _| {
+            let u = s.messages.first()?.uuid.clone();
+            s.goal_uuids.insert(u);
+            Some(())
+        }),
+        ("a suggestion badge", |s, _| {
+            let u = s.messages.first()?.uuid.clone();
+            s.suggested_uuids.insert(u);
+            Some(())
+        }),
+        ("the live question", |s, _| {
+            s.pending_asks = vec![claudius_client::state::Prompt(
+                json!({"requestId": "q", "toolUseId": "toolu_A"}),
+            )];
+            Some(())
+        }),
+        ("the stream dropping", |s, _| {
+            s.stream_status = "reconnecting";
+            Some(())
+        }),
+        ("catching_up", |_, o| {
+            o.catching_up = !o.catching_up;
+            Some(())
+        }),
+        ("rate_limit_warning_pct", |_, o| {
+            o.rate_limit_warning_pct = 0.0;
+            Some(())
+        }),
+        ("file_link", |_, o| {
+            o.file_link = Some(claudius_chat::cards::FileLink {
+                workspace_id: "w".into(),
+                cwd: "/".into(),
+            });
+            Some(())
+        }),
+        ("show_previews", |_, o| {
+            o.show_previews = !o.show_previews;
+            Some(())
+        }),
+        ("editor", |_, o| {
+            o.editor = "zed".into();
+            Some(())
+        }),
+        ("workflow_size", |_, o| {
+            o.workflow_size = "large".into();
+            Some(())
+        }),
+        ("show_timestamps", |_, o| {
+            o.show_timestamps = !o.show_timestamps;
+            Some(())
+        }),
+    ]
+}
+
+impl Lane {
+    /// Brings the rows up to `state` with the hint, checked against a
+    /// fresh build; then each input changed and back, likewise.
+    fn read(&mut self, state: &ChatState, changed: &Changed, at: &str) {
+        if self.open {
+            for m in &state.messages {
+                for i in 0..m.blocks.len() {
+                    self.opts
+                        .toggled
+                        .insert(Toggle::Fold(m.uuid.clone(), i).key());
+                }
+            }
+        }
+        match &mut self.t {
+            None => self.t = Some(self.builder.build(state, &self.opts)),
+            Some(t) => match self.builder.update(t, state, &self.opts, changed) {
+                Updated::Built(_) => self.built += 1,
+                Updated::Rows(_) | Updated::Spliced { .. } => self.patched += 1,
+            },
+        }
+        let level = self.opts.verbose;
+        assert_eq!(
+            self.t.as_ref(),
+            Some(&rows(state, &self.opts)),
+            "rows from the hint {changed:?} at {at} ({level:?}, folds open {}) differ from a \
+             fresh build",
+            self.open
+        );
+        if !self.inject {
+            return;
+        }
+        let t = self.t.as_mut().expect("built");
+        for (name, change) in inputs() {
+            let (mut s, mut o) = (state.clone(), self.opts.clone());
+            if change(&mut s, &mut o).is_none() {
+                continue;
+            }
+            for (from, to, o) in [(state, &s, &o), (&s, state, &self.opts)] {
+                self.builder.update(t, to, o, &changed_between(from, to));
+                assert_eq!(*t, rows(to, o), "{name} at {at} ({level:?})");
+            }
+        }
+    }
 }
 
 impl Reader {
     fn new() -> Self {
-        Reader {
-            builder: RowBuilder::default(),
-            t: None,
-            since: None,
-            opts: ViewOptions::default(),
+        let mut lanes = Vec::new();
+        for open in [false, true] {
+            for level in [
+                Verbose::Normal,
+                Verbose::UltraCompact,
+                Verbose::Compact,
+                Verbose::Verbose,
+                Verbose::UltraVerbose,
+            ] {
+                lanes.push(Lane {
+                    opts: ViewOptions {
+                        verbose: level,
+                        ..ViewOptions::default()
+                    },
+                    open,
+                    builder: RowBuilder::default(),
+                    t: None,
+                    inject: (level, open) == (Verbose::Normal, false)
+                        || (level, open) == (Verbose::UltraCompact, true),
+                    patched: 0,
+                    built: 0,
+                });
+            }
         }
+        Reader { lanes, since: None }
+    }
+
+    /// The ultra-compact lane with folds closed: (patched, built).
+    fn ultra(&self) -> (usize, usize) {
+        let l = &self.lanes[1];
+        assert_eq!((l.opts.verbose, l.open), (Verbose::UltraCompact, false));
+        (l.patched, l.built)
     }
 
     /// One read of `sid` through `src`, rows from its hint checked against
-    /// a fresh build; `done` on the state read. `None` when the chat isn't
-    /// on `sid`.
+    /// a fresh build in every lane; `done` on the state read. `None` when
+    /// the chat isn't on `sid`.
     fn read(
         &mut self,
         src: &LiveTranscripts,
@@ -188,18 +345,13 @@ impl Reader {
         let found = src.read_since(sid, self.since, &mut |state, rev, changed| {
             let same = self.since == Some(rev);
             self.since = Some(rev);
-            match &mut self.t {
-                None => self.t = Some(self.builder.build(state, &self.opts)),
-                Some(t) => match self.builder.update(t, state, &self.opts, changed) {
-                    Updated::Built(_) => seen.built += 1,
-                    Updated::Rows(_) | Updated::Spliced { .. } => seen.patched += 1,
-                },
+            let first = (self.lanes[0].patched, self.lanes[0].built);
+            let at = format!("{rev:?}");
+            for lane in &mut self.lanes {
+                lane.read(state, changed, &at);
             }
-            assert_eq!(
-                self.t.as_ref(),
-                Some(&rows(state, &self.opts)),
-                "rows from the hint {changed:?} at {rev:?} differ from a fresh build"
-            );
+            seen.patched += self.lanes[0].patched - first.0;
+            seen.built += self.lanes[0].built - first.1;
             if !same {
                 seen.hints.push(changed.clone());
                 seen.lens.push(state.messages.len());
@@ -328,6 +480,10 @@ fn a_replys_other_events_patch_the_rows_and_stay_a_fresh_build() {
         seen.built,
         seen.hints
     );
+    // Ultra-compact patches as much (U05x).
+    let (patched, built) = reader.ultra();
+    eprintln!("ultra-compact so far: {patched} patched, {built} built");
+    assert!(patched > built * 2, "{patched} patched, {built} built");
 
     // ── an interrupt: a turn without a result, held open on a gate, ends
     // when the CLI answers the interrupt (it reads it once the gate opens)

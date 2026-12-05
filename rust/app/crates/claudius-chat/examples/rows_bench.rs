@@ -12,10 +12,15 @@
 //! - **full walk:** a build of an unchanged state (`Changed::Everything`:
 //!   every message compared with the memo's), `BENCH_WALKS` times;
 //! - **per event:** each held-back event's `RowBuilder::update` (thread
-//!   CPU), by event, and how many were full builds.
+//!   CPU), by event, and how many were full builds;
+//! - **session-wide inputs (U05y):** each input changed on the final state
+//!   (a badge, the live question, the stream dropping, the pin moving with
+//!   a rewind, each option) and changed back, `BENCH_WALKS` times: the
+//!   update's CPU, the full builds and the rows it made.
 //!
-//! `cargo run --release -p claudius-chat --example rows_bench` (from
-//! rust/app).
+//! `BENCH_VERBOSE` is the level (an id: `ultra-compact`, …; default
+//! `normal`). `cargo run --release -p claudius-chat --example rows_bench`
+//! (from rust/app).
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
@@ -25,7 +30,9 @@ use claudius_chat::TranscriptSource as _;
 use claudius_chat::fixture::{DEMO_START_MS, EventLine, FixtureTranscripts};
 use claudius_chat::rows::{RowBuilder, Updated, ViewOptions};
 use claudius_chat::script::{self, Script};
-use claudius_chat::source::Changed;
+use claudius_chat::source::{Changed, changed_between};
+use claudius_chat::verbose::Verbose;
+use claudius_client::state::{ChatState, Prompt};
 
 /// The heap bytes allocated and not yet freed.
 static LIVE: AtomicIsize = AtomicIsize::new(0);
@@ -158,7 +165,13 @@ fn main() {
 
     let src = FixtureTranscripts::new();
     src.insert_streaming("live", &history, stream);
-    let opts = ViewOptions::default();
+    let opts = ViewOptions {
+        verbose: std::env::var("BENCH_VERBOSE")
+            .ok()
+            .and_then(|id| Verbose::from_id(&id))
+            .unwrap_or_default(),
+        ..ViewOptions::default()
+    };
 
     // Memory: what the builder keeps once its transcript is gone.
     let base = live();
@@ -178,7 +191,8 @@ fn main() {
     src.read("live", &mut |state| t = Some(b.build(state, &opts)));
     let mut t = t.expect("the session");
     println!(
-        "## rows_bench: {messages} messages, {rows} rows, load {}",
+        "## rows_bench: {messages} messages, {rows} rows ({}), load {}",
+        opts.verbose.id(),
         load()
     );
     println!(
@@ -228,4 +242,100 @@ fn main() {
         stats(all),
         load()
     );
+    inputs(&src, &mut b, &mut t, &opts, walks);
+}
+
+/// A change to the state or the options, applied to copies of both.
+type Input = (&'static str, fn(&mut ChatState, &mut ViewOptions));
+
+/// Each session-wide input changed on the final state and changed back:
+/// the update's thread CPU, its full builds and the rows it made.
+fn inputs(
+    src: &FixtureTranscripts,
+    b: &mut RowBuilder,
+    t: &mut claudius_chat::rows::Transcript,
+    opts: &ViewOptions,
+    walks: usize,
+) {
+    let mut base = None;
+    src.read("live", &mut |s| base = Some(s.clone()));
+    let base = base.expect("the session");
+    b.update(t, &base, opts, &Changed::Everything);
+    let cases: [Input; 16] = [
+        ("goal badge (first prompt)", |s, _| {
+            let u = s.messages[0].uuid.clone();
+            s.goal_uuids.insert(u);
+        }),
+        ("suggestion badge (first prompt)", |s, _| {
+            let u = s.messages[0].uuid.clone();
+            s.suggested_uuids.insert(u);
+        }),
+        ("pending question", |s, _| {
+            s.pending_asks.push(Prompt(serde_json::json!({
+                "toolUseId": "toolu_ask",
+                "questions": [],
+            })));
+        }),
+        ("stream dropping (disconnect)", |s, _| {
+            s.stream_status = "reconnecting";
+        }),
+        ("pin (rewound to the prompt before)", |s, _| {
+            let last = s
+                .messages
+                .iter()
+                .rposition(|m| m.role == claudius_client::Role::User)
+                .expect("a prompt");
+            s.messages.truncate(last);
+        }),
+        ("verbose", |_, o| {
+            o.verbose = if o.verbose == Verbose::Verbose {
+                Verbose::Normal
+            } else {
+                Verbose::Verbose
+            };
+        }),
+        ("catching_up", |_, o| o.catching_up = !o.catching_up),
+        ("fold_bytes", |_, o| o.fold_bytes += 1),
+        ("rate_limit_warning_pct", |_, o| {
+            o.rate_limit_warning_pct += 1.0;
+        }),
+        ("file_link", |_, o| {
+            o.file_link = Some(claudius_chat::cards::FileLink {
+                workspace_id: "w".into(),
+                cwd: "/repo".into(),
+            });
+        }),
+        ("show_previews", |_, o| o.show_previews = !o.show_previews),
+        ("editor", |_, o| o.editor = "zed".into()),
+        ("workflow_size", |_, o| o.workflow_size = "large".into()),
+        ("show_timestamps", |_, o| {
+            o.show_timestamps = !o.show_timestamps;
+        }),
+        ("levers", |_, o| o.levers.model = Some("opus".into())),
+        ("auto_continue", |_, o| o.auto_continue = !o.auto_continue),
+    ];
+    println!("##   session-wide inputs, changed / changed back:");
+    for (name, change) in cases {
+        let (mut there, mut back) = (Vec::new(), Vec::new());
+        let (mut built, mut made) = (0, 0);
+        for _ in 0..walks {
+            let (mut s, mut o) = (base.clone(), opts.clone());
+            change(&mut s, &mut o);
+            for (from, to, o, out) in [(&base, &s, &o, &mut there), (&s, &base, opts, &mut back)] {
+                let changed = changed_between(from, to);
+                let t0 = cpu_ms();
+                let u = b.update(t, to, o, &changed);
+                out.push(cpu_ms() - t0);
+                built += usize::from(matches!(u, Updated::Built(_)));
+                made += b.rebuilt();
+            }
+        }
+        println!(
+            "##     {name:<36} full builds {built:>3}, rows made {:>6} per update, {}; back {}",
+            made / (2 * walks).max(1),
+            stats(there),
+            stats(back)
+        );
+    }
+    println!("##   load {}", load());
 }

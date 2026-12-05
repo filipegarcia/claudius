@@ -490,6 +490,47 @@ fn auto_continue_shows_its_notice_and_cancel_asks_the_host_to_turn_it_off() {
     assert!(!drawn(cx, "auto-continue-notice"));
 }
 
+/// The options only the draw reads (`showMessageTimestamps`,
+/// `SystemPillLevers`, `autoContinueAtUsageLimit`) patch no row (U05y), so
+/// each setter asks for the frame itself; setting the same value again
+/// asks for nothing.
+#[test]
+fn an_option_only_the_draw_reads_asks_for_a_frame() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &limits(json!({})), 1100.);
+    let notified = Rc::new(Cell::new(0));
+    let seen = notified.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
+    let levers = claudius_chat::rate_limit::Levers {
+        model: Some("claude-opus-4-5".into()),
+        ..Default::default()
+    };
+    type Set = Box<dyn Fn(&mut TranscriptView, &mut gpui::Context<TranscriptView>)>;
+    let sets: [(&str, Set); 3] = [
+        (
+            "timestamps",
+            Box::new(|v, cx| v.set_show_timestamps(false, cx)),
+        ),
+        (
+            "levers",
+            Box::new(move |v, cx| v.set_levers(levers.clone(), cx)),
+        ),
+        (
+            "auto-continue",
+            Box::new(|v, cx| v.set_auto_continue(true, cx)),
+        ),
+    ];
+    for (name, set) in &sets {
+        notified.set(0);
+        cx.update(|_, cx| view.update(cx, |v, cx| set(v, cx)));
+        assert!(notified.get() >= 1, "{name} redraws");
+        settle(cx);
+        notified.set(0);
+        cx.update(|_, cx| view.update(cx, |v, cx| set(v, cx)));
+        assert_eq!(notified.get(), 0, "{name} again: nothing to redraw");
+    }
+}
+
 #[test]
 fn a_credits_only_model_gets_its_own_panel() {
     let mut app = app();

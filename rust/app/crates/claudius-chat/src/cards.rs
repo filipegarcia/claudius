@@ -21,6 +21,7 @@
 //! were the 12–30 KB rows that hitched), and the JSON view folds the same
 //! way once expanded.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -715,14 +716,132 @@ pub struct GoalBody {
 // ------------------------------------------------------------------- build
 
 /// What a card reads besides its block.
+///
+/// The session-wide inputs a row reads only now and then (the stream
+/// dropping, the live question, the cards' settings) are behind the
+/// accessors, which note each read in [`Self::reads`]: a later change to
+/// one of them rebuilds only the rows that read it (U05y). Read them
+/// through the accessors, never from `opts` (the fixture harness in
+/// `tests/change_hints.rs` changes each one and compares with a fresh
+/// build).
 pub(crate) struct Ctx<'a> {
     pub opts: &'a ViewOptions,
     pub state: &'a ChatState,
     /// `taskByToolUseId` (the last task per tool_use id wins, as `Map.set`).
     pub tasks: &'a HashMap<&'a str, &'a TaskInfo>,
-    pub disconnected: bool,
+    disconnected: bool,
     pub expand_all: bool,
-    pub pending_ask: Option<&'a str>,
+    pending_ask: Option<&'a str>,
+    /// What the row being built read through the accessors.
+    pub reads: Cell<Reads>,
+}
+
+/// The session-wide inputs a message row read (U05y), noted by [`Ctx`]'s
+/// accessors as it builds; a change to one rebuilds only the rows that
+/// read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Reads {
+    /// `useStreamDisconnected`: a streaming reply, a running card.
+    pub disconnected: bool,
+    /// `pendingAskToolUseId`: an AskUserQuestion call.
+    pub pending_ask: bool,
+    /// `useFileLink`: a call with a path.
+    pub file_link: bool,
+    /// `showPreviews`: a finished call on a linked file.
+    pub show_previews: bool,
+    /// The "Open" link's editor: an open call's body with a path.
+    pub editor: bool,
+    /// The workflow size guideline: a live Workflow card.
+    pub workflow_size: bool,
+}
+
+impl Reads {
+    /// Whether any input both read.
+    pub fn meets(self, other: Reads) -> bool {
+        let Reads {
+            disconnected,
+            pending_ask,
+            file_link,
+            show_previews,
+            editor,
+            workflow_size,
+        } = self;
+        (disconnected && other.disconnected)
+            || (pending_ask && other.pending_ask)
+            || (file_link && other.file_link)
+            || (show_previews && other.show_previews)
+            || (editor && other.editor)
+            || (workflow_size && other.workflow_size)
+    }
+
+    pub fn any(self) -> bool {
+        self.meets(Reads {
+            disconnected: true,
+            pending_ask: true,
+            file_link: true,
+            show_previews: true,
+            editor: true,
+            workflow_size: true,
+        })
+    }
+}
+
+impl<'a> Ctx<'a> {
+    pub fn new(
+        opts: &'a ViewOptions,
+        state: &'a ChatState,
+        tasks: &'a HashMap<&'a str, &'a TaskInfo>,
+        disconnected: bool,
+        pending_ask: Option<&'a str>,
+    ) -> Self {
+        Ctx {
+            opts,
+            state,
+            tasks,
+            disconnected,
+            expand_all: crate::verbose::expand_all(opts.verbose),
+            pending_ask,
+            reads: Cell::new(Reads::default()),
+        }
+    }
+
+    fn note(&self, f: impl FnOnce(&mut Reads)) {
+        let mut r = self.reads.get();
+        f(&mut r);
+        self.reads.set(r);
+    }
+
+    /// The stream is down (`stream_status == "reconnecting"`).
+    pub fn disconnected(&self) -> bool {
+        self.note(|r| r.disconnected = true);
+        self.disconnected
+    }
+
+    /// The live question's tool_use id.
+    pub fn pending_ask(&self) -> Option<&'a str> {
+        self.note(|r| r.pending_ask = true);
+        self.pending_ask
+    }
+
+    pub fn file_link(&self) -> Option<&'a FileLink> {
+        self.note(|r| r.file_link = true);
+        self.opts.file_link.as_ref()
+    }
+
+    pub fn show_previews(&self) -> bool {
+        self.note(|r| r.show_previews = true);
+        self.opts.show_previews
+    }
+
+    pub fn editor(&self) -> &'a str {
+        self.note(|r| r.editor = true);
+        &self.opts.editor
+    }
+
+    pub fn workflow_size(&self) -> &'a str {
+        self.note(|r| r.workflow_size = true);
+        &self.opts.workflow_size
+    }
 }
 
 /// `taskByToolUseId`.
@@ -761,7 +880,7 @@ pub(crate) fn card(
                 input,
                 result,
                 started_at,
-                live_ask: name == "AskUserQuestion" && ctx.pending_ask == Some(id),
+                live_ask: name == "AskUserQuestion" && ctx.pending_ask() == Some(id),
                 reopen: name == "AskUserQuestion",
                 default_open: ctx.expand_all,
                 resource_links: mcp.and_then(|t| t.resource_links.as_deref()),
@@ -927,7 +1046,7 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
                 Some(reason) => CallStatus::Interrupted(reason),
                 None => CallStatus::Running {
                     since: c.started_at.filter(|t| *t != 0.0 && !t.is_nan()),
-                    disconnected: ctx.disconnected,
+                    disconnected: ctx.disconnected(),
                 },
             },
             Some(r) if is_error && r.not_run == Some(true) => CallStatus::NotRun { rejected },
@@ -938,7 +1057,8 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
     let staged = !is_error && c.result.is_some_and(|r| r.staged == Some(true));
     let detached = !is_error && c.result.is_some_and(|r| r.detached == Some(true));
     let target = tool_text::path_from_tool_input(c.input);
-    let link = opts.file_link.as_ref();
+    // Only a call with a path reads the link (U05y).
+    let link = target.as_ref().and_then(|_| ctx.file_link());
     let rel = match (&target, link) {
         (Some(t), Some(l)) => tool_text::to_workspace_relative(&t.path, &l.cwd),
         _ => None,
@@ -952,8 +1072,9 @@ pub(crate) fn call_card(ctx: &Ctx, b: &mut RowBuilder, key: String, c: &Call) ->
         _ => None,
     };
     let preview_type = match (&target, &files) {
-        (Some(t), Some(_)) if opts.show_previews && c.result.is_some() && !is_error && !staged => {
-            tool_text::get_preview_type(&t.path)
+        // Only a file that previews reads the setting (U05y).
+        (Some(t), Some(_)) if c.result.is_some() && !is_error && !staged => {
+            tool_text::get_preview_type(&t.path).filter(|_| ctx.show_previews())
         }
         _ => None,
     };
@@ -1043,11 +1164,14 @@ fn call_body(
     } else {
         let json = claudius_core::js_string::stringify_pretty(c.input);
         CallMain::Input {
-            editor: target.as_ref().map(|t| EditorLink {
-                path: t.path.clone(),
-                line: t.line,
-                editor: opts.editor.clone(),
-                url: tool_text::build_editor_url(&t.path, t.line, &opts.editor),
+            editor: target.as_ref().map(|t| {
+                let editor = ctx.editor();
+                EditorLink {
+                    path: t.path.clone(),
+                    line: t.line,
+                    editor: editor.to_owned(),
+                    url: tool_text::build_editor_url(&t.path, t.line, editor),
+                }
             }),
             json: pre_text(opts, b, format!("{key}/input"), &json),
         }
@@ -1150,7 +1274,7 @@ fn task_card(
             format!("Waiting out an API rate-limit retry (attempt {a}/{m})"),
         )
     });
-    let disconnected = ctx.disconnected && status == "running";
+    let disconnected = status == "running" && ctx.disconnected();
     let settled = settled_tool_reason(task.map(|t| t.status.as_str()));
     let mut stats = Vec::new();
     if let Some(m) = task
@@ -1413,7 +1537,7 @@ fn workflow_card(
         tone: chip_tone(&status, true),
         mark: match status.as_str() {
             "running" => ChipMark::Pulse {
-                dim: ctx.disconnected,
+                dim: ctx.disconnected(),
             },
             "completed" => ChipMark::Check,
             "failed" | "killed" => ChipMark::Alert,
@@ -1445,7 +1569,7 @@ fn workflow_card(
             .then(|| task.and_then(|t| t.summary.clone()))
             .flatten()
             .filter(|s| !s.is_empty())
-            .map(|s| (s, !ctx.disconnected));
+            .map(|s| (s, !ctx.disconnected()));
         let args = input
             .get("args")
             .filter(|a| a.is_object() || a.is_array())
@@ -1504,7 +1628,7 @@ fn workflow_card(
         live_default: live,
         name,
         phases_label: (n > 0).then(|| format!("{n} {}", if n == 1 { "phase" } else { "phases" })),
-        size: (!terminal).then(|| format!("size: {}", opts.workflow_size)),
+        size: (!terminal).then(|| format!("size: {}", ctx.workflow_size())),
         status,
         chip,
         stats: (!stats.is_empty()).then(|| stats.join(" · ")),
