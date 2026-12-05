@@ -57,10 +57,20 @@ pub struct AssistantSplit {
 /// (`tool_use` by id, `text` and `thinking` by equal text, empty `text`
 /// skipped). A split already folded only re-marks the bubble streaming.
 pub fn upsert_assistant_split<M: MessageSlot>(list: &mut Vec<M>, split: &AssistantSplit) -> bool {
-    let Some(idx) = list
+    let at = list
         .iter()
-        .position(|m| m.message().uuid == split.message_id)
-    else {
+        .position(|m| m.message().uuid == split.message_id);
+    upsert_assistant_split_at(list, at, split)
+}
+
+/// [`upsert_assistant_split`] given the position of the first bubble of
+/// `split.message_id` (`ChatState` looks it up in its index, U04o).
+pub(crate) fn upsert_assistant_split_at<M: MessageSlot>(
+    list: &mut Vec<M>,
+    at: Option<usize>,
+    split: &AssistantSplit,
+) -> bool {
+    let Some(idx) = at else {
         let mut m = DisplayMessage::new(
             split.message_id.clone(),
             Role::Assistant,
@@ -323,15 +333,25 @@ pub fn apply_tool_result_to_list<M: MessageSlot>(
             continue;
         }
         changed = true;
-        for b in &mut m.message_mut().blocks {
-            if let DisplayBlock::ToolUse { id, result: r, .. } = b
-                && id == tool_use_id
-            {
-                *r = result.cloned();
-            }
-        }
+        set_tool_result(m, tool_use_id, result);
     }
     changed
+}
+
+/// [`apply_tool_result_to_list`]'s write to one message holding the
+/// `tool_use` block(s).
+pub(crate) fn set_tool_result<M: MessageSlot>(
+    m: &mut M,
+    tool_use_id: &str,
+    result: Option<&ToolResult>,
+) {
+    for b in &mut m.message_mut().blocks {
+        if let DisplayBlock::ToolUse { id, result: r, .. } = b
+            && id == tool_use_id
+        {
+            *r = result.cloned();
+        }
+    }
 }
 
 /// `applyToolResultToTrails`: [`apply_tool_result_to_list`] over every

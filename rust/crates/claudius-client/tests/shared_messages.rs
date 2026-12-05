@@ -322,3 +322,135 @@ fn a_session_switch_starts_new_seen_sets_and_a_snapshot_keeps_the_old_ones() {
     assert!(!snap.counted_usage.is_empty() && !snap.seen_result_uuids.is_empty());
     assert!(s.state.messages.is_empty() && !snap.messages.is_empty());
 }
+
+// ---- U04p: the stream merge writes only a change.
+
+/// A stream event whose merge rebuilds the bubble's blocks as they were (a
+/// block stop carrying its payload, a delta or block the slots ignore)
+/// writes nothing: the bubble keeps its `Arc`, so a snapshot reader (the
+/// live transcript's hints) sees it unchanged. A real change still copies.
+#[test]
+fn a_stream_event_that_changes_no_block_keeps_the_bubble_shared() {
+    let mut s = Session::with_history();
+    let c = s.index_of("msg_c");
+    let snap = s.state.clone();
+    s.stream(
+        None,
+        json!({"type": "content_block_stop", "index": 0,
+            "content_block": {"type": "text", "text": "Partial"}}),
+    );
+    assert!(Arc::ptr_eq(&snap.messages[c], &s.state.messages[c]));
+    for ev in [
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "signature_delta", "signature": "c2ln"}}),
+        json!({"type": "content_block_delta", "index": 0,
+            "delta": {"type": "text_delta", "text": ""}}),
+        json!({"type": "content_block_start", "index": 1,
+            "content_block": {"type": "server_tool_use", "id": "srv-1", "name": "web_search"}}),
+    ] {
+        s.stream(None, ev);
+    }
+    assert_eq!(
+        copied(&snap.messages, &s.state.messages),
+        Vec::<usize>::new()
+    );
+    assert_eq!(s.state.messages[c].blocks.len(), 1);
+    s.delta(" more");
+    assert_eq!(copied(&snap.messages, &s.state.messages), [c]);
+    assert_eq!(
+        s.state.messages[c].blocks[0].as_text(),
+        Some("Partial more")
+    );
+}
+
+#[test]
+fn a_tool_use_block_stop_keeps_the_bubble_and_a_thinking_body_on_the_stop_copies_it() {
+    let mut s = Session::with_history();
+    let c = s.index_of("msg_c");
+    s.stream(
+        None,
+        json!({"type": "content_block_start", "index": 1,
+            "content_block": {"type": "tool_use", "id": "tu-9", "name": "Read", "input": {}}}),
+    );
+    s.stream(
+        None,
+        json!({"type": "content_block_delta", "index": 1,
+            "delta": {"type": "input_json_delta", "partial_json": "{\"file_path\":\"/z\"}"}}),
+    );
+    let snap = s.state.clone();
+    s.stream(
+        None,
+        json!({"type": "content_block_stop", "index": 1,
+            "content_block": {"type": "tool_use", "id": "tu-9", "name": "Read", "input": {"file_path": "/z"}}}),
+    );
+    assert!(Arc::ptr_eq(&snap.messages[c], &s.state.messages[c]));
+    let DisplayBlock::ToolUse {
+        input, started_at, ..
+    } = &s.state.messages[c].blocks[1]
+    else {
+        panic!("{:?}", s.state.messages[c].blocks);
+    };
+    assert_eq!(
+        (input, started_at.is_some()),
+        (&json!({"file_path": "/z"}), true)
+    );
+    // A short thinking block whose body comes only on its stop: a change.
+    s.stream(
+        None,
+        json!({"type": "content_block_start", "index": 2,
+            "content_block": {"type": "thinking", "thinking": ""}}),
+    );
+    let snap = s.state.clone();
+    s.stream(
+        None,
+        json!({"type": "content_block_stop", "index": 2,
+            "content_block": {"type": "thinking", "thinking": "Pondered."}}),
+    );
+    assert_eq!(copied(&snap.messages, &s.state.messages), [c]);
+    assert_eq!(
+        s.state.messages[c].blocks[2],
+        DisplayBlock::Thinking {
+            text: "Pondered.".into(),
+            redacted: None
+        }
+    );
+}
+
+#[test]
+fn a_subagent_block_stop_keeps_its_trail_message_shared() {
+    let mut s = Session::with_history();
+    s.split(
+        None,
+        "msg_c",
+        json!({"type": "tool_use", "id": "task-1", "name": "Task", "input": {"description": "d", "prompt": "p"}}),
+    );
+    s.stream(
+        Some("task-1"),
+        json!({"type": "message_start", "message": {"id": "sub_b", "type": "message",
+        "role": "assistant", "content": []}}),
+    );
+    s.stream(
+        Some("task-1"),
+        json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+    );
+    s.stream(
+        Some("task-1"),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "inner"}}),
+    );
+    let trail = |s: &Session| s.state.subagent_messages["task-1"].clone();
+    let snap = s.state.clone();
+    s.stream(
+        Some("task-1"),
+        json!({"type": "content_block_stop", "index": 0,
+            "content_block": {"type": "text", "text": "inner"}}),
+    );
+    assert_eq!(
+        copied(&snap.subagent_messages["task-1"], &trail(&s)),
+        Vec::<usize>::new()
+    );
+    s.stream(
+        Some("task-1"),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "!"}}),
+    );
+    assert_eq!(copied(&snap.subagent_messages["task-1"], &trail(&s)), [0]);
+}

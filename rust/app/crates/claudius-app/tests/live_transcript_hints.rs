@@ -3,7 +3,9 @@
 //! `claude`): while a reply streams, the chat's consecutive snapshots share
 //! every message but the streaming one, `LiveTranscripts` hints that
 //! message alone, and the rows built from the hints are a fresh build's
-//! after every read.
+//! after every read. A stream event that leaves the reply as it was (a
+//! block stop carrying its payload) copies nothing, so its snapshot hints
+//! nothing (U04p).
 //!
 //! One test: one world per process.
 
@@ -35,7 +37,8 @@ fn stream_event(event: Value) -> Value {
 
 /// A turn that streams one text reply of [`DELTAS`] deltas, 40 ms apart
 /// (each lands in its own snapshot: the chat publishes every 16 ms at
-/// most), then its final split and `message_stop`.
+/// most), three block stops that carry the text so far (they change
+/// nothing), then its final split and `message_stop`.
 fn streamed_turn() -> String {
     let mut steps = vec![
         stream_event(
@@ -53,6 +56,13 @@ fn streamed_turn() -> String {
         full.push_str(&chunk);
         steps.push(stream_event(
             json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": chunk}}),
+        ));
+        steps.push(json!({"$delay_ms": 40}));
+    }
+    for _ in 0..3 {
+        steps.push(stream_event(
+            json!({"type": "content_block_stop", "index": 0,
+                "content_block": {"type": "text", "text": full}}),
         ));
         steps.push(json!({"$delay_ms": 40}));
     }
@@ -172,6 +182,7 @@ fn a_streaming_reply_is_hinted_alone_and_its_rows_stay_a_fresh_build() {
     // shares every other message with the one before, and the hint names
     // the reply alone.
     let mut hinted = 0;
+    let mut unchanged = 0;
     for pair in reads.windows(2) {
         let (a, b) = (&pair[0], &pair[1]);
         assert!(b.rev.rev > a.rev.rev, "{:?} then {:?}", a.rev, b.rev);
@@ -200,9 +211,20 @@ fn a_streaming_reply_is_hinted_alone_and_its_rows_stay_a_fresh_build() {
             // Something else the rows read moved too (the turn's start or
             // end); never a hint that misses the reply.
             Changed::Everything => {}
-            Changed::Nothing => assert!(copied.is_empty()),
+            Changed::Nothing => {
+                assert!(copied.is_empty());
+                if b.messages[k].streaming == Some(true) {
+                    unchanged += 1;
+                }
+            }
         }
     }
+    // The block stops' snapshots: the reply kept its `Arc` (U04p).
+    assert!(
+        unchanged >= 1,
+        "no unchanged read while the reply streamed ({:?})",
+        reads.iter().map(|r| &r.changed).collect::<Vec<_>>()
+    );
     assert!(
         hinted >= 3,
         "{hinted} hinted reads of {} ({:?})",

@@ -322,6 +322,11 @@ impl Harness<'_> {
     ) {
         let at = self.at.clone();
         assert_eq!(self.env.now, rec["at"].as_f64().unwrap(), "{at}: clock");
+        // U04o: the reducer's message index agrees with a scan after every
+        // step (every message filed: see `set_message_index_tail` below).
+        if let Err(e) = self.state.check_message_index() {
+            failures.push(format!("{at}: message index: {e}"));
+        }
         for (k, v) in rec["state"].as_object().unwrap() {
             expected[k] = v.clone();
         }
@@ -434,6 +439,7 @@ fn replay(fx: &Value, min_scenarios: usize) {
             storage = Value::Object(preset.clone());
         }
         let mut state = ChatState::new(tab.clone());
+        state.set_message_index_tail(0);
         state.default_cwd = sc
             .get("defaultCwd")
             .and_then(Value::as_str)

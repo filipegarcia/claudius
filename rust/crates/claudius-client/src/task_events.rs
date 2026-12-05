@@ -75,7 +75,7 @@ use crate::messages::build_subagent_messages;
 use crate::state::{ChatState, Then};
 use crate::task_status::{
     TaskInfo, TaskResourceLink, drop_provisional_for_tool_use, find_tool_use_block,
-    find_tool_use_block_sorted, seed_task_status, should_recover_orphan_task,
+    seed_task_status, should_recover_orphan_task,
 };
 use crate::text::{AsciiCi, as_num, as_str, js_pattern, prop, to_js_string, truthy};
 use crate::{
@@ -358,7 +358,10 @@ impl ChatState {
                 let tool_use_id = as_str(prop(m, "tool_use_id"));
                 // The Task's result may have landed first: seed its status.
                 let block = match tool_use_id.filter(|id| !id.is_empty()) {
-                    Some(id) => find_tool_use_block_sorted(id, &self.messages).cloned(),
+                    Some(id) => {
+                        let holders = self.tool_use_holders(id);
+                        self.tool_use_block_sorted(&holders, id)
+                    }
                     None => None,
                 };
                 let status = seed_task_status(block.as_ref())?;

@@ -41,6 +41,7 @@ pub mod idle_reconcile;
 pub mod labels;
 pub mod lifecycle;
 pub mod loops;
+mod message_index;
 pub mod messages;
 pub mod parse_init;
 pub mod prompt_queue;

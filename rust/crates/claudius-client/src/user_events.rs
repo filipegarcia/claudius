@@ -48,9 +48,7 @@ use crate::blocks::{
 };
 use crate::compact::merge_compact_boundary;
 use crate::idle_reconcile::apply_thinking_tokens_estimate;
-use crate::messages::{
-    apply_tool_result_to_list, apply_tool_result_to_trails, trailing_bubble_uuid,
-};
+use crate::messages::{apply_tool_result_to_trails, trailing_bubble_uuid};
 use crate::sdk_filters::{
     CliWrapper, is_compact_summary_content, is_image_resize_note_content,
     is_local_command_caveat_content, is_sdk_internal_envelope, is_sdk_slash_user_message,
@@ -58,8 +56,7 @@ use crate::sdk_filters::{
 };
 use crate::state::ChatState;
 use crate::task_status::{
-    TaskInfo, find_tool_use_block_sorted, is_backgrounded_tool_use, reconcile_tasks_on_tool_result,
-    upsert_provisional_task,
+    TaskInfo, is_backgrounded_tool_use, reconcile_tasks_on_tool_result, upsert_provisional_task,
 };
 use crate::text::{AsciiCi, as_num, as_str, js_pattern, prop, push_js, to_js_string, truthy};
 use crate::types::num;
@@ -229,9 +226,7 @@ impl ChatState {
             .as_ref()
             .and_then(|p| p.body.clone())
             .unwrap_or(user.text);
-        if (text.is_empty() && user.images.is_empty())
-            || self.messages.iter().any(|m| m.uuid == uuid)
-        {
+        if (text.is_empty() && user.images.is_empty()) || self.has_message(&uuid) {
             return Ok(());
         }
         let blocks = if text.is_empty() {
@@ -308,7 +303,7 @@ impl ChatState {
             return;
         }
         let id = trailing_bubble_uuid(&uuid);
-        if self.messages.iter().any(|m| m.uuid == id) {
+        if self.has_message(&id) {
             return;
         }
         self.messages.push(Arc::new(DisplayMessage::new(
@@ -338,8 +333,9 @@ impl ChatState {
         };
         // `findToolUseBlock(id, messagesRef.current)`: the main transcript
         // as last rendered (sorted), before this result lands on it.
-        let block = find_tool_use_block_sorted(id, &self.messages).cloned();
-        apply_tool_result_to_list(&mut self.messages, id, Some(&result));
+        let holders = self.tool_use_holders(id);
+        let block = self.tool_use_block_sorted(&holders, id);
+        self.apply_tool_result_at(&holders, id, Some(&result));
         apply_tool_result_to_trails(&mut self.subagent_messages, id, Some(&result));
         self.tool_progress.shift_remove(id);
         if let Some(row) = self.tool_history.iter_mut().find(|e| e.tool_use_id == id) {

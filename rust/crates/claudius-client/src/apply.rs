@@ -31,7 +31,7 @@ use crate::event::{
     Field, GoalChangedEvent, McpNoticeEvent, ReadyEvent, ServerEvent, SessionRecapErrorEvent,
     TurnStatusEvent,
 };
-use crate::idle_reconcile::{clear_streaming, sweep_tool_history_done};
+use crate::idle_reconcile::sweep_tool_history_done;
 use crate::prompt_queue::merge_server_prompts;
 use crate::prompts::PromptKind;
 use crate::state::{
@@ -247,7 +247,7 @@ impl ChatState {
     /// `reconcileToIdle`: the turn is over, so nothing is streaming or
     /// running any more.
     pub(crate) fn reconcile_to_idle(&mut self, cx: &mut Cx<'_>) {
-        clear_streaming(&mut self.messages);
+        self.clear_streaming_messages();
         sweep_tool_history_done(&mut self.tool_history, cx.env.now_ms());
         self.tool_progress.clear();
     }
@@ -306,7 +306,7 @@ impl ChatState {
                 self.has_more_above = e.has_more_above;
                 self.catching_up = false;
                 // Replayed history isn't streaming any more.
-                clear_streaming(&mut self.messages);
+                self.clear_streaming_messages();
                 self.set_pending_tracked(false, cx);
                 if let Some(id) = self.session_id.clone() {
                     self.fetch(
@@ -393,7 +393,7 @@ impl ChatState {
     fn on_turn_status(&mut self, e: TurnStatusEvent, cx: &mut Cx<'_>) {
         self.set_pending_tracked(is_str(&e.status, "running"), cx);
         self.needs_input = is_str(&e.status, "needs_input");
-        clear_pending_messages(&mut self.messages);
+        self.clear_pending_messages();
         self.background_tasks = match e.background_tasks {
             None | Some(Value::Null) => json!(0),
             Some(v) => v,
@@ -470,16 +470,6 @@ impl ChatState {
                 let server: Vec<Prompt> = server.iter().cloned().map(Prompt).collect();
                 merge_server_prompts(queue, &server, gone);
             }
-        }
-    }
-}
-
-/// `clearPendingMessages` (lib/client/clear-pending.ts, not one of U01b's
-/// modules).
-fn clear_pending_messages(messages: &mut [std::sync::Arc<crate::DisplayMessage>]) {
-    for m in messages {
-        if m.pending == Some(true) {
-            std::sync::Arc::make_mut(m).pending = Some(false);
         }
     }
 }

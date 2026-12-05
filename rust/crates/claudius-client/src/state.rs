@@ -243,6 +243,10 @@ pub struct ChatState {
     ///
     /// [`MessageSlot::message_mut`]: crate::MessageSlot::message_mut
     pub messages: Vec<Arc<DisplayMessage>>,
+    /// The reducer's lookups into `messages` (U04o): derived, checked
+    /// against the list on every lookup, empty in a clone and ignored by
+    /// `==` (see `message_index.rs`).
+    pub(crate) message_index: crate::message_index::MessageIndex,
     pub system_entries: Vec<SystemEntry>,
     /// U01h.
     pub running_hook: Value,
@@ -437,6 +441,7 @@ impl ChatState {
             last_turn_completed_at: None,
             holder_tab_id: Some(Value::Null),
             messages: Vec::new(),
+            message_index: Default::default(),
             system_entries: Vec::new(),
             running_hook: Value::Null,
             running_hook_id: Value::Null,

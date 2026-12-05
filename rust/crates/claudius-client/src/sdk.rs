@@ -49,7 +49,7 @@ use crate::labels::{
     RESUME_REASON_LABELS, STARTUP_FAILURE_REASON_LABELS, is_opus_high_demand_text,
     is_rate_limit_hit_text, label, rate_limit_hit_from_blocks, rewrite_model_unavailable_blocks,
 };
-use crate::messages::{AssistantSplit, upsert_assistant_split};
+use crate::messages::{AssistantSplit, upsert_assistant_split, upsert_assistant_split_at};
 use crate::shared::{TokenBreakdown, cost_from_tokens};
 use crate::state::{AfterRefresh, ChatState};
 use crate::task_status::set_task_model_for_tool_use;
@@ -353,8 +353,10 @@ impl ChatState {
             rewrite_model_unavailable_blocks(&blocks, error).unwrap_or_else(|| blocks.clone());
         let error_tag = error.filter(|e| *e != "rate_limit").map(str::to_owned);
         self.last_assistant_uuid = message_id.clone();
-        upsert_assistant_split(
+        let bubble = self.message_position(&message_id);
+        upsert_assistant_split_at(
             &mut self.messages,
+            bubble,
             &AssistantSplit {
                 message_id: message_id.clone(),
                 sdk_uuid,
@@ -579,14 +581,19 @@ impl ChatState {
             }
             _ => return Ok(()),
         }
-        let scratch = self.scratch[&anchor].clone();
+        // The merge rebuilds the bubble's blocks; one that comes out the same
+        // (a block stop, a delta the slots ignore) writes nothing, so the
+        // bubble keeps its `Arc` (U04p).
+        let scratch = &self.scratch[&anchor];
         match subagent {
             Some(p) => {
                 let mut list = self.subagent_messages.get(&p).cloned().unwrap_or_default();
                 match list.iter_mut().find(|m| m.uuid == anchor) {
                     Some(m) => {
                         let blocks = scratch.build_merged(&m.blocks, now);
-                        Arc::make_mut(m).blocks = blocks;
+                        if blocks != m.blocks {
+                            Arc::make_mut(m).blocks = blocks;
+                        }
                     }
                     None => {
                         let mut m = DisplayMessage::new(
@@ -602,10 +609,13 @@ impl ChatState {
                 }
                 record_set(&mut self.subagent_messages, &p, list);
             }
-            None => match self.messages.iter_mut().find(|m| m.uuid == anchor) {
-                Some(m) => {
+            None => match self.message_index.first_with_uuid(&self.messages, &anchor) {
+                Some(at) => {
+                    let m = &mut self.messages[at];
                     let blocks = scratch.build_merged(&m.blocks, now);
-                    Arc::make_mut(m).blocks = blocks;
+                    if blocks != m.blocks {
+                        Arc::make_mut(m).blocks = blocks;
+                    }
                 }
                 None => {
                     // A partial before its terminal split: a placeholder on
@@ -635,7 +645,7 @@ impl ChatState {
                 record_set(&mut self.subagent_messages, p, list);
             }
             None => {
-                stop_streaming(&mut self.messages, anchor);
+                self.stop_streaming_message(anchor);
                 let prefix = format!("thinking:{anchor}:");
                 for e in &mut self.tool_history {
                     if e.kind != Some(ToolHistoryKind::Thinking)
@@ -664,7 +674,7 @@ impl ChatState {
         self.refresh_sessions(AfterRefresh::Nothing, cx);
         let anchor = self.last_assistant_uuid.clone();
         if !anchor.is_empty() {
-            stop_streaming(&mut self.messages, &anchor);
+            self.stop_streaming_message(&anchor);
         }
         let r = Some(r);
         if let Some(state) = prop(r, "fast_mode_state").filter(|v| js::truthy(v)) {
