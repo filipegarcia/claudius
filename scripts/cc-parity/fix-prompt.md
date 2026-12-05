@@ -18,8 +18,8 @@ The PR was opened by the cc-parity pipeline (sibling to the SDK
 updater) and proposes that Claudius reimplement features Claude Code
 shipped in a recent release. The PR body lists the bucketing (A / B /
 C) the bot chose and the bucket-B items it shipped. The PR may be a
-draft because a gate failed (lint / test / build / e2e) or because a
-reviewer asked for changes.
+draft because a gate failed (lint / test / build / e2e / rust) or
+because a reviewer asked for changes.
 
 ---
 
@@ -28,8 +28,9 @@ reviewer asked for changes.
 {{INSTRUCTION_BLOCK}}
 
 Whatever the instruction above says, your concrete objective is an
-**all-green branch**: every gate (`lint`, `test`, `build`, `test:e2e`)
-passing, with the PR's intent preserved. Don't undo a shipped bucket-B
+**all-green branch**: every gate (`lint`, `test`, `build`, `test:e2e`,
+and `rust` when the repo has a `rust/` directory) passing, with the
+PR's intent preserved. Don't undo a shipped bucket-B
 item to make the suite pass — fix the actual problem the gate caught.
 
 If the review feedback says the bot's classification (A/B/C) was
@@ -63,7 +64,8 @@ commit message so the reviewer can see your reasoning):
 
 1. **Reproduce the failure locally first.** Run the gate command for
    whichever check is red (`bun run lint`, `bun run test`,
-   `bun run build`, `bun run test:e2e`) and read the actual error.
+   `bun run build`, `bun run test:e2e`, `rust/scripts/update-gate.sh`)
+   and read the actual error.
 2. **Fix the root cause, not the symptom.** If a test is failing
    because the behaviour genuinely changed, update the test to match
    the correct behaviour — never delete or `.skip` a test, disable a
@@ -77,6 +79,15 @@ commit message so the reviewer can see your reasoning):
 5. **Commit as you go** with informative messages on `{{BRANCH}}`.
    The orchestrator pushes the branch for you after you finish — you
    do not need to push, open, or edit the PR yourself.
+6. **A red `rust` gate is Rust drift** (repos with `rust/` only): the
+   TS this PR changed answers differently from the Rust port. Its
+   summary names the step. For `goldens`, re-record with
+   `node rust/scripts/rerecord-goldens.mjs` (node 22) and commit the
+   fixtures it lists; for `fmt` / `clippy` / `test`, fix the Rust.
+   Port each failing test's change (`rust/PORT_PLAN.md` has the parity
+   rules). Never `#[ignore]` a test, loosen an assertion or hand-edit a
+   fixture. The re-record and `cargo test` take minutes: run them in
+   the background.
 
 ## Definition of done
 
@@ -90,7 +101,9 @@ a human.
 3. `bun run build` — production build succeeds.
 4. `bun run test:e2e` (Playwright, chromium project) — every spec
    passes. If the browser isn't installed, run `make test` once.
-5. The working tree is clean — everything you changed is committed
+5. When the repo has `rust/`: `rust/scripts/update-gate.sh` ends with
+   `update-gate: ok`.
+6. The working tree is clean — everything you changed is committed
    on `{{BRANCH}}`.
 
 ## Hard constraints

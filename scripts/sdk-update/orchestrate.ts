@@ -2728,9 +2728,9 @@ export async function runClaude(
   );
 }
 
-// ── Gate (lint / unit / build / e2e) ──────────────────────────────────
+// ── Gate (lint / unit / build / e2e / rust) ───────────────────────────
 
-export type GateStep = "lint" | "unit" | "build" | "e2e";
+export type GateStep = "lint" | "unit" | "build" | "e2e" | "rust";
 export type GateResult = {
   step: GateStep;
   ok: boolean;
@@ -2745,7 +2745,28 @@ export type GateResult = {
   tailOutput?: string;
 };
 
-export const ALL_GATE_STEPS: readonly GateStep[] = ["lint", "unit", "build", "e2e"];
+export const ALL_GATE_STEPS: readonly GateStep[] = ["lint", "unit", "build", "e2e", "rust"];
+
+/**
+ * The `rust` step's script, relative to the repo root. It checks the
+ * installed SDK against the port's snapshot (`rust/scripts/sdk-diff.sh`),
+ * re-records the SDK-stamped golden fixtures
+ * (`rust/scripts/rerecord-goldens.mjs --check`, the drift net: an SDK bump
+ * or a TS change the Rust port mirrors changes them) and runs the root
+ * cargo workspace's fmt / clippy / test. Exported for tests.
+ */
+export const RUST_GATE_SCRIPT = "rust/scripts/update-gate.sh";
+
+/**
+ * The `rust` step applies only to a tree that carries the Rust port. On a
+ * branch without `rust/` there is nothing to gate, so the step is skipped
+ * (logged as such) rather than failed. A tree that has `rust/` but no gate
+ * script is NOT skipped: the step then fails loudly on the missing file.
+ * Exported for tests.
+ */
+export function hasRustPort(root: string = ROOT): boolean {
+  return existsSync(resolve(root, "rust/Cargo.toml"));
+}
 
 /**
  * Parse a comma-separated list of gate step names into a Set, with
@@ -2771,7 +2792,9 @@ export function parseSkipGates(raw: string | undefined): Set<GateStep> {
 // to hang indefinitely — see shStreamCapture's `timeoutMs`. Defaults are
 // generous multiples of a healthy run (a green e2e suite is ~15min) so
 // only a genuinely wedged step trips them. Overridable per-step via env
-// for slow hosts, e.g. GATE_TIMEOUT_E2E_MIN=60.
+// for slow hosts, e.g. GATE_TIMEOUT_E2E_MIN=60. The rust step re-records
+// ~40 golden fixtures twice and runs clippy + `cargo test --workspace`, a
+// cold build included the first time a host runs it.
 function gateTimeoutMs(step: GateStep): number {
   const envMin = (name: string, fallback: number): number => {
     const raw = process.env[name];
@@ -2787,6 +2810,8 @@ function gateTimeoutMs(step: GateStep): number {
       return envMin("GATE_TIMEOUT_BUILD_MIN", 20);
     case "e2e":
       return envMin("GATE_TIMEOUT_E2E_MIN", 45);
+    case "rust":
+      return envMin("GATE_TIMEOUT_RUST_MIN", 120);
   }
 }
 
@@ -2847,7 +2872,12 @@ function conflictingDevServer(): string | null {
   }
 }
 
-export async function runGate(skip: Set<GateStep>): Promise<GateResult[]> {
+export async function runGate(
+  skip: Set<GateStep>,
+  // Whether this tree has the Rust port; injectable for tests.
+  opts: { rustPort?: boolean } = {},
+): Promise<GateResult[]> {
+  const rustPort = opts.rustPort ?? hasRustPort();
   const steps: Array<{ step: GateStep; cmd: string; args: string[]; env?: Record<string, string> }> = [
     { step: "lint", cmd: "bun", args: ["run", "lint"] },
     { step: "unit", cmd: "bun", args: ["run", "test"] },
@@ -2868,6 +2898,14 @@ export async function runGate(skip: Set<GateStep>): Promise<GateResult[]> {
     // (deterministic) failures still fail all 3 attempts and trip the
     // gate, so this doesn't mask real regressions.
     { step: "e2e", cmd: "bun", args: ["run", "test:e2e"], env: { CI: "1" } },
+    // The Rust port's drift net (TODO T05a): the SDK snapshot check, then
+    // re-record the SDK-stamped golden fixtures from the real TS + SDK and
+    // fail when they differ from the committed ones, then the root cargo
+    // workspace's fmt / clippy / test. An SDK bump (or a TS change the port mirrors) thus
+    // shows up as Rust drift in the same PR, not weeks later. The script
+    // fails loudly when cargo / node 22 / bun are missing — SKIP=rust is
+    // the way to opt a host out.
+    { step: "rust", cmd: "bash", args: [RUST_GATE_SCRIPT] },
   ];
   const out: GateResult[] = [];
   for (const s of steps) {
@@ -2878,6 +2916,11 @@ export async function runGate(skip: Set<GateStep>): Promise<GateResult[]> {
       // still get a clean PR. The audit trail (the SKIPPED line in
       // cron.log + the rendered banner in the PR body) keeps reviewers
       // honest about what wasn't checked.
+      out.push({ step: s.step, ok: true, skipped: true });
+      continue;
+    }
+    if (s.step === "rust" && !rustPort) {
+      log(`gate: rust SKIPPED (no rust/Cargo.toml in this tree)`);
       out.push({ step: s.step, ok: true, skipped: true });
       continue;
     }
@@ -2985,6 +3028,8 @@ export function buildGateFailureBanner(gate: GateResult[]): string {
         return "bun run build";
       case "e2e":
         return "bun run test:e2e";
+      case "rust":
+        return RUST_GATE_SCRIPT;
     }
   };
 
@@ -3234,6 +3279,12 @@ function validateTypeSurfaceCoverageForRun(
  * implements it — the run-notes and other `.claudius/` artifacts, `docs/`,
  * `site/`, the dependency manifest/lockfile bump, and SDK `.d.ts` files.
  * Added lines in these files are NOT evidence a field was built.
+ *
+ * The Rust port's SDK snapshot and golden fixtures too: the `rust` gate
+ * step has every SDK bump `--update` the snapshot (which lists each new
+ * `Options` key and control subtype by name) and re-record the fixtures
+ * from the SDK, so a new identifier lands there whether or not anything
+ * was built. The port's `.rs` sources stay product code.
  */
 export function isClaimCarryingPath(p: string): boolean {
   return (
@@ -3242,7 +3293,9 @@ export function isClaimCarryingPath(p: string): boolean {
     p.startsWith("site/") ||
     p.endsWith(".d.ts") ||
     p === "package.json" ||
-    p === "bun.lock"
+    p === "bun.lock" ||
+    p === "rust/scripts/sdk-snapshot.json" ||
+    /^rust\/(app\/)?crates\/[^/]+\/tests\/fixtures\//.test(p)
   );
 }
 
@@ -5362,7 +5415,7 @@ export function buildImplementationAnnouncement(args: {
 
 /**
  * Fourth post: fires right before the local gate runs (lint / unit /
- * build / e2e). Bookends the "Claude finished" announcement above so
+ * build / e2e / rust). Bookends the "Claude finished" announcement above so
  * the channel sees the handoff from agent work → automated checks.
  * The gate-result outcome reaches the channel later via the draft-PR
  * announce (with the failing-step reason) or the shipped pin.
@@ -5371,7 +5424,7 @@ export function buildTestingAnnouncement(args: {
   prevVersion: string;
   newVersion: string;
 }): string {
-  return `🧪 Running local gates for **${args.prevVersion} → ${args.newVersion}** (lint, unit, build, e2e). Will open a PR once they pass.`;
+  return `🧪 Running local gates for **${args.prevVersion} → ${args.newVersion}** (lint, unit, build, e2e, rust). Will open a PR once they pass.`;
 }
 
 /**
@@ -6322,9 +6375,10 @@ async function main(): Promise<void> {
   // draft PRs. Also reachable via SDK_UPDATE_DRY_RUN=1 in run.sh.
   const dryRun = args.includes("--dry-run");
   // Skip selected gate steps. Accepts a comma-separated list of
-  // {lint, unit, build, e2e}. Reachable via SDK_UPDATE_SKIP_GATES=…
+  // {lint, unit, build, e2e, rust}. Reachable via SDK_UPDATE_SKIP_GATES=…
   // in run.sh. Common usage: `--skip-gates=e2e` for fast iteration
-  // (Playwright is the slow one).
+  // (Playwright is the slow one; `rust` is the other, minutes of
+  // golden re-records + cargo test).
   const skipGatesArg = args
     .find((a) => a.startsWith("--skip-gates="))
     ?.slice("--skip-gates=".length);

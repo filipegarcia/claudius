@@ -256,7 +256,16 @@ Everything under `.claudius/` is already gitignored.
    9. **Announce** the Summary section Claude wrote.
    10. **Announce** "🧪 running local gates".
    11. Gate: `bun run lint`, `bun run test`, `bun run build`,
-       `bun run test:e2e`.
+       `bun run test:e2e`, and, when the tree has the Rust port,
+       `rust/scripts/update-gate.sh`: the same `rust` step as the SDK
+       updater ([The Rust gate](../sdk-update/README.md#the-rust-gate)).
+       It re-records the SDK-stamped golden fixtures and runs the root
+       cargo workspace's fmt / clippy / test, so a parity change in
+       `app/api/` or `lib/server/` that the Rust backend doesn't mirror
+       yet shows up in the PR. The prompt also has the run re-record
+       the recorders that read the TS it changed
+       (`node rust/scripts/rerecord-goldens.mjs <name> ...`) and port
+       the difference. `SKIP=rust` skips the step.
    12. **Announce** the gate verdict.
    13. If green: line Claudius's `version` up with the SDK the branch
        depends on (`syncClaudiusVersionToSdk`, shared with the SDK
@@ -292,6 +301,7 @@ Claude against the existing PR by number:
 make cc-parity-fix-pr PR=123
 make cc-parity-fix-pr PR=123 MSG="address the review note on the slash command"
 make cc-parity-fix-pr PR=123 SKIP=e2e
+make cc-parity-fix-pr PR=123 SKIP=e2e,rust   # also skip the Rust gate
 ```
 
 Same flow as the SDK updater's `fix-pr` mode but with cc-parity
@@ -395,7 +405,7 @@ review on day one.
 | `make cc-parity-check` | Version probe + CHANGELOG slice. Prints decision JSON, updates `state.lastCheckedAt` (and `state.lastSeenVersion` only when the decision is *not* `run`). Bumps `state.attempts[target]` on a `run`. Doesn't touch git. |
 | `make cc-parity-run` | One-shot manual firing — same code path as the cron line. **Will** create a branch, push, and open a PR if a substantive release is out. |
 | `make cc-parity-fix-pr PR=<n>` | Re-run Claude against an existing PR by number. **Will** push to the PR's branch. Optional `MSG="…"` instruction and `SKIP=lint,e2e`. |
-| `make cc-parity-dry-run` | Same as `cc-parity-run` through the gate, then stops before push/PR/CI/announce. Pass `SKIP=e2e` for fast iteration. |
+| `make cc-parity-dry-run` | Same as `cc-parity-run` through the gate, then stops before push/PR/CI/announce. Pass `SKIP=e2e` (or `SKIP=e2e,rust`; any subset of `lint,unit,build,e2e,rust`) for fast iteration. |
 | `make cc-parity-status` | Prints `state.json` and tells you if the SHARED lock (`run.lock.d`) is currently held. |
 | `make cc-parity-logs` | Tails the cron log. `FOLLOW=1` for `tail -f`. |
 | `make cc-parity-install-cron` | Adds the `15 * * * *` entry to the current user's crontab. Idempotent. |

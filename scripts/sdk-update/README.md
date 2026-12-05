@@ -211,9 +211,10 @@ additive on top of the standalone flows.
        starts, so the channel sees the handoff from agent work to
        automated checks.
    11. Gate: `bun run lint`, `bun run test`, `bun run build`,
-       `bun run test:e2e`.
+       `bun run test:e2e`, and `rust/scripts/update-gate.sh` when the
+       tree has the Rust port (`rust/`; see [The Rust gate](#the-rust-gate)).
    12. **Announce** the gate verdict — "✅ green: lint, unit, build,
-       e2e. Opening draft PR next" on the happy path, or
+       e2e, rust. Opening draft PR next" on the happy path, or
        "❌ Local gates failed: <steps>. <cause>. Not pushing." on a
        red run. Always fires so a test failure reaches the channel
        immediately, not minutes later via the process-issue post.
@@ -289,6 +290,62 @@ removes it.
 The standalone `fix-pr` mode never auto-merges. It only re-gates
 locally and doesn't watch CI.
 
+### The Rust gate
+
+When the tree has the Rust port (`rust/Cargo.toml`), the gate's last
+step, `rust`, runs [`rust/scripts/update-gate.sh`](../../rust/scripts/update-gate.sh).
+Both pipelines run it, after the agent and again in every `fix-pr`
+re-gate. A tree without `rust/` logs the step as skipped. The script
+runs four things, each through `rust/scripts/clean-env.sh`, and keeps
+going after a failure so one run names every problem:
+
+1. `rust/scripts/sdk-diff.sh`: the installed SDK against the port's
+   `sdk-snapshot.json` and `claudius_agent::SDK_VERSION`. An SDK bump
+   fails here until the run ports what it reports, `--update`s the
+   snapshot and bumps `SDK_VERSION`.
+2. `node rust/scripts/rerecord-goldens.mjs --check`: re-records every
+   SDK-stamped golden fixture (`rust/scripts/*-golden.mjs` whose fixture
+   carries `sdkVersion`, about 40) from the real TS and SDK, twice. It
+   fails when a recorder isn't deterministic or a fixture differs from
+   the committed one, prints the changed fixtures with the first JSON
+   paths that differ, and puts the committed fixtures back. A fixture
+   listed in `PENDING_RERECORD`
+   (`rust/crates/claudius-agent/tests/sdk_snapshot.rs`) is stale on
+   purpose and keeps its committed bytes.
+3. `cargo fmt --all --check` and
+   `cargo clippy --workspace --all-targets -- -D warnings`.
+4. `cargo test --workspace`, which replays every committed fixture
+   against the Rust code.
+
+So an SDK bump shows its Rust drift in the same PR, instead of weeks
+later. `prompt.md` and `fix-prompt.md` tell the agent what to do with a
+red `rust` step: port the change in Rust, or, for an SDK-stamped
+fixture whose port is real work, keep the old fixture, list it in
+`PENDING_RERECORD` and add a `rust/TODO.md` task. Never weaken a test.
+cc-parity's prompt adds re-recording the recorders that read the TS the
+run changed (`rerecord-goldens.mjs <name> ...`).
+
+- **Runtime.** About 40 recorders run twice each (tens of minutes; see
+  the summary line), plus clippy and `cargo test --workspace`. The first
+  firing on a host also builds the workspace from cold. The cap is
+  `GATE_TIMEOUT_RUST_MIN` (default 120).
+- **Tools.** `cargo` (rustup), node 22 and `bun`. The script puts
+  `~/.cargo/bin` and Homebrew's `node@22` first on `PATH` itself. A
+  missing tool fails the step at once with a message saying which; it
+  never skips silently. Some recorders need `git` and `python3`; the
+  three macOS-only recorders (`binary`, `reader`, `managed-settings`)
+  are skipped, with a note, on Linux.
+- **Skipping.** `SKIP=rust` (or `--skip-gates=rust`) skips it, like any
+  other step, on a host that can't run it.
+- **Reproducing.** `rust/scripts/update-gate.sh` from the repo root
+  runs exactly what the gate ran. `node rust/scripts/rerecord-goldens.mjs`
+  without `--check` re-records and leaves the fixtures for you to
+  commit; `--list` shows the set, `--all` takes every recorder, and
+  names pick some (`rerecord-goldens.mjs models fork`).
+- **Merge gate.** A PR that edits `update-gate.sh` or
+  `rerecord-goldens.mjs` counts as touching the pipeline itself, so it
+  never auto-merges.
+
 ### Fixing a PR after the fact
 
 When a run lands a draft (or a reviewer asks for changes), re-run
@@ -321,7 +378,9 @@ deploy, but macOS works too — the lock is portable and needs no `flock`.
 
 `bun`, `git`, `gh` (≥ 2.30, for `pr checks --watch --fail-fast`). No
 `flock` required — locking is a portable `mkdir`+PID lock
-([scripts/lib/run-lock.sh](../lib/run-lock.sh)).
+([scripts/lib/run-lock.sh](../lib/run-lock.sh)). Once the tree has the
+Rust port, the [Rust gate](#the-rust-gate) also needs `cargo` (rustup)
+and node 22 (`brew install node@22` on a Mac), or `SKIP=rust`.
 
 > **macOS notes (two gotchas that cause silent no-ops):**
 >
@@ -453,7 +512,7 @@ manually, or temporarily set `SDK_UPDATE_MAX_MINOR_JUMP` higher.
 | `make sdk-update-check` | Version probe only. Prints decision JSON, updates `state.lastCheckedAt`. Doesn't touch git. |
 | `make sdk-update-run` | One-shot manual firing — same code path as the cron line. **Will** create a branch, push, and open a PR if a new version is out. |
 | `make sdk-update-fix-pr PR=<n>` | Re-run Claude against an existing PR by number to fix it (gate failures / review feedback). **Will** push to the PR's branch. Optional `MSG="…"` instruction and `SKIP=lint,e2e`. Posts start + result messages to the community channel. |
-| `make sdk-update-dry-run` | Same as `sdk-update-run` through the gate, then stops **before** push/PR/CI/announce. Branch + Claude's commits stay on disk for inspection. Pass `SKIP=e2e` (or any comma-separated subset of `lint,unit,build,e2e`) to skip slow gate steps — the typical fast-feedback combo is `SKIP=e2e make sdk-update-dry-run`. |
+| `make sdk-update-dry-run` | Same as `sdk-update-run` through the gate, then stops **before** push/PR/CI/announce. Branch + Claude's commits stay on disk for inspection. Pass `SKIP=e2e` (or any comma-separated subset of `lint,unit,build,e2e,rust`) to skip slow gate steps — the typical fast-feedback combo is `SKIP=e2e,rust make sdk-update-dry-run`. |
 | `make sdk-update-status` | Prints `state.json` and tells you if the shared lock (`run.lock.d`) is currently held. |
 | `make sdk-update-logs` | Tails the cron log. `make sdk-update-logs FOLLOW=1` for `tail -f`. |
 | `make sdk-update-install-cron` | Adds the hourly entry to the current user's crontab. Idempotent. |
@@ -497,12 +556,12 @@ All env vars are optional unless flagged otherwise.
 ## Failure modes
 
 The orchestrator has one bite at the gate. After Claude exits, if any
-of `bun run lint`, `bun run test`, `bun run build`, `bun run test:e2e`
-fails, OR if the wall-clock/turn budget runs out, the PR opens as
-**draft** with the label `needs-human` and a warning banner. There is
-no automatic Claude re-invocation after a red gate — Claude already
-had the full budget upfront and the prompt instructs it to iterate
-until green.
+of `bun run lint`, `bun run test`, `bun run build`, `bun run test:e2e`,
+`rust/scripts/update-gate.sh` fails, OR if the wall-clock/turn budget
+runs out, the PR opens as **draft** with the label `needs-human` and
+a warning banner. There is no automatic Claude re-invocation after a
+red gate — Claude already had the full budget upfront and the prompt
+instructs it to iterate until green.
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
@@ -512,6 +571,8 @@ until green.
 | `check.ts` keeps returning `in-flight` after a previous crash | `state.inFlight` was never cleared (SIGKILL / OOM / host reboot) | Wait for the 24h self-heal, OR `rm .claudius/sdk-updater/state.json` for immediate recovery (it's rebuilt with defaults on next run). |
 | PR is `draft` with "run-notes never mention N newly-added SDK type-surface identifier(s)" | Claude reasoned from the prose changelog and skipped the `.d.ts` diff — the failure the type-surface gate exists to catch (see `prompt.md`, "The third failure mode") | Open the PR, read the "## Type-surface diff" block in the archived prompt (`.claudius/sdk-updater/run-notes/<v>.prompt.md`), and take a position on each named field. Most resolve to a one-line `[skipped — reason]`; the point is that the decision is on the record. |
 | Type-surface block reads `_(type-surface diff unavailable: …)_` | `npm pack` of the previous version failed (offline runner, registry blip) or `node_modules/` wasn't installed | Harmless by design — the coverage gate no-ops rather than going falsely red, and the prompt tells Claude to read `sdk.d.ts` directly and say so in the run-notes. Re-run if you want the diff. |
+| Draft PR whose failed steps include `rust` | Rust drift: the summary at the end of the step's tail says which part failed (`sdk-diff`, `goldens` with the changed fixtures, `fmt`, `clippy`, `test` with the failing tests) | `rust/scripts/update-gate.sh` reproduces it. Port the change, or defer an SDK-stamped fixture through `PENDING_RERECORD` with a `rust/TODO.md` task, or `make sdk-update-fix-pr PR=<n>`. See [The Rust gate](#the-rust-gate). |
+| `rust` step fails with `update-gate: cargo not found` (or node 22 / bun) | The host lacks the Rust toolchain or node 22 | Install it (`rustup`, `brew install node@22`), or run the pipeline with `SKIP=rust`. |
 | Two PRs appear (one from this updater, one from Dependabot) | Both bots have npm-ecosystem updates enabled | Exclude `@anthropic-ai/claude-agent-sdk` from `.github/dependabot.yml`, or accept the duplication and close one. |
 | Green PR has a "🧑‍⚖️ Decision needed" block at the top and `needs-human` | The [merge gate](#auto-merge) found a blocker, or the review wasn't confident | Answer the question in the block: merge, push a fix, or close. The reasons list says which check stopped it. The review's prompt + transcript are in `.claudius/sdk-updater/run-notes/merge-review-pr-<n>.*`. |
 | PR was announced but no pinned "shipped" message | CI failed | The PR-open announce (step 15) always fires; the pinned "shipped" message (step 17) is deliberately withheld until CI is green. Look at the PR's checks tab, then `make sdk-update-fix-pr PR=<n>`. |
@@ -566,7 +627,7 @@ Things you might reasonably want to change:
 - **Scope of "user-facing capability."** Currently scoped to "things
   a Claudius user can now do, see, or configure". Tighten or loosen
   it if Claude generates too many or too few components.
-- **Test scope.** The "Definition of done" lists the four gates. If
+- **Test scope.** The "Definition of done" lists the gates. If
   you add new test suites (e.g. a separate API contract suite),
   list them so Claude includes them in its own iteration loop.
 - **Commit cadence.** The suggested breakdown is informational, not

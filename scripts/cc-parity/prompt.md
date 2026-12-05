@@ -406,6 +406,38 @@ For every new component, hook, server module, or behaviour change:
 - **End-to-end user flow** → Playwright spec under `tests/e2e/`.
   Use the existing helpers; prefer `data-testid` over CSS selectors.
 
+### Step 4b — The Rust port (`rust/`, when the repo has one)
+
+Skip this step only if the repo has no `rust/` directory. Otherwise a
+change you make in `app/api/` or the `lib/server/` code behind it
+changes what the API answers, and the Rust port answers the same routes
+natively (see `CLAUDE.md`'s "Rust port" section; the parity rules are
+in `rust/PORT_PLAN.md`). Its golden fixtures are recorded from the real
+TypeScript, and the orchestrator's `rust` gate step
+(`rust/scripts/update-gate.sh`) re-records the SDK-stamped ones and
+runs the root cargo workspace's fmt, clippy and tests. A fixture that
+changed, or a failing Rust test, fails the gate.
+
+1. **Re-record what you touched.** For each TS file you changed under
+   `lib/` or `app/api/`, find the recorders that read it
+   (`grep -l '<path without extension>' rust/scripts/*-golden.mjs`) and
+   re-record them: `node rust/scripts/rerecord-goldens.mjs <name> ...`
+   (node 22; on macOS put `/opt/homebrew/opt/node@22/bin` first on
+   `PATH`). It runs each twice, fails on a nondeterministic recorder and
+   lists the fixtures that changed. Commit them.
+2. **Port the change** until `rust/scripts/update-gate.sh` ends with
+   `update-gate: ok`. A new `app/api/**` route or method also needs
+   `rust/scripts/route-coverage.sh` re-run (it rewrites
+   `rust/ROUTES.md`). The re-record and `cargo test` take minutes: run
+   them in the background.
+3. **When a port is real work beyond this run**, leave that fixture as
+   it is on main, add a task to `rust/TODO.md` saying what changed, and
+   name it under "## Risks / follow-ups". That works for fixtures
+   outside the gate's set (`node rust/scripts/rerecord-goldens.mjs
+   --list` shows the set). An SDK-stamped fixture can't wait: the gate
+   re-records it, so port that change. **Never** `#[ignore]` a Rust
+   test, loosen an assertion or hand-edit a fixture.
+
 ### Step 5 — Build an e2e test that captures the screenshot
 
 For every new or materially-changed UI element this release adds,
@@ -451,6 +483,8 @@ is red, the run ends as a process-issue with **no PR opened**.
    passes. The Playwright browser is already installed; if it isn't,
    run `make test` once which installs it. **This is the one most
    often skipped — do not skip it.**
+4b. When the repo has `rust/`: `rust/scripts/update-gate.sh` ends with
+   `update-gate: ok` (Step 4b).
 5. `.claudius/cc-parity/run-notes/{{NEW_VERSION}}.md` exists and
    contains all six `## ` headings listed above, each with
    non-trivial content.
@@ -470,10 +504,11 @@ is red, the run ends as a process-issue with **no PR opened**.
 ## Hard constraints
 
 - **Never** edit files under `node_modules/`.
-- **Never** edit files under `scripts/sdk-update/` or `scripts/cc-parity/`.
-  That directory is the pipeline running you right now — the orchestrator,
-  this prompt, the check/state logic — NOT part of the Claudius app you're
-  working on. A gate failure that points into that harness (a TypeScript
+- **Never** edit files under `scripts/sdk-update/` or `scripts/cc-parity/`,
+  nor the Rust gate's `rust/scripts/update-gate.sh` and
+  `rust/scripts/rerecord-goldens.mjs`. That is the pipeline running you
+  right now — the orchestrator, this prompt, the check/state logic, the
+  gate — NOT part of the Claudius app you're working on. A gate failure that points into that harness (a TypeScript
   error in `scripts/cc-parity/orchestrate.ts`, a failing `scripts/`-related
   unit test) is almost always a pre-existing bug on `main` that has nothing
   to do with Claude Code parity. Do **not** fix it — note it under

@@ -29,14 +29,15 @@ right below it. **Read both** — the changelog omits most new fields.
 
 ## The goal
 
-Your deliverable is **all four gates green on the migrated tree** —
-`bun run lint`, `bun run test`, `bun run build`, and `bun run test:e2e`
-each emitting zero failures, with every SDK change that affects
-Claudius wired through to working code. The migration is the *means*;
-the green gate is *the thing*. A migration that ends with a red gate
-counts as a failed run, not a successful one with a follow-up. Drive
-every decision (ship vs type-only vs skip) toward landing all four
-green.
+Your deliverable is **every gate green on the migrated tree** —
+`bun run lint`, `bun run test`, `bun run build`, `bun run test:e2e`
+and, when the repo has a `rust/` directory, `rust/scripts/update-gate.sh`
+(the Rust port, Step 5b), each emitting zero failures, with every SDK
+change that affects Claudius wired through to working code. The
+migration is the *means*; the green gate is *the thing*. A migration
+that ends with a red gate counts as a failed run, not a successful one
+with a follow-up. Drive every decision (ship vs type-only vs skip)
+toward landing all of them green.
 
 The run-notes file (next section) documents that work — it is a
 required deliverable, but it is **not** the objective. A polished
@@ -464,10 +465,12 @@ distinguish "yours" from "theirs". **One exception, below.**
 
 #### The updater's own harness is OFF the migration surface
 
-**Never edit files under `scripts/sdk-update/` or `scripts/cc-parity/`.**
-That directory is the pipeline that is running you right now — the
-orchestrator, its prompt (this file), the check/state logic, the PR
-templates. It is NOT part of the Claudius app you're migrating.
+**Never edit files under `scripts/sdk-update/` or `scripts/cc-parity/`,
+nor the Rust gate's two scripts (`rust/scripts/update-gate.sh`,
+`rust/scripts/rerecord-goldens.mjs`).** That is the pipeline that is
+running you right now — the orchestrator, its prompt (this file), the
+check/state logic, the PR templates, the gate. It is NOT part of the
+Claudius app you're migrating.
 
 If a gate failure points INTO that harness (a TypeScript error in
 `scripts/sdk-update/orchestrate.ts`, a failing `scripts/`-related unit
@@ -488,6 +491,54 @@ won't run against the new SDK. If — and only if — you hit that, make
 the minimal call-site fix and document it prominently in
 "## Risks / follow-ups" as a harness change. When unsure, treat the
 harness as off-limits and report rather than edit.
+
+### Step 5b — The Rust port (`rust/`, when the repo has one)
+
+Skip this step only if the repo has no `rust/` directory. Otherwise
+the bump lands in the Rust port too: an axum backend that answers the
+same API natively and hosts the CLI without the Node SDK (see
+`CLAUDE.md`'s "Rust port" section and `rust/PORT_PLAN.md`). Its golden
+fixtures are recorded from the real TypeScript and this SDK, so the
+bump changes them, and the orchestrator's `rust` gate step
+(`rust/scripts/update-gate.sh`) fails until the port has caught up.
+That is the drift net doing its job: close it in this PR.
+
+1. **SDK surface.** Run `rust/scripts/sdk-diff.sh`. Every difference it
+   reports (control subtypes, `Options` keys, message kinds, CLI env
+   rules) is SDK behaviour for the Rust host
+   (`rust/crates/claudius-agent`) to port, or a decision to record.
+   Then run `rust/scripts/sdk-diff.sh --update`, set `SDK_VERSION` in
+   `rust/crates/claudius-agent/src/lib.rs` to the new version, and
+   classify any new env rule in
+   `rust/crates/claudius-agent/tests/sdk_snapshot.rs` (`MIRRORED`, or
+   `NOT_MIRRORED` with the reason).
+2. **Re-record.** `node rust/scripts/rerecord-goldens.mjs` (node 22;
+   on macOS put `/opt/homebrew/opt/node@22/bin` first on `PATH`)
+   re-records every SDK-stamped fixture twice, fails on a
+   nondeterministic recorder, and lists the fixtures that changed with
+   the first JSON paths that differ. It takes tens of minutes: run it
+   in the background and read its summary. Commit the re-recorded
+   fixtures.
+3. **Gate.** `rust/scripts/update-gate.sh` runs exactly what the
+   orchestrator runs: `sdk-diff.sh` (no drift left), the re-record
+   again in `--check` mode (it must now report no change),
+   `cargo fmt --all --check`,
+   `cargo clippy --workspace --all-targets -- -D warnings` and
+   `cargo test --workspace`. Run it in the background too; the first
+   build takes minutes.
+4. **Every failing Rust test is drift.** Port the change, so the Rust
+   side answers what the re-recorded TypeScript answers (the parity
+   rules are in `rust/PORT_PLAN.md`; `cargo fmt --all` formats). When a
+   fixture's change is real porting work beyond this run, defer it the
+   documented way instead: restore that fixture from main
+   (`git checkout origin/main -- <fixture>`), list it in
+   `PENDING_RERECORD` in `sdk_snapshot.rs` with a new task id, add the
+   task to `rust/TODO.md` saying what changed, and name it under
+   "## Risks / follow-ups". The gate keeps a listed fixture as
+   committed. **Never** `#[ignore]` a Rust test, loosen an assertion,
+   add an `ALLOWED` gap without a task, or edit a fixture by hand.
+
+Record the Rust work under "## Code changes" like any other change.
 
 ### Step 6 — Build an e2e test that captures the screenshot
 
@@ -576,8 +627,11 @@ marker you (or a sub-agent) left behind — `TODO`, `FIXME`, `XXX`,
 handler body with a "wire this up later" comment, etc.:
 
 ```
-git diff main...HEAD | grep -nE '^\+.*(TODO|FIXME|XXX|not implemented)'
+git diff main...HEAD -- . ':(exclude)rust/TODO.md' | grep -nE '^\+.*(TODO|FIXME|XXX|not implemented)'
 ```
+
+(`rust/TODO.md` is the Rust port's task list, where Step 5b's deferred
+ports are recorded on purpose, so the sweep leaves it out.)
 
 For **every** hit, the resolution is to **implement it now**, not to
 leave it for a human:
@@ -603,11 +657,11 @@ You are **not done** until **all** of the following are true. The
 orchestrator re-runs the gate commands below after you return; if
 any is red, the run ends as a process-issue with **no PR opened**
 (see "The single most common failure mode" near the top). Items
-1–4 are gate commands: run each in this session, read the tail of
-its output, and paste the last 5–10 lines (showing the green count
-/ "PASS" / "Compiled successfully") into your final message. That
-paste is the contract that you actually ran the gate — not that you
-believe it would pass. Silence is not success.
+1–4 and 4b are gate commands: run each in this session, read the tail
+of its output, and paste the last 5–10 lines (showing the green count
+/ "PASS" / "Compiled successfully" / "update-gate: ok") into your final
+message. That paste is the contract that you actually ran the gate —
+not that you believe it would pass. Silence is not success.
 
 1. `bun run lint` — zero errors across the whole repo.
 2. `bun run test` (vitest) — every spec passes.
@@ -616,6 +670,9 @@ believe it would pass. Silence is not success.
    passes. The Playwright browser is already installed; if it
    isn't, run `make test` once which installs it. **This is the
    one most often skipped — do not skip it.**
+4b. When the repo has `rust/`: `rust/scripts/update-gate.sh` ends with
+   `update-gate: ok` (Step 5b) — no fixture drift, and the root cargo
+   workspace's fmt, clippy and tests green.
 5. `.claudius/sdk-updater/run-notes/{{NEW_VERSION}}.md` exists and
    contains all six `## ` headings listed above, each with
    non-trivial content (no placeholder text like "TODO" or
@@ -637,8 +694,8 @@ believe it would pass. Silence is not success.
 8. The working tree is clean — every file you touched is committed
    on `{{BRANCH}}` with informative messages, including the run-notes
    (`git add -f` — `.claudius/` is gitignored).
-9. `git diff main...HEAD | grep -nE '^\+.*(TODO|FIXME|XXX|not
-   implemented)'` returns **nothing** — no new unresolved deferral
+9. `git diff main...HEAD -- . ':(exclude)rust/TODO.md' | grep -nE
+   '^\+.*(TODO|FIXME|XXX|not implemented)'` returns **nothing** — no new unresolved deferral
    markers in the diff, in either code or run-notes (see the
    leftover-TODO sweep in Step 7). Every claim in "## Code changes"
    maps to a real hunk in `git diff main...HEAD`.

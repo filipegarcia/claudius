@@ -824,7 +824,7 @@ export function buildCcTestingAnnouncement(args: {
   prevVersion: string;
   newVersion: string;
 }): string {
-  return `🧪 Running local gates for cc-parity **${args.prevVersion} → ${args.newVersion}** (lint, unit, build, e2e). Will open a PR once they pass.`;
+  return `🧪 Running local gates for cc-parity **${args.prevVersion} → ${args.newVersion}** (lint, unit, build, e2e, rust). Will open a PR once they pass.`;
 }
 
 export function buildCcGateResultAnnouncement(args: {

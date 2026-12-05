@@ -133,11 +133,15 @@ export const SENSITIVE_PATH_RULES: ReadonlyArray<{
   {
     label: "the update pipeline itself",
     why: "the bot must not approve changes to its own merge rules",
+    // The two rust/scripts entries are the gate's `rust` step: editing
+    // them could drop a recorder or a cargo check from the drift net.
     match: (p) =>
       p.startsWith("scripts/sdk-update/") ||
       p.startsWith("scripts/cc-parity/") ||
       p.startsWith("scripts/lib/") ||
-      p === "scripts/update-pipeline.sh",
+      p === "scripts/update-pipeline.sh" ||
+      p === "rust/scripts/update-gate.sh" ||
+      p === "rust/scripts/rerecord-goldens.mjs",
   },
   {
     label: "a SQLite migration",

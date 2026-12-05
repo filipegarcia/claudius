@@ -121,6 +121,21 @@ describe("sensitivePathBlockers", () => {
   test("ordinary product code is not sensitive", () => {
     expect(sensitivePathBlockers(["app/page.tsx", "lib/server/session.ts", "tests/unit/x.test.ts"])).toEqual([]);
   });
+  test("the rust gate step's scripts count as the pipeline; the rest of rust/ doesn't", () => {
+    const out = sensitivePathBlockers([
+      "rust/scripts/update-gate.sh",
+      "rust/scripts/rerecord-goldens.mjs",
+      "rust/scripts/models-golden.mjs",
+      "rust/crates/claudius-agent/tests/sdk_snapshot.rs",
+      "rust/crates/claudius-core/tests/fixtures/models_golden.json",
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain("update pipeline itself");
+    expect(out[0]).toContain("`rust/scripts/update-gate.sh`");
+    expect(out[0]).toContain("`rust/scripts/rerecord-goldens.mjs`");
+    expect(out[0]).not.toContain("models-golden");
+    expect(out[0]).not.toContain("sdk_snapshot");
+  });
 });
 
 describe("packageJsonBlockers", () => {

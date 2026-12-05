@@ -7,7 +7,8 @@
 
 You are the last check before an **unattended merge** of an automated
 update PR on the **Claudius** codebase. The PR was written by another
-Claude run. Its local gates (lint, unit, build, e2e) and GitHub CI are
+Claude run. Its local gates (lint, unit, build, e2e, and the Rust
+port's `rust` gate when the repo has `rust/`) and GitHub CI are
 green. Green tests don't make it safe to merge, and that's what you
 decide.
 
@@ -55,7 +56,11 @@ can't act on "touches `.github/`". They can act on "the PR edits
    unrelated refactors or deleted features. Tests and lint are not
    weakened: no `test.skip` / `.only`, no removed or loosened
    assertions, no new `eslint-disable`, no relaxed config. Nothing is
-   hacked to make a gate pass.
+   hacked to make a gate pass. In `rust/` that means no `#[ignore]`,
+   no loosened assertion and no hand-edited golden fixture; a fixture
+   newly listed in `PENDING_RERECORD`
+   (`rust/crates/claudius-agent/tests/sdk_snapshot.rs`) or a new
+   `ALLOWED` gap must name a task the diff adds to `rust/TODO.md`.
 3. **No visible correctness, security or data-loss problem.** This
    includes the path-injection and regex-injection rules in
    `CLAUDE.md`, user-controlled input reaching `fs` / `RegExp` /

@@ -1,7 +1,12 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
+import { accessSync, constants as fsConstants, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import {
+  ALL_GATE_STEPS,
   REQUIRED_RUN_NOTE_SECTIONS,
+  RUST_GATE_SCRIPT,
   clampGitHubBody,
   buildChangelogAnnouncement,
   buildFixResultAnnouncement,
@@ -32,9 +37,11 @@ import {
   extractSection,
   fillTemplate,
   findBodyPlaceholders,
+  hasRustPort,
   parseSkipGates,
   pickContinuationPr,
   renderPrBody,
+  runGate,
   shStreamCapture,
   type OpenPrSummary,
   sliceChangelog,
@@ -641,6 +648,74 @@ describe("parseSkipGates", () => {
     expect(out.has("e2e")).toBe(true);
     expect(out.has("lint")).toBe(true);
   });
+
+  test("SKIP=rust skips the Rust gate step", () => {
+    // The `rust` step (golden re-records + cargo) is the other slow one;
+    // a host without cargo / node 22 opts out with SKIP=rust.
+    const out = parseSkipGates("e2e,rust");
+    expect(out.size).toBe(2);
+    expect(out.has("rust")).toBe(true);
+    expect(parseSkipGates(ALL_GATE_STEPS.join(",")).size).toBe(ALL_GATE_STEPS.length);
+  });
+});
+
+// ── the rust gate step ────────────────────────────────────────────────
+
+describe("rust gate step", () => {
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    logSpy.mockRestore();
+  });
+
+  test("runs last, after the TS gates", () => {
+    expect(ALL_GATE_STEPS).toEqual(["lint", "unit", "build", "e2e", "rust"]);
+  });
+
+  test("applies only to a tree with the Rust port", () => {
+    const root = mkdtempSync(join(tmpdir(), "rust-port-"));
+    try {
+      expect(hasRustPort(root)).toBe(false);
+      // A bare rust/ dir isn't the port; its workspace manifest is.
+      mkdirSync(join(root, "rust"));
+      expect(hasRustPort(root)).toBe(false);
+      writeFileSync(join(root, "rust/Cargo.toml"), "[workspace]\n");
+      expect(hasRustPort(root)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the script it runs is in this tree and executable", () => {
+    // Ties RUST_GATE_SCRIPT to the file, so a rename can't leave the step
+    // pointing at nothing. Only meaningful where the port exists.
+    if (!hasRustPort()) return;
+    const root = resolve(__dirname, "../..");
+    expect(() => accessSync(join(root, RUST_GATE_SCRIPT), fsConstants.X_OK)).not.toThrow();
+  });
+
+  test("a fully skipped gate spawns nothing and reports rust as skipped", async () => {
+    const out = await runGate(new Set(ALL_GATE_STEPS));
+    expect(out.map((g) => g.step)).toEqual([...ALL_GATE_STEPS]);
+    expect(out.every((g) => g.ok && g.skipped)).toBe(true);
+    expect(logSpy.mock.calls.flat().join("\n")).toContain("gate: rust SKIPPED (--skip-gates)");
+  });
+
+  test("is skipped, not failed, on a tree without the Rust port", async () => {
+    // An empty PATH turns any accidental spawn into a fast ENOENT failure,
+    // so a regression here can't start the real gate from a unit test.
+    const path = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      const out = await runGate(new Set(["lint", "unit", "build", "e2e"]), { rustPort: false });
+      expect(out.find((g) => g.step === "rust")).toEqual({ step: "rust", ok: true, skipped: true });
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(logSpy.mock.calls.flat().join("\n")).toContain("gate: rust SKIPPED (no rust/Cargo.toml in this tree)");
+  });
 });
 
 // ── summarizeSdkMessage ───────────────────────────────────────────────
@@ -1207,6 +1282,7 @@ describe("buildTestingAnnouncement", () => {
     expect(out).toContain("unit");
     expect(out).toContain("build");
     expect(out).toContain("e2e");
+    expect(out).toContain("rust");
   });
 });
 
@@ -1413,6 +1489,20 @@ describe("buildGateFailureBanner", () => {
     // Two collapsible blocks.
     const detailsCount = out.match(/<details>/g)?.length ?? 0;
     expect(detailsCount).toBe(2);
+  });
+
+  test("a failed rust step names the script that reproduces it", () => {
+    const out = buildGateFailureBanner([
+      { step: "e2e", ok: true, tailOutput: "all green" },
+      {
+        step: "rust",
+        ok: false,
+        tailOutput: "  CHANGED versus the committed fixtures (1):\n    crates/claudius-core/tests/fixtures/models_golden.json",
+      },
+    ]);
+    expect(out).toContain("`rust`");
+    expect(out).toContain(`<code>${RUST_GATE_SCRIPT}</code>`);
+    expect(out).toContain("models_golden.json");
   });
 
   test("missing tailOutput degrades to a placeholder, not a blank block", () => {
@@ -2035,6 +2125,18 @@ describe("isClaimCarryingPath", () => {
     expect(isClaimCarryingPath("bun.lock")).toBe(true);
     expect(isClaimCarryingPath("lib/shared/parse-init.ts")).toBe(false);
     expect(isClaimCarryingPath("tests/e2e/x.spec.ts")).toBe(false);
+  });
+
+  test("the Rust port's SDK snapshot and recorded fixtures carry claims; its code doesn't", () => {
+    // The rust gate step has an SDK bump rewrite these from the SDK, so a
+    // new identifier shows up in them without anything being built.
+    expect(isClaimCarryingPath("rust/scripts/sdk-snapshot.json")).toBe(true);
+    expect(isClaimCarryingPath("rust/crates/claudius-core/tests/fixtures/models_golden.json")).toBe(true);
+    expect(isClaimCarryingPath("rust/crates/claudius-agent/tests/fixtures/golden/minimal.json")).toBe(true);
+    expect(isClaimCarryingPath("rust/app/crates/claudius-chat/tests/fixtures/tool_cards_golden.json")).toBe(true);
+    expect(isClaimCarryingPath("rust/crates/claudius-agent/src/options.rs")).toBe(false);
+    expect(isClaimCarryingPath("rust/crates/claudius-agent/tests/golden_wire.rs")).toBe(false);
+    expect(isClaimCarryingPath("rust/scripts/models-golden.mjs")).toBe(false);
   });
 });
 

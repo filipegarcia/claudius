@@ -138,6 +138,12 @@ cargo test --workspace                          # fake-CLI + HTTP end-to-end tes
 Run the same three in `app/` as well when you touch it or any root crate (it
 builds on all of them). The golden recorders, parity e2e and live smoke are in
 PORT_PLAN's [Testing](PORT_PLAN.md#testing).
+`node scripts/rerecord-goldens.mjs` (node 22) re-records every SDK-stamped
+golden fixture twice and lists the ones that changed (`--all` for every
+recorder). `scripts/update-gate.sh` is what the sdk-update / cc-parity
+pipelines run after an SDK bump or a parity change: `sdk-diff.sh`, that
+re-record with `--check`, then the three commands above
+([The Rust gate](../scripts/sdk-update/README.md#the-rust-gate)).
 
 | Crate | Purpose |
 |---|---|

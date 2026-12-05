@@ -228,7 +228,7 @@ update-run:
 
 # Local dry-run of BOTH pipelines: runs through the gates, then stops
 # before push / PR / CI watch / announce. Skip slow gate steps with SKIP
-# (comma-separated of lint,unit,build,e2e).
+# (comma-separated of lint,unit,build,e2e,rust).
 update-dry-run:
 	@SDK_UPDATE_DRY_RUN=1 CC_PARITY_DRY_RUN=1 \
 		SDK_UPDATE_SKIP_GATES="$(SKIP)" CC_PARITY_SKIP_GATES="$(SKIP)" \
@@ -339,7 +339,7 @@ sdk-update-fix-pr:
 # before push / PR / CI watch / announce. Branch + Claude's commits
 # stay on disk for inspection.
 #
-# Skip slow gate steps with SKIP (comma-separated of lint,unit,build,e2e).
+# Skip slow gate steps with SKIP (comma-separated of lint,unit,build,e2e,rust).
 # Common combo: SKIP=e2e make sdk-update-dry-run for fast prompt iteration.
 sdk-update-dry-run:
 	@SDK_UPDATE_DRY_RUN=1 \
@@ -450,7 +450,7 @@ cc-parity-fix-pr:
 # before push / PR / CI watch / announce. Branch + Claude's commits
 # stay on disk for inspection.
 #
-# Skip slow gate steps with SKIP (comma-separated of lint,unit,build,e2e).
+# Skip slow gate steps with SKIP (comma-separated of lint,unit,build,e2e,rust).
 cc-parity-dry-run:
 	@CC_PARITY_DRY_RUN=1 \
 		CC_PARITY_SKIP_GATES="$(SKIP)" \
