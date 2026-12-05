@@ -98,6 +98,8 @@ Set `HOST`/`PORT` in your shell (or export them from your profile); `claudiusd` 
 
 **Next alone.** `CLAUDIUS_BACKEND=ts make up` runs only the Next.js server on `HOST:PORT`, as before the Rust front door. It stays supported until the Rust backend serves alone.
 
+**Without Next.** The Rust binary can also serve the UI itself, from a static export, so no Next server runs at all. It isn't ready for everyday use yet: the export build hasn't landed, and `make up` always starts Next. [rust/README.md](rust/README.md#serve-the-ui-without-next) covers it, and what still needs Node.
+
 Started from inside the Claudius desktop app or a Claude Code session, `claudiusd` doesn't pass that parent's own environment on (`CLAUDE_*`, `CLAUDECODE`, the packaged app's `__NEXT_PRIVATE_*` config) — otherwise every Claude Code process the daemon spawns would run under that session and its profile. From a plain terminal your `CLAUDE_*` settings (for example `CLAUDE_CODE_USE_VERTEX`) pass through as usual; `CLAUDIUSD_KEEP_ENV=1` keeps them in the other case too.
 
 Runtime state lives in `./.claudius/` (gitignored): `claudiusd.state` (pids, ports), `claudius.pid`, `claudiusd.last` (why it last stopped), `access-token` (LAN mode) and `logs/`.
@@ -395,6 +397,8 @@ probe re-enables the stock path with no code change.
 | `bun run lint` | ESLint (scope by passing file paths) |
 | `bun run test:e2e` | Playwright |
 | `make documentation` | Generate/refresh [`docs/SITEMAP.md`](docs/SITEMAP.md) — the interface map |
+
+Working on the Rust port? [`rust/README.md`](rust/README.md) shows how to run `bun run dev` behind the Rust front door so hot reload keeps working, and lists the cargo checks.
 
 See `AGENTS.md` and `CLAUDE.md` for codebase conventions before contributing.
 

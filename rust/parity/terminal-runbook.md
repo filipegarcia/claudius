@@ -47,7 +47,7 @@ diff <(cd out && find . -type f ! -path './_next/*' | sort) \
   target/release/claudius --ui-dir ../out --no-next --port 3300 & sleep 5; \
   curl -sI localhost:3300/ ; curl -sI localhost:3300/_next/static/ ; kill %1) 2>&1 \
   | tee rust/target/runbook/2c-n05a-smoke.log
-(cd rust && CLAUDIUS_UI_EMBED_DIR=../out cargo build --release -p claudius-server --features embed-ui) 2>&1 \
+(cd rust && cargo build --release -p claudius-server --features embed-ui) 2>&1 \
   | tail -5 | tee rust/target/runbook/2d-n05a-embed.log
 ```
 

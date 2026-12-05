@@ -186,8 +186,8 @@ A big-bang rewrite would mean months with nothing to test against. Instead:
 ## Running it
 
 ```sh
-# terminal 1 — the existing app (UI + not-yet-ported routes)
-bun run dev                                  # :3000
+# terminal 1 — Next for the UI (with hot reload); the Rust server runs the scheduler
+CLAUDIUS_RUST_SCHEDULER=1 bun run dev        # :3000
 
 # terminal 2 — the Rust front door; open http://localhost:3100
 cd rust && cargo run -p claudius-server -- --port 3100 --next http://127.0.0.1:3000
@@ -200,7 +200,8 @@ Flags and environment variables:
 - `--token` / `CLAUDIUS_ACCESS_TOKEN`: token mode. Every request needs `Authorization: Bearer <token>` or the `claudius.access` cookie that opening any page with `?token=<token>` sets. Without a token, requests must name a loopback `Host`. Either way, cross-site `/api` requests are refused (`request_guard.rs`, the same rules as the TS `proxy.ts`).
 - `--port`, `-p` / `CLAUDIUS_RS_PORT` (default `3100`)
 - `--next URL` / `CLAUDIUS_NEXT_URL` (default `http://127.0.0.1:3000`), or `--no-next` to run without a proxy
-- `--claude-bin PATH` / `CLAUDIUS_CLAUDE_BIN`. Otherwise the binary is found the same way the SDK finds it: the bundled `node_modules/@anthropic-ai/claude-agent-sdk-<platform>/claude`, then `claude` on `PATH`.
+- `--claude-bin PATH` / `CLAUDIUS_CLAUDE_BIN`. Otherwise the binary is found the same way the SDK finds it: `node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude`, searched upward from the session's cwd, the process cwd and the binary's own folder, then `claude` on `PATH`. The packaged app should pass it explicitly (N08 / N09).
+- `--ui-dir DIR` / `CLAUDIUS_UI_DIR` serves Next's static export (N04's `out/`) from disk; the `embed-ui` cargo feature builds it into the binary (`CLAUDIUS_UI_EMBED_DIR`, default the repo's `out/`); `--no-ui` turns an embedded UI off (N05). `--boot-tasks` / `--no-boot-tasks` / `CLAUDIUS_BOOT_TASKS` run the boot tasks Next's `instrumentation.ts` would, for a server with no Next behind it. See [`README.md`](README.md#serve-the-ui-without-next).
 - `CLAUDIUS_DEV=1|0` forces the dev-only `dev-*` test routes on or off. Without it they follow TS: off when `NODE_ENV=production`, otherwise on in debug builds and off in release builds. The parity e2e config sets `CLAUDIUS_DEV=1`.
 - `CLAUDIUS_DEV_FETCH_BASE=URL` (only with the dev routes on): every outbound request of the server's HTTPS client (`claudius_core::fetch`) goes to `URL/<host>/<path>` instead, for a local fake of the Anthropic endpoints. Outbound requests use `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` only with `NODE_USE_ENV_PROXY=1`, as node 22's fetch does.
 - `CLAUDIUS_STATE_HOME=DIR` moves Claudius's own state (`~/.claude/.claudius`, per-project DBs, workspaces) to `DIR` while the CLI keeps the real `$HOME` and login. Use it for an isolated test world that still talks to the real model.
@@ -635,7 +636,7 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 ## Known gaps (parity debt)
 
 **Static UI (N05)**
-- Tested only against a hand-made fixture of N04's planned export (N05a). The embedded bundle answers Range with a full 200; the disk backend sends no ETag (Last-Modified only). In static mode there is no HMR: use `--no-ui` with `next dev` (N06).
+- Tested only against a hand-made fixture of N04's planned export (N05a). The embedded bundle answers Range with a full 200; the disk backend sends no ETag (Last-Modified only). In static mode there is no HMR: use `--no-ui` with `next dev`.
 
 **Allocator (F04)**
 - `rust/app` compiles jemalloc's C because it depends on `claudius-server` (cargo has no bin-only dependencies); it doesn't link it.
