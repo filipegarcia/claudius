@@ -1669,6 +1669,72 @@ pub fn bindable(id: &str, binding: Binding) -> bool {
     }
 }
 
+// ---- Shift+Tab: the permission mode (U09d) --------------------------------
+
+/// What Shift+Tab does (ChatSurface.tsx:1199, the chat page's window
+/// `keydown`, which runs after the box's own handler):
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShiftTab {
+    /// Not the chord, or no chat page: the key goes on.
+    Ignore,
+    /// A text field with text has it (the box's list outdent, or the
+    /// field's own): the key goes on to it.
+    Field,
+    /// The page takes it (`preventDefault()`) and cycles the mode.
+    Cycle,
+}
+
+/// Where the key landed, as the page's handler reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShiftTabTarget {
+    /// Shift and no ⌘ / Ctrl / Alt (`e.shiftKey && !e.metaKey && …`).
+    pub chord: bool,
+    /// The chat page is mounted (its listener is).
+    pub on_chat: bool,
+    /// The composer's box has focus, and its text is empty.
+    pub in_box: bool,
+    pub box_empty: bool,
+    /// Another text field has focus (its value unknown here).
+    pub in_field: bool,
+}
+
+/// The handler's rule: a text field (`INPUT` / `TEXTAREA`) with a value
+/// keeps the key; anything else is the page's. A field other than the box
+/// is treated as holding text: the native field's value isn't readable
+/// from the key's path.
+pub fn shift_tab(t: ShiftTabTarget) -> ShiftTab {
+    if !t.chord || !t.on_chat {
+        return ShiftTab::Ignore;
+    }
+    if (t.in_box && !t.box_empty) || (!t.in_box && t.in_field) {
+        return ShiftTab::Field;
+    }
+    ShiftTab::Cycle
+}
+
+/// The chat page's Shift+Tab, ahead of the focused field's key bindings
+/// (an interceptor: the box's empty-box Shift+Tab steps aside for it, and
+/// the textarea's own outdent binding must not see the key).
+pub(crate) fn intercept_shift_tab(
+    cx: &mut gpui_kit::Context<crate::shell::Shell>,
+) -> gpui_kit::Subscription {
+    let shell = cx.entity().downgrade();
+    cx.intercept_keystrokes(move |ev, window, cx| {
+        let k = &ev.keystroke;
+        let m = &k.modifiers;
+        if k.key != "tab" || !m.shift {
+            return;
+        }
+        let chord = !m.platform && !m.control && !m.alt;
+        let in_field = ev.context_stack.iter().any(|c| c.contains("Input"));
+        let Some(shell) = shell.upgrade() else { return };
+        let took = shell.update(cx, |s, cx| s.shift_tab(chord, in_field, window, cx));
+        if took {
+            cx.stop_propagation();
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

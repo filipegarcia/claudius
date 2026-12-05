@@ -20,10 +20,16 @@
 //! [`StatusEvent`].
 //!
 //! The Clear button (U07j) draws once the host hands it the page's
-//! handler ([`StatusLineView::set_on_clear`], `onClear`).
+//! handler ([`StatusLineView::set_on_clear`], `onClear`), and so does
+//! Compact (U09h, [`StatusLineView::set_on_compact`]: the page's
+//! `startCompaction`, the [`crate::compact`] latch kept here).
 //!
-//! Not drawn yet (named seams): the Compact button (U09h) and the model
-//! picker's advisor and "More models" sections (U09d).
+//! The model picker has the advisor section and "More models" (U09d,
+//! [`crate::advisor`], [`crate::more`]). Every popover closes on Escape
+//! (each one's window `keydown` listener), and a press on an open
+//! popover's trigger closes it (U09j: the click outside that closed it
+//! doesn't reopen it). The open picker refetches its list when the
+//! session changes under it (its `fetchUrl`).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -38,12 +44,15 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, Window, deferred, div, px,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, deferred, div, px,
 };
 
+use crate::advisor::{self, AdvisorBadge};
+use crate::compact::{self, Compaction};
 use crate::line::{CtxLevel, StatusLineModel, StatusProps, status_line};
 use crate::modes;
+use crate::more::{self, Probe};
 use crate::picker::{
     self, ModelList, Pick, PickerInputs, StatusSettings, context_from, models_from, settings_from,
 };
@@ -203,12 +212,28 @@ pub struct StatusLineView {
     ticker: Option<Task<()>>,
     ticks: usize,
     /// The page's `onClear` (the Clear button shows with it).
-    on_clear: Option<ClearHandler>,
+    on_clear: Option<Handler>,
+    /// The page's `onCompact` (the Compact button shows with it).
+    on_compact: Option<Handler>,
+    /// `compacting` and what its completion effect reads now.
+    compaction: Compaction,
+    turn: compact::TurnFacts,
+    /// The two-minute safety net while compacting.
+    compact_timer: Option<Task<()>>,
+    /// The session the model list was asked for (the picker's `fetchUrl`).
+    models_for: Option<Option<String>>,
+    /// "More models": the probe while the picker is open.
+    probe: Probe,
+    probe_task: Option<Task<()>>,
+    /// `session.advisorModel`.
+    advisor_model: Option<String>,
+    /// Escape closes the open popover.
+    _keys: Subscription,
     _listen: Task<()>,
 }
 
-/// What the Clear button runs (`onClear`).
-type ClearHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+/// What a page button runs (`onClear`, `onCompact`).
+type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 impl StatusLineView {
     pub fn new(target: Arc<dyn StatusTarget>, theme: ThemeName, cx: &mut Context<Self>) -> Self {
@@ -218,6 +243,15 @@ impl StatusLineView {
                 if this.update(cx, |this, cx| this.refresh(cx)).is_err() {
                     break;
                 }
+            }
+        });
+        // Each popover's window `keydown` listener: Escape closes it. The
+        // key goes on to whatever has focus (an interceptor that doesn't
+        // stop it).
+        let weak = cx.entity().downgrade();
+        let keys = cx.intercept_keystrokes(move |ev, _window, cx| {
+            if ev.keystroke.key == "escape" {
+                weak.update(cx, |v, cx| v.close(cx)).ok();
             }
         });
         let mut view = StatusLineView {
@@ -238,7 +272,16 @@ impl StatusLineView {
             ticker: None,
             ticks: 0,
             on_clear: None,
+            on_compact: None,
+            compaction: Compaction::default(),
+            turn: compact::TurnFacts::default(),
+            compact_timer: None,
+            models_for: None,
+            probe: Probe::default(),
+            probe_task: None,
+            advisor_model: None,
             seams: Seams::default(),
+            _keys: keys,
             _listen: listen,
         };
         view.refresh(cx);
@@ -269,6 +312,50 @@ impl StatusLineView {
     ) {
         self.on_clear = Some(Rc::new(f));
         cx.notify();
+    }
+
+    /// The page's `onCompact` (StatusLine.tsx:602, ChatSurface.tsx:2483):
+    /// the Compact button shows (outside zen) and runs it through
+    /// [`StatusLineView::compact`].
+    pub fn set_on_compact(
+        &mut self,
+        f: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.on_compact = Some(Rc::new(f));
+        cx.notify();
+    }
+
+    /// The Compact button (`startCompaction`, ChatSurface.tsx:2150): the
+    /// disabled button takes no press (not ready, or mid-turn); one
+    /// already compacting does nothing; else `compacting` latches and the
+    /// page sends `/compact`. `false` when nothing was sent.
+    pub fn compact(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(on_compact) = self.on_compact.clone() else {
+            return false;
+        };
+        let Some(p) = &self.props else { return false };
+        if compact::compact_disabled(p.ready, p.pending) || !self.compaction.start(self.turn) {
+            return false;
+        }
+        self.compact_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(compact::COMPACTING_TIMEOUT_MS))
+                .await;
+            this.update(cx, |this, cx| {
+                this.compaction.time_out();
+                cx.notify();
+            })
+            .ok();
+        }));
+        on_compact(window, cx);
+        cx.notify();
+        true
+    }
+
+    /// `compacting` (the context banner's "Compacting…").
+    pub fn compacting(&self) -> bool {
+        self.compaction.compacting()
     }
 
     /// The view's clock: the fixed one, else the wall clock.
@@ -331,6 +418,9 @@ impl StatusLineView {
             }
             self.open = Some(popup);
             if popup == Popup::Model {
+                // The picker mounts afresh: no probe yet.
+                self.probe = Probe::default();
+                self.probe_task = None;
                 self.load_models(cx);
             }
             self.opened(popup, cx);
@@ -362,13 +452,96 @@ impl StatusLineView {
         cx.notify();
     }
 
-    /// Shift+Tab's `nextPermissionMode` (ChatSurface.tsx:1210).
-    pub fn cycle_mode(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = &self.props else { return };
+    /// Shift+Tab's `nextPermissionMode` (ChatSurface.tsx:1210). `false`
+    /// with no chat.
+    pub fn cycle_mode(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(p) = &self.props else { return false };
         let next = modes::next_permission_mode(&p.permission_mode, &p.disabled_modes);
         self.target
             .act(Box::new(move |s, env| s.set_permission_mode(next, env)));
         cx.notify();
+        true
+    }
+
+    /// An advisor row (`onPickAdvisor(choice)` → `setAdvisorModel`,
+    /// SessionCard.tsx:350); the picker stays open. `None`: no advisor.
+    pub fn pick_advisor(&mut self, choice: Option<&'static str>, cx: &mut Context<Self>) {
+        self.target
+            .act(Box::new(move |s, env| s.set_advisor_model(choice, env)));
+        cx.notify();
+    }
+
+    /// The advisor section as the open picker draws it.
+    pub fn advisor_section(&self) -> advisor::AdvisorSection {
+        let models = match &self.models {
+            ModelList::Loading => None,
+            ModelList::Failed(_) => Some(&[][..]),
+            ModelList::Loaded(l) => Some(l.as_slice()),
+        };
+        advisor::advisor_section(
+            models,
+            self.picker_inputs().current_model.as_deref(),
+            self.advisor_model.as_deref(),
+        )
+    }
+
+    /// "More models" as the open picker draws it (`None`: hidden).
+    pub fn more_section(&self) -> Option<more::MoreSection> {
+        let models = match &self.models {
+            ModelList::Loaded(l) => Some(l.as_slice()),
+            _ => None,
+        };
+        more::more_section(
+            models,
+            &self.probe,
+            self.picker_inputs().current_model.as_deref(),
+        )
+    }
+
+    /// The picker closed: a probe still running is dropped.
+    pub(crate) fn drop_probe(&mut self) {
+        self.probe_task = None;
+    }
+
+    /// The probe's state.
+    pub fn probe(&self) -> &Probe {
+        &self.probe
+    }
+
+    /// "More models"' header: expands (probing the first time) or
+    /// collapses (dropping a probe still running: the effect's abort).
+    pub fn toggle_more(&mut self, cx: &mut Context<Self>) {
+        self.probe.expanded = !self.probe.expanded;
+        self.probe_task = None;
+        if self.probe.wants_fetch() {
+            let rx = self.target.fetch(get(more::PROBE_URL));
+            self.probe_task = Some(cx.spawn(async move |this, cx| {
+                let Ok(outcome) = rx.await else { return };
+                this.update(cx, |this, cx| {
+                    match more::probe_from(&outcome) {
+                        Ok(rows) => this.probe.results = Some(rows),
+                        Err(e) => this.probe.error = Some(e),
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        cx.notify();
+    }
+
+    /// A probed row: one that answered picks its model (the picker stays
+    /// open); a failed one is disabled.
+    pub fn pick_probed(&mut self, value: &str, cx: &mut Context<Self>) {
+        let ok = self
+            .probe
+            .results
+            .iter()
+            .flatten()
+            .any(|r| r.value == value && r.ok);
+        if ok {
+            self.pick(Pick::Model(value.to_owned()), cx);
+        }
     }
 
     /// A choice in the model picker.
@@ -426,6 +599,7 @@ impl StatusLineView {
 
     fn load_models(&mut self, cx: &mut Context<Self>) {
         let sid = self.props.as_ref().and_then(|p| p.session_id.clone());
+        self.models_for = Some(sid.clone());
         let for_session = sid.clone();
         let Some(url) = picker::models_url(sid.as_deref()) else {
             self.models = picker::no_session();
@@ -457,8 +631,18 @@ impl StatusLineView {
     /// Re-reads the chat, then syncs the polls and the tick to it.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let mut next = None;
-        self.target
-            .read(&mut |s: &ChatState| next = Some(StatusProps::of(s)));
+        let (mut turn, mut advisor_model) = (compact::TurnFacts::default(), None);
+        self.target.read(&mut |s: &ChatState| {
+            next = Some(StatusProps::of(s));
+            turn = compact::TurnFacts {
+                pending: s.pending,
+                boundaries: compact::compact_boundaries(&s.system_entries),
+                completed_at: s.last_turn_completed_at,
+            };
+            advisor_model = s.advisor_model.clone();
+        });
+        self.turn = turn;
+        self.advisor_model = advisor_model;
         if let Some(p) = next.as_mut() {
             p.disabled_modes = self.settings.1.disabled_modes();
             p.clock = self.settings.1.clock.clone();
@@ -469,6 +653,17 @@ impl StatusLineView {
             };
         }
         self.props = next;
+        // `startCompaction`'s completion effect.
+        if self.compaction.observe(turn) {
+            self.compact_timer = None;
+        }
+        // The open picker's `fetchUrl` follows the session (U09j).
+        if self.open == Some(Popup::Model) {
+            let sid = self.props.as_ref().and_then(|p| p.session_id.clone());
+            if self.models_for.as_ref() != Some(&sid) {
+                self.load_models(cx);
+            }
+        }
         self.sync_notify(cx);
         self.sync_settings(cx);
         self.sync_context(cx);
@@ -713,7 +908,10 @@ fn left_cluster(
         let trigger = trigger
             .cursor_pointer()
             .tooltip(tip(model.title.clone()))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle(Popup::Model, cx)));
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.trigger(Popup::Model, cx)),
+            );
         out.push(
             div()
                 .relative()
@@ -825,9 +1023,56 @@ fn right_cluster(
                 .tooltip(tip(ctx.level.title().into())),
         );
     }
-    // Compact (StatusLine.tsx:602) is U09h's.
-    // `{onClear && <button …>}` (StatusLine.tsx:620): after Compact (not
-    // drawn yet), the label only on a wide row.
+    // `{onCompact && <button …>}` (StatusLine.tsx:602): disabled until the
+    // chat is ready and while a turn runs; the label only on a wide row.
+    if this.on_compact.is_some() {
+        let disabled = this
+            .props
+            .as_ref()
+            .is_none_or(|p| compact::compact_disabled(p.ready, p.pending));
+        row = row.child(
+            div()
+                .id("status-line-compact")
+                .debug_selector(sel(if disabled {
+                    "status-line-compact-disabled"
+                } else {
+                    "status-line-compact"
+                }))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(hsla(c.border))
+                .bg(hsla(c.panel_2))
+                .px(px(6.))
+                .py(px(2.))
+                .children(icon("Minimize2", 12., hsla(c.muted)))
+                .when(wide, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "status-line-compact-label".into())
+                            .text_size(px(10.))
+                            .child("Compact"),
+                    )
+                })
+                .tooltip(tip(compact::COMPACT_TITLE.into()))
+                .map(|d| {
+                    if disabled {
+                        d.opacity(0.4)
+                    } else {
+                        d.cursor_pointer()
+                            .hover(|d| d.bg(hsla(c.panel)))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.compact(window, cx);
+                            }))
+                    }
+                }),
+        );
+    }
+    // `{onClear && <button …>}` (StatusLine.tsx:620): after Compact, the
+    // label only on a wide row.
     if let Some(on_clear) = this.on_clear.clone() {
         row = row.child(
             div()
@@ -942,7 +1187,12 @@ fn mode_selector(
         })
         .children(icon("ChevronDown", 12., a(c.muted, 60.)))
         .tooltip(tip(m.mode.title.clone()))
-        .on_click(cx.listener(|this, _, _, cx| this.toggle(Popup::Mode, cx)));
+        // On press, so the click outside that just closed the menu leaves
+        // it closed (U09j).
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| this.trigger(Popup::Mode, cx)),
+        );
     div()
         .relative()
         .flex_none()
@@ -1028,7 +1278,7 @@ fn mode_menu(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineView>
                     .child(modes::MENU_HEADER.to_uppercase()),
             )
             .children(rows)
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close(cx))),
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.down_out(Popup::Mode, cx))),
     )
     .with_priority(1)
     .into_any_element()
@@ -1076,6 +1326,7 @@ fn model_panel(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineVie
                 .border_b_1()
                 .border_color(a(c.border, 60.)),
         );
+    let mut loaded: Option<picker::PickerModel> = None;
     match &this.models {
         ModelList::Loading => {
             panel = panel.child(
@@ -1110,7 +1361,7 @@ fn model_panel(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineVie
         }
         ModelList::Loaded(list) => {
             let pm = picker::picker(list, &this.picker_inputs());
-            for row in pm.rows {
+            for row in pm.rows.clone() {
                 let name = format!("model-picker-option-{}", row.value);
                 let v = row.value.clone();
                 panel =
@@ -1191,104 +1442,471 @@ fn model_panel(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineVie
                             })),
                     );
             }
-            if let Some((name, chips)) = pm.effort {
-                panel = panel.child(
-                    header("Gauge", "Effort")
-                        .border_t_1()
-                        .border_color(a(c.border, 60.))
-                        .child(
-                            div()
-                                .ml_auto()
-                                .truncate()
-                                .font_family(fonts::MONO)
-                                .text_size(px(9.))
-                                .text_color(a(c.muted, 80.))
-                                .child(name),
-                        ),
-                );
-                let chips = chips.into_iter().map(|ch| effort_chip(ch, c, cx));
-                panel = panel
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(6.))
-                            .px(px(12.))
-                            .pt(px(4.))
-                            .pb(px(12.))
-                            .children(chips),
-                    )
-                    .child(
-                        div()
-                            .px(px(12.))
-                            .pb(px(8.))
-                            .text_size(px(10.))
-                            .child(picker::EFFORT_NOTE),
-                    );
-            }
-            if let Some(u) = pm.ultracode {
-                let p = u.pick.clone();
-                panel = panel.child(toggle_row(
-                    c,
-                    "model-picker-ultracode",
-                    (
-                        "Workflow",
-                        if u.enabled {
-                            hsla(c.accent)
-                        } else {
-                            hsla(c.muted)
-                        },
-                    ),
-                    "Dynamic Workflows",
-                    &["Parallel subagents at any effort. Needs a Workflows-enabled plan."],
-                    None,
-                    u.enabled,
-                    hsla(c.accent),
-                    cx.listener(move |this, _, _, cx| this.pick(p.clone(), cx)),
-                ));
-            }
-            if let Some(f) = pm.fast {
-                let p = f.pick.clone();
-                panel = panel.child(toggle_row(
-                    c,
-                    "model-picker-fast",
-                    (
-                        "Zap",
-                        if f.enabled {
-                            step("amber-300")
-                        } else {
-                            hsla(c.muted)
-                        },
-                    ),
-                    &f.label,
-                    &["Accelerated responses from the same model."],
-                    Some("Draws from usage credits."),
-                    f.enabled,
-                    step("amber-500"),
-                    cx.listener(move |this, _, _, cx| this.pick(p.clone(), cx)),
-                ));
-                if let Some(d) = f.deprecation {
-                    panel = panel.child(
-                        div().px(px(12.)).pb(px(8.)).child(
-                            div()
-                                .debug_selector(|| "model-picker-fast-deprecation".into())
-                                .rounded(px(4.))
-                                .border_1()
-                                .border_color(step_a("amber-500", 30.))
-                                .bg(step_a("amber-500", 10.))
-                                .px(px(8.))
-                                .py(px(4.))
-                                .text_size(px(10.))
-                                .text_color(step("amber-200"))
-                                .child(d),
-                        ),
-                    );
-                }
-            }
+            loaded = Some(pm);
         }
     }
-    deferred(panel.on_mouse_down_out(cx.listener(|this, _, _, cx| this.close(cx))))
+    // "More models" (ModelPicker.tsx:515), whatever the list's state.
+    if let Some(more) = this.more_section() {
+        panel = panel.child(more_models(more, c, cx));
+    }
+    if let Some(pm) = &loaded {
+        if let Some((name, chips)) = pm.effort.clone() {
+            panel = panel.child(
+                header("Gauge", "Effort")
+                    .border_t_1()
+                    .border_color(a(c.border, 60.))
+                    .child(
+                        div()
+                            .ml_auto()
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .text_size(px(9.))
+                            .text_color(a(c.muted, 80.))
+                            .child(name),
+                    ),
+            );
+            let chips = chips.into_iter().map(|ch| effort_chip(ch, c, cx));
+            panel = panel
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .px(px(12.))
+                        .pt(px(4.))
+                        .pb(px(12.))
+                        .children(chips),
+                )
+                .child(
+                    div()
+                        .px(px(12.))
+                        .pb(px(8.))
+                        .text_size(px(10.))
+                        .child(picker::EFFORT_NOTE),
+                );
+        }
+        if let Some(u) = pm.ultracode.clone() {
+            let p = u.pick.clone();
+            panel = panel.child(toggle_row(
+                c,
+                "model-picker-ultracode",
+                (
+                    "Workflow",
+                    if u.enabled {
+                        hsla(c.accent)
+                    } else {
+                        hsla(c.muted)
+                    },
+                ),
+                "Dynamic Workflows",
+                &["Parallel subagents at any effort. Needs a Workflows-enabled plan."],
+                None,
+                u.enabled,
+                hsla(c.accent),
+                cx.listener(move |this, _, _, cx| this.pick(p.clone(), cx)),
+            ));
+        }
+    }
+    // The advisor (ModelPicker.tsx:738), whatever the list's state.
+    panel = panel.child(advisor_block(this.advisor_section(), c, cx));
+    if let Some(f) = loaded.and_then(|pm| pm.fast) {
+        let p = f.pick.clone();
+        panel = panel.child(toggle_row(
+            c,
+            "model-picker-fast",
+            (
+                "Zap",
+                if f.enabled {
+                    step("amber-300")
+                } else {
+                    hsla(c.muted)
+                },
+            ),
+            &f.label,
+            &["Accelerated responses from the same model."],
+            Some("Draws from usage credits."),
+            f.enabled,
+            step("amber-500"),
+            cx.listener(move |this, _, _, cx| this.pick(p.clone(), cx)),
+        ));
+        if let Some(d) = f.deprecation {
+            panel = panel.child(
+                div().px(px(12.)).pb(px(8.)).child(
+                    div()
+                        .debug_selector(|| "model-picker-fast-deprecation".into())
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(step_a("amber-500", 30.))
+                        .bg(step_a("amber-500", 10.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(10.))
+                        .text_color(step("amber-200"))
+                        .child(d),
+                ),
+            );
+        }
+    }
+    deferred(panel.on_mouse_down_out(cx.listener(|this, _, _, cx| this.down_out(Popup::Model, cx))))
         .with_priority(1)
+        .into_any_element()
+}
+
+/// "More models" (ModelPicker.tsx:515): the header toggles the section;
+/// expanded, the probe's progress, its error, the rows the main list
+/// lacks and the footnote.
+fn more_models(m: more::MoreSection, c: &Colors, cx: &mut Context<StatusLineView>) -> AnyElement {
+    let header = div()
+        .id("model-picker-more")
+        .debug_selector(sel(if m.expanded {
+            "model-picker-more-expanded"
+        } else {
+            "model-picker-more-collapsed"
+        }))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .w_full()
+        .px(px(12.))
+        .py(px(8.))
+        .cursor_pointer()
+        .hover(|d| d.bg(a(c.panel_2, 40.)))
+        .children(icon(
+            if m.expanded {
+                "ChevronDown"
+            } else {
+                "ChevronRight"
+            },
+            12.,
+            hsla(c.muted),
+        ))
+        .child(
+            div()
+                .text_size(px(11.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(hsla(c.foreground))
+                .child("More models"),
+        )
+        .when(m.probing, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "model-picker-more-spinner".into())
+                    .ml_auto()
+                    .children(icon("Loader2", 12., hsla(c.muted))),
+            )
+        })
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_more(cx)));
+    let mut body = div().px(px(12.)).pb(px(12.));
+    if m.expanded {
+        if m.probing {
+            body = body.child(
+                div()
+                    .debug_selector(|| "model-picker-more-probing".into())
+                    .text_size(px(10.))
+                    .text_color(hsla(c.muted))
+                    .child(more::PROBING_TEXT),
+            );
+        }
+        if let Some(e) = m.error {
+            body = body.child(
+                div()
+                    .debug_selector(|| "model-picker-more-error".into())
+                    .text_size(px(10.))
+                    .text_color(step("amber-300"))
+                    .child(e),
+            );
+        }
+        if let Some(rows) = m.rows {
+            let rows = rows.into_iter().map(|r| {
+                let name = format!("model-picker-more-option-{}", r.value);
+                let v = r.value.clone();
+                let mark = if r.current {
+                    icon("Check", 12., hsla(c.accent))
+                } else if r.ok {
+                    icon("Check", 12., step("emerald-400"))
+                } else {
+                    icon("X", 12., step("red-400"))
+                };
+                div()
+                    .id(id(name.clone()))
+                    .debug_selector(sel(name))
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .w_full()
+                    .rounded(px(4.))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .map(|d| {
+                        if r.ok && !r.current {
+                            d.cursor_pointer().hover(|d| d.bg(a(c.panel_2, 60.)))
+                        } else if r.current {
+                            d.bg(a(c.panel_2, 40.))
+                        } else {
+                            d.opacity(0.5)
+                        }
+                    })
+                    .child(div().mt(px(2.)).flex_none().children(mark))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(hsla(c.foreground))
+                                    .child(r.label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_family(fonts::MONO)
+                                    .text_size(px(9.))
+                                    .text_color(a(c.muted, 80.))
+                                    .child(r.value.clone()),
+                            )
+                            .when_some(r.error.clone(), |d, e| {
+                                d.child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(9.))
+                                        .text_color(step_a("red-300", 80.))
+                                        .child(e),
+                                )
+                            }),
+                    )
+                    .when_some(r.title.clone(), |d, t| d.tooltip(tip(t)))
+                    .when(r.ok, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| this.pick_probed(&v, cx)))
+                    })
+            });
+            body = body.child(
+                div()
+                    .mt(px(4.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .children(rows),
+            );
+        }
+        body = body.child(
+            div()
+                .mt(px(8.))
+                .text_size(px(9.))
+                .line_height(px(12.))
+                .text_color(a(c.muted, 70.))
+                .child(more::MORE_NOTE),
+        );
+    }
+    div()
+        .border_t_1()
+        .border_color(a(c.border, 60.))
+        .child(header)
+        .when(m.expanded, |d| d.child(body))
+        .into_any_element()
+}
+
+/// The advisor section (ModelPicker.tsx:778): the header, the copy, a
+/// radio row per option (checked, refused or recommended), the custom
+/// row, the pairing warning, the recommendation and "Learn more".
+fn advisor_block(
+    sec: advisor::AdvisorSection,
+    c: &Colors,
+    cx: &mut Context<StatusLineView>,
+) -> AnyElement {
+    let rows = sec.rows.into_iter().map(|r| {
+        let key = r.value.unwrap_or("none");
+        let name = format!("model-picker-advisor-{key}");
+        let value = r.value;
+        div()
+            .id(id(name.clone()))
+            .debug_selector(sel(if r.current {
+                format!("{name}-current")
+            } else {
+                name
+            }))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .w_full()
+            .rounded(px(4.))
+            .border_1()
+            .px(px(8.))
+            .py(px(6.))
+            .cursor_pointer()
+            .map(|d| {
+                if r.current {
+                    d.border_color(a(c.accent, 40.)).bg(a(c.accent, 10.))
+                } else {
+                    d.border_color(hsla(c.border))
+                        .bg(hsla(c.panel_2))
+                        .hover(|d| d.bg(hsla(c.panel)))
+                }
+            })
+            .children(icon(
+                "Check",
+                12.,
+                if r.current {
+                    hsla(c.accent)
+                } else {
+                    Hsla::transparent_black()
+                },
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(hsla(c.foreground))
+                    .child(r.label),
+            )
+            .children(r.badge.map(|b| {
+                match b {
+                    AdvisorBadge::Rejected(t) => div()
+                        .debug_selector(|| "model-picker-advisor-rejected".into())
+                        .flex_none()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(step_a("amber-500", 40.))
+                        .bg(step_a("amber-500", 10.))
+                        .px(px(4.))
+                        .text_size(px(9.))
+                        .line_height(px(12.))
+                        .text_color(step("amber-300"))
+                        .child(t),
+                    AdvisorBadge::Recommended => div()
+                        .flex_none()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(a(c.accent, 40.))
+                        .bg(a(c.accent, 10.))
+                        .px(px(4.))
+                        .text_size(px(9.))
+                        .line_height(px(12.))
+                        .text_color(hsla(c.accent))
+                        .child("recommended"),
+                }
+            }))
+            .when_some(r.title, |d, t| d.tooltip(tip(t)))
+            .on_click(cx.listener(move |this, _, _, cx| this.pick_advisor(value, cx)))
+    });
+    let custom = sec.custom.map(|v| {
+        div()
+            .id("model-picker-advisor-custom")
+            .debug_selector(|| "model-picker-advisor-custom".into())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(step_a("amber-500", 30.))
+            .bg(step_a("amber-500", 5.))
+            .px(px(8.))
+            .py(px(6.))
+            .children(icon("Check", 12., step("amber-300")))
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(step("amber-200"))
+                    .child(v),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(step_a("amber-500", 30.))
+                    .bg(step_a("amber-500", 10.))
+                    .px(px(4.))
+                    .text_size(px(9.))
+                    .line_height(px(12.))
+                    .text_color(step("amber-200"))
+                    .child("custom"),
+            )
+            .tooltip(tip(advisor::ADVISOR_CUSTOM_TITLE.into()))
+    });
+    let note = |text: &'static str| {
+        div()
+            .mt(px(6.))
+            .text_size(px(10.))
+            .line_height(px(13.))
+            .text_color(hsla(c.muted))
+            .child(text)
+    };
+    div()
+        .debug_selector(|| "model-picker-advisor-section".into())
+        .border_t_1()
+        .border_color(a(c.border, 60.))
+        .px(px(12.))
+        .py(px(8.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .children(icon("Lightbulb", 12., hsla(c.accent)))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(hsla(c.muted))
+                        .child(advisor::ADVISOR_HEADER.to_uppercase()),
+                ),
+        )
+        .child(note(advisor::ADVISOR_PARAGRAPH))
+        .child(
+            note(advisor::ADVISOR_PER_SESSION_NOTE)
+                .italic()
+                .text_color(a(c.muted, 80.)),
+        )
+        .child(
+            div()
+                .mt(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .children(rows)
+                .children(custom),
+        )
+        .when_some(sec.warning, |d, w| {
+            d.child(
+                div()
+                    .debug_selector(|| "model-picker-advisor-pairing-warning".into())
+                    .mt(px(8.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(step_a("amber-500", 30.))
+                    .bg(step_a("amber-500", 10.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(px(10.))
+                    .line_height(px(13.))
+                    .text_color(step("amber-200"))
+                    .child(w),
+            )
+        })
+        .child(note(advisor::ADVISOR_RECOMMENDED).mt(px(8.)))
+        .child(
+            div()
+                .id("model-picker-advisor-learn-more")
+                .debug_selector(|| "model-picker-advisor-learn-more".into())
+                .mt(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(10.))
+                .text_color(hsla(c.accent))
+                .cursor_pointer()
+                .hover(|d| d.underline())
+                .child(advisor::ADVISOR_LEARN_MORE_LABEL)
+                .children(icon("ExternalLink", 10., hsla(c.accent)))
+                .on_click(|_, _, cx| cx.open_url(advisor::ADVISOR_LEARN_MORE_URL)),
+        )
         .into_any_element()
 }
 

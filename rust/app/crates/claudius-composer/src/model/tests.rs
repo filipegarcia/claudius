@@ -440,6 +440,27 @@ fn tab_outside_a_list_moves_focus() {
 }
 
 #[test]
+fn shift_tab_on_an_empty_box_is_the_pages() {
+    // ChatSurface.tsx:1201: the page cycles the permission mode and its
+    // `preventDefault` keeps the focus; the box leaves the key alone.
+    let mut c = seeded();
+    let o = press(&mut c, with("Tab", |k| k.shift = true), &view(false));
+    assert_eq!(o, KeyOutcome::default());
+    // A plain Tab, or Shift+Tab with a modifier, is still the box's.
+    let o = press(&mut c, Key::named("Tab"), &view(false));
+    assert_eq!(o.move_focus, Some(true));
+    let o = press(
+        &mut c,
+        with("Tab", |k| {
+            k.shift = true;
+            k.alt = true;
+        }),
+        &view(false),
+    );
+    assert_eq!(o.move_focus, Some(false));
+}
+
+#[test]
 fn tab_indents_and_shift_tab_outdents_a_list_item() {
     let mut c = seeded();
     typed(&mut c, "- a");

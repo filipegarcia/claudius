@@ -11,7 +11,9 @@
 //!   `formatClockTime`, the cost / context formatting).
 //! - [`modes`]: the permission modes, their menu and the Shift+Tab cycle.
 //! - [`picker`]: the model picker's rows and choices, and the settings and
-//!   context reads the status line makes.
+//!   context reads the status line makes; [`advisor`] its advisor section
+//!   and [`more`] its "More models" (U09d).
+//! - [`compact`]: the Compact button's `compacting` latch (U09h).
 //! - [`target`]: [`target::StatusTarget`], what it reads and calls;
 //!   [`target::FixtureStatus`] for the tests and the screenshots.
 //! - [`seams`] (U09c): the done time's clock settings, the workspace chip,
@@ -20,8 +22,11 @@
 //!   verbosity selector.
 //! - [`view`]: [`view::StatusLineView`], on screen, and [`seams_view`] the
 //!   seams' triggers and menus.
+pub mod advisor;
+pub mod compact;
 pub mod line;
 pub mod modes;
+pub mod more;
 pub mod notify;
 pub mod picker;
 pub mod seams;

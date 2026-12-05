@@ -238,6 +238,10 @@ impl StatusLineView {
 
     /// A popover closed.
     pub(crate) fn closed(&mut self, popup: Popup) {
+        // The picker unmounts: its probe is aborted (U09d).
+        if popup == Popup::Model {
+            self.drop_probe();
+        }
         if popup == Popup::Notify {
             self.seams.notify.tick = None;
             self.seams.notify.key = None;

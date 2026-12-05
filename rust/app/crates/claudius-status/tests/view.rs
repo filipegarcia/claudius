@@ -76,6 +76,20 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     settle(cx);
 }
 
+/// Scrolls the open model picker to its end (the fast row sits under
+/// the advisor section, ModelPicker.tsx:903, past the panel's height).
+fn scroll_picker_down(cx: &mut VisualTestContext) {
+    let b = cx
+        .debug_bounds("model-picker-panel")
+        .expect("the picker is open");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: b.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    settle(cx);
+}
+
 fn now(view: &Entity<StatusLineView>, cx: &mut VisualTestContext, at: f64) {
     view.update(cx, |v, cx| v.set_now(at, cx));
     settle(cx);
@@ -400,6 +414,7 @@ fn picking_a_model_an_effort_and_fast_mode() {
 
     // Fast mode: toggles on, closes.
     click(cx, "status-line-model");
+    scroll_picker_down(cx);
     click(cx, "model-picker-fast-off");
     assert_eq!(posted(&chat, "fast"), vec![json!({ "enabled": true })]);
     assert!(!drawn(cx, "model-picker-panel"));

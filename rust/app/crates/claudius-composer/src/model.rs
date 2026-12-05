@@ -1270,6 +1270,14 @@ impl Composer {
             o.out.append(&mut sent);
             return o;
         }
+        // Shift+Tab on an empty box is the page's: ChatSurface's window
+        // `keydown` (:1201) cycles the permission mode and its
+        // `preventDefault` keeps the focus where it is (the box's own Tab
+        // branch would move it back); that handler only steps aside for a
+        // box with text.
+        if k.key == "Tab" && k.shift && !k.meta && !k.ctrl && !k.alt && self.value.is_empty() {
+            return o;
+        }
         // Tab (:1567): indent / outdent a list item.
         if k.key == "Tab" && !self.picker.open && pickers_quiet {
             let caret = sel.start.min(self.value.len());
@@ -1556,6 +1564,19 @@ impl Composer {
         let facts = self.send_facts(None);
         let actions = dispatch::handle_send(s, false, true, &facts);
         self.run_actions(&mut out, actions, Some(CallThen::Pick));
+        self.commit_into(&mut out);
+        out
+    }
+
+    /// `handleSend(text)` from the page, not the box (the status line's
+    /// Compact: `startCompaction`'s `handleSend("/compact")`,
+    /// ChatSurface.tsx:2158): the same dispatch as a typed send; the box
+    /// is untouched and nothing waits on the send.
+    pub fn send_from_page(&mut self, text: &str) -> Vec<Out> {
+        let mut out = Vec::new();
+        let facts = self.send_facts(None);
+        let actions = dispatch::handle_send(text, false, false, &facts);
+        self.run_actions(&mut out, actions, None);
         self.commit_into(&mut out);
         out
     }

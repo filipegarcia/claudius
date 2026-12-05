@@ -678,7 +678,9 @@ fn a_fast_claim_follows_the_session_its_model_list_loaded_for() {
         !view.read_with(cx, |v, _| v.claims_fast()),
         "s1's list: opus has no fast mode"
     );
-    // Another session: s1's list doesn't count for it.
+    // Another session (the picker closed: an open one would fetch the new
+    // session's list, U09j): s1's list doesn't count for it.
+    view.update(cx, |v, cx| v.close(cx));
     chat.update(|s| s.session_id = Some("s2".into()));
     settle(cx);
     assert!(
@@ -724,6 +726,8 @@ fn a_model_list_that_lands_after_a_switch_is_not_remembered() {
     });
     settle(cx);
     assert_eq!(view.read_with(cx, |v, _| v.fast_models().cloned()), None);
+    // (Closed first: the open picker would fetch s1's list again, U09j.)
+    view.update(cx, |v, cx| v.close(cx));
     chat.update(|s| s.session_id = Some("s1".into()));
     settle(cx);
     assert!(

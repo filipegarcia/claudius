@@ -471,6 +471,13 @@ impl ComposerView {
         cx.notify();
     }
 
+    /// `handleSend(text)` from the page (the status line's Compact,
+    /// [`Composer::send_from_page`]).
+    pub fn send_from_page(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_facts();
+        self.act(window, cx, |m| m.send_from_page(text));
+    }
+
     /// The Stop button.
     pub fn interrupt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let outs = self.model.interrupt();

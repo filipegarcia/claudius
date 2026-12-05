@@ -7,6 +7,10 @@
 //! (U09c): copy session ID, blocking the session's notifications, saving
 //! the verbosity, the agent list, and (U09g) a new session from the session
 //! picker leaves the old session's model list out of a bare `/fast`'s claim.
+//! U09d / U09h: an advisor from the open model picker reaches the server,
+//! Escape closes the picker, a bare `/advisor` opens it, and the header's
+//! Compact runs `/compact`.
+//! U04l: the user's `prefersReducedMotion` is read for the chat's cwd.
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -16,6 +20,8 @@ mod test_bins;
 #[path = "support/world.rs"]
 mod world;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,9 +29,15 @@ use claudius_app::data::ShellData;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_gpui_theme::ThemeName;
+use claudius_settings::data::TransportSettingsData;
+use claudius_settings::{Scope, SettingsData};
 use claudius_status::line::{Status, StatusLineModel};
+use claudius_status::view::Popup;
+use claudius_transport::CookieJar;
 use claudius_transport::Request;
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
 use world::{World, slow_turn, world};
@@ -102,10 +114,26 @@ fn the_status_line_runs_over_the_in_process_engine() {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let data: Arc<dyn ShellData> = w.data.clone();
     let store = LocalStore::open(w.root.path().join("local-storage.json"));
+    // U04l: the user's `prefersReducedMotion` on (through the engine's
+    // settings route, into the temp HOME).
+    let settings: Arc<dyn SettingsData> = Arc::new(TransportSettingsData::new(
+        w.backend.transport(Arc::new(CookieJar::new())),
+        w.backend.handle(),
+    ));
+    let root = w.workspaces[0].root_path.clone();
+    w.backend
+        .handle()
+        .block_on(settings.save(Scope::User, &root, json!({ "prefersReducedMotion": true })))
+        .unwrap();
     let (shell, cx) = app.add_window_view(|window, cx| {
         Shell::with_store(data, Appearance::Fixed(ThemeName::Dark), store, window, cx)
     });
     cx.simulate_resize(size(px(1440.), px(900.)));
+    // Read before the chat mounts: the launch cwd isn't a workspace (the
+    // route answers 400), so only the chat's cwd reads it.
+    shell.update(cx, |s, cx| {
+        s.set_reduced_motion_sources(None, Some(settings.clone()), "/nonexistent".into(), cx)
+    });
 
     // ── boot: the status line on top of the chat, idle in default mode
     let sid = wait(cx, &shell, "the session ready", |s, _| {
@@ -113,6 +141,9 @@ fn the_status_line_runs_over_the_in_process_engine() {
         (st.ready && !st.pending).then_some(st.session_id.clone()?)
     });
     let m = wait(cx, &shell, "the status line", line);
+    wait(cx, &shell, "reduced motion from the chat's cwd", |_, cx| {
+        cx.reduce_motion().then_some(())
+    });
     assert_eq!(m.status, Status::Idle);
     assert_eq!(m.mode.meta.mode, "default");
     for sel in [
@@ -188,9 +219,96 @@ fn the_status_line_runs_over_the_in_process_engine() {
         }
     });
     assert!(cx.debug_bounds("model-picker-option-fake-model").is_some());
+
+    // ── U09d: an advisor picked in the open picker reaches the server
+    // (`POST /api/sessions/<id>/advisor {model}`); the picker stays open
+    assert!(
+        cx.debug_bounds("model-picker-advisor-none-current")
+            .is_some()
+    );
+    click(cx, "model-picker-advisor-claude-opus-4-8");
+    let advisor_url = format!("/api/sessions/{sid}/advisor");
+    world::wait_for("the advisor on the server", LIMIT, || {
+        let v = fetch(&w, &ws, Request::get(advisor_url.clone()));
+        (v["model"] == "claude-opus-4-8").then_some(())
+    });
+    wait(cx, &shell, "the row checked", |s, _| {
+        (s.live_chat()?.state().advisor_model.as_deref() == Some("claude-opus-4-8")).then_some(())
+    });
+    assert!(
+        cx.debug_bounds("model-picker-advisor-claude-opus-4-8-current")
+            .is_some()
+    );
+    assert!(
+        cx.debug_bounds("model-picker-panel").is_some(),
+        "still open"
+    );
     let status = cx.read(|cx| shell.read(cx).status_view().unwrap());
-    status.update(cx, |v, cx| v.close(cx));
+    // Escape closes it.
+    cx.simulate_keystrokes("escape");
     settle(cx);
+    assert!(cx.debug_bounds("model-picker-panel").is_none());
+
+    // ── a bare `/advisor` opens the picker (SessionCard's
+    // `OPEN_ADVISOR_PICKER_EVENT` listener: the card is mounted)
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        let f = c.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+    cx.simulate_input("/advisor");
+    settle(cx);
+    let c = cx.read(|cx| shell.read(cx).composer().expect("the composer"));
+    c.update_in(cx, |v, window, cx| v.submit(window, cx));
+    wait(cx, &shell, "the picker open from /advisor", |s, cx| {
+        (s.status_view()?.read(cx).open() == Some(Popup::Model)).then_some(())
+    });
+    assert!(cx.debug_bounds("model-picker-advisor-section").is_some());
+    // Again with it open: `setPickerOpen(true)` leaves it open.
+    cx.simulate_input("/advisor");
+    settle(cx);
+    c.update_in(cx, |v, window, cx| v.submit(window, cx));
+    settle(cx);
+    wait(cx, &shell, "the box sent", |s, cx| {
+        s.composer()?
+            .read(cx)
+            .model()
+            .value()
+            .is_empty()
+            .then_some(())
+    });
+    assert_eq!(status.read_with(cx, |v, _| v.open()), Some(Popup::Model));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("model-picker-panel").is_none());
+
+    // ── U09h: the header's Compact sends `/compact` as the composer does
+    // (the server's slash pill, the CLI gets the text), latched until the
+    // turn it ran ends
+    // The press's own notify shows the latch on: `simulate_click` drains
+    // the executor, and the fake CLI can finish the turn (and release the
+    // latch) inside that, so a read after the click races it.
+    let latched = Rc::new(Cell::new(false));
+    let seen = latched.clone();
+    let watch = cx.update(|_, cx| {
+        cx.observe(&status, move |v, cx| {
+            if v.read(cx).compacting() {
+                seen.set(true);
+            }
+        })
+    });
+    let b = cx.debug_bounds("status-line-compact").expect("Compact");
+    cx.simulate_click(b.center(), Modifiers::none());
+    assert!(latched.get(), "latched on the press");
+    drop(watch);
+    wait(cx, &shell, "the compaction ran and ended", |s, cx| {
+        let st = s.live_chat()?.state();
+        let pill = format!("{:?}", st.system_entries).contains("Running /compact");
+        let echoed = format!("{:?}", st.messages).contains("echo:/compact");
+        let done = !s.status_view()?.read(cx).compacting();
+        (pill && echoed && !st.pending && done).then_some(())
+    });
 
     // ── U09c: copy session ID writes the (test platform's) clipboard
     click(cx, "status-line-copy");

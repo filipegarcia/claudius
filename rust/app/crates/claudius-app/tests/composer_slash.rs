@@ -217,16 +217,15 @@ fn an_overlay_not_built_yet_reaches_its_seam() {
     let (shell, _fx, cx) = open(&mut app);
     send(&shell, cx, "/skills");
     send(&shell, cx, "/diff");
+    // A bare `/advisor` opens the rail card's picker (U09d); over the
+    // fixture no card is mounted, so no one listens.
     send(&shell, cx, "/advisor");
     assert_eq!(
         cx.read(|cx| shell.read(cx).slash_seams().to_vec()),
-        [
-            Seam::Overlay("skills"),
-            Seam::Overlay("diff"),
-            Seam::AdvisorPicker
-        ]
+        [Seam::Overlay("skills"), Seam::Overlay("diff")]
     );
     assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
+    assert!(cx.debug_bounds("model-picker-panel").is_none());
 }
 
 #[test]

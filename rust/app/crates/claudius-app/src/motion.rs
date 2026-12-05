@@ -9,9 +9,20 @@
 //! the React rail, the glyph still steps through the alphabet then: only
 //! its fade is CSS, the step is a 350 ms `setInterval`.
 //!
+//! What sets the flag (U04l): the OS's "Reduce motion" (the media query
+//! `prefers-reduced-motion: reduce`) or the user-scope
+//! `prefersReducedMotion` setting (`useReducedMotionSetting`'s
+//! `data-reduced-motion="1"`), either one ([`reduce_motion`]). GPUI
+//! neither reads the OS setting nor reports its changes, so the shell
+//! reads it ([`os_reduce_motion`]) at launch and each time the window
+//! becomes active (`chrome.rs`).
+//!
 //! [`App::reduce_motion`]: gpui_kit::App::reduce_motion
 
+use std::sync::Arc;
 use std::time::Duration;
+
+use serde_json::Value;
 
 /// Tailwind's `--animate-pulse`: `pulse 2s cubic-bezier(0.4, 0, 0.6, 1)
 /// infinite`, `50% { opacity: .5 }`.
@@ -102,6 +113,51 @@ pub fn next_glyph(index: usize) -> usize {
     (index + 1) % OLD_ITALIC.len()
 }
 
+// ---- reduced motion (U04l) -----------------------------------------------
+
+/// `shouldForceReducedMotion(value)` (reduced-motion.ts:17): only an
+/// explicit `true` forces reduced motion; unset, `false` or any other
+/// value leaves it to the OS.
+pub fn should_force_reduced_motion(value: Option<&Value>) -> bool {
+    matches!(value, Some(Value::Bool(true)))
+}
+
+/// Whether the motion stills (`globals.css` :321–338): the OS asks for it
+/// (`@media (prefers-reduced-motion: reduce)`) or the setting forces it
+/// (`:root[data-reduced-motion="1"]`).
+pub fn reduce_motion(os: bool, forced: bool) -> bool {
+    os || forced
+}
+
+/// What reads the OS's "Reduce motion" (off the main thread).
+pub type OsMotion = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// `defaults read com.apple.universalaccess reduceMotion`'s answer: `1`
+/// is on; `0`, or the key never set (a failed read), is off.
+pub fn parse_reduce_motion_default(success: bool, stdout: &str) -> bool {
+    success && stdout.trim() == "1"
+}
+
+/// macOS "Reduce motion" (System Settings → Accessibility → Display), the
+/// preference `NSWorkspace`'s `accessibilityDisplayShouldReduceMotion` and
+/// the browser's media query read. Read only; off elsewhere.
+pub fn os_reduce_motion() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/defaults")
+            .args(["read", "com.apple.universalaccess", "reduceMotion"])
+            .stderr(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|o| {
+                parse_reduce_motion_default(o.status.success(), &String::from_utf8_lossy(&o.stdout))
+            })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +209,41 @@ mod tests {
             o > 0.5 && o < 1.,
             "ease-out: past half way at half time: {o}"
         );
+    }
+
+    #[test]
+    fn only_an_explicit_true_forces_reduced_motion() {
+        // reduced-motion.ts:17: `value === true`.
+        use serde_json::json;
+        assert!(should_force_reduced_motion(Some(&json!(true))));
+        for v in [
+            json!(false),
+            json!("true"),
+            json!(1),
+            json!(null),
+            json!({}),
+        ] {
+            assert!(!should_force_reduced_motion(Some(&v)), "{v}");
+        }
+        assert!(!should_force_reduced_motion(None));
+    }
+
+    #[test]
+    fn the_os_or_the_setting_stills_the_motion() {
+        // globals.css :327 (the media query) and :335 (the attribute).
+        assert!(!reduce_motion(false, false));
+        assert!(reduce_motion(true, false));
+        assert!(reduce_motion(false, true));
+        assert!(reduce_motion(true, true));
+    }
+
+    #[test]
+    fn the_defaults_answer_reads_one_as_on() {
+        assert!(parse_reduce_motion_default(true, "1\n"));
+        assert!(!parse_reduce_motion_default(true, "0\n"));
+        // The key was never set: `defaults` exits 1.
+        assert!(!parse_reduce_motion_default(false, ""));
+        assert!(!parse_reduce_motion_default(false, "1"));
     }
 
     #[test]

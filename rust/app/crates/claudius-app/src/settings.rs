@@ -699,6 +699,23 @@ impl SettingsScreen {
         }
     }
 
+    /// `scope`'s file as last read or saved (not the unsaved draft);
+    /// `None` until it loaded, or when its read failed.
+    pub fn saved(&self, scope: Scope) -> Option<&Value> {
+        self.loaded
+            .iter()
+            .find(|(s, _)| *s == scope)
+            .and_then(|(_, r)| r.as_ref().ok())
+    }
+
+    /// Sets `key` of `scope`'s file to `value` and saves the file (a
+    /// toggle, then Save).
+    pub fn save_setting(&mut self, scope: Scope, key: &str, value: Value, cx: &mut Context<Self>) {
+        if let Some(next) = self.draft_of(scope).and_then(|s| set_key(&s, key, value)) {
+            self.save(scope, next, cx);
+        }
+    }
+
     fn settings_of(&self, scope: Scope) -> Option<Value> {
         self.loaded
             .iter()

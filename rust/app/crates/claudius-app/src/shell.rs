@@ -310,6 +310,8 @@ impl Shell {
             if window.is_window_active() {
                 this.load_workspaces(cx);
                 this.load_customizations(cx);
+                // GPUI doesn't report the OS's "Reduce motion" (U04l).
+                this.refresh_reduced_motion(cx);
             }
         });
         let visibility =
@@ -393,7 +395,13 @@ impl Shell {
             store,
             window_hidden: false,
             _tasks: vec![listen],
-            _subscriptions: vec![observe, activation, visibility],
+            _subscriptions: vec![
+                observe,
+                activation,
+                visibility,
+                // Shift+Tab cycles the permission mode (U09d).
+                shortcuts::intercept_shift_tab(cx),
+            ],
         };
         shell.load_workspaces(cx);
         shell.load_customizations(cx);
@@ -552,9 +560,19 @@ impl Shell {
                 let shell = cx.entity().downgrade();
                 let view = cx.new(|cx| {
                     let mut v = claudius_status::StatusLineView::new(target, theme, cx);
+                    let compact = shell.clone();
                     v.set_on_clear(
                         move |window, cx| {
                             shell.update(cx, |s, cx| s.clear_session(window, cx)).ok();
+                        },
+                        cx,
+                    );
+                    // The header's Compact (U09h).
+                    v.set_on_compact(
+                        move |window, cx| {
+                            compact
+                                .update(cx, |s, cx| s.compact_session(window, cx))
+                                .ok();
                         },
                         cx,
                     );

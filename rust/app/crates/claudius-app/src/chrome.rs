@@ -11,10 +11,25 @@
 //! any workspace or system tile, and any change of the page's pathname
 //! close it (`switcherOpen`, cleared when `usePathname()` moves; a
 //! `?session=` write keeps the pathname).
+//!
+//! **Reduced motion** (U04l): [`App::set_reduce_motion`] follows the OS's
+//! "Reduce motion" or the user-scope `prefersReducedMotion` setting
+//! ([`crate::motion::reduce_motion`]). The setting is read as
+//! `useReducedMotionSetting` reads it (`GET /api/settings?scope=user&cwd=`
+//! for the chat's cwd, again when that cwd changes; a failed read keeps
+//! the last answer), and follows the Settings page's saves. GPUI doesn't
+//! report the OS setting or its changes, so the OS flag is read at launch
+//! and each time the window becomes active (the setting is read again
+//! then too).
+//!
+//! [`App::set_reduce_motion`]: gpui_kit::App::set_reduce_motion
 
-use gpui_kit::{Context, KeyDownEvent, Pixels, Task, Window, px};
+use std::sync::Arc;
 
-use crate::motion::{C_INDEX, GLYPH_STEP, next_glyph};
+use claudius_settings::{Scope, SettingsData};
+use gpui_kit::{AppContext as _, Context, KeyDownEvent, Pixels, Subscription, Task, Window, px};
+
+use crate::motion::{C_INDEX, GLYPH_STEP, OsMotion, next_glyph, should_force_reduced_motion};
 use crate::shell::Shell;
 use crate::tab_drag::{Pt, Rect, Release, StripPointer, TabDrag};
 
@@ -35,6 +50,26 @@ struct Glyph {
     ticker: Option<Task<()>>,
 }
 
+/// Reduced motion's two inputs and where they're read from (U04l).
+#[derive(Default)]
+struct Motion {
+    /// The OS asks for reduced motion.
+    os: bool,
+    /// `prefersReducedMotion` forces it.
+    forced: bool,
+    reader: Option<OsMotion>,
+    settings: Option<Arc<dyn SettingsData>>,
+    /// The cwd to read the setting for while no chat names one.
+    fallback_cwd: String,
+    /// The cwd the setting was last read for (the hook's `[cwd]`).
+    read_for: Option<String>,
+    /// The Settings page's saved `prefersReducedMotion`, as last seen.
+    page_seen: Option<bool>,
+    os_task: Option<Task<()>>,
+    read_task: Option<Task<()>>,
+    _page: Option<Subscription>,
+}
+
 /// The chrome's state on the shell.
 #[derive(Default)]
 pub(crate) struct Chrome {
@@ -43,6 +78,7 @@ pub(crate) struct Chrome {
     /// only while the page is still there.
     drawer_at: Option<String>,
     glyph: Glyph,
+    motion: Motion,
 }
 
 impl Shell {
@@ -98,6 +134,75 @@ impl Shell {
                 .active_session_state(&ws.id)
                 .is_some_and(|s| s.pending),
         }
+    }
+
+    // ---- reduced motion (U04l) ---------------------------------------------
+
+    /// Where reduced motion is read from: `os` reads the OS's "Reduce
+    /// motion" (`None`: never on), `settings` answers the user scope for a
+    /// cwd (`None`: never forced; `cwd` is asked while no chat names one).
+    /// Reads both now, and follows the Settings page's saves (once
+    /// [`Shell::set_settings_data`] made it).
+    pub fn set_reduced_motion_sources(
+        &mut self,
+        os: Option<OsMotion>,
+        settings: Option<Arc<dyn SettingsData>>,
+        cwd: String,
+        cx: &mut Context<Self>,
+    ) {
+        let m = &mut self.chrome.motion;
+        m.reader = os;
+        m.settings = settings;
+        m.fallback_cwd = cwd;
+        m.page_seen = None;
+        m._page = self.settings.clone().map(|screen| {
+            cx.observe(&screen, |this: &mut Shell, screen, cx| {
+                // A save shows at once in the page's copy of the file.
+                let Some(forced) = screen
+                    .read(cx)
+                    .saved(Scope::User)
+                    .map(|s| should_force_reduced_motion(s.get("prefersReducedMotion")))
+                else {
+                    return;
+                };
+                let m = &mut this.chrome.motion;
+                if m.page_seen != Some(forced) {
+                    m.page_seen = Some(forced);
+                    m.forced = forced;
+                    apply_motion(this, cx);
+                }
+            })
+        });
+        self.refresh_reduced_motion(cx);
+    }
+
+    /// Reads the OS flag and the setting again (the window became
+    /// active).
+    pub fn refresh_reduced_motion(&mut self, cx: &mut Context<Self>) {
+        if let Some(reader) = self.chrome.motion.reader.clone() {
+            let read = cx.background_spawn(async move { reader() });
+            self.chrome.motion.os_task = Some(cx.spawn(async move |this, cx| {
+                let on = read.await;
+                this.update(cx, |this, cx| {
+                    this.chrome.motion.os = on;
+                    apply_motion(this, cx);
+                })
+                .ok();
+            }));
+        }
+        self.chrome.motion.read_for = None;
+        sync_motion_setting(self, cx);
+    }
+
+    /// Reduced motion's inputs now: (the OS asks, the setting forces).
+    pub fn reduced_motion_inputs(&self) -> (bool, bool) {
+        (self.chrome.motion.os, self.chrome.motion.forced)
+    }
+
+    /// `session.cwd`: the mounted live chat's.
+    fn chat_cwd(&self) -> Option<String> {
+        let slot = self.chat.as_ref()?;
+        slot.chat.state().cwd.as_str().map(str::to_owned)
     }
 
     // ---- the strip's pointer ----------------------------------------------
@@ -187,12 +292,50 @@ pub(crate) fn on_key(
     }
 }
 
+/// `cx.set_reduce_motion` from the two inputs (a no-op when unchanged).
+fn apply_motion(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let m = &shell.chrome.motion;
+    cx.set_reduce_motion(crate::motion::reduce_motion(m.os, m.forced));
+}
+
+/// `useReducedMotionSetting(cwd)`: reads the user scope for the chat's cwd
+/// once per cwd. A failed read changes nothing (`if (!res.ok) return`),
+/// and neither does a `null` file (reading its key throws into the
+/// `.catch`).
+fn sync_motion_setting(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(data) = shell.chrome.motion.settings.clone() else {
+        return;
+    };
+    let cwd = shell
+        .chat_cwd()
+        .unwrap_or_else(|| shell.chrome.motion.fallback_cwd.clone());
+    if shell.chrome.motion.read_for.as_deref() == Some(cwd.as_str()) {
+        return;
+    }
+    let read = data.settings(Scope::User, &cwd);
+    shell.chrome.motion.read_for = Some(cwd);
+    shell.chrome.motion.read_task = Some(cx.spawn(async move |this, cx| {
+        let Ok(settings) = read.await else { return };
+        if settings.is_null() {
+            return;
+        }
+        this.update(cx, |this, cx| {
+            this.chrome.motion.forced =
+                should_force_reduced_motion(settings.get("prefersReducedMotion"));
+            apply_motion(this, cx);
+        })
+        .ok();
+    }));
+}
+
 /// On each render (React's render-time "previous value" checks): a moved
-/// pathname closes the drawer, and the glyph's ticker follows `running`.
+/// pathname closes the drawer, the glyph's ticker follows `running`, and
+/// a new chat cwd reads the reduced-motion setting again.
 pub(crate) fn sync(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) {
     if shell.chrome.drawer_at.is_some() && !shell.drawer_open() {
         shell.chrome.drawer_at = None;
     }
+    sync_motion_setting(shell, cx);
     let running = shell.chat_pending();
     let glyph = &mut shell.chrome.glyph;
     if running == glyph.running {

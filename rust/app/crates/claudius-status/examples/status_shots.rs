@@ -6,8 +6,9 @@
 //! rust/app) writes `<theme>-<scene>.png` at 2x: idle, mid-turn, the mode
 //! menu open, the model picker open, and the seams (U09c) with each of
 //! their menus open (the workspace switcher, the session picker, the
-//! agent picker, the notification menu, the verbosity selector). macOS
-//! only.
+//! agent picker, the notification menu, the verbosity selector); the
+//! model picker's advisor section and "More models" expanded (U09d); the
+//! line with Compact and Clear, idle and mid-turn (U09h). macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -70,6 +71,20 @@ mod shots {
         /// Seconds into the running turn.
         at_sec: f64,
         open: Option<Popup>,
+        extra: Extra,
+    }
+
+    /// What a U09d / U09h scene adds.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Extra {
+        None,
+        /// The page's Compact and Clear.
+        Buttons,
+        /// A Sonnet 5.5 session with an Opus 5.5 advisor (Opus 4.8 and
+        /// Sonnet 5 refused for it).
+        Advisor,
+        /// "More models" expanded over a probe reply.
+        More,
     }
 
     fn scenes() -> Vec<Scene> {
@@ -82,6 +97,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: None,
+                extra: Extra::None,
             },
             Scene {
                 name: "mid-turn",
@@ -91,6 +107,7 @@ mod shots {
                 running: true,
                 at_sec: 23.,
                 open: None,
+                extra: Extra::None,
             },
             Scene {
                 name: "mode-open",
@@ -100,6 +117,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Mode),
+                extra: Extra::None,
             },
             Scene {
                 name: "model-open",
@@ -109,6 +127,49 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Model),
+                extra: Extra::None,
+            },
+            Scene {
+                name: "model-advisor",
+                seams: false,
+                width: 1200.,
+                height: 640.,
+                running: false,
+                at_sec: 0.,
+                open: Some(Popup::Model),
+                extra: Extra::Advisor,
+            },
+            Scene {
+                name: "model-more",
+                seams: false,
+                width: 1200.,
+                height: 640.,
+                running: false,
+                at_sec: 0.,
+                open: Some(Popup::Model),
+                extra: Extra::More,
+            },
+            Scene {
+                name: "compact-clear",
+                seams: true,
+                // The seams' row with both buttons needs more than 1440
+                // (narrower, the left cluster overlaps: a U09c layout gap).
+                width: 1600.,
+                height: 72.,
+                running: false,
+                at_sec: 0.,
+                open: None,
+                extra: Extra::Buttons,
+            },
+            Scene {
+                name: "compact-clear-mid-turn",
+                seams: false,
+                width: 1200.,
+                height: 72.,
+                running: true,
+                at_sec: 23.,
+                open: None,
+                extra: Extra::Buttons,
             },
             Scene {
                 name: "seams",
@@ -118,6 +179,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: None,
+                extra: Extra::None,
             },
             Scene {
                 name: "workspace-open",
@@ -127,6 +189,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Workspace),
+                extra: Extra::None,
             },
             Scene {
                 name: "session-picker-open",
@@ -136,6 +199,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Session),
+                extra: Extra::None,
             },
             Scene {
                 name: "agent-picker-open",
@@ -145,6 +209,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Agent),
+                extra: Extra::None,
             },
             Scene {
                 name: "notify-open",
@@ -154,6 +219,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Notify),
+                extra: Extra::None,
             },
             Scene {
                 name: "verbose-open",
@@ -163,6 +229,7 @@ mod shots {
                 running: false,
                 at_sec: 0.,
                 open: Some(Popup::Verbose),
+                extra: Extra::None,
             },
         ]
     }
@@ -278,6 +345,37 @@ mod shots {
         chat
     }
 
+    /// The advisor scene's session: Sonnet 5.5 on the `sonnet` alias, its
+    /// list short enough for the advisor section to show under it.
+    fn advisor_chat(chat: &FixtureStatus) {
+        chat.update(|s| {
+            s.model = json!("sonnet");
+            s.advisor_model = Some("claude-opus-5-5".into());
+        });
+        chat.reply(
+            &picker::models_url(Some("s1")).unwrap(),
+            200,
+            json!({ "models": [
+                { "value": "sonnet", "displayName": "Sonnet", "description": "Sonnet 5.5 \u{b7} Best for everyday tasks", "resolvedModel": "claude-sonnet-5-5" },
+                { "value": "haiku", "displayName": "Haiku", "description": "Haiku 5.5 \u{b7} Fastest for quick answers", "resolvedModel": "claude-haiku-5-5" },
+            ] }),
+        );
+    }
+
+    /// "More models"' probe: two pinned versions answer, one doesn't.
+    fn probe_reply(chat: &FixtureStatus) {
+        chat.reply(
+            claudius_status::more::PROBE_URL,
+            200,
+            json!({ "results": [
+                { "value": "claude-opus-4-5", "displayName": "Opus 4.5", "ok": true },
+                { "value": "claude-opus-4-1-20250805", "displayName": "Opus 4.1", "ok": true },
+                { "value": "claude-sonnet-4-20250514", "displayName": "Sonnet 4", "ok": true },
+                { "value": "claude-3-7-sonnet-20250219", "displayName": "Sonnet 3.7", "ok": false, "error": "model not available on your plan" },
+            ] }),
+        );
+    }
+
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
         // The row measures its width, then draws its labels.
         for _ in 0..4 {
@@ -308,6 +406,11 @@ mod shots {
         if scene.running {
             chat.event(json!({ "type": "turn_status", "status": "running" }));
         }
+        match scene.extra {
+            Extra::Advisor => advisor_chat(&chat),
+            Extra::More => probe_reply(&chat),
+            Extra::None | Extra::Buttons => {}
+        }
         let target: Arc<dyn StatusTarget> = chat.clone();
         let (handle, frame): (AnyWindowHandle, Entity<Frame>) = cx.update(|cx| {
             gpui_kit::open_window(
@@ -328,6 +431,10 @@ mod shots {
                         if scene.seams {
                             v.set_host(host(), cx);
                         }
+                        if scene.extra == Extra::Buttons {
+                            v.set_on_compact(|_, _| {}, cx);
+                            v.set_on_clear(|_, _| {}, cx);
+                        }
                         v
                     });
                     cx.new(|_| Frame { theme, status })
@@ -344,6 +451,13 @@ mod shots {
                 status.update(cx, |v, cx| v.toggle(popup, cx));
             });
             draw(&mut cx, handle)?;
+            if scene.extra == Extra::More {
+                cx.update(|cx| {
+                    let status = frame.read(cx).status.clone();
+                    status.update(cx, |v, cx| v.toggle_more(cx));
+                });
+                draw(&mut cx, handle)?;
+            }
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-{}.png", theme.id(), scene.name));

@@ -4,7 +4,9 @@
 //! ([`Shell::open_help`]); a page is the shell's router ([`Shell::open_url`]);
 //! a link opens in the platform's browser; a bare `/model` / `/effort` /
 //! `/fast` opens the model picker when the rail's SessionCard claims it
-//! (U09b: the card's picker is the status line's popover); a bare `/goal`
+//! (U09b: the card's picker is the status line's popover), and so does a
+//! bare `/advisor` while the card is mounted (U09d: the picker holds the
+//! advisor section); a bare `/goal`
 //! opens the goal banner's editor; `/focus` and `/zen` set focus mode;
 //! `/theme` fixes the appearance; `/copy` writes the clipboard.
 //!
@@ -12,9 +14,9 @@
 //!
 //! Named seams (nothing visible yet, the request is kept for tests):
 //! the overlays U10b hasn't built (`skills`, `cost`, `status`, `rename`,
-//! `context`, `worktrees`, `diff`, `output-style`, `mobile`), a page that
-//! isn't a download (none today; `/export` with nothing to fetch it over)
-//! and the advisor picker (U09d).
+//! `context`, `worktrees`, `diff`, `output-style`, `mobile`) and a page
+//! that isn't a download (none today; `/export` with nothing to fetch it
+//! over).
 
 use claudius_composer::dispatch::{Host, PickerClaim};
 use claudius_composer::{ComposerEvent, HostFacts};
@@ -33,8 +35,6 @@ pub enum Seam {
     /// `window.open(url)` on a page that isn't a download, or with no
     /// live chat or page fetch to download it over.
     Page(String),
-    /// `OPEN_ADVISOR_PICKER_EVENT` (U09d).
-    AdvisorPicker,
 }
 
 /// The shell's half of the composer's slash commands.
@@ -58,15 +58,7 @@ impl Shell {
     /// <BackgroundTasksPanel>`, ChatSurface.tsx:2940; here `screens.rs`'s
     /// `with_rail`), and its picker is the status line's popover (U09b).
     pub(crate) fn composer_host_facts(&self, cx: &gpui_kit::App) -> HostFacts {
-        let ws = self.state.active_workspace().map(|w| w.id.as_str());
-        let card = self
-            .live_chat()
-            .is_some_and(|l| Some(l.workspace_id()) == ws)
-            && self.chat_tab().is_some()
-            && self.state.effective_focus() == FocusLevel::Off
-            && self
-                .rail_view()
-                .is_some_and(|r| r.read(cx).model().is_some());
+        let card = self.card_mounted(cx);
         let picker = match self.status_view().filter(|_| card) {
             Some(v) => PickerClaim {
                 open: true,
@@ -79,6 +71,20 @@ impl Shell {
             workspace_id: self.state.route().workspace().map(str::to_owned),
             is_zen: self.state.focus() == FocusLevel::Zen,
         }
+    }
+
+    /// Whether the rail's SessionCard is mounted, its picker wired
+    /// (`pickerEnabled`): its window listeners for `requestOpenModelPicker`
+    /// and `OPEN_ADVISOR_PICKER_EVENT` are.
+    fn card_mounted(&self, cx: &gpui_kit::App) -> bool {
+        let ws = self.state.active_workspace().map(|w| w.id.as_str());
+        self.live_chat()
+            .is_some_and(|l| Some(l.workspace_id()) == ws)
+            && self.chat_tab().is_some()
+            && self.state.effective_focus() == FocusLevel::Off
+            && self
+                .rail_view()
+                .is_some_and(|r| r.read(cx).model().is_some())
     }
 
     /// The composer asked for something.
@@ -138,7 +144,18 @@ impl Shell {
                     self.slash.seams.push(Seam::Page(url));
                 }
             }
-            Host::AdvisorPicker => self.slash.seams.push(Seam::AdvisorPicker),
+            // `OPEN_ADVISOR_PICKER_EVENT` (SessionCard.tsx:176): the
+            // mounted card opens its picker (`setPickerOpen(true)`), whose
+            // advisor section is the `/advisor` dialog; no card, no one
+            // listens.
+            Host::AdvisorPicker => {
+                if self.card_mounted(cx)
+                    && let Some(v) = self.status_view()
+                    && v.read(cx).open() != Some(Popup::Model)
+                {
+                    v.update(cx, |v, cx| v.toggle(Popup::Model, cx));
+                }
+            }
             // `setGoalEditNonce(n + 1)`: the goal banner opens its editor
             // while it is mounted (`session.sessionId && !isZen`,
             // ChatSurface.tsx:2527); a later mount ignores an old nonce.

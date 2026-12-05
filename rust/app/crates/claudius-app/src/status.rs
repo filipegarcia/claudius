@@ -29,7 +29,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use futures::stream::BoxStream;
-use gpui_kit::Context;
+use gpui_kit::{Context, Focusable as _, Window};
 use serde_json::{Value, json};
 
 use crate::chat::LiveChat;
@@ -181,6 +181,49 @@ pub fn host(shell: &Shell) -> StatusHost {
 }
 
 impl Shell {
+    /// The status line's Compact (U09h): `startCompaction`'s
+    /// `handleSend("/compact")` (ChatSurface.tsx:2158), the composer's own
+    /// send path, as a typed `/compact` takes it (the box untouched).
+    pub fn compact_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(composer) = self.composer() {
+            composer.update(cx, |c, cx| {
+                c.send_from_page(claudius_status::compact::COMPACT_TEXT, window, cx)
+            });
+        }
+    }
+
+    /// Shift+Tab (U09d, ChatSurface.tsx:1199): on the chat page, outside a
+    /// text field with text, cycles the permission mode
+    /// (`nextPermissionMode`, through the status line). `true`: it took
+    /// the key.
+    pub fn shift_tab(
+        &mut self,
+        chord: bool,
+        in_field: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let status = self.status_view().filter(|_| self.state.on_chat());
+        let (in_box, box_empty) = self.composer().map_or((false, true), |c| {
+            let c = c.read(cx);
+            (
+                c.editor().read(cx).focus_handle(cx).is_focused(window),
+                c.model().value().is_empty(),
+            )
+        });
+        let rule = crate::shortcuts::shift_tab(crate::shortcuts::ShiftTabTarget {
+            chord,
+            on_chat: status.is_some(),
+            in_box,
+            box_empty,
+            in_field,
+        });
+        match (rule, status) {
+            (crate::shortcuts::ShiftTab::Cycle, Some(v)) => v.update(cx, |v, cx| v.cycle_mode(cx)),
+            _ => false,
+        }
+    }
+
     /// What the status line asked of the page (U09c).
     pub(crate) fn on_status_event(&mut self, ev: &StatusEvent, cx: &mut Context<Self>) {
         match ev {
