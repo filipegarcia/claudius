@@ -1,0 +1,38 @@
+[package]
+name = "claudius-mcp"
+description = "The MCP page (U13a): the configured servers by scope with their live connection state, add / remove, reconnect and enable / disable of app/[workspaceId]/mcp/page.tsx, as a pure model over the McpData trait and its GPUI view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# `JSON.parse` (V8's SyntaxError text), `JSON.stringify(v, null, 2)`,
+# `String(v)` and JS `trim` / `\s`.
+claudius-agent.workspace = true
+# `localeCompare` (the rows' order).
+claudius-core.workspace = true
+claudius-gpui-theme.workspace = true
+claudius-theme.workspace = true
+# The live `McpData`: the page's requests through a `Transport`.
+claudius-transport.workspace = true
+futures = "0.3"
+gpui-kit.workspace = true
+serde_json.workspace = true
+# The transport's futures need the engine's runtime (as the shell's do).
+tokio.workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+# The answer readers' tests build `Response`s.
+bytes = "1"
+http = "1"
+# `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+# The screenshot example's PNGs.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# CoreText (real glyph widths) and the offscreen Metal renderer.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

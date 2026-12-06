@@ -18,6 +18,7 @@ mod files;
 pub mod fixture;
 pub mod limits;
 pub mod live;
+mod mcp;
 pub mod motion;
 pub mod nav;
 pub mod overlays;

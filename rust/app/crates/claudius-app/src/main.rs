@@ -19,7 +19,8 @@
 //! (U12c) reads the engine's file routes through each workspace's page
 //! transport, or over the fixture claudius-files' bundled demo tree. The
 //! Git page (U12a) reads the engine's git routes, or over the fixture
-//! claudius-git's demo repository.
+//! claudius-git's demo repository. The MCP page (U13a) reads the engine's
+//! `/api/mcp` routes, or over the fixture claudius-mcp's demo servers.
 //! Over the fixture the status line reads the shown tab's fixture row
 //! (`status::FixtureShellStatus`, U09e).
 //! `CLAUDIUS_APP_PROMPTS` puts sample prompt cards on the fixture's demo
@@ -54,6 +55,8 @@ use claudius_files::live::LiveFilesData;
 use claudius_git::data::{GitData, TransportGitData};
 use claudius_git::fixture::FixtureGitData;
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+use claudius_mcp::fixture::FixtureMcpData;
+use claudius_mcp::{McpData, TransportMcpData};
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
 use claudius_settings::fixture::FixtureSettingsData;
@@ -196,6 +199,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureGitData::demo()),
             };
+            // The MCP page (U13a): the engine's `/api/mcp` routes, or the
+            // demo servers over the fixture.
+            let mcp: Arc<dyn McpData> = match &backend {
+                Some(b) => Arc::new(TransportMcpData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureMcpData::demo()),
+            };
             match open_main_window(data, transcripts, sessions, appearance, store, cx) {
                 Ok(shell) => shell.update(cx, |s, cx| {
                     if let Some(composer) = composer {
@@ -209,6 +221,7 @@ fn main() -> anyhow::Result<()> {
                     }
                     s.set_files_data(files, cx);
                     s.set_git_data(git, cx);
+                    s.set_mcp_data(mcp, cx);
                     s.set_settings_data(settings.clone(), settings_cwd.clone(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.

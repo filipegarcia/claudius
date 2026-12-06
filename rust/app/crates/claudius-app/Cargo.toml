@@ -27,6 +27,8 @@ claudius-files.workspace = true
 # The Git page (U12a).
 claudius-git.workspace = true
 claudius-settings.workspace = true
+# The MCP page (U13a).
+claudius-mcp.workspace = true
 # The command palette, the cheatsheet and the slash commands' help (U10a).
 claudius-overlays.workspace = true
 claudius-gpui-theme.workspace = true

@@ -1,0 +1,416 @@
+//! [`FixtureMcpData`]: the page's data from memory, for the tests and the
+//! screenshots. It keeps a server list per scope, the live session's
+//! statuses, and every call; answers can be made to fail, and the list
+//! and save answers held back (to see "loading…" and "Saving…").
+
+use std::sync::{Arc, Mutex};
+
+use futures::channel::oneshot;
+use futures::future::{BoxFuture, FutureExt as _};
+use serde_json::{Value, json};
+
+use crate::data::{McpData, McpFuture};
+use crate::types::{ConfiguredServer, LiveStatus, McpList, Scope};
+
+/// The demo session's id.
+pub const DEMO_SESSION: &str = "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40";
+/// The demo workspace's root.
+pub const DEMO_CWD: &str = "/Users/demo/src/claudius";
+
+/// A request the page made.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Call {
+    Sessions,
+    List {
+        cwd: String,
+        session: Option<String>,
+    },
+    Upsert {
+        scope: Scope,
+        cwd: String,
+        name: String,
+        config: Value,
+    },
+    Remove {
+        scope: String,
+        cwd: String,
+        name: String,
+    },
+    Reconnect {
+        name: String,
+        session: String,
+    },
+    Toggle {
+        name: String,
+        session: String,
+        enabled: bool,
+    },
+}
+
+/// The answers that can be held back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    List,
+    Upsert,
+}
+
+struct State {
+    sessions: Value,
+    servers: Vec<ConfiguredServer>,
+    status: Vec<Value>,
+    status_error: Option<String>,
+    list_error: Option<String>,
+    sessions_error: Option<String>,
+    upsert_ok: bool,
+    remove_ok: Option<bool>,
+    reconnect_ok: bool,
+    toggle_ok: bool,
+    held: Vec<(Gate, oneshot::Sender<()>)>,
+    holding: Vec<Gate>,
+    calls: Vec<Call>,
+}
+
+/// See the module docs. Clones share their state.
+#[derive(Clone)]
+pub struct FixtureMcpData {
+    state: Arc<Mutex<State>>,
+}
+
+impl Default for FixtureMcpData {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl FixtureMcpData {
+    /// No servers, no live session.
+    pub fn empty() -> Self {
+        FixtureMcpData {
+            state: Arc::new(Mutex::new(State {
+                sessions: json!([]),
+                servers: Vec::new(),
+                status: Vec::new(),
+                status_error: None,
+                list_error: None,
+                sessions_error: None,
+                upsert_ok: true,
+                remove_ok: None,
+                reconnect_ok: true,
+                toggle_ok: true,
+                held: Vec::new(),
+                holding: Vec::new(),
+                calls: Vec::new(),
+            })),
+        }
+    }
+
+    /// A workspace with servers in every scope, a live session in it, and
+    /// a status of each kind.
+    pub fn demo() -> Self {
+        let f = Self::empty();
+        f.set_sessions(json!([
+            {"id": "0b9e4c11-7d2a-4f3e-9c55-1a2b3c4d5e6f", "cwd": "/Users/demo/src/other"},
+            {"id": DEMO_SESSION, "cwd": DEMO_CWD}
+        ]));
+        let server = |scope: &str, name: &str, config: Value, warnings: &[&str]| ConfiguredServer {
+            scope: scope.into(),
+            name: name.into(),
+            config,
+            warnings: warnings.iter().map(|w| (*w).to_owned()).collect(),
+        };
+        f.set_servers(vec![
+            server(
+                "user",
+                "github",
+                json!({"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}}),
+                &[],
+            ),
+            server(
+                "project",
+                "linear",
+                json!({"type": "http", "url": "https://mcp.linear.app/mcp"}),
+                &[],
+            ),
+            server(
+                "user",
+                "docs",
+                json!({"command": "npx", "args": ["-y", "docs-mcp-server", "--port", "0"]}),
+                &[],
+            ),
+            server(
+                "project",
+                "postgres",
+                json!({"type": "stdio", "command": "uvx ", "args": ["mcp-server-postgres", "postgresql://localhost/dev"]}),
+                &["command has leading/trailing whitespace"],
+            ),
+            server(
+                "local",
+                "sentry",
+                json!({"type": "sse", "url": "https://mcp.sentry.dev/sse"}),
+                &[],
+            ),
+            server(
+                "project",
+                "widgets",
+                json!({"command": "node", "args": ["widgets-server.js"], "alwaysLoad": true}),
+                &[],
+            ),
+        ]);
+        f.set_status(vec![
+            json!({"name": "github", "status": "connected", "serverInfo": {"name": "github-mcp-server", "version": "0.6.0"}, "source": "user",
+                   "tools": [
+                       {"name": "create_issue", "description": "Create a new issue in a GitHub repository."},
+                       {"name": "search_repositories", "description": "Search for GitHub repositories."},
+                       {"name": "get_file_contents", "description": "Get the contents of a file or directory from a repository."}
+                   ]}),
+            json!({"name": "linear", "status": "needs-auth", "source": "project"}),
+            json!({"name": "docs", "status": "failed", "error": "MCP error -32000: Connection closed", "source": "user"}),
+            json!({"name": "postgres", "status": "pending", "source": "project"}),
+            json!({"name": "sentry", "status": "disabled", "source": "local"}),
+            json!({"name": "widgets", "status": "connected", "serverInfo": {"name": "widgets", "version": "1.2.0"}, "source": "project",
+                   "tools": [
+                       {"name": "render_dashboard", "description": "Renders an interactive dashboard widget.", "_meta": {"ui": {"resourceUri": "ui://widgets/dashboard", "visibility": ["app"]}}},
+                       {"name": "list_widgets", "description": "Lists available widgets as plain text."}
+                   ]}),
+            json!({"name": "claudius_goal", "status": "connected", "source": "sdk", "scope": "dynamic",
+                   "tools": [{"name": "report_goal_achieved", "description": "Report that the session goal is achieved."}]}),
+        ]);
+        f
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        f(&mut self.state.lock().unwrap())
+    }
+
+    /// `GET /api/sessions`'s body.
+    pub fn set_sessions(&self, sessions: Value) {
+        self.with(|s| s.sessions = sessions);
+    }
+
+    pub fn set_servers(&self, servers: Vec<ConfiguredServer>) {
+        self.with(|s| s.servers = servers);
+    }
+
+    /// The live session's `mcpServerStatus()` list.
+    pub fn set_status(&self, status: Vec<Value>) {
+        self.with(|s| s.status = status);
+    }
+
+    /// `statusError` (the CLI's status call failed).
+    pub fn set_status_error(&self, e: Option<&str>) {
+        self.with(|s| s.status_error = e.map(str::to_owned));
+    }
+
+    /// The list read's error text (`HTTP 500`, …), or none.
+    pub fn fail_list(&self, e: Option<&str>) {
+        self.with(|s| s.list_error = e.map(str::to_owned));
+    }
+
+    pub fn fail_sessions(&self, e: Option<&str>) {
+        self.with(|s| s.sessions_error = e.map(str::to_owned));
+    }
+
+    /// Whether a save answers ok (a failed one changes nothing).
+    pub fn set_upsert_ok(&self, ok: bool) {
+        self.with(|s| s.upsert_ok = ok);
+    }
+
+    /// A remove's answer; by default ok when the scope has the server.
+    pub fn set_remove_ok(&self, ok: Option<bool>) {
+        self.with(|s| s.remove_ok = ok);
+    }
+
+    pub fn set_reconnect_ok(&self, ok: bool) {
+        self.with(|s| s.reconnect_ok = ok);
+    }
+
+    pub fn set_toggle_ok(&self, ok: bool) {
+        self.with(|s| s.toggle_ok = ok);
+    }
+
+    /// Holds that kind of answer back until [`FixtureMcpData::release`].
+    pub fn hold(&self, gate: Gate) {
+        self.with(|s| s.holding.push(gate));
+    }
+
+    /// Lets the held answers of that kind through, and stops holding them.
+    pub fn release(&self, gate: Gate) {
+        let senders = self.with(|s| {
+            s.holding.retain(|g| *g != gate);
+            let (go, keep): (Vec<_>, Vec<_>) = s.held.drain(..).partition(|(g, _)| *g == gate);
+            s.held = keep;
+            go
+        });
+        for (_, tx) in senders {
+            let _ = tx.send(());
+        }
+    }
+
+    /// Every request so far.
+    pub fn calls(&self) -> Vec<Call> {
+        self.with(|s| s.calls.clone())
+    }
+
+    pub fn clear_calls(&self) {
+        self.with(|s| s.calls.clear());
+    }
+
+    /// The servers as the fixture holds them now.
+    pub fn servers(&self) -> Vec<ConfiguredServer> {
+        self.with(|s| s.servers.clone())
+    }
+
+    /// A gate's wait, when that kind is held.
+    fn gate(&self, gate: Gate) -> Option<oneshot::Receiver<()>> {
+        self.with(|s| {
+            s.holding.contains(&gate).then(|| {
+                let (tx, rx) = oneshot::channel();
+                s.held.push((gate, tx));
+                rx
+            })
+        })
+    }
+}
+
+impl McpData for FixtureMcpData {
+    fn sessions(&self) -> McpFuture<Value> {
+        let reply = self.with(|s| {
+            s.calls.push(Call::Sessions);
+            match &s.sessions_error {
+                Some(e) => Err(e.clone()),
+                None => Ok(s.sessions.clone()),
+            }
+        });
+        async move { reply }.boxed()
+    }
+
+    fn list(&self, cwd: &str, session: Option<&str>) -> McpFuture<McpList> {
+        let gate = self.gate(Gate::List);
+        let me = self.clone();
+        let (cwd, session) = (cwd.to_owned(), session.map(str::to_owned));
+        self.with(|s| {
+            s.calls.push(Call::List {
+                cwd: cwd.clone(),
+                session: session.clone(),
+            })
+        });
+        async move {
+            if let Some(rx) = gate {
+                let _ = rx.await;
+            }
+            me.with(|s| {
+                if let Some(e) = &s.list_error {
+                    return Err(e.clone());
+                }
+                let live = session.as_deref().is_some_and(|id| {
+                    s.sessions
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|x| x["id"] == id))
+                });
+                Ok(McpList {
+                    configured: s.servers.clone(),
+                    status: if live && s.status_error.is_none() {
+                        s.status.iter().map(LiveStatus::from_json).collect()
+                    } else {
+                        Vec::new()
+                    },
+                    status_error: if live { s.status_error.clone() } else { None },
+                })
+            })
+        }
+        .boxed()
+    }
+
+    fn upsert(
+        &self,
+        scope: Scope,
+        cwd: &str,
+        name: &str,
+        config: &Value,
+    ) -> BoxFuture<'static, bool> {
+        let gate = self.gate(Gate::Upsert);
+        let me = self.clone();
+        let call = Call::Upsert {
+            scope,
+            cwd: cwd.to_owned(),
+            name: name.to_owned(),
+            config: config.clone(),
+        };
+        self.with(|s| s.calls.push(call));
+        let (name, config) = (name.to_owned(), config.clone());
+        async move {
+            if let Some(rx) = gate {
+                let _ = rx.await;
+            }
+            me.with(|s| {
+                if !s.upsert_ok {
+                    return false;
+                }
+                let server = ConfiguredServer {
+                    scope: scope.as_str().into(),
+                    name: name.clone(),
+                    config,
+                    warnings: Vec::new(),
+                };
+                match s
+                    .servers
+                    .iter_mut()
+                    .find(|x| x.scope == scope.as_str() && x.name == name)
+                {
+                    Some(x) => *x = server,
+                    None => s.servers.push(server),
+                }
+                true
+            })
+        }
+        .boxed()
+    }
+
+    fn remove(&self, scope: &str, cwd: &str, name: &str) -> BoxFuture<'static, bool> {
+        let ok = self.with(|s| {
+            s.calls.push(Call::Remove {
+                scope: scope.into(),
+                cwd: cwd.into(),
+                name: name.into(),
+            });
+            let at = s
+                .servers
+                .iter()
+                .position(|x| x.scope == scope && x.name == name);
+            let ok = s.remove_ok.unwrap_or(at.is_some());
+            if ok && let Some(i) = at {
+                s.servers.remove(i);
+            }
+            ok
+        });
+        async move { ok }.boxed()
+    }
+
+    fn reconnect(&self, name: &str, session: &str) -> BoxFuture<'static, bool> {
+        let ok = self.with(|s| {
+            s.calls.push(Call::Reconnect {
+                name: name.into(),
+                session: session.into(),
+            });
+            s.reconnect_ok
+        });
+        async move { ok }.boxed()
+    }
+
+    fn toggle(&self, name: &str, session: &str, enabled: bool) -> BoxFuture<'static, bool> {
+        let ok = self.with(|s| {
+            s.calls.push(Call::Toggle {
+                name: name.into(),
+                session: session.into(),
+                enabled,
+            });
+            if s.toggle_ok {
+                for st in s.status.iter_mut().filter(|st| st["name"] == name) {
+                    st["status"] = json!(if enabled { "connected" } else { "disabled" });
+                }
+            }
+            s.toggle_ok
+        });
+        async move { ok }.boxed()
+    }
+}

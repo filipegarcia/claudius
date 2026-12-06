@@ -203,6 +203,8 @@ pub struct Shell {
     settings_subscription: Option<gpui_kit::Subscription>,
     /// The Files page (U12c), once [`Shell::set_files_data`] gave it data.
     pub(crate) files: crate::files::FilesSlot,
+    /// The MCP page (U13a), once [`Shell::set_mcp_data`] gave it data.
+    pub(crate) mcp: crate::mcp::McpSlot,
     /// The open overlay (U10a): the palette, the cheatsheet or the help.
     pub(crate) overlay: crate::overlays::OverlaySlot,
     /// The tab drags, the nav glyph and the workspaces drawer (U04c).
@@ -383,6 +385,7 @@ impl Shell {
             settings: None,
             settings_subscription: None,
             files: Default::default(),
+            mcp: Default::default(),
             overlay: Default::default(),
             chrome: Default::default(),
             slash: Default::default(),
@@ -1642,6 +1645,7 @@ impl Render for Shell {
         crate::chat_banners::sync_notices(self, window, cx);
         crate::limits::sync_limits(self, window, cx);
         crate::files::sync(self, window, cx);
+        crate::mcp::sync(self, cx);
         crate::overlays::sync(self, window, cx);
         self.sync_chat_prompts(cx);
         crate::chrome::sync(self, window, cx);

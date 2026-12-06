@@ -1,0 +1,1386 @@
+//! [`McpScreen`]: the MCP page on screen over an [`McpData`]. The host
+//! keeps one and tells it the workspace whenever the route shows the page
+//! ([`McpScreen::sync`]: `None` unmounts it, as leaving the route does, so
+//! coming back reads everything again); the page's rules are
+//! [`McpPage`]'s, and this carries out its [`Out`]s and draws its state.
+//!
+//! Where GPUI draws differently from the browser:
+//! - the form's two `<select>`s are rows of choices, as the native
+//!   Settings page draws its selects;
+//! - `confirm()` is a dialog over the page, as the Git page's;
+//! - the "Reconnect all" icon doesn't spin while the retries run (the
+//!   button is disabled, as in the TS).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, deferred, div, px,
+};
+
+use crate::data::McpData;
+use crate::form::{Texts, Transport};
+use crate::page::{McpPage, Out};
+use crate::types::{self, Row, Scope, Tone};
+
+/// What the screen asks its host for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum McpEvent {
+    /// `<Link href>` (the header's "Chat").
+    Navigate(String),
+}
+
+/// The form's text fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Command,
+    Args,
+    Url,
+    Headers,
+    Env,
+}
+
+struct Inputs {
+    form: u64,
+    name: Entity<InputState>,
+    command: Entity<InputState>,
+    args: Entity<InputState>,
+    url: Entity<InputState>,
+    headers: Entity<TextareaState>,
+    env: Entity<TextareaState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+struct Mounted {
+    page: McpPage,
+    /// Bumped on each mount: a reply or timer of an earlier mount is
+    /// dropped (React's unmount).
+    generation: u64,
+}
+
+/// See the module docs.
+pub struct McpScreen {
+    data: Arc<dyn McpData>,
+    theme: ThemeName,
+    mounted: Option<Mounted>,
+    generation: u64,
+    inputs: Option<Inputs>,
+}
+
+impl EventEmitter<McpEvent> for McpScreen {}
+
+impl McpScreen {
+    pub fn new(data: Arc<dyn McpData>, _cx: &mut Context<Self>) -> Self {
+        McpScreen {
+            data,
+            theme: ThemeName::DEFAULT,
+            mounted: None,
+            generation: 0,
+            inputs: None,
+        }
+    }
+
+    /// The route's workspace root (`None` off the page): mounts the page
+    /// over a new cwd, unmounts it off the route; the same cwd again
+    /// changes nothing.
+    pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+        match cwd {
+            None => {
+                if self.mounted.take().is_some() {
+                    self.inputs = None;
+                    cx.notify();
+                }
+            }
+            Some(cwd) => {
+                if self.mounted.as_ref().is_some_and(|m| m.page.cwd() == cwd) {
+                    return;
+                }
+                self.generation += 1;
+                let (page, outs) = McpPage::mount(&cwd);
+                self.mounted = Some(Mounted {
+                    page,
+                    generation: self.generation,
+                });
+                self.inputs = None;
+                self.run(outs, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// The mounted page.
+    pub fn page(&self) -> Option<&McpPage> {
+        self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// Runs `f` on the page and carries out what it asks for.
+    pub fn act(&mut self, f: impl FnOnce(&mut McpPage) -> Vec<Out>, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let outs = f(&mut m.page);
+        self.run(outs, cx);
+        cx.notify();
+    }
+
+    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+        let Some(generation) = self.mounted.as_ref().map(|m| m.generation) else {
+            return;
+        };
+        // Applies `f` to the page when the reply belongs to this mount.
+        fn back(
+            this: &mut McpScreen,
+            generation: u64,
+            cx: &mut Context<McpScreen>,
+            f: impl FnOnce(&mut McpPage) -> Vec<Out>,
+        ) {
+            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                this.act(f, cx);
+            }
+        }
+        for out in outs {
+            let data = self.data.clone();
+            match out {
+                Out::Sessions { generation: g } => {
+                    let fut = data.sessions();
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.sessions_settled(g, reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::List {
+                    generation: g,
+                    cwd,
+                    session,
+                } => {
+                    let fut = data.list(&cwd, session.as_deref());
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| {
+                                p.list_settled(g, reply);
+                                Vec::new()
+                            })
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Upsert {
+                    form,
+                    scope,
+                    cwd,
+                    name,
+                    config,
+                } => {
+                    let fut = data.upsert(scope, &cwd, &name, &config);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.upsert_settled(form, ok))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Remove { scope, cwd, name } => {
+                    let fut = data.remove(&scope, &cwd, &name);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.remove_settled(ok))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Reconnect { name, session } => {
+                    let fut = data.reconnect(&name, &session);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.reconnect_settled(ok))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::ReconnectAll { names, session } => {
+                    // `Promise.all`, each failure caught.
+                    let futs: Vec<_> = names.iter().map(|n| data.reconnect(n, &session)).collect();
+                    cx.spawn(async move |this, cx| {
+                        futures::future::join_all(futs).await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, McpPage::reconnect_all_settled)
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Toggle {
+                    name,
+                    session,
+                    enabled,
+                } => {
+                    let fut = data.toggle(&name, &session, enabled);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.toggle_settled(ok))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::RefreshIn { ms } => {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(ms))
+                            .await;
+                        this.update(cx, |this, cx| back(this, generation, cx, McpPage::refresh))
+                            .ok();
+                    })
+                    .detach();
+                }
+                Out::Navigate(url) => cx.emit(McpEvent::Navigate(url)),
+            }
+        }
+    }
+
+    /// The form's fields as typed (empty when the form isn't shown).
+    pub fn texts(&self, cx: &App) -> Texts {
+        let Some(i) = &self.inputs else {
+            return Texts::default();
+        };
+        Texts {
+            name: i.name.read(cx).value().to_string(),
+            command: i.command.read(cx).value().to_string(),
+            args: i.args.read(cx).value().to_string(),
+            url: i.url.read(cx).value().to_string(),
+            headers: i.headers.read(cx).value().to_string(),
+            env: i.env.read(cx).value().to_string(),
+        }
+    }
+
+    /// Save: the form's checks, then the request.
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
+        let texts = self.texts(cx);
+        self.act(|p| p.submit(&texts), cx);
+    }
+
+    /// Types `text` into a field of the shown form (for the screenshots).
+    pub fn fill(&mut self, field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        let Some(i) = &self.inputs else {
+            return;
+        };
+        let text = text.to_owned();
+        match field {
+            Field::Name => i.name.update(cx, |s, cx| s.set_value(text, window, cx)),
+            Field::Command => i.command.update(cx, |s, cx| s.set_value(text, window, cx)),
+            Field::Args => i.args.update(cx, |s, cx| s.set_value(text, window, cx)),
+            Field::Url => i.url.update(cx, |s, cx| s.set_value(text, window, cx)),
+            Field::Headers => i.headers.update(cx, |s, cx| s.set_value(text, window, cx)),
+            Field::Env => i.env.update(cx, |s, cx| s.set_value(text, window, cx)),
+        }
+    }
+
+    /// The form's inputs, made when a form shows (a new form starts
+    /// empty) and dropped when it closes.
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let form = self
+            .page()
+            .filter(|p| p.show_add)
+            .map(McpPage::form_generation);
+        let Some(form) = form else {
+            self.inputs = None;
+            return;
+        };
+        if self.inputs.as_ref().is_some_and(|i| i.form == form) {
+            return;
+        }
+        let line = |placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        };
+        let name = line("my-server", window, cx);
+        let command = line("/usr/local/bin/my-mcp", window, cx);
+        let args = line("--mode=server", window, cx);
+        let url = line("https://example.com/mcp", window, cx);
+        let headers = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(2)
+                .placeholder("{\"Authorization\":\"Bearer …\"}")
+        });
+        let env = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(2)
+                .placeholder("{\"API_KEY\":\"…\"}")
+        });
+        // Enter in a one-line field submits the form.
+        let subscriptions = [&name, &command, &args, &url]
+            .into_iter()
+            .map(|input| {
+                cx.subscribe(input, |this: &mut Self, _, ev: &InputEvent, cx| {
+                    if let InputEvent::PressEnter { .. } = ev {
+                        this.submit(cx);
+                    }
+                })
+            })
+            .collect();
+        self.inputs = Some(Inputs {
+            form,
+            name,
+            command,
+            args,
+            url,
+            headers,
+            env,
+            _subscriptions: subscriptions,
+        });
+    }
+}
+
+// ---- colors and small pieces ------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Colors {
+    background: Rgba,
+    foreground: Rgba,
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            background: p.background,
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+/// Tailwind's `/N`.
+fn a(c: Rgba, pct: f64) -> Hsla {
+    hsla(color::with_opacity(c, pct))
+}
+
+fn step(name: &str) -> Rgba {
+    tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A clickable element with a test selector.
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+/// `uppercase`.
+fn upper(s: &str) -> SharedString {
+    s.to_uppercase().into()
+}
+
+/// A bordered button (`rounded-md border px-2 py-0.5`).
+fn chip_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
+    let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+    hit(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(panel_2)
+        .px(px(8.))
+        .py(px(2.))
+        .cursor_pointer()
+        .hover(move |d| d.bg(panel))
+}
+
+/// A colored box (`rounded-md border border-<c>-500/30 bg-<c>-500/10`).
+fn tone_box(selector: &'static str, palette: &str, text: String) -> Div {
+    div()
+        .debug_selector(move || selector.into())
+        .mb(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(a(step(&format!("{palette}-500")), 30.))
+        .bg(a(step(&format!("{palette}-500")), 10.))
+        .px(px(8.))
+        .py(px(4.))
+        .text_size(px(11.))
+        .text_color(h(step(&format!("{palette}-300"))))
+        .child(text)
+}
+
+/// A checkbox (`h-3 w-3`, the accent when checked).
+fn checkbox(checked: bool, c: &Colors) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(12.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if checked { h(c.accent) } else { h(c.muted) })
+        .when(checked, |d| {
+            d.bg(h(c.accent)).child(icon("Check", 9., h(step("white"))))
+        })
+}
+
+/// The form's `Field`: an uppercase label over its control.
+fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .mb(px(4.))
+                .text_size(px(10.))
+                .text_color(h(c.muted))
+                .child(upper(label)),
+        )
+        .child(control)
+}
+
+/// An input's frame (`rounded-md border bg-[var(--panel-2)] font-mono text-xs`).
+fn input_frame(selector: String, c: &Colors) -> Div {
+    div()
+        .debug_selector(move || selector.clone())
+        .w_full()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(h(c.panel_2))
+        .font_family(fonts::MONO)
+        .text_size(px(12.))
+}
+
+// ---- the page -----------------------------------------------------------------
+
+impl Render for McpScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_inputs(window, cx);
+        let c = Colors::of(self.theme);
+        let root = div()
+            .id("mcp-screen")
+            .debug_selector(|| "mcp-screen".into())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS);
+        let Some(m) = &self.mounted else {
+            return root;
+        };
+        let p = &m.page;
+        let rows = p.rows();
+        let header = self.header(p, rows.len(), &c, cx);
+        let mut inner = div()
+            .w_full()
+            .max_w(px(896.))
+            .mx_auto()
+            .px(px(24.))
+            .py(px(24.));
+        if p.show_add {
+            inner = inner.child(self.form(p, &c, cx));
+        }
+        if p.session_id().is_none() {
+            inner = inner.child(
+                div()
+                    .debug_selector(|| "mcp-no-session".into())
+                    .mb(px(12.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(step("amber-500"), 30.))
+                    .bg(a(step("amber-500"), 10.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(12.))
+                    .text_color(h(step("amber-200")))
+                    .child(
+                        "Start a chat session to see live connection status, reconnect, and toggle servers.",
+                    ),
+            );
+        }
+        if rows.is_empty() {
+            inner = inner.child(
+                div()
+                    .debug_selector(|| "mcp-empty".into())
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(a(c.panel, 40.))
+                    .px(px(16.))
+                    .py(px(32.))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(14.))
+                    .text_color(h(c.muted))
+                    .child("No MCP servers configured."),
+            );
+        } else {
+            let mut list = div()
+                .debug_selector(|| "mcp-list".into())
+                .flex()
+                .flex_col()
+                .gap(px(8.));
+            for row in &rows {
+                list = list.child(self.row(p, row, &c, cx));
+            }
+            inner = inner.child(list);
+        }
+        let body = div()
+            .id("mcp-body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(inner);
+        let confirm = self.confirm(p, &c, cx);
+        root.child(header).child(body).children(confirm)
+    }
+}
+
+impl McpScreen {
+    fn header(&self, p: &McpPage, count: usize, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let reconnect_count = p.needs_reconnect_count();
+        div()
+            .debug_selector(|| "mcp-header".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .h(px(36.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .px(px(16.))
+            .text_size(px(12.))
+            .child(
+                hit("mcp-chat-link")
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_color(muted)
+                    .cursor_pointer()
+                    .hover(move |d| d.text_color(fg))
+                    .child(icon("ArrowLeft", 14., muted))
+                    .child("Chat")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+            )
+            .child(div().opacity(0.5).child("·"))
+            .child(icon("Network", 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child("MCP"))
+            .child(
+                div()
+                    .debug_selector(|| "mcp-count".into())
+                    .text_color(muted)
+                    .child(format!("({count})")),
+            )
+            .when(p.loading, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "mcp-loading".into())
+                        .text_color(muted)
+                        .child("loading…"),
+                )
+            })
+            .when_some(p.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "mcp-error".into())
+                        .text_color(h(step("red-400")))
+                        .child(e),
+                )
+            })
+            .when_some(p.status_error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "mcp-status-error".into())
+                        .text_color(h(step("amber-400")))
+                        .child(format!("live status: {e}")),
+                )
+            })
+            .child(div().flex_1())
+            .child(
+                chip_button("mcp-refresh", c)
+                    .child(icon("RefreshCw", 12., fg))
+                    .child("Refresh")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(McpPage::refresh, cx))),
+            )
+            .when(p.shows_reconnect_all(), |d| {
+                let busy = p.reconnecting_all;
+                d.child(
+                    chip_button("mcp-reconnect-all", c)
+                        .when(busy, |d| d.opacity(0.4).cursor_default())
+                        .tooltip(tooltip(format!(
+                            "Retry every server that failed to connect or needs authentication ({reconnect_count})"
+                        )))
+                        .child(icon("RefreshCw", 12., fg))
+                        .child(format!("Reconnect all ({reconnect_count})"))
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.act(McpPage::reconnect_all, cx)),
+                        ),
+                )
+            })
+            .child(
+                hit("mcp-add")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .bg(h(c.accent))
+                    .px(px(8.))
+                    .py(px(2.))
+                    .text_color(h(step("white")))
+                    .cursor_pointer()
+                    .hover(|d| d.opacity(0.9))
+                    .child(icon("Plus", 12., h(step("white"))))
+                    .child("Add")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(McpPage::toggle_add, cx))),
+            )
+    }
+
+    fn row(&self, p: &McpPage, row: &Row, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let server = &row.server;
+        let status = row.status.as_ref();
+        let name = server.name.clone();
+        let open = p.is_open(&name);
+        let muted = h(c.muted);
+        let has_session = p.session_id().is_some();
+        let transport = types::transport_tag(&server.config);
+
+        let mut toggle = hit(format!("mcp-row-{name}"))
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(8.))
+            .cursor_pointer()
+            .child(icon(
+                if open { "ChevronDown" } else { "ChevronRight" },
+                14.,
+                h(c.foreground),
+            ))
+            .child(icon("Plug", 14., h(c.accent)))
+            .child(div().font_weight(FontWeight::MEDIUM).child(name.clone()))
+            .child(
+                div()
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(format!("[{transport}]")),
+            );
+        if let Some(st) = status {
+            let (border, bg, fg) = match types::status_tone(&st.status) {
+                Some(Tone::Palette(p)) => (
+                    a(step(&format!("{p}-500")), 30.),
+                    a(step(&format!("{p}-500")), 10.),
+                    h(step(&format!("{p}-300"))),
+                ),
+                Some(Tone::Muted) => (h(c.border), h(c.panel_2), muted),
+                // No tone class: the badge's own border (currentColor-less
+                // default) on the row.
+                None => (h(c.border), gpui_kit::transparent_black(), h(c.foreground)),
+            };
+            let sel = format!("mcp-status-badge-{name}");
+            toggle = toggle.child(
+                div()
+                    .debug_selector(move || sel.clone())
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .px(px(6.))
+                    .py(px(2.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(fg)
+                    .child(upper(&types::react_text(&st.status))),
+            );
+        }
+        toggle = toggle.child(
+            div()
+                .ml(px(8.))
+                .text_size(px(10.))
+                .text_color(muted)
+                .child(types::scope_label(&server.scope).unwrap_or("")),
+        );
+        if let Some((source, sdk)) = status.and_then(|s| s.source_badge()) {
+            let (border, bg, fg) = if sdk {
+                (a(c.accent, 30.), a(c.accent, 10.), h(c.accent))
+            } else {
+                (h(c.border), h(c.panel_2), muted)
+            };
+            let sel = format!("mcp-source-badge-{name}");
+            toggle = toggle.child(
+                div()
+                    .id(SharedString::from(format!("mcp-source-{name}")))
+                    .debug_selector(move || sel.clone())
+                    .ml(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .px(px(6.))
+                    .py(px(2.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(fg)
+                    .tooltip(tooltip("Where this server's definition came from".into()))
+                    .child(upper(&source)),
+            );
+        }
+        let tools = status.map(|s| s.listed_tools()).unwrap_or(&[]);
+        if !tools.is_empty() {
+            toggle = toggle.child(
+                div()
+                    .ml(px(8.))
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(format!("· {} tools", tools.len())),
+            );
+        }
+        let toggle_name = name.clone();
+        let toggle = toggle.on_click(cx.listener(move |this, _, _, cx| {
+            let n = toggle_name.clone();
+            this.act(
+                move |p| {
+                    p.toggle_row(&n);
+                    Vec::new()
+                },
+                cx,
+            )
+        }));
+
+        let mut buttons = div().flex().flex_none().items_center().gap(px(4.));
+        if let Some(st) = status.filter(|_| has_session) {
+            if !st.is_disabled() {
+                let n = name.clone();
+                buttons = buttons.child(
+                    chip_button(format!("mcp-reconnect-{name}"), c)
+                        .text_size(px(11.))
+                        .tooltip(tooltip("Reconnect".into()))
+                        .child(icon("RefreshCw", 12., h(c.foreground)))
+                        .child("Reconnect")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let n = n.clone();
+                            this.act(move |p| p.reconnect(&n), cx)
+                        })),
+                );
+            }
+            let disabled = st.is_disabled();
+            let label = if disabled { "Enable" } else { "Disable" };
+            let n = name.clone();
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            let amber = step("amber-500");
+            let toggle_button = hit(format!("mcp-toggle-{name}"))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .px(px(8.))
+                .py(px(2.))
+                .text_size(px(11.))
+                .cursor_pointer()
+                .tooltip(tooltip(label.into()))
+                .map(|d| {
+                    if disabled {
+                        d.border_color(h(c.border))
+                            .bg(panel_2)
+                            .hover(move |d| d.bg(panel))
+                            .child(icon("Power", 12., h(c.foreground)))
+                    } else {
+                        d.border_color(a(amber, 30.))
+                            .bg(a(amber, 10.))
+                            .text_color(h(step("amber-200")))
+                            .hover(move |d| d.bg(a(amber, 20.)))
+                            .child(icon("Power", 12., h(step("amber-200"))))
+                    }
+                })
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let n = n.clone();
+                    this.act(move |p| p.toggle(&n), cx)
+                }));
+            buttons = buttons.child(toggle_button);
+        }
+        let red = step("red-500");
+        let (scope, n) = (server.scope.clone(), name.clone());
+        buttons = buttons.child(
+            hit(format!("mcp-remove-{name}"))
+                .flex()
+                .flex_none()
+                .items_center()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(a(red, 30.))
+                .bg(a(red, 10.))
+                .px(px(8.))
+                .py(px(2.))
+                .cursor_pointer()
+                .hover(move |d| d.bg(a(red, 20.)))
+                .tooltip(tooltip("Remove from config".into()))
+                .child(icon("Trash2", 12., h(step("red-300"))))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let (scope, n) = (scope.clone(), n.clone());
+                    this.act(move |p| p.ask_remove(&scope, &n), cx)
+                })),
+        );
+
+        let item = div()
+            .debug_selector({
+                let sel = format!("mcp-item-{name}");
+                move || sel.clone()
+            })
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 40.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(16.))
+                    .child(toggle)
+                    .child(buttons),
+            );
+        if !open {
+            return item;
+        }
+        item.child(self.details(p, row, c, cx))
+    }
+
+    /// The expanded row (page.tsx:296).
+    fn details(&self, p: &McpPage, row: &Row, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let server = &row.server;
+        let status = row.status.as_ref();
+        let name = server.name.clone();
+        let muted = h(c.muted);
+        let target = types::target_line(&server.config);
+        let mut d = div()
+            .debug_selector({
+                let sel = format!("mcp-details-{name}");
+                move || sel.clone()
+            })
+            .border_t_1()
+            .border_color(h(c.border))
+            .px(px(12.))
+            .py(px(8.))
+            .text_size(px(12.));
+        if !target.is_empty() {
+            d = d.child(
+                div()
+                    .debug_selector({
+                        let sel = format!("mcp-target-{name}");
+                        move || sel.clone()
+                    })
+                    .mb(px(8.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child(types::collapse_whitespace(&target)),
+            );
+        }
+        if let Some(e) = status.and_then(|s| s.error_text()) {
+            d = d.child(tone_box("mcp-server-error", "red", e));
+        }
+        if !server.warnings.is_empty() {
+            d = d.child(tone_box(
+                "mcp-whitespace-warning",
+                "amber",
+                server.warnings.join("; "),
+            ));
+        }
+        if let Some((info_name, version)) = status.and_then(|s| s.server_info_text()) {
+            d = d.child(
+                div()
+                    .debug_selector(|| "mcp-server-info".into())
+                    .mb(px(8.))
+                    .flex()
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child(div().font_family(fonts::MONO).child(info_name))
+                    .child(format!(" v{version}")),
+            );
+        }
+        let raw_open = p.is_raw_open(&name);
+        let n = name.clone();
+        d = d.child(
+            hit(format!("mcp-raw-{name}"))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .cursor_pointer()
+                .text_size(px(10.))
+                .text_color(muted)
+                .child(if raw_open { "▾" } else { "▸" })
+                .child(upper("Raw config"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let n = n.clone();
+                    this.act(
+                        move |p| {
+                            p.toggle_raw(&n);
+                            Vec::new()
+                        },
+                        cx,
+                    )
+                })),
+        );
+        if raw_open {
+            d = d.child(
+                div()
+                    .debug_selector({
+                        let sel = format!("mcp-raw-config-{name}");
+                        move || sel.clone()
+                    })
+                    .mt(px(4.))
+                    .rounded(px(4.))
+                    .bg(h(c.panel_2))
+                    .p(px(8.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(11.))
+                    .whitespace_normal()
+                    .children(
+                        types::raw_config(&server.config)
+                            .lines()
+                            .map(|l| div().child(preserve_indent(l)))
+                            .collect::<Vec<_>>(),
+                    ),
+            );
+        }
+        let tools = status.map(|s| s.listed_tools()).unwrap_or(&[]);
+        if !tools.is_empty() {
+            let mut list = div().flex().flex_col().gap(px(4.));
+            for t in tools {
+                let mut item = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(a(c.panel_2, 40.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(px(11.))
+                    .child(icon("Wrench", 12., h(c.accent)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(fonts::MONO)
+                            .child(t.name.clone()),
+                    );
+                if let Some(uri) = t.ui_resource_uri() {
+                    let sel = format!("mcp-tool-ui-badge-{}", t.name);
+                    item = item.child(
+                        div()
+                            .id(SharedString::from(sel.clone()))
+                            .debug_selector(move || sel.clone())
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(4.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(a(c.accent, 30.))
+                            .bg(a(c.accent, 10.))
+                            .px(px(6.))
+                            .py(px(2.))
+                            .font_family(fonts::MONO)
+                            .text_size(px(10.))
+                            .text_color(h(c.accent))
+                            .tooltip(tooltip(format!("Ships an MCP Apps UI resource: {uri}")))
+                            .child(icon("LayoutPanelTop", 10., h(c.accent)))
+                            .child("UI"),
+                    );
+                }
+                if let Some(desc) = t.description_text() {
+                    item = item.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(muted)
+                            .child(format!("— {desc}")),
+                    );
+                }
+                list = list.child(item);
+            }
+            d = d.child(
+                div()
+                    .debug_selector({
+                        let sel = format!("mcp-tools-{name}");
+                        move || sel.clone()
+                    })
+                    .mt(px(8.))
+                    .child(
+                        div()
+                            .mb(px(4.))
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(upper("Tools")),
+                    )
+                    .child(list),
+            );
+        }
+        d
+    }
+
+    /// `AddServerForm` (page.tsx:450).
+    fn form(&self, p: &McpPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let f = &p.form;
+        let muted = h(c.muted);
+        let Some(i) = &self.inputs else {
+            return div();
+        };
+        let choice = |id: String, label: &'static str, selected: bool| {
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            hit(id)
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if selected { h(c.accent) } else { h(c.border) })
+                .bg(if selected { panel_2 } else { panel })
+                .text_size(px(11.))
+                .cursor_pointer()
+                .child(label)
+        };
+        let mut scopes = div().flex().flex_wrap().gap(px(6.));
+        for scope in Scope::FORM_ORDER {
+            scopes = scopes.child(
+                choice(
+                    format!("mcp-form-scope-{}", scope.as_str()),
+                    scope.option_label(),
+                    f.scope == scope,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.act(
+                        move |p| {
+                            p.set_scope(scope);
+                            Vec::new()
+                        },
+                        cx,
+                    )
+                })),
+            );
+        }
+        let mut transports = div().flex().flex_wrap().gap(px(6.));
+        for t in Transport::ALL {
+            transports = transports.child(
+                choice(
+                    format!("mcp-form-transport-{}", t.as_str()),
+                    t.as_str(),
+                    f.transport == t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.act(
+                        move |p| {
+                            p.set_transport(t);
+                            Vec::new()
+                        },
+                        cx,
+                    )
+                })),
+            );
+        }
+        let line = |sel: &str, input: &Entity<InputState>| {
+            input_frame(format!("mcp-form-{sel}"), c)
+                .child(Input::new(input).h(px(28.)).text_size(px(12.)))
+        };
+        let area = |sel: &str, input: &Entity<TextareaState>| {
+            input_frame(format!("mcp-form-{sel}"), c).child(Textarea::new(input).text_size(px(12.)))
+        };
+        let fields = if f.transport == Transport::Stdio {
+            div()
+                .mt(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(field("Command", line("command", &i.command), c))
+                .child(field("Args (space-separated)", line("args", &i.args), c))
+                .child(field("Env (JSON object)", area("env", &i.env), c))
+        } else {
+            div()
+                .mt(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(field("URL", line("url", &i.url), c))
+                .child(field(
+                    "Headers (JSON object)",
+                    area("headers", &i.headers),
+                    c,
+                ))
+        };
+        let check = |id: &str, checked: bool, text: &'static str| {
+            hit(id.to_owned())
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .text_color(muted)
+                .cursor_pointer()
+                .child(checkbox(checked, c))
+                .child(div().flex_1().min_w_0().child(text))
+        };
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        div()
+            .debug_selector(|| "mcp-form".into())
+            .mb(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 60.))
+            .p(px(16.))
+            .child(
+                div()
+                    .mb(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(12.))
+                    .child(icon("Plug2", 14., h(c.accent)))
+                    .child(div().font_weight(FontWeight::MEDIUM).child("Add MCP server")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(field("Scope", scopes, c))
+                    .child(field("Transport", transports, c))
+                    .child(field("Name", line("name", &i.name), c)),
+            )
+            .child(fields)
+            .child(
+                div().mt(px(12.)).child(
+                    check(
+                        "mcp-form-always-load",
+                        f.always_load,
+                        "alwaysLoad — load tools immediately at startup (don't defer behind tool search; blocks startup until connected)",
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(
+                            |p| {
+                                p.toggle_always_load();
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    })),
+                ),
+            )
+            .child(
+                div().mt(px(6.)).child(
+                    check(
+                        "mcp-bare-elicitation",
+                        f.bare_elicitation,
+                        "bareElicitationCapability — only if this server won't connect: skips advertising URL sign-in prompts (MCP 2025-11-25), which some older servers reject",
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(
+                            |p| {
+                                p.toggle_bare_elicitation();
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    })),
+                ),
+            )
+            .when_some(f.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "mcp-form-error".into())
+                        .mt(px(8.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(a(step("red-500"), 30.))
+                        .bg(a(step("red-500"), 10.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(11.))
+                        .text_color(h(step("red-300")))
+                        .child(e),
+                )
+            })
+            .child(
+                div()
+                    .mt(px(12.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        hit("mcp-form-cancel")
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .bg(panel_2)
+                            .px(px(12.))
+                            .py(px(6.))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(panel))
+                            .child("Cancel")
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.act(McpPage::cancel_add, cx)),
+                            ),
+                    )
+                    .child(
+                        hit("mcp-form-save")
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.accent))
+                            .bg(h(c.accent))
+                            .px(px(12.))
+                            .py(px(6.))
+                            .text_size(px(12.))
+                            .text_color(h(step("white")))
+                            .map(|d| {
+                                if f.submitting {
+                                    d.opacity(0.4)
+                                } else {
+                                    d.cursor_pointer().hover(|d| d.opacity(0.9))
+                                }
+                            })
+                            .child(if f.submitting { "Saving…" } else { "Save" })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                    ),
+            )
+    }
+
+    /// The `confirm()` before a remove.
+    fn confirm(&self, p: &McpPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let q = p.confirm.as_ref()?;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            hit(id)
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .when(primary, |d| {
+                    d.bg(h(c.accent))
+                        .text_color(h(step("white")))
+                        .border_color(h(c.accent))
+                })
+                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
+                .child(label)
+        };
+        let card = div()
+            .debug_selector(|| "mcp-confirm".into())
+            .w(px(420.))
+            .p(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .text_color(h(c.foreground))
+            .shadow_2xl()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(div().text_size(px(13.)).child(q.message.clone()))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(button("mcp-confirm-cancel", "Cancel", false).on_click(
+                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(false), cx)),
+                    ))
+                    .child(button("mcp-confirm-ok", "OK", true).on_click(
+                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(true), cx)),
+                    )),
+            );
+        Some(
+            deferred(
+                div()
+                    .id("mcp-dialog")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(a(step("black"), 40.))
+                    .occlude()
+                    .child(card),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+}
+
+/// A `<pre>` line: leading spaces kept (GPUI collapses none, but a
+/// non-breaking space keeps the indent from wrapping away).
+fn preserve_indent(line: &str) -> String {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    format!("{}{}", "\u{a0}".repeat(indent), &line[indent..])
+}

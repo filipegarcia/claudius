@@ -1,0 +1,701 @@
+//! The MCP page in a headless window (`TestAppContext`, CoreText) over the
+//! fixture: the reads on mount, the rows and their badges, every state
+//! (loading, empty, the read's error, the live-status error, a save in
+//! flight, a failed save), the add / remove / reconnect / enable-disable
+//! requests and their delayed refreshes, and the Chat link. The e2e specs'
+//! checks (reconnect all, the source, needs-auth and UI badges, the
+//! whitespace warning) are here too. macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use claudius_gpui_theme::ThemeName;
+use claudius_mcp::McpData;
+use claudius_mcp::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixtureMcpData, Gate};
+use claudius_mcp::page::McpPage;
+use claudius_mcp::types::{ConfiguredServer, Scope};
+use claudius_mcp::view::{Field, McpEvent, McpScreen};
+use gpui::{
+    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::json;
+
+struct Ui {
+    screen: Entity<McpScreen>,
+    data: FixtureMcpData,
+    events: Arc<Mutex<Vec<McpEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixtureMcpData) -> Ui {
+    let mcp: Arc<dyn McpData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| McpScreen::new(mcp, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(1600.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &McpEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
+        });
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx.debug_bounds(s).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&McpPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn fill(&mut self, field: Field, text: &str) {
+        let screen = self.screen.clone();
+        let text = text.to_owned();
+        self.cx.update(|window, cx| {
+            screen.update(cx, |s, cx| s.fill(field, &text, window, cx));
+        });
+        self.settle();
+    }
+
+    fn advance(&mut self, ms: u64) {
+        self.cx.executor().advance_clock(Duration::from_millis(ms));
+        self.settle();
+    }
+
+    fn lists(&self) -> usize {
+        self.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::List { .. }))
+            .count()
+    }
+}
+
+#[test]
+fn mounting_reads_the_sessions_then_the_list_with_the_session() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    assert_eq!(
+        ui.data.calls(),
+        [
+            Call::Sessions,
+            Call::List {
+                cwd: DEMO_CWD.into(),
+                session: None
+            },
+            Call::List {
+                cwd: DEMO_CWD.into(),
+                session: Some(DEMO_SESSION.into())
+            },
+        ]
+    );
+    assert!(ui.drawn("mcp-screen"));
+    assert!(ui.drawn("mcp-list"));
+    assert!(!ui.drawn("mcp-loading"));
+    assert!(!ui.drawn("mcp-no-session"));
+    assert!(!ui.drawn("mcp-empty"));
+    // Every row, its status badge; the live-only SDK server too.
+    for name in [
+        "claudius_goal",
+        "docs",
+        "github",
+        "linear",
+        "postgres",
+        "sentry",
+        "widgets",
+    ] {
+        assert!(ui.drawn(&format!("mcp-row-{name}")), "{name}");
+        assert!(ui.drawn(&format!("mcp-status-badge-{name}")), "{name}");
+        assert!(ui.drawn(&format!("mcp-remove-{name}")), "{name}");
+    }
+    // The source badges (SDK 0.3.274), the reconnect / toggle buttons:
+    // a disabled server has no Reconnect.
+    assert!(ui.drawn("mcp-source-badge-claudius_goal"));
+    assert!(ui.drawn("mcp-source-badge-linear"));
+    assert!(ui.drawn("mcp-reconnect-github"));
+    assert!(!ui.drawn("mcp-reconnect-sentry"));
+    assert!(ui.drawn("mcp-toggle-sentry"));
+    // "Reconnect all (2)": docs failed, linear needs auth (CC 2.1.284).
+    assert!(ui.drawn("mcp-reconnect-all"));
+    assert_eq!(ui.page(|p| p.needs_reconnect_count()), 2);
+    let names: Vec<String> = ui.page(|p| p.rows().into_iter().map(|r| r.server.name).collect());
+    assert_eq!(
+        names,
+        [
+            "claudius_goal",
+            "docs",
+            "github",
+            "linear",
+            "postgres",
+            "sentry",
+            "widgets"
+        ]
+    );
+}
+
+#[test]
+fn without_a_live_session_the_notice_shows_and_the_live_buttons_hide() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_sessions(json!([{"id": "x", "cwd": "/elsewhere"}]));
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("mcp-no-session"));
+    assert_eq!(ui.lists(), 1);
+    // No session: no status, so no badges and no live buttons.
+    assert!(ui.drawn("mcp-row-github"));
+    assert!(!ui.drawn("mcp-status-badge-github"));
+    assert!(!ui.drawn("mcp-reconnect-github"));
+    assert!(!ui.drawn("mcp-toggle-github"));
+    assert!(!ui.drawn("mcp-reconnect-all"));
+    assert!(!ui.drawn("mcp-row-claudius_goal"));
+}
+
+#[test]
+fn no_servers_is_the_empty_state() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::empty());
+    assert!(ui.drawn("mcp-empty"));
+    assert!(ui.drawn("mcp-no-session"));
+    assert!(!ui.drawn("mcp-list"));
+    assert!(!ui.drawn("mcp-reconnect-all"));
+}
+
+#[test]
+fn loading_shows_until_the_list_answers() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data.clone());
+    assert!(ui.drawn("mcp-loading"));
+    // Nothing read yet: the empty state under "loading…", as the TS.
+    assert!(ui.drawn("mcp-empty"));
+    data.release(Gate::List);
+    ui.settle();
+    assert!(!ui.drawn("mcp-loading"));
+    assert!(ui.drawn("mcp-list"));
+    // Refresh: loading again until it answers.
+    data.hold(Gate::List);
+    ui.click("mcp-refresh");
+    assert!(ui.drawn("mcp-loading"));
+    assert!(ui.drawn("mcp-list"));
+    data.release(Gate::List);
+    ui.settle();
+    assert!(!ui.drawn("mcp-loading"));
+}
+
+#[test]
+fn a_failed_read_shows_its_error_in_the_header() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.fail_list(Some("HTTP 500"));
+    let mut ui = open(&mut app, data.clone());
+    assert!(ui.drawn("mcp-error"));
+    assert_eq!(ui.page(|p| p.error.clone()).as_deref(), Some("HTTP 500"));
+    assert!(ui.drawn("mcp-empty"));
+    data.fail_list(None);
+    ui.click("mcp-refresh");
+    assert!(!ui.drawn("mcp-error"));
+    assert!(ui.drawn("mcp-list"));
+}
+
+#[test]
+fn a_live_status_error_shows_beside_the_configured_rows() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_status_error(Some("Query closed before response received"));
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("mcp-status-error"));
+    assert_eq!(
+        ui.page(|p| p.status_error.clone()).as_deref(),
+        Some("Query closed before response received")
+    );
+    assert!(ui.drawn("mcp-row-github"));
+    assert!(!ui.drawn("mcp-status-badge-github"));
+}
+
+#[test]
+fn a_row_expands_to_its_target_error_warning_info_config_and_tools() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    assert!(!ui.drawn("mcp-details-widgets"));
+    ui.click("mcp-row-widgets");
+    assert!(ui.drawn("mcp-details-widgets"));
+    assert!(ui.drawn("mcp-target-widgets"));
+    assert!(ui.drawn("mcp-server-info"));
+    assert!(ui.drawn("mcp-tools-widgets"));
+    // The UI badge only on the tool with a `ui://` resource (SDK 0.3.280).
+    assert!(ui.drawn("mcp-tool-ui-badge-render_dashboard"));
+    assert!(!ui.drawn("mcp-tool-ui-badge-list_widgets"));
+    // Raw config is closed until its summary is clicked.
+    assert!(!ui.drawn("mcp-raw-config-widgets"));
+    ui.click("mcp-raw-widgets");
+    assert!(ui.drawn("mcp-raw-config-widgets"));
+    // Collapsing the row closes it.
+    ui.click("mcp-row-widgets");
+    assert!(!ui.drawn("mcp-details-widgets"));
+    ui.click("mcp-row-widgets");
+    assert!(!ui.drawn("mcp-raw-config-widgets"));
+    // The failed server's error, the whitespace warning (CC 2.1.218).
+    ui.click("mcp-row-docs");
+    assert!(ui.drawn("mcp-server-error"));
+    assert!(!ui.drawn("mcp-whitespace-warning"));
+    ui.click("mcp-row-postgres");
+    assert!(ui.drawn("mcp-whitespace-warning"));
+    // A live-only row has no target.
+    ui.click("mcp-row-claudius_goal");
+    assert!(ui.drawn("mcp-details-claudius_goal"));
+    assert!(!ui.drawn("mcp-target-claudius_goal"));
+}
+
+#[test]
+fn add_checks_the_form_then_posts_and_closes() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    assert!(!ui.drawn("mcp-form"));
+    ui.click("mcp-add");
+    assert!(ui.drawn("mcp-form"));
+    assert!(ui.drawn("mcp-form-command"));
+    assert!(!ui.drawn("mcp-form-url"));
+    // Nothing typed.
+    ui.click("mcp-form-save");
+    assert!(ui.drawn("mcp-form-error"));
+    assert_eq!(
+        ui.page(|p| p.form.error.clone()).as_deref(),
+        Some("Name required")
+    );
+    ui.fill(Field::Name, "filesystem");
+    ui.click("mcp-form-save");
+    assert_eq!(
+        ui.page(|p| p.form.error.clone()).as_deref(),
+        Some("Command required for stdio")
+    );
+    ui.fill(Field::Command, "npx");
+    ui.fill(
+        Field::Args,
+        "-y @modelcontextprotocol/server-filesystem /tmp",
+    );
+    ui.fill(Field::Env, "{\"LOG\": 1}");
+    ui.click("mcp-form-scope-user");
+    ui.click("mcp-form-always-load");
+    ui.data.clear_calls();
+    ui.click("mcp-form-save");
+    let calls = ui.data.calls();
+    assert_eq!(
+        calls[0],
+        Call::Upsert {
+            scope: Scope::User,
+            cwd: DEMO_CWD.into(),
+            name: "filesystem".into(),
+            config: json!({
+                "type": "stdio",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+                "env": {"LOG": "1"},
+                "alwaysLoad": true
+            })
+        }
+    );
+    // Ok: the list is read again and the form closes.
+    assert!(matches!(calls[1], Call::List { .. }));
+    assert!(!ui.drawn("mcp-form"));
+    assert!(ui.drawn("mcp-row-filesystem"));
+    // Opening it again starts empty.
+    ui.click("mcp-add");
+    let texts = ui.cx.read(|cx| ui.screen.read(cx).texts(cx));
+    assert_eq!(texts, Default::default());
+    assert!(!ui.page(|p| p.form.always_load));
+}
+
+#[test]
+fn the_http_form_posts_headers_and_enter_submits() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-add");
+    ui.click("mcp-form-transport-http");
+    assert!(ui.drawn("mcp-form-url"));
+    assert!(ui.drawn("mcp-form-headers"));
+    assert!(!ui.drawn("mcp-form-command"));
+    ui.fill(Field::Name, "api");
+    ui.fill(Field::Url, "https://example.com/mcp");
+    ui.fill(Field::Headers, "{\"Authorization\": Bearer}");
+    ui.click("mcp-form-save");
+    assert_eq!(
+        ui.page(|p| p.form.error.clone()).as_deref(),
+        Some("headers: Unexpected token 'B', ...\"ization\": Bearer}\" is not valid JSON")
+    );
+    ui.fill(Field::Headers, "{\"Authorization\": \"Bearer t\"}");
+    ui.click("mcp-bare-elicitation");
+    ui.data.clear_calls();
+    // Enter in the URL field submits, as in a `<form>`.
+    ui.click("mcp-form-url");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(
+        ui.data.calls().first(),
+        Some(&Call::Upsert {
+            scope: Scope::Project,
+            cwd: DEMO_CWD.into(),
+            name: "api".into(),
+            config: json!({
+                "type": "http",
+                "url": "https://example.com/mcp",
+                "headers": {"Authorization": "Bearer t"},
+                "bareElicitationCapability": true
+            })
+        })
+    );
+    assert!(!ui.drawn("mcp-form"));
+}
+
+#[test]
+fn a_save_in_flight_says_saving_and_sends_once() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.hold(Gate::Upsert);
+    let mut ui = open(&mut app, data.clone());
+    ui.click("mcp-add");
+    ui.click("mcp-form-transport-sse");
+    ui.fill(Field::Name, "events");
+    ui.fill(Field::Url, "https://e/sse");
+    ui.click("mcp-form-save");
+    assert!(ui.page(|p| p.form.submitting));
+    assert!(ui.drawn("mcp-form"));
+    // Disabled: a second click sends nothing.
+    ui.click("mcp-form-save");
+    let upserts = |d: &FixtureMcpData| {
+        d.calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Upsert { .. }))
+            .count()
+    };
+    assert_eq!(upserts(&data), 1);
+    data.release(Gate::Upsert);
+    ui.settle();
+    assert!(!ui.drawn("mcp-form"));
+    assert!(ui.drawn("mcp-row-events"));
+}
+
+#[test]
+fn a_failed_save_keeps_the_form_with_save_enabled() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_upsert_ok(false);
+    let mut ui = open(&mut app, data.clone());
+    ui.click("mcp-add");
+    ui.fill(Field::Name, "x");
+    ui.fill(Field::Command, "x");
+    let lists = ui.lists();
+    ui.click("mcp-form-save");
+    assert!(ui.drawn("mcp-form"));
+    assert!(!ui.page(|p| p.form.submitting));
+    // The TS shows no error, and doesn't re-read.
+    assert!(!ui.drawn("mcp-form-error"));
+    assert_eq!(ui.lists(), lists);
+    // What was typed stays; Save works again.
+    let texts = ui.cx.read(|cx| ui.screen.read(cx).texts(cx));
+    assert_eq!((texts.name.as_str(), texts.command.as_str()), ("x", "x"));
+    data.set_upsert_ok(true);
+    ui.click("mcp-form-save");
+    assert!(!ui.drawn("mcp-form"));
+}
+
+#[test]
+fn cancel_closes_the_form() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-add");
+    ui.fill(Field::Name, "x");
+    ui.click("mcp-form-cancel");
+    assert!(!ui.drawn("mcp-form"));
+    // The header's Add toggles it too.
+    ui.click("mcp-add");
+    assert!(ui.drawn("mcp-form"));
+    ui.click("mcp-add");
+    assert!(!ui.drawn("mcp-form"));
+}
+
+#[test]
+fn remove_asks_first_then_deletes() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-remove-linear");
+    assert!(ui.drawn("mcp-confirm"));
+    assert_eq!(
+        ui.page(|p| p.confirm.clone().map(|c| c.message)).as_deref(),
+        Some("Remove MCP server \"linear\" from Project (.mcp.json)?")
+    );
+    ui.data.clear_calls();
+    ui.click("mcp-confirm-cancel");
+    assert!(!ui.drawn("mcp-confirm"));
+    assert!(ui.data.calls().is_empty());
+    ui.click("mcp-remove-linear");
+    ui.click("mcp-confirm-ok");
+    let calls = ui.data.calls();
+    assert_eq!(
+        calls[0],
+        Call::Remove {
+            scope: "project".into(),
+            cwd: DEMO_CWD.into(),
+            name: "linear".into()
+        }
+    );
+    assert!(matches!(calls[1], Call::List { .. }));
+    assert!(!ui.data.servers().iter().any(|s| s.name == "linear"));
+    // A live-only row's scope is the CLI's: the route refuses it, nothing
+    // changes and nothing is read again.
+    ui.data.clear_calls();
+    ui.click("mcp-remove-claudius_goal");
+    ui.click("mcp-confirm-ok");
+    assert_eq!(
+        ui.data.calls(),
+        [Call::Remove {
+            scope: "dynamic".into(),
+            cwd: DEMO_CWD.into(),
+            name: "claudius_goal".into()
+        }]
+    );
+}
+
+#[test]
+fn reconnect_refreshes_800ms_later() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    let lists = ui.lists();
+    ui.click("mcp-reconnect-docs");
+    assert!(ui.data.calls().contains(&Call::Reconnect {
+        name: "docs".into(),
+        session: DEMO_SESSION.into()
+    }));
+    assert_eq!(ui.lists(), lists);
+    ui.advance(799);
+    assert_eq!(ui.lists(), lists);
+    ui.advance(1);
+    assert_eq!(ui.lists(), lists + 1);
+    // A refused reconnect doesn't refresh.
+    ui.data.set_reconnect_ok(false);
+    ui.click("mcp-reconnect-docs");
+    ui.advance(2000);
+    assert_eq!(ui.lists(), lists + 1);
+}
+
+#[test]
+fn reconnect_all_retries_the_failed_and_unauthenticated_servers() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    // Even refused retries end in a refresh.
+    data.set_reconnect_ok(false);
+    let mut ui = open(&mut app, data);
+    ui.data.clear_calls();
+    ui.click("mcp-reconnect-all");
+    let mut names: Vec<String> = ui
+        .data
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            Call::Reconnect { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect();
+    names.sort();
+    assert_eq!(names, ["docs", "linear"]);
+    assert!(!ui.page(|p| p.reconnecting_all));
+    assert_eq!(ui.lists(), 0);
+    ui.advance(800);
+    assert_eq!(ui.lists(), 1);
+}
+
+#[test]
+fn the_button_is_hidden_when_every_server_is_connected() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_status(vec![
+        json!({"name": "docs", "status": "connected", "tools": []}),
+    ]);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("mcp-status-badge-docs"));
+    assert!(!ui.drawn("mcp-reconnect-all"));
+}
+
+#[test]
+fn disable_and_enable_send_the_flag_and_refresh_500ms_later() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    let lists = ui.lists();
+    ui.click("mcp-toggle-github");
+    assert!(ui.data.calls().contains(&Call::Toggle {
+        name: "github".into(),
+        session: DEMO_SESSION.into(),
+        enabled: false
+    }));
+    ui.advance(500);
+    assert_eq!(ui.lists(), lists + 1);
+    // The refreshed status: github is disabled now, so it offers Enable
+    // and no Reconnect.
+    assert!(!ui.drawn("mcp-reconnect-github"));
+    ui.click("mcp-toggle-sentry");
+    assert!(ui.data.calls().contains(&Call::Toggle {
+        name: "sentry".into(),
+        session: DEMO_SESSION.into(),
+        enabled: true
+    }));
+    ui.advance(500);
+    // Refused: no refresh.
+    ui.data.set_toggle_ok(false);
+    let lists = ui.lists();
+    ui.click("mcp-toggle-github");
+    ui.advance(1000);
+    assert_eq!(ui.lists(), lists);
+}
+
+#[test]
+fn the_chat_link_navigates_home() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-chat-link");
+    assert_eq!(
+        ui.events.lock().unwrap().as_slice(),
+        [McpEvent::Navigate("/".into())]
+    );
+}
+
+#[test]
+fn leaving_the_route_unmounts_and_drops_late_answers() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("mcp-row-github");
+    ui.click("mcp-reconnect-docs");
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| s.sync(None, ThemeName::Dark, cx));
+    });
+    ui.settle();
+    assert!(ui.cx.read(|cx| screen.read(cx).page().is_none()));
+    assert!(!ui.drawn("mcp-list"));
+    // The reconnect's refresh timer belongs to the old mount.
+    let lists = ui.lists();
+    ui.advance(1000);
+    assert_eq!(ui.lists(), lists);
+    // Coming back reads everything again, rows closed.
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx)
+        });
+    });
+    ui.settle();
+    assert_eq!(ui.lists(), lists + 2);
+    assert!(!ui.page(|p| p.is_open("github")));
+    // The same cwd again changes nothing.
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx)
+        });
+    });
+    ui.settle();
+    assert_eq!(ui.lists(), lists + 2);
+    // A refresh timer from before a quick remount doesn't reach the new
+    // mount either.
+    ui.click("mcp-reconnect-docs");
+    let lists = ui.lists();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(None, ThemeName::Light, cx);
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx)
+        });
+    });
+    ui.settle();
+    assert_eq!(ui.lists(), lists + 2);
+    ui.advance(1000);
+    assert_eq!(ui.lists(), lists + 2);
+    // Another workspace remounts over its own cwd.
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some("/other".into()), ThemeName::Light, cx)
+        });
+    });
+    ui.settle();
+    assert!(ui.data.calls().contains(&Call::List {
+        cwd: "/other".into(),
+        session: None
+    }));
+    assert!(ui.drawn("mcp-no-session"));
+}
+
+#[test]
+fn a_configured_server_list_with_duplicates_shows_one_row_per_name() {
+    let mut app = app();
+    let data = FixtureMcpData::empty();
+    let s = |scope: &str| ConfiguredServer {
+        scope: scope.into(),
+        name: "same".into(),
+        config: json!({"command": scope}),
+        warnings: vec![],
+    };
+    data.set_servers(vec![s("user"), s("project")]);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("mcp-row-same"));
+    let rows = ui.page(|p| p.rows());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].server.scope, "project");
+}
