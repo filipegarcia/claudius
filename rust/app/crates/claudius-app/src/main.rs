@@ -89,6 +89,8 @@ use claudius_skills::{SkillsData, TransportSkillsData};
 use claudius_transport::CookieJar;
 use claudius_usage::fixture::FixtureUsageData;
 use claudius_usage::{TransportUsageData, UsageData};
+use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
+use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
 
 fn main() -> anyhow::Result<()> {
     let mut backend: Option<Arc<Backend>> = None;
@@ -253,6 +255,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // Workspace management (U24): the engine's workspace and fs
+            // routes, or the demo folders over the fixture.
+            let workspaces: Arc<dyn WorkspacesData> = match &backend {
+                Some(b) => Arc::new(TransportWorkspacesData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureWorkspacesData::demo()),
+            };
             // The Permissions page (U13g): the engine's permissions,
             // auto-mode and session routes, or the demo rules over the
             // fixture.
@@ -324,6 +335,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_workspaces_data(workspaces, cx);
                     s.set_permissions_data(permissions, cx);
                     s.set_keybindings_data(keybindings, cx);
                     s.set_usage_data(usage, cx);

@@ -70,6 +70,9 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             page: WorkspacePage::Skills,
             ..
         } => crate::skills::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Welcome => {
+            crate::workspaces::welcome_element(this).unwrap_or_else(|| placeholder(route, c))
+        }
         Route::Workspace {
             page: WorkspacePage::Permissions,
             ..

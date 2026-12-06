@@ -1,0 +1,1231 @@
+//! The models' rules against the TS (each test names its line): the form
+//! (WorkspaceForm.tsx), the picker (DirectoryPicker.tsx), the context menu
+//! (WorkspaceContextMenu.tsx with WorkspaceSwitcher's handlers), the
+//! move-sessions prompt, the welcome steps, and the requests and their
+//! readers.
+
+use claudius_transport::Response;
+use claudius_workspaces_ui::data::{self, request};
+use claudius_workspaces_ui::form::{
+    Field, FormModel, IconKind, IconPicker, Out as FormOut, PendingImage, Reply, Toggle,
+    agent_names_from_json, has_advanced_saved, trimmed_lines,
+};
+use claudius_workspaces_ui::menu::{self, Dialog, MenuModel, Out as MenuOut};
+use claudius_workspaces_ui::move_sessions::{self, MoveSessionsPreview, PreviewCounts};
+use claudius_workspaces_ui::picker::{Out as PickOut, PickerModel};
+use claudius_workspaces_ui::types::{
+    self, DirEntry, DirListing, DirsReply, Icon, NeedsAck, WorkspaceInfo,
+};
+use claudius_workspaces_ui::welcome;
+use serde_json::{Value, json};
+
+fn res(status: u16, body: &str) -> Response {
+    Response {
+        status,
+        headers: http::HeaderMap::new(),
+        body: bytes::Bytes::from(body.to_owned()),
+    }
+}
+
+fn ws(icon: Value, defaults: Option<Value>) -> WorkspaceInfo {
+    let mut v = json!({"id": "wks_aaaaaaaaaaaa", "name": "Claudius", "rootPath": "/w/claudius", "icon": icon});
+    if let Some(d) = defaults {
+        v["defaults"] = d;
+    }
+    WorkspaceInfo::from_json(&v).unwrap()
+}
+
+fn letter_ws() -> WorkspaceInfo {
+    ws(
+        json!({"kind": "letter", "letter": "Q", "color": "#5588dd"}),
+        None,
+    )
+}
+
+fn body(r: &claudius_transport::Request) -> String {
+    String::from_utf8(r.body.clone().unwrap_or_default().to_vec()).unwrap()
+}
+
+// ---- types ------------------------------------------------------------------
+
+#[test]
+fn letter_fallback_is_the_icons_letter_else_the_first_non_space_upper_cased() {
+    // WorkspaceContextMenu.tsx:307.
+    assert_eq!(types::letter_fallback(&letter_ws()), "Q");
+    let mut w = ws(json!({"kind": "image", "ext": "png"}), None);
+    w.name = "  \u{a0}zeta".into();
+    assert_eq!(types::letter_fallback(&w), "Z");
+    w.name = "   ".into();
+    assert_eq!(types::letter_fallback(&w), "?");
+    // `toUpperCase` can widen: ß is SS.
+    w.name = "\u{df}x".into();
+    assert_eq!(types::letter_fallback(&w), "SS");
+}
+
+#[test]
+fn the_letter_field_keeps_two_utf16_units() {
+    // WorkspaceForm.tsx:387, `slice(0, 2)`.
+    assert_eq!(types::utf16_prefix("abc", 2), "ab");
+    assert_eq!(types::utf16_prefix("a", 2), "a");
+    assert_eq!(types::utf16_prefix("é漢x", 2), "é漢");
+    // An astral character is two units: a third doesn't fit.
+    assert_eq!(types::utf16_prefix("a\u{1F600}", 2), "a");
+    assert_eq!(types::utf16_prefix("\u{1F600}b", 2), "\u{1F600}");
+}
+
+#[test]
+fn categorize_from_home_matches_the_six_folders_below_home_only() {
+    // DirectoryPicker.tsx:607.
+    assert_eq!(
+        types::categorize_from_home("/Users/a/Desktop", "/Users/a"),
+        Some("Desktop")
+    );
+    assert_eq!(
+        types::categorize_from_home("/Users/a/Documents/x/y", "/Users/a/"),
+        Some("Documents")
+    );
+    assert_eq!(types::categorize_from_home("/Users/a", "/Users/a"), None);
+    assert_eq!(types::categorize_from_home("/Users/a/", "/Users/a"), None);
+    assert_eq!(
+        types::categorize_from_home("/Users/a/desktop", "/Users/a"),
+        None
+    );
+    assert_eq!(
+        types::categorize_from_home("/Users/ab/Desktop", "/Users/a"),
+        None
+    );
+    assert_eq!(types::categorize_from_home("", "/Users/a"), None);
+    assert_eq!(types::categorize_from_home("/Users/a/Music", ""), None);
+    for c in types::TCC_CATEGORIES {
+        assert_eq!(
+            types::categorize_from_home(&format!("/h/{c}"), "/h"),
+            Some(c)
+        );
+    }
+}
+
+#[test]
+fn the_heads_up_copy_is_tcc_heads_up_copy() {
+    // tcc-protected.ts:143.
+    let (t, b) = types::tcc_heads_up_copy("Desktop");
+    assert_eq!(t, "Allow Claudius to access Desktop?");
+    assert_eq!(
+        b,
+        "macOS will ask permission next so Claudius can read files in your Desktop folder. We need this only to let you pick a project from there."
+    );
+    assert_eq!(
+        types::tcc_heads_up_copy("Nope").0,
+        "Allow Claudius to access undefined?"
+    );
+}
+
+#[test]
+fn acked_categories_round_trip_through_local_storage() {
+    // readAckedFromStorage / persistAcked.
+    assert!(types::read_acked(None).is_empty());
+    assert!(types::read_acked(Some("")).is_empty());
+    assert!(types::read_acked(Some("not json")).is_empty());
+    assert!(types::read_acked(Some("[\"Desktop\"]")).is_empty());
+    assert!(types::read_acked(Some("null")).is_empty());
+    assert_eq!(
+        types::read_acked(Some(r#"{"Desktop":true,"Music":1,"Pictures":true}"#)),
+        ["Desktop", "Pictures"]
+    );
+    assert_eq!(
+        types::acked_json(&["Music".into(), "Desktop".into()]),
+        r#"{"Music":true,"Desktop":true}"#
+    );
+}
+
+#[test]
+fn crumbs_split_the_path() {
+    // DirectoryPicker.tsx:626.
+    let c = types::split_crumbs("/");
+    assert_eq!(c.len(), 1);
+    assert_eq!((c[0].label.as_str(), c[0].path.as_str()), ("/", "/"));
+    let c = types::split_crumbs("/Users/a//b/");
+    let got: Vec<_> = c
+        .iter()
+        .map(|c| (c.label.as_str(), c.path.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("/", "/"),
+            ("Users", "/Users"),
+            ("a", "/Users/a"),
+            ("b", "/Users/a/b")
+        ]
+    );
+}
+
+#[test]
+fn a_listing_and_the_needs_ack_sentinel_parse() {
+    let l = DirsReply::from_json(&json!({
+        "path": "/h", "parent": null, "home": "/h",
+        "entries": [{"name": "a", "path": "/h/a"}, {"name": "Desktop", "path": "/h/Desktop", "protected": true}]
+    }));
+    assert_eq!(
+        l,
+        DirsReply::Listing(DirListing {
+            path: "/h".into(),
+            parent: None,
+            home: "/h".into(),
+            entries: vec![
+                DirEntry {
+                    name: "a".into(),
+                    path: "/h/a".into(),
+                    protected: false
+                },
+                DirEntry {
+                    name: "Desktop".into(),
+                    path: "/h/Desktop".into(),
+                    protected: true
+                },
+            ],
+        })
+    );
+    // `isNeedsAck`: `needsAck === true` only.
+    assert_eq!(
+        DirsReply::from_json(&json!({"needsAck": true, "category": "Music", "path": "/h/Music"})),
+        DirsReply::NeedsAck(NeedsAck {
+            category: "Music".into(),
+            path: "/h/Music".into()
+        })
+    );
+    assert!(matches!(
+        DirsReply::from_json(&json!({"needsAck": 1, "path": "/x", "home": "/x", "entries": []})),
+        DirsReply::Listing(_)
+    ));
+}
+
+// ---- the form ----------------------------------------------------------------
+
+#[test]
+fn a_new_form_starts_on_bypass_permissions_with_a_c_and_the_first_color() {
+    // WorkspaceForm.tsx:62-78.
+    let (f, outs) = FormModel::new(None);
+    assert_eq!(f.title(), "New workspace");
+    assert_eq!(f.default_mode, "bypassPermissions");
+    assert_eq!(f.icon.kind, IconKind::Letter);
+    assert_eq!(f.icon.letter, "C");
+    assert_eq!(f.icon.color, "#d97757");
+    assert!(!f.show_advanced);
+    // An empty root reads no agents.
+    assert!(outs.is_empty());
+    assert!(f.save_disabled());
+    assert_eq!(f.save_label(), "Save");
+    assert_eq!(f.model_label(), "(inherit machine default)");
+}
+
+#[test]
+fn an_edit_keeps_what_was_saved_and_opens_advanced_when_any_is_set() {
+    let d = json!({"model": "opus", "maxBudgetUsd": 2.5, "maxTurns": 40, "additionalDirectories": ["/a", "/b"],
+                   "sandboxNetworkAllowedDomains": ["x.io"], "sandboxEnabled": true, "persistSession": false});
+    let (f, outs) = FormModel::new(Some(ws(
+        json!({"kind": "letter", "letter": "Q", "color": "#5588dd"}),
+        Some(d),
+    )));
+    assert_eq!(f.title(), "Edit Claudius");
+    // An edit keeps "" for an unset mode (WorkspaceForm.tsx:77).
+    assert_eq!(f.default_mode, "");
+    assert_eq!(f.default_model, "opus");
+    assert_eq!(f.default_budget, "2.5");
+    assert_eq!(f.default_max_turns, "40");
+    assert_eq!(f.addl_dirs, "/a\n/b");
+    assert_eq!(f.sandbox_domains, "x.io");
+    assert!(f.sandbox && f.ephemeral && f.show_advanced);
+    assert_eq!(
+        (f.icon.letter.as_str(), f.icon.color.as_str()),
+        ("Q", "#5588dd")
+    );
+    assert_eq!(
+        outs,
+        [FormOut::LoadAgents {
+            generation: 1,
+            cwd: "/w/claudius".into()
+        }]
+    );
+}
+
+#[test]
+fn has_advanced_saved_reads_each_key_truthily() {
+    // WorkspaceForm.tsx:152-165.
+    assert!(!has_advanced_saved(None));
+    let t = |v: Value| has_advanced_saved(v.as_object());
+    assert!(!t(json!({})));
+    assert!(!t(
+        json!({"model": "x", "permissionMode": "plan", "agent": "a"})
+    ));
+    assert!(!t(
+        json!({"maxBudgetUsd": 0, "fallbackModel": "", "persistSession": true})
+    ));
+    assert!(!t(json!({"additionalDirectories": []})));
+    for k in [
+        json!({"maxBudgetUsd": 1}),
+        json!({"fallbackModel": "h"}),
+        json!({"taskBudgetTokens": 5}),
+        json!({"maxTurns": 2}),
+        json!({"sandboxEnabled": true}),
+        json!({"sandboxFilesystemDisabled": true}),
+        json!({"enable1mContext": true}),
+        json!({"persistSession": false}),
+        json!({"restrictedMode": true}),
+        json!({"systemPromptAppend": "s"}),
+        json!({"planModeInstructions": "p"}),
+        json!({"additionalDirectories": ["/x"]}),
+    ] {
+        assert!(t(k.clone()), "{k}");
+    }
+}
+
+#[test]
+fn an_image_icon_edit_starts_on_image_with_the_names_first_letter() {
+    let (f, _) = FormModel::new(Some(ws(json!({"kind": "image", "ext": "png"}), None)));
+    assert_eq!(f.icon.kind, IconKind::Image);
+    assert_eq!(f.icon.letter, "C");
+    assert_eq!(f.icon.color, "#d97757");
+    assert!(f.icon.has_current_image);
+}
+
+#[test]
+fn the_letter_follows_the_name_for_a_new_workspace_only() {
+    // WorkspaceForm.tsx:181-185.
+    let (mut f, _) = FormModel::new(None);
+    f.set_field(Field::Name, "  rust port");
+    assert_eq!(f.icon.letter, "R");
+    f.set_field(Field::Letter, "XYZ");
+    assert_eq!(f.icon.letter, "XY");
+    // An unchanged name doesn't re-derive.
+    f.set_field(Field::Name, "  rust port");
+    assert_eq!(f.icon.letter, "XY");
+    f.set_field(Field::Name, "   ");
+    assert_eq!(f.icon.letter, "C");
+    let (mut e, _) = FormModel::new(Some(letter_ws()));
+    e.set_field(Field::Name, "zeta");
+    assert_eq!(e.icon.letter, "Q");
+}
+
+#[test]
+fn the_root_reloads_the_agents_and_drops_a_stale_answer() {
+    // WorkspaceForm.tsx:197-217.
+    let (mut f, _) = FormModel::new(None);
+    let a = f.set_field(Field::RootPath, " /w/a ");
+    assert_eq!(
+        a,
+        [FormOut::LoadAgents {
+            generation: 2,
+            cwd: "/w/a".into()
+        }]
+    );
+    let b = f.set_field(Field::RootPath, "/w/b");
+    assert_eq!(
+        b,
+        [FormOut::LoadAgents {
+            generation: 3,
+            cwd: "/w/b".into()
+        }]
+    );
+    // The cancelled run's answer is dropped.
+    f.agents_loaded(2, Some(vec!["old".into()]));
+    assert!(f.agent_names.is_empty());
+    f.agents_loaded(
+        3,
+        Some(vec![
+            "zed".into(),
+            "alpha".into(),
+            "Beta".into(),
+            "alpha".into(),
+        ]),
+    );
+    assert_eq!(f.agent_names, ["alpha", "Beta", "zed"]);
+    // A failed read keeps the list; an emptied root reads nothing.
+    f.agents_loaded(3, None);
+    assert_eq!(f.agent_names.len(), 3);
+    assert!(f.set_field(Field::RootPath, "  ").is_empty());
+    assert_eq!(f.agent_names.len(), 3);
+    // The same root again doesn't re-run the effect.
+    assert!(f.set_field(Field::RootPath, "  ").is_empty());
+}
+
+#[test]
+fn a_saved_agent_off_the_list_stays_selectable() {
+    // WorkspaceForm.tsx:541-548.
+    let (mut f, _) = FormModel::new(None);
+    f.agent_names = vec!["a".into(), "b".into()];
+    assert_eq!(f.agent_options(), ["a", "b"]);
+    f.default_agent = "gone".into();
+    assert_eq!(f.agent_options(), ["gone", "a", "b"]);
+    f.default_agent = "b".into();
+    assert_eq!(f.agent_options(), ["a", "b"]);
+}
+
+#[test]
+fn turning_the_sandbox_off_clears_its_nested_options() {
+    // WorkspaceForm.tsx:618-628.
+    let (mut f, _) = FormModel::new(None);
+    f.set_toggle(Toggle::Sandbox, true);
+    f.set_toggle(Toggle::SandboxNoFs, true);
+    f.set_toggle(Toggle::SandboxStrict, true);
+    assert!(f.toggle(Toggle::SandboxNoFs) && f.toggle(Toggle::SandboxStrict));
+    f.set_toggle(Toggle::Sandbox, false);
+    assert!(!f.toggle(Toggle::SandboxNoFs) && !f.toggle(Toggle::SandboxStrict));
+    for t in [Toggle::OneM, Toggle::Ephemeral, Toggle::Restricted] {
+        f.set_toggle(t, true);
+        assert!(f.toggle(t));
+    }
+}
+
+#[test]
+fn submit_checks_the_name_then_the_root() {
+    // WorkspaceForm.tsx:227-228.
+    let (mut f, _) = FormModel::new(None);
+    assert!(f.submit().is_empty());
+    assert_eq!(f.error.as_deref(), Some("name required"));
+    f.set_field(Field::Name, "x");
+    assert!(f.submit().is_empty());
+    assert_eq!(f.error.as_deref(), Some("rootPath required"));
+    assert!(!f.submitting);
+}
+
+#[test]
+fn a_new_workspace_sends_its_letter_icon_and_the_defaults() {
+    let (mut f, _) = FormModel::new(None);
+    f.set_field(Field::Name, "  Rust ");
+    f.set_field(Field::RootPath, " /w/rust ");
+    f.set_field(Field::Budget, " 2.50 ");
+    f.set_field(Field::TaskBudget, "50000.9");
+    f.set_field(Field::MaxTurns, "0");
+    f.set_field(Field::Fallback, " haiku ");
+    f.set_field(Field::AddlDirs, " /a \n\n /b");
+    f.set_field(Field::SysAppend, "  be brief ");
+    f.default_model = " opus ".into();
+    f.default_agent = "reviewer".into();
+    f.set_toggle(Toggle::Restricted, true);
+    f.set_toggle(Toggle::Ephemeral, true);
+    let outs = f.submit();
+    assert!(f.submitting);
+    assert_eq!(f.save_label(), "Saving\u{2026}");
+    let [FormOut::Submit(input)] = outs.as_slice() else {
+        panic!("{outs:?}")
+    };
+    assert_eq!(
+        claudius_agent::js::stringify(&input.to_json()),
+        r##"{"name":"Rust","rootPath":"/w/rust","icon":{"kind":"letter","letter":"R","color":"#d97757"},"defaults":{"model":"opus","permissionMode":"bypassPermissions","agent":"reviewer","maxBudgetUsd":2.5,"taskBudgetTokens":50000,"fallbackModel":"haiku","persistSession":false,"restrictedMode":true,"systemPromptAppend":"be brief","additionalDirectories":["/a","/b"]}}"##
+    );
+}
+
+#[test]
+fn the_number_fields_take_number_semantics() {
+    // `Number(x)`, finite and > 0, floored for the integer ones.
+    let (mut f, _) = FormModel::new(None);
+    for (budget, want) in [
+        ("1e1", Some(json!(10))),
+        ("0x10", Some(json!(16))),
+        ("Infinity", None),
+        ("-3", None),
+        ("abc", None),
+        ("   ", None),
+        ("0.25", Some(json!(0.25))),
+    ] {
+        f.set_field(Field::Budget, budget);
+        assert_eq!(
+            f.build_defaults().get("maxBudgetUsd").cloned(),
+            want,
+            "{budget}"
+        );
+    }
+    f.set_field(Field::MaxTurns, "0.5");
+    assert_eq!(f.build_defaults().get("maxTurns"), Some(&json!(0)));
+    f.set_field(Field::MaxTurns, "7.9");
+    assert_eq!(f.build_defaults().get("maxTurns"), Some(&json!(7)));
+}
+
+#[test]
+fn the_sandbox_lists_go_out_only_with_the_sandbox_on() {
+    let (mut f, _) = FormModel::new(None);
+    f.set_field(Field::SandboxDomains, " api.github.com \n\n x.io");
+    f.sandbox_strict = true;
+    f.sandbox_no_fs = true;
+    let d = f.build_defaults();
+    assert!(d.get("sandboxNetworkAllowedDomains").is_none());
+    assert!(d.get("sandboxNetworkStrictAllowlist").is_none());
+    assert!(d.get("sandboxFilesystemDisabled").is_none());
+    f.sandbox = true;
+    let d = f.build_defaults();
+    assert_eq!(d["sandboxEnabled"], json!(true));
+    assert_eq!(d["sandboxFilesystemDisabled"], json!(true));
+    assert_eq!(
+        d["sandboxNetworkAllowedDomains"],
+        json!(["api.github.com", "x.io"])
+    );
+    assert_eq!(d["sandboxNetworkStrictAllowlist"], json!(true));
+    f.set_toggle(Toggle::OneM, true);
+    assert_eq!(f.build_defaults()["enable1mContext"], json!(true));
+}
+
+#[test]
+fn an_edit_carries_unsurfaced_defaults_forward_in_their_place() {
+    // `{...(initial?.defaults ?? {})}` then set / delete in place.
+    let d =
+        json!({"mcpServerIds": ["x"], "model": "opus", "autoMemoryEnabled": false, "maxTurns": 3});
+    let (mut f, _) = FormModel::new(Some(ws(
+        json!({"kind": "letter", "letter": "Q", "color": "#5588dd"}),
+        Some(d),
+    )));
+    f.default_model = String::new();
+    f.set_field(Field::MaxTurns, "9");
+    f.default_mode = "plan".into();
+    let got = claudius_agent::js::stringify(&Value::Object(f.build_defaults()));
+    assert_eq!(
+        got,
+        r#"{"mcpServerIds":["x"],"autoMemoryEnabled":false,"maxTurns":9,"permissionMode":"plan"}"#
+    );
+}
+
+#[test]
+fn an_image_icon_saves_without_an_icon_then_uploads_then_hands_off() {
+    // WorkspaceForm.tsx:231-309.
+    let (mut f, _) = FormModel::new(None);
+    f.set_field(Field::Name, "Img");
+    f.set_field(Field::RootPath, "/w/img");
+    f.icon.pick_image(PendingImage {
+        bytes: vec![1, 2, 3],
+        name: "a.png".into(),
+    });
+    assert_eq!(f.icon.kind, IconKind::Image);
+    let outs = f.submit();
+    let [FormOut::Submit(input)] = outs.as_slice() else {
+        panic!()
+    };
+    assert_eq!(input.icon, None);
+    assert!(input.to_json().get("icon").is_none());
+    let ws = json!({"id": "wks_bbbbbbbbbbbb", "name": "Img"});
+    let outs = f.submit_settled(Reply::Ok(ws.clone()));
+    assert_eq!(
+        outs,
+        [FormOut::UploadIcon {
+            id: "wks_bbbbbbbbbbbb".into(),
+            bytes: vec![1, 2, 3]
+        }]
+    );
+    assert!(f.submitting);
+    assert_eq!(f.created.as_ref(), Some(&ws));
+    // A failed upload keeps the form open with the error.
+    assert!(f.upload_settled(false).is_empty());
+    assert_eq!(
+        f.error.as_deref(),
+        Some("workspace saved, but icon upload failed")
+    );
+    assert!(!f.submitting);
+    // Closing now still hands off: the workspace exists.
+    assert_eq!(f.close(), FormOut::Created(ws.clone()));
+    // A retry doesn't create it again: straight to the upload.
+    let outs = f.submit();
+    assert!(matches!(outs.as_slice(), [FormOut::UploadIcon { .. }]));
+    assert_eq!(f.upload_settled(true), [FormOut::Created(ws)]);
+    assert_eq!(f.error, None);
+}
+
+#[test]
+fn a_failed_save_shows_its_error_and_a_rejected_one_shows_none() {
+    let (mut f, _) = FormModel::new(None);
+    f.set_field(Field::Name, "n");
+    f.set_field(Field::RootPath, "/nope");
+    f.submit();
+    assert!(
+        f.submit_settled(Reply::Failed("rootPath does not exist".into()))
+            .is_empty()
+    );
+    assert_eq!(f.error.as_deref(), Some("rootPath does not exist"));
+    assert!(!f.submitting);
+    assert_eq!(f.close(), FormOut::Cancel);
+    f.submit();
+    assert_eq!(f.error, None);
+    assert!(
+        f.submit_settled(Reply::Rejected("Failed to fetch".into()))
+            .is_empty()
+    );
+    assert_eq!(f.error, None);
+    assert!(!f.submitting);
+}
+
+#[test]
+fn a_letter_save_hands_off_at_once_and_an_edit_reports_saved() {
+    let (mut f, _) = FormModel::new(None);
+    f.set_field(Field::Name, "n");
+    f.set_field(Field::RootPath, "/r");
+    f.submit();
+    let w = json!({"id": "wks_cccccccccccc"});
+    assert_eq!(
+        f.submit_settled(Reply::Ok(w.clone())),
+        [FormOut::Created(w)]
+    );
+    assert!(!f.submitting);
+    let (mut e, _) = FormModel::new(Some(letter_ws()));
+    e.submit();
+    let w = json!({"id": "wks_aaaaaaaaaaaa"});
+    assert_eq!(e.submit_settled(Reply::Ok(w.clone())), [FormOut::Saved(w)]);
+    // An edit never remembers a created workspace.
+    assert_eq!(e.created, None);
+    assert_eq!(
+        e.delete_confirm_text().as_deref(),
+        Some("Delete workspace \"Claudius\"? Sessions and files on disk are unaffected.")
+    );
+}
+
+#[test]
+fn the_icon_picker_swatch_and_removal() {
+    let mut p = IconPicker::new(None);
+    p.set_letter("");
+    assert_eq!(p.swatch_text(), "?");
+    p.set_letter("ab");
+    assert_eq!(p.swatch_text(), "ab");
+    p.pick_image(PendingImage {
+        bytes: vec![0],
+        name: "x".into(),
+    });
+    assert!(p.pending.is_some());
+    assert_eq!(p.submitted_icon(), None);
+    p.remove_pending();
+    assert!(p.pending.is_none());
+    assert_eq!(p.kind, IconKind::Image);
+    p.kind = IconKind::Letter;
+    assert_eq!(
+        p.submitted_icon(),
+        Some(Icon::Letter {
+            letter: "ab".into(),
+            color: "#d97757".into()
+        })
+    );
+}
+
+#[test]
+fn the_model_pick_and_the_root_pick_close_their_pickers() {
+    let (mut f, _) = FormModel::new(None);
+    f.show_model_picker = true;
+    f.pick_model("opus");
+    assert!(!f.show_model_picker);
+    assert_eq!(f.model_label(), "opus");
+    f.pick_model("");
+    assert_eq!(f.model_label(), "(inherit machine default)");
+    f.show_picker = true;
+    let outs = f.pick_root("/w/picked");
+    assert!(!f.show_picker);
+    assert_eq!(f.root_path, "/w/picked");
+    assert!(matches!(outs.as_slice(), [FormOut::LoadAgents { .. }]));
+}
+
+#[test]
+fn agent_names_read_every_scopes_string_names() {
+    let v = json!({"scopes": [
+        {"files": [{"name": "a"}, {"name": 3}, {}]},
+        {"files": [{"name": "b"}]},
+        {"nofiles": true}
+    ]});
+    assert_eq!(agent_names_from_json(&v), ["a", "b"]);
+    assert!(agent_names_from_json(&json!({})).is_empty());
+    assert_eq!(trimmed_lines(" a \n\n\tb\t\n"), ["a", "b"]);
+}
+
+// ---- the picker ----------------------------------------------------------------
+
+fn listing(path: &str, entries: &[&str]) -> DirsReply {
+    DirsReply::Listing(DirListing {
+        path: path.into(),
+        parent: (path != "/h").then(|| "/h".into()),
+        entries: entries
+            .iter()
+            .map(|e| DirEntry {
+                name: (*e).into(),
+                path: format!("{path}/{e}"),
+                protected: false,
+            })
+            .collect(),
+        home: "/h".into(),
+    })
+}
+
+fn fetch(outs: &[PickOut]) -> (u64, Option<String>, bool) {
+    match outs {
+        [
+            PickOut::Fetch {
+                generation,
+                path,
+                ack,
+            },
+        ] => (*generation, path.clone(), *ack),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_picker_lists_the_root_then_navigates() {
+    let (mut p, outs) = PickerModel::new(None, Vec::new());
+    assert!(p.loading);
+    assert_eq!(p.subtitle(), "\u{2026}");
+    assert!(p.new_folder_disabled());
+    assert_eq!(fetch(&outs), (1, None, false));
+    assert!(
+        p.fetch_settled(1, Ok(listing("/h", &["a", "b"])))
+            .is_empty()
+    );
+    assert!(!p.loading);
+    assert_eq!(p.subtitle(), "/h");
+    assert!(!p.can_go_up());
+    assert_eq!(p.pick().as_deref(), Some("/h"));
+    let outs = p.load(Some("/h/a".into()));
+    assert!(p.loading);
+    assert_eq!(fetch(&outs), (2, Some("/h/a".into()), false));
+    // A superseded answer is dropped.
+    assert!(p.fetch_settled(1, Ok(listing("/h/zzz", &[]))).is_empty());
+    assert_eq!(p.subtitle(), "/h");
+    p.fetch_settled(2, Ok(listing("/h/a", &[])));
+    assert!(p.shows_empty());
+    assert!(p.can_go_up());
+    assert_eq!(fetch(&p.up()), (3, Some("/h".into()), false));
+    p.fetch_settled(3, Ok(listing("/h", &["a"])));
+    assert_eq!(
+        fetch(&p.load(Some("/h/a".into()))),
+        (4, Some("/h/a".into()), false)
+    );
+    p.fetch_settled(4, Ok(listing("/h/a", &[])));
+    assert_eq!(fetch(&p.home()), (5, Some("/h".into()), false));
+}
+
+#[test]
+fn the_same_target_again_doesnt_refetch_and_stays_loading() {
+    // React skips a same-value `setTarget`: Refresh on the target sets
+    // `loading` and nothing re-runs (mirrored TS quirk).
+    let (mut p, _) = PickerModel::new(Some("/h".into()), Vec::new());
+    p.fetch_settled(1, Ok(listing("/h", &["a"])));
+    assert!(p.refresh().is_empty());
+    assert!(p.loading);
+    assert!(!p.shows_empty());
+}
+
+#[test]
+fn an_error_keeps_the_last_listing() {
+    let (mut p, _) = PickerModel::new(None, Vec::new());
+    p.fetch_settled(1, Ok(listing("/h", &["a"])));
+    p.load(Some("/h/gone".into()));
+    p.fetch_settled(2, Err("path does not exist".into()));
+    assert_eq!(p.error.as_deref(), Some("path does not exist"));
+    assert_eq!(p.subtitle(), "/h");
+    assert!(!p.loading);
+    p.load(Some("/h/a".into()));
+    p.fetch_settled(3, Ok(listing("/h/a", &[])));
+    assert_eq!(p.error, None);
+}
+
+#[test]
+fn a_protected_folder_asks_first_then_retries_with_ack() {
+    // DirectoryPicker.tsx:240-258, :504-518.
+    let (mut p, _) = PickerModel::new(None, Vec::new());
+    p.fetch_settled(1, Ok(listing("/h", &["Desktop"])));
+    assert!(p.load(Some("/h/Desktop/x".into())).is_empty());
+    assert_eq!(
+        p.pending_tcc,
+        Some(NeedsAck {
+            category: "Desktop".into(),
+            path: "/h/Desktop/x".into()
+        })
+    );
+    assert!(!p.loading);
+    p.ack_cancel();
+    assert_eq!(p.pending_tcc, None);
+    p.load(Some("/h/Desktop".into()));
+    let outs = p.ack_continue();
+    assert_eq!(outs[0], PickOut::PersistAcked(vec!["Desktop".into()]));
+    assert_eq!(fetch(&outs[1..]), (2, Some("/h/Desktop".into()), true));
+    assert!(p.loading);
+    assert_eq!(p.pending_tcc, None);
+    p.fetch_settled(2, Ok(listing("/h/Desktop", &["proj"])));
+    // Acknowledged: below it goes straight through, with `ack=1`.
+    assert_eq!(
+        fetch(&p.load(Some("/h/Desktop/proj".into()))),
+        (3, Some("/h/Desktop/proj".into()), true)
+    );
+    assert_eq!(p.ack_continue(), []);
+}
+
+#[test]
+fn a_needs_ack_answer_raises_the_heads_up_or_retries_when_acked() {
+    // DirectoryPicker.tsx:202-214: the server's sentinel.
+    let (mut p, outs) = PickerModel::new(Some("/h/Music".into()), Vec::new());
+    assert_eq!(fetch(&outs), (1, Some("/h/Music".into()), false));
+    let na = NeedsAck {
+        category: "Music".into(),
+        path: "/h/Music".into(),
+    };
+    assert!(
+        p.fetch_settled(1, Ok(DirsReply::NeedsAck(na.clone())))
+            .is_empty()
+    );
+    assert_eq!(p.pending_tcc, Some(na.clone()));
+    assert!(!p.loading);
+    let (mut q, _) = PickerModel::new(Some("/h/Music".into()), vec!["Music".into()]);
+    let outs = q.fetch_settled(1, Ok(DirsReply::NeedsAck(na)));
+    assert_eq!(fetch(&outs), (2, Some("/h/Music".into()), false));
+    assert!(!q.loading);
+}
+
+#[test]
+fn new_folder_checks_the_name_then_creates_and_enters_it() {
+    // DirectoryPicker.tsx:297-334.
+    let (mut p, _) = PickerModel::new(None, Vec::new());
+    p.fetch_settled(1, Ok(listing("/h", &[])));
+    assert!(p.shows_empty());
+    p.open_create();
+    assert!(p.creating && !p.shows_empty());
+    assert!(p.new_folder_disabled());
+    assert!(p.create_disabled());
+    assert!(p.submit_create().is_empty());
+    assert_eq!(p.create_error.as_deref(), Some("Name is required"));
+    for bad in ["a/b", "a\\b", "a\0", ".", "..", " .. "] {
+        p.set_new_name(bad);
+        assert_eq!(p.create_error, None);
+        assert!(p.submit_create().is_empty());
+        assert_eq!(
+            p.create_error.as_deref(),
+            Some("Invalid folder name"),
+            "{bad:?}"
+        );
+    }
+    p.set_new_name("  new one ");
+    assert_eq!(
+        p.submit_create(),
+        [PickOut::CreateDir {
+            parent: "/h".into(),
+            name: "new one".into()
+        }]
+    );
+    assert!(p.create_busy);
+    assert_eq!(p.create_label(), "Creating\u{2026}");
+    assert!(p.submit_create().is_empty());
+    p.cancel_create();
+    assert!(p.creating, "no cancel while busy");
+    assert!(
+        p.create_settled(Err("folder already exists".into()))
+            .is_empty()
+    );
+    assert_eq!(p.create_error.as_deref(), Some("folder already exists"));
+    assert!(p.creating && !p.create_busy);
+    p.submit_create();
+    let outs = p.create_settled(Ok("/h/new one".into()));
+    assert!(!p.creating);
+    assert_eq!(fetch(&outs), (2, Some("/h/new one".into()), false));
+    p.open_create();
+    p.set_new_name("x");
+    p.cancel_create();
+    assert!(!p.creating && p.new_name.is_empty());
+}
+
+#[test]
+fn new_folder_needs_a_listing() {
+    let (mut p, _) = PickerModel::new(None, Vec::new());
+    p.set_new_name("x");
+    assert!(p.submit_create().is_empty());
+    assert!(!p.create_busy);
+    assert!(p.crumbs().is_empty());
+}
+
+// ---- the menu ------------------------------------------------------------------
+
+#[test]
+fn the_menu_clamps_into_the_viewport() {
+    // WorkspaceContextMenu.tsx:296.
+    assert_eq!(menu::clamp(100., 50., 240., 260., 1280., 800.), (100., 50.));
+    assert_eq!(
+        menu::clamp(1200., 700., 240., 260., 1280., 800.),
+        (1032., 532.)
+    );
+    assert_eq!(menu::clamp(-5., 2., 240., 260., 1280., 800.), (8., 8.));
+    assert_eq!(menu::clamp(10.5, 10.4, 240., 260., 1280., 800.), (11., 10.));
+    // A viewport smaller than the menu pins it to the gutter.
+    assert_eq!(menu::clamp(50., 50., 240., 260., 200., 200.), (8., 8.));
+}
+
+#[test]
+fn the_menu_labels() {
+    let mut m = MenuModel::new(letter_ws(), 0., 0., true, 0);
+    assert_eq!(m.label(), "Claudius options");
+    assert_eq!(m.current_color(), Some("#5588dd"));
+    assert_eq!(m.settings_sublabel(), "Edit name, root, image icon\u{2026}");
+    assert_eq!(
+        m.delete_sublabel(),
+        "Active \u{2014} Claudius will switch to another workspace"
+    );
+    assert_eq!(m.clear_label(), None);
+    m.unread = 1;
+    assert_eq!(m.clear_label().as_deref(), Some("Clear 1 notification"));
+    m.unread = 99;
+    assert_eq!(m.clear_label().as_deref(), Some("Clear 99 notifications"));
+    m.unread = 100;
+    assert_eq!(m.clear_label().as_deref(), Some("Clear 99+ notifications"));
+    let i = MenuModel::new(
+        ws(json!({"kind": "image", "ext": "png"}), None),
+        0.,
+        0.,
+        false,
+        0,
+    );
+    assert_eq!(i.current_color(), None);
+    assert_eq!(i.settings_sublabel(), "Edit name, root, icon\u{2026}");
+    assert_eq!(
+        i.delete_sublabel(),
+        "Sessions and files on disk are untouched"
+    );
+}
+
+#[test]
+fn rename_cancel_keeps_the_menu_open_and_a_no_op_closes_it() {
+    // WorkspaceContextMenu.tsx:150-160.
+    let mut m = MenuModel::new(letter_ws(), 0., 0., false, 0);
+    m.rename();
+    assert_eq!(m.dialog, Some(Dialog::Rename));
+    assert!(m.rename_answered(None).is_empty());
+    assert_eq!(m.dialog, None);
+    m.rename();
+    assert_eq!(m.rename_answered(Some("   ")), [MenuOut::Close]);
+    assert_eq!(m.rename_answered(Some(" Claudius ")), [MenuOut::Close]);
+    assert!(!m.busy);
+    assert_eq!(
+        m.rename_answered(Some("  New name ")),
+        [MenuOut::Patch {
+            id: "wks_aaaaaaaaaaaa".into(),
+            body: json!({"name": "New name"})
+        }]
+    );
+    assert!(m.busy);
+    assert_eq!(m.settled(), [MenuOut::Close]);
+    assert!(!m.busy);
+}
+
+#[test]
+fn a_color_and_the_letter_switch_patch_a_full_letter_icon() {
+    // WorkspaceSwitcher.tsx:656-672.
+    let mut m = MenuModel::new(letter_ws(), 0., 0., false, 0);
+    assert_eq!(
+        m.change_color("#2e9d8f"),
+        [MenuOut::Patch {
+            id: "wks_aaaaaaaaaaaa".into(),
+            body: json!({"icon": {"kind": "letter", "letter": "Q", "color": "#2e9d8f"}})
+        }]
+    );
+    let mut w = ws(json!({"kind": "image", "ext": "webp"}), None);
+    w.name = " omega".into();
+    let mut i = MenuModel::new(w, 0., 0., false, 0);
+    assert_eq!(
+        i.switch_to_letter(),
+        [MenuOut::Patch {
+            id: "wks_aaaaaaaaaaaa".into(),
+            body: json!({"icon": {"kind": "letter", "letter": "O", "color": "#d97757"}})
+        }]
+    );
+    assert_eq!(
+        claudius_agent::js::stringify(
+            &json!({"icon": Icon::Letter { letter: "O".into(), color: "#d97757".into() }.to_json()})
+        ),
+        r##"{"icon":{"kind":"letter","letter":"O","color":"#d97757"}}"##
+    );
+}
+
+#[test]
+fn delete_asks_and_settings_navigate() {
+    let mut m = MenuModel::new(letter_ws(), 0., 0., true, 3);
+    assert_eq!(
+        m.delete_confirm_text(),
+        "Delete workspace \"Claudius\"? Sessions and files on disk are unaffected."
+    );
+    m.delete();
+    assert_eq!(m.dialog, Some(Dialog::ConfirmDelete));
+    assert_eq!(m.delete_answered(false), [MenuOut::Close]);
+    m.delete();
+    assert_eq!(
+        m.delete_answered(true),
+        [MenuOut::Delete {
+            id: "wks_aaaaaaaaaaaa".into(),
+            was_active: true
+        }]
+    );
+    assert_eq!(
+        m.open_settings(),
+        [
+            MenuOut::OpenSettings("wks_aaaaaaaaaaaa".into()),
+            MenuOut::Close
+        ]
+    );
+    assert_eq!(
+        m.clear_notifications(),
+        [MenuOut::ClearNotifications("wks_aaaaaaaaaaaa".into())]
+    );
+}
+
+#[test]
+fn the_rail_drop_reorders() {
+    // WorkspaceSwitcher.tsx:292-310.
+    let ids: Vec<String> = ["a", "b", "c", "d"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(menu::reorder(&ids, "a", "c").unwrap(), ["b", "c", "a", "d"]);
+    assert_eq!(menu::reorder(&ids, "d", "a").unwrap(), ["d", "a", "b", "c"]);
+    assert_eq!(menu::reorder(&ids, "b", "b"), None);
+    assert_eq!(menu::reorder(&ids, "", "b"), None);
+    assert_eq!(menu::reorder(&ids, "x", "b"), None);
+    assert_eq!(menu::reorder(&ids, "a", "x"), None);
+}
+
+// ---- the move-sessions prompt ---------------------------------------------------
+
+fn preview(count: Option<u64>, busy: u64, shared: &[&str]) -> MoveSessionsPreview {
+    MoveSessionsPreview {
+        count,
+        busy,
+        shared_with: shared.iter().map(|s| s.to_string()).collect(),
+        from: "/old".into(),
+        to: "/new".into(),
+    }
+}
+
+#[test]
+fn the_move_prompt_texts() {
+    // MoveSessionsPrompt.tsx:31-104.
+    let p = preview(Some(1), 0, &[]);
+    assert_eq!(p.noun(), "session");
+    assert_eq!(p.lead().1, "1 session");
+    assert_eq!(p.move_label(), "Move 1 session");
+    assert_eq!(p.busy_text(), None);
+    assert_eq!(p.shared_text(), None);
+    let p = preview(Some(4), 1, &["Docs"]);
+    assert_eq!(p.move_label(), "Move 4 sessions");
+    assert_eq!(
+        p.busy_text().unwrap(),
+        "1 chat is still working in this workspace. Sessions can only move once it finishes or is stopped."
+    );
+    assert_eq!(
+        p.shared_text().unwrap(),
+        "Docs uses the same root folder. Its sessions are stored there too and would move as well."
+    );
+    let p = preview(None, 2, &["A", "B"]);
+    assert_eq!(p.move_label(), "Move sessions");
+    assert_eq!(p.noun(), "sessions");
+    assert_eq!(
+        p.lead().0,
+        "This workspace\u{2019}s sessions are stored under its current root."
+    );
+    assert_eq!(p.lead().1, "");
+    assert_eq!(
+        p.busy_text().unwrap(),
+        "2 chats are still working in this workspace. Sessions can only move once they finish or are stopped."
+    );
+    assert_eq!(
+        p.shared_text().unwrap(),
+        "A, B use the same root folder. Their sessions are stored there too and would move as well."
+    );
+    assert_eq!(preview(Some(0), 0, &[]).noun(), "sessions");
+}
+
+#[test]
+fn save_asks_unless_the_old_root_is_empty() {
+    // workspace/page.tsx:189-201.
+    assert_eq!(
+        move_sessions::prompt_for(None, "/a", "/b").unwrap().count,
+        None
+    );
+    let zero = PreviewCounts {
+        count: Some(0),
+        busy: 3,
+        shared_with: vec![],
+    };
+    assert_eq!(move_sessions::prompt_for(Some(zero), "/a", "/b"), None);
+    let unknown =
+        PreviewCounts::from_json(&json!({"count": null, "busy": 1, "sharedWith": ["X", 3]}));
+    let p = move_sessions::prompt_for(Some(unknown), "/a", "/b").unwrap();
+    assert_eq!(
+        (p.count, p.busy, p.shared_with.clone()),
+        (None, 1, vec!["X".to_owned()])
+    );
+    assert_eq!((p.from.as_str(), p.to.as_str()), ("/a", "/b"));
+    let some = PreviewCounts::from_json(&json!({"count": 5}));
+    assert_eq!(
+        move_sessions::prompt_for(Some(some), "/a", "/b")
+            .unwrap()
+            .count,
+        Some(5)
+    );
+}
+
+#[test]
+fn the_move_answer_reads_errors_and_partial_moves() {
+    // workspace/page.tsx:211-224.
+    assert_eq!(
+        move_sessions::move_result(false, 409, &json!({"error": "busy"})),
+        Err("busy".into())
+    );
+    assert_eq!(
+        move_sessions::move_result(false, 500, &json!({})),
+        Err("Moving sessions failed (HTTP 500).".into())
+    );
+    assert_eq!(
+        move_sessions::move_result(true, 200, &json!({"failed": []})),
+        Ok(None)
+    );
+    assert_eq!(
+        move_sessions::move_result(
+            true,
+            200,
+            &json!({"failed": [{"sessionId": "s", "error": "EBUSY"}, {"error": "x"}], "dataError": "db locked"})
+        ),
+        Ok(Some(
+            "Saved, but 2 sessions couldn't be moved (EBUSY); db locked.".into()
+        ))
+    );
+    assert_eq!(
+        move_sessions::move_result(true, 200, &json!({"failed": [{"error": "E"}]})),
+        Ok(Some("Saved, but 1 session couldn't be moved (E).".into()))
+    );
+}
+
+// ---- welcome ---------------------------------------------------------------------
+
+#[test]
+fn the_welcome_steps_number_after_the_sign_in() {
+    // WelcomeSplash.tsx:120-135.
+    let n = |h: Option<bool>| -> Vec<(u32, &str)> {
+        welcome::steps(h).iter().map(|s| (s.n, s.title)).collect()
+    };
+    assert_eq!(
+        n(None),
+        [
+            (1, "Open your workspace"),
+            (2, "Say hello in the community")
+        ]
+    );
+    assert_eq!(n(Some(true)), n(None));
+    assert_eq!(
+        n(Some(false)),
+        [
+            (1, "Sign in to Claude"),
+            (2, "Open your workspace"),
+            (3, "Say hello in the community")
+        ]
+    );
+    assert!(!welcome::has_accounts(None));
+    assert!(!welcome::has_accounts(Some(&json!({"error": "x"}))));
+    assert!(!welcome::has_accounts(Some(&json!({"profiles": []}))));
+    assert!(welcome::has_accounts(Some(&json!({"profiles": [{}]}))));
+}
+
+// ---- the requests ----------------------------------------------------------------
+
+#[test]
+fn the_requests_are_the_ts_fetches() {
+    let r = request::list_dirs(None, false);
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str()),
+        ("GET", "/api/fs/dirs?")
+    );
+    let r = request::list_dirs(Some("/Users/a b/c&d"), true);
+    assert_eq!(r.url, "/api/fs/dirs?path=%2FUsers%2Fa+b%2Fc%26d&ack=1");
+    let r = request::create_dir("/h", "x y");
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str()),
+        ("POST", "/api/fs/dirs")
+    );
+    assert_eq!(body(&r), r#"{"parent":"/h","name":"x y"}"#);
+    assert_eq!(
+        r.headers,
+        [("Content-Type".to_owned(), "application/json".to_owned())]
+    );
+    let r = request::update("wks_1", &json!({"name": "n"}));
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str()),
+        ("PATCH", "/api/workspaces/wks_1")
+    );
+    let r = request::remove("wks_1");
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str(), r.body.is_none()),
+        ("DELETE", "/api/workspaces/wks_1", true)
+    );
+    let r = request::reorder(&["b".into(), "a".into()]);
+    assert_eq!(body(&r), r#"{"ids":["b","a"]}"#);
+    let r = request::upload_icon("wks_1", &[0x89, 0x50, 0x4e, 0x47]);
+    assert_eq!(r.url, "/api/workspaces/wks_1/icon");
+    assert_eq!(body(&r), r#"{"data":"iVBORw=="}"#);
+    assert_eq!(
+        request::agents("/a b/ü").url,
+        "/api/agents?cwd=%2Fa%20b%2F%C3%BC"
+    );
+    assert_eq!(request::models().url, "/api/models");
+    assert_eq!(request::accounts().url, "/api/accounts");
+    assert_eq!(
+        request::move_preview("w").url,
+        "/api/workspaces/w/move-sessions"
+    );
+}
+
+#[test]
+fn the_readers_read_what_the_ts_reads() {
+    // create: `err.error ?? HTTP <status>`.
+    assert_eq!(
+        data::read_create(&res(400, r#"{"error":"name required"}"#)),
+        Reply::Failed("name required".into())
+    );
+    assert_eq!(
+        data::read_create(&res(500, "oops")),
+        Reply::Failed("HTTP 500".into())
+    );
+    assert_eq!(
+        data::read_create(&res(400, r#"{"error":{"a":1}}"#)),
+        Reply::Failed("[object Object]".into())
+    );
+    assert_eq!(
+        data::read_create(&res(201, r#"{"id":"w"}"#)),
+        Reply::Ok(json!({"id": "w"}))
+    );
+    // The picker's list and create-folder answers.
+    assert_eq!(
+        data::read_dirs(&res(403, r#"{"error":"path outside allowed root"}"#)),
+        Err("path outside allowed root".into())
+    );
+    assert_eq!(data::read_dirs(&res(502, "")), Err("HTTP 502".into()));
+    assert!(matches!(
+        data::read_dirs(&res(
+            200,
+            r#"{"needsAck":true,"category":"Desktop","path":"/h/Desktop"}"#
+        )),
+        Ok(DirsReply::NeedsAck(_))
+    ));
+    assert!(data::read_dirs(&res(200, "{")).is_err());
+    assert_eq!(
+        data::read_create_dir(&res(409, r#"{"error":"folder already exists"}"#)),
+        Err("folder already exists".into())
+    );
+    assert_eq!(
+        data::read_create_dir(&res(200, r#"{"path":"/h/x"}"#)),
+        Ok("/h/x".into())
+    );
+    // The model list: `models` when an array, else none.
+    assert_eq!(
+        data::read_models(&res(
+            200,
+            r#"{"models":[{"value":"opus","displayName":"Opus","description":"d"},{"value":1}]}"#
+        ))
+        .unwrap()
+        .len(),
+        1
+    );
+    assert!(
+        data::read_models(&res(200, r#"{"models":{}}"#))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        data::read_models(&res(500, r#"{"error":"boom"}"#)),
+        Err("boom".into())
+    );
+    assert_eq!(
+        data::rejection_message("TypeError: Failed to fetch"),
+        "Failed to fetch"
+    );
+    assert_eq!(data::rejection_message("other"), "other");
+}

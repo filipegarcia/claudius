@@ -209,6 +209,9 @@ pub struct Shell {
     pub(crate) skills: crate::skills::SkillsSlot,
     /// The Cost page (U14a), once [`Shell::set_cost_data`] gave it data.
     pub(crate) cost: crate::cost::CostSlot,
+    /// Workspace management (U24), once [`Shell::set_workspaces_data`]
+    /// gave it data: the new-workspace form, the tile menu, `/welcome`.
+    pub(crate) workspaces_ui: crate::workspaces::WorkspacesSlot,
     /// The Permissions page (U13g), once [`Shell::set_permissions_data`]
     /// gave it data.
     pub(crate) permissions: crate::permissions::PermissionsSlot,
@@ -405,6 +408,7 @@ impl Shell {
             mcp: Default::default(),
             skills: Default::default(),
             cost: Default::default(),
+            workspaces_ui: Default::default(),
             permissions: Default::default(),
             keybindings: Default::default(),
             usage: Default::default(),
@@ -900,7 +904,7 @@ impl Shell {
 
     /// Reads the uploaded icons not read yet (or re-uploaded: the
     /// workspace's `updatedAt` moved).
-    fn load_icons(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn load_icons(&mut self, cx: &mut Context<Self>) {
         let wanted: Vec<(String, String, String)> = self
             .state
             .workspaces()
@@ -1673,6 +1677,7 @@ impl Render for Shell {
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);
         crate::cost::sync(self, cx);
+        crate::workspaces::sync(self, cx);
         crate::permissions::sync(self, cx);
         crate::keybindings::sync(self, cx);
         crate::usage::sync(self, cx);

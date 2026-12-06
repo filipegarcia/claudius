@@ -151,6 +151,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
             d.child(confirm_dialog(&confirm.message, &c, cx))
         })
         .children(crate::overlays::element(this, cx))
+        .children(crate::workspaces::overlays(this))
         .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| {
             if e.pressed_button == Some(MouseButton::Left) {
                 this.pointer_moved((f32::from(e.position.x), f32::from(e.position.y)), cx);
@@ -387,6 +388,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
         if let Some(b) = go {
             title.push(format!("Shortcut: {}", fmt(b)));
         }
+        title.push("Drag to reorder".into());
         let id = w.id.clone();
         let selector = format!("ws-{idx}");
         div()
@@ -445,6 +447,33 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 )
             })
             .tooltip(tooltip(title.join("\n")))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener({
+                    let id = id.clone();
+                    move |this, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let pos = (f32::from(e.position.x), f32::from(e.position.y));
+                        this.open_workspace_menu(&id, pos, cx);
+                    }
+                }),
+            )
+            // Drag a tile onto another to reorder (U24).
+            .on_drag(
+                crate::workspaces::DraggedWorkspace::new(w, this.icon_image(&w.id)),
+                crate::workspaces::DraggedWorkspace::view,
+            )
+            .drag_over::<crate::workspaces::DraggedWorkspace>({
+                // `isOver && "ring-2 ring-[var(--accent)] rounded-lg"`.
+                let accent = c.accent;
+                move |s, _, _, _| s.border_2().border_color(accent).rounded(px(8.))
+            })
+            .on_drop(cx.listener({
+                let id = id.clone();
+                move |this, d: &crate::workspaces::DraggedWorkspace, _, cx| {
+                    this.drop_workspace(&d.id, &id, cx);
+                }
+            }))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.close_drawer(cx);
                 let id = id.clone();
@@ -529,9 +558,10 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 .tooltip(tooltip("Customizations".into())),
         )
         .child(
-            // "New workspace" (the form is U13's).
+            // "New workspace": the form (U24).
             div()
                 .id("new-workspace")
+                .debug_selector(|| "new-workspace".into())
                 .mt(px(4.))
                 .flex()
                 .flex_none()
@@ -544,7 +574,11 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 .border_color(c.border)
                 .hover(|d| d.bg(c.panel_2))
                 .child(icon(IconName::Plus, 16., c.muted))
-                .tooltip(tooltip("New workspace".into())),
+                .tooltip(tooltip("New workspace".into()))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.close_drawer(cx);
+                    this.open_new_workspace(cx);
+                })),
         )
         .child(div().mt(px(12.)).h(px(1.)).w(px(32.)).bg(c.border))
         .children(system)

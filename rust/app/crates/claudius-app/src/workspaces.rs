@@ -1,0 +1,275 @@
+//! Workspace management (U24): claudius-workspaces-ui's dialogs in the
+//! shell, once [`Shell::set_workspaces_data`] gave them data.
+//!
+//! - The rail's "+ New workspace" tile opens the [`WorkspaceForm`]
+//!   (`WorkspaceSwitcher`'s `showForm`); a created workspace reloads the
+//!   list and opens `/<id>` (the TS hard-navigates there).
+//! - A right-click on a workspace tile opens the [`WorkspaceMenu`] at the
+//!   pointer (`WorkspaceSwitcher.tsx:396`); a change reloads the list (a
+//!   deleted workspace's pages then go to `/`, as the TS reloads `/`).
+//! - `/welcome` (no workspace yet) shows the [`WelcomeScreen`]; its "Open a
+//!   workspace" opens the same form.
+//! - A tile dragged onto another moves there (`WorkspaceSwitcher`'s
+//!   `onDrop`, then `useWorkspaces.reorder`: the rail takes the order at
+//!   once, `POST /api/workspaces/reorder`, then the list is re-read).
+//!
+//! The directory picker's acknowledged TCC categories live in the shell's
+//! `localStorage` (`claudius.tcc.ack.v1`), as the browser's.
+
+use std::sync::Arc;
+
+use claudius_workspaces_ui::menu::reorder;
+use claudius_workspaces_ui::types::{TCC_ACK_STORAGE_KEY, WorkspaceInfo, acked_json, read_acked};
+use claudius_workspaces_ui::{
+    FormEvent, MenuEvent, WelcomeEvent, WelcomeScreen, WorkspaceForm, WorkspaceMenu, WorkspacesData,
+};
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Entity, Image, IntoElement, ParentElement as _,
+    Pixels, Point, Render, Styled as _, Subscription, Window, div,
+};
+use serde_json::Value;
+
+use crate::data::{Workspace, WorkspaceList};
+use crate::route::{Route, WorkspacePage};
+use crate::shell::Shell;
+
+/// The shell's workspace dialogs: their data, then what's open.
+#[derive(Default)]
+pub(crate) struct WorkspacesSlot {
+    data: Option<Arc<dyn WorkspacesData>>,
+    form: Option<(Entity<WorkspaceForm>, Subscription)>,
+    menu: Option<(Entity<WorkspaceMenu>, Subscription)>,
+    welcome: Option<(Entity<WelcomeScreen>, Subscription)>,
+}
+
+impl Shell {
+    /// Wires the workspace dialogs to `data`.
+    pub fn set_workspaces_data(&mut self, data: Arc<dyn WorkspacesData>, cx: &mut Context<Self>) {
+        self.workspaces_ui = WorkspacesSlot {
+            data: Some(data),
+            ..Default::default()
+        };
+        cx.notify();
+    }
+
+    /// The open new-workspace form.
+    pub fn workspace_form(&self) -> Option<Entity<WorkspaceForm>> {
+        self.workspaces_ui.form.as_ref().map(|(f, _)| f.clone())
+    }
+
+    /// The open workspace context menu.
+    pub fn workspace_menu(&self) -> Option<Entity<WorkspaceMenu>> {
+        self.workspaces_ui.menu.as_ref().map(|(m, _)| m.clone())
+    }
+
+    /// The welcome page, while `/welcome` is the route.
+    pub fn welcome_screen(&self) -> Option<Entity<WelcomeScreen>> {
+        self.workspaces_ui.welcome.as_ref().map(|(w, _)| w.clone())
+    }
+
+    /// "+ New workspace" (and the welcome page's "Open a workspace").
+    pub fn open_new_workspace(&mut self, cx: &mut Context<Self>) {
+        let Some(data) = self.workspaces_ui.data.clone() else {
+            return;
+        };
+        self.workspaces_ui.menu = None;
+        let acked = read_acked(self.store.get(TCC_ACK_STORAGE_KEY));
+        let theme = self.theme;
+        let form = cx.new(|cx| WorkspaceForm::new(data, None, acked, theme, cx));
+        let sub = cx.subscribe(&form, |this: &mut Shell, _, ev: &FormEvent, cx| match ev {
+            FormEvent::Created(ws) => {
+                this.workspaces_ui.form = None;
+                let id = ws.get("id").and_then(Value::as_str).map(str::to_owned);
+                this.reload_workspaces_then(id.map(|id| format!("/{id}")), cx);
+            }
+            FormEvent::Saved(_) => {
+                this.workspaces_ui.form = None;
+                this.reload_workspaces_then(None, cx);
+            }
+            FormEvent::Cancel => {
+                this.workspaces_ui.form = None;
+                cx.notify();
+            }
+            FormEvent::Acked(v) => this.store.set(TCC_ACK_STORAGE_KEY, &acked_json(v)),
+        });
+        self.workspaces_ui.form = Some((form, sub));
+        cx.notify();
+    }
+
+    /// A workspace tile's right-click at the window point `pos`.
+    pub fn open_workspace_menu(&mut self, id: &str, pos: (f32, f32), cx: &mut Context<Self>) {
+        let Some(data) = self.workspaces_ui.data.clone() else {
+            return;
+        };
+        let Some(ws) = self
+            .state
+            .workspaces()
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| serde_json::to_value(w).ok())
+            .and_then(|v| WorkspaceInfo::from_json(&v))
+        else {
+            return;
+        };
+        let active = self.state.active_workspace().map(|w| w.id.as_str()) == Some(id);
+        let theme = self.theme;
+        // Unread counts are U15's; the "Clear notifications" item stays hidden.
+        let menu = cx.new(|cx| WorkspaceMenu::new(data, ws, pos, active, 0, theme, cx));
+        let sub = cx.subscribe(&menu, |this: &mut Shell, _, ev: &MenuEvent, cx| match ev {
+            MenuEvent::Close => {
+                this.workspaces_ui.menu = None;
+                cx.notify();
+            }
+            MenuEvent::Changed | MenuEvent::Deleted { .. } => this.reload_workspaces_then(None, cx),
+            MenuEvent::OpenSettings(id) => {
+                let route = Route::page(id, WorkspacePage::Workspace);
+                this.update_state(cx, |s| s.navigate(route));
+            }
+            MenuEvent::ClearNotifications(_) => {}
+        });
+        self.workspaces_ui.menu = Some((menu, sub));
+        cx.notify();
+    }
+
+    /// A tile dropped on `target`'s: `source` moves to its place.
+    pub(crate) fn drop_workspace(&mut self, source: &str, target: &str, cx: &mut Context<Self>) {
+        let Some(data) = self.workspaces_ui.data.clone() else {
+            return;
+        };
+        let list = self.state.workspaces();
+        let ids: Vec<String> = list.iter().map(|w| w.id.clone()).collect();
+        let Some(next) = reorder(&ids, source, target) else {
+            return;
+        };
+        // Optimistic, as `useWorkspaces.reorder`; the re-read below brings
+        // the store's own `activeId` back.
+        let workspaces = next
+            .iter()
+            .filter_map(|id| list.iter().find(|w| &w.id == id).cloned())
+            .collect();
+        let active_id = self.state.active_workspace().map(|w| w.id.clone());
+        let effects = self.state.workspaces_loaded(WorkspaceList {
+            workspaces,
+            active_id,
+        });
+        self.run(effects, cx);
+        cx.notify();
+        let fut = data.reorder(&next);
+        cx.spawn(async move |this, cx| {
+            fut.await;
+            this.update(cx, |this, cx| this.reload_workspaces_then(None, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Re-reads the workspace list (`refresh()`), then opens `url`.
+    fn reload_workspaces_then(&mut self, url: Option<String>, cx: &mut Context<Self>) {
+        let fut = self.data.workspaces();
+        cx.spawn(async move |this, cx| {
+            let Ok(list) = fut.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                let effects = this.state.workspaces_loaded(list);
+                this.load_icons(cx);
+                this.run(effects, cx);
+                if let Some(url) = url {
+                    this.open_url(&url, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+/// A rail tile in flight (`draggingId`): the drop's payload, and the tile
+/// drawn under the pointer (the browser's drag image).
+#[derive(Clone)]
+pub(crate) struct DraggedWorkspace {
+    pub(crate) id: String,
+    workspace: Workspace,
+    image: Option<Arc<Image>>,
+}
+
+impl DraggedWorkspace {
+    pub(crate) fn new(w: &Workspace, image: Option<Arc<Image>>) -> Self {
+        DraggedWorkspace {
+            id: w.id.clone(),
+            workspace: w.clone(),
+            image,
+        }
+    }
+
+    /// The tile under the pointer (`on_drag`'s constructor).
+    pub(crate) fn view(
+        d: &DraggedWorkspace,
+        _: Point<Pixels>,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Entity<DraggedWorkspace> {
+        cx.new(|_| d.clone())
+    }
+}
+
+impl Render for DraggedWorkspace {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().opacity(0.8).child(crate::ui::workspace_icon(
+            &self.workspace,
+            40.,
+            self.image.clone(),
+        ))
+    }
+}
+
+/// Makes the welcome page on `/welcome` (drops it elsewhere) and passes the
+/// theme on (each frame).
+pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(data) = shell.workspaces_ui.data.clone() else {
+        return;
+    };
+    let theme = shell.theme;
+    if *shell.state.route() == Route::Welcome && shell.state.is_listed() {
+        if shell.workspaces_ui.welcome.is_none() {
+            let w = cx.new(|cx| WelcomeScreen::new(data, theme, cx));
+            let sub = cx.subscribe(&w, |this: &mut Shell, _, ev: &WelcomeEvent, cx| match ev {
+                WelcomeEvent::CreateWorkspace => this.open_new_workspace(cx),
+                WelcomeEvent::Navigate(url) => this.open_url(url, cx),
+            });
+            shell.workspaces_ui.welcome = Some((w, sub));
+        }
+    } else {
+        shell.workspaces_ui.welcome = None;
+    }
+    if let Some((w, _)) = &shell.workspaces_ui.welcome {
+        w.update(cx, |w, cx| w.set_theme(theme, cx));
+    }
+    if let Some((f, _)) = &shell.workspaces_ui.form {
+        f.update(cx, |f, cx| f.set_theme(theme, cx));
+    }
+    if let Some((m, _)) = &shell.workspaces_ui.menu {
+        m.update(cx, |m, cx| m.set_theme(theme, cx));
+    }
+}
+
+/// The content area on `/welcome`, once the page is made.
+pub(crate) fn welcome_element(shell: &Shell) -> Option<AnyElement> {
+    shell
+        .workspaces_ui
+        .welcome
+        .as_ref()
+        .map(|(w, _)| w.clone().into_any_element())
+}
+
+/// The open form and menu, over the window.
+pub(crate) fn overlays(shell: &Shell) -> Vec<AnyElement> {
+    let mut out = Vec::new();
+    if let Some((m, _)) = &shell.workspaces_ui.menu {
+        out.push(m.clone().into_any_element());
+    }
+    if let Some((f, _)) = &shell.workspaces_ui.form {
+        out.push(f.clone().into_any_element());
+    }
+    out
+}

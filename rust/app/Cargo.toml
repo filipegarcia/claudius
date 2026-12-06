@@ -25,6 +25,7 @@ members = [
     "crates/claudius-skills",
     "crates/claudius-status",
     "crates/claudius-usage",
+    "crates/claudius-workspaces-ui",
 ]
 
 [workspace.package]
@@ -70,6 +71,9 @@ claudius-keybindings = { path = "crates/claudius-keybindings" }
 # The Permissions page (U13g): the permissions and auto-mode settings routes
 # and the session denials as a model over PermissionsData.
 claudius-permissions = { path = "crates/claudius-permissions" }
+# Workspace management (U24): the new-workspace form, the directory picker,
+# the rail's context menu and the welcome page over WorkspacesData.
+claudius-workspaces-ui = { path = "crates/claudius-workspaces-ui" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }
