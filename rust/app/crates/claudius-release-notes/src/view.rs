@@ -1,0 +1,702 @@
+//! [`ReleaseNotesScreen`]: the Release notes page on screen over a
+//! [`ReleaseNotesData`]. The host keeps one, tells it whenever the route
+//! shows the page ([`ReleaseNotesScreen::sync`]: `false` unmounts it, as
+//! leaving the route does; coming back starts a new `ClaudiusReleases`,
+//! loading again from the shared answer), and draws it as the content
+//! area. Top to bottom (page.tsx:99):
+//!
+//! - the header: Chat, the FileText icon and "Release notes";
+//! - "Claudius" and its blurb;
+//! - "Claudius releases" (`ClaudiusReleases`): loading, the build without
+//!   notes (and its GitHub link), or the count, the maintenance checkbox,
+//!   "Open What's new", the release cards (`ReleaseNoteSection` with
+//!   `ChangelogGroups`) or "No user-facing changes recorded yet.", and
+//!   "Show older releases";
+//! - "Claude Code release notes" and the changelog link;
+//! - "Diagnostics" and its `/doctor` link.
+//!
+//! Where GPUI draws differently from the browser: the checkbox is drawn;
+//! a paragraph's inline link is a wrapping row of runs (text, link, text);
+//! an entry's scope pill sits beside its text, which wraps in its own
+//! column rather than under the pill; `tracking-*` letter spacing is not
+//! drawn.
+//!
+//! Links ask the host ([`ReleaseNotesEvent`]): app routes (`/`,
+//! `/doctor`), new browser tabs (GitHub, the Claude Code changelog), and
+//! "Open What's new" (the window the TS opens from here).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens, color};
+use gpui_kit::AnimationExt as _;
+use gpui_kit::component::Icon;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, AnyView, App, Context, Div, ElementId, EventEmitter, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
+    StatefulInteractiveElement as _, Styled, Window, div, point, px,
+};
+
+use crate::data::ReleaseNotesData;
+use crate::notes::{ChangelogGroup, GITHUB_RELEASES_URL, ReleaseNote};
+use crate::page::{self, Notes, ReleasesPage};
+
+/// The official Claude Code changelog the page links to.
+pub const CLAUDE_CODE_CHANGELOG_URL: &str = "https://docs.claude.com/en/release-notes/claude-code";
+
+/// The "Claudius" section's blurb.
+pub const BLURB: &str = "A web interface for Claude Code, built on the official Claude Agent SDK. Phases 0 through 16 of the original plan have shipped \u{2014} chat, sessions, permissions, slash commands, memory, MCP, hooks, subagents, settings, plan mode, file context, IDE links, plugins, cost/auth, worktrees, and polish.";
+
+/// What the screen asks of its host.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReleaseNotesEvent {
+    /// A `<Link href>` into the app (`/`, `/doctor`).
+    Navigate(String),
+    /// A new browser tab (GitHub, the Claude Code changelog).
+    External(String),
+    /// "Open What's new" (`openWhatsNew()`).
+    OpenWhatsNew,
+}
+
+struct Mounted {
+    page: ReleasesPage,
+    generation: u64,
+}
+
+/// The Release notes page's screen.
+pub struct ReleaseNotesScreen {
+    data: Arc<dyn ReleaseNotesData>,
+    mounted: Option<Mounted>,
+    generation: u64,
+    theme: ThemeName,
+    /// `` `v${CLAUDIUS_VERSION}` ``: the release marked "this version".
+    current: String,
+    /// `formatReleaseDate` (tests and the screenshots pin the zone).
+    date: fn(&str) -> String,
+    scroll: ScrollHandle,
+}
+
+impl EventEmitter<ReleaseNotesEvent> for ReleaseNotesScreen {}
+
+impl ReleaseNotesScreen {
+    /// The screen over `data` for the build `current` (`v0.3.327.0`),
+    /// showing nothing until [`Self::sync`].
+    pub fn new(
+        data: Arc<dyn ReleaseNotesData>,
+        current: impl Into<String>,
+        _cx: &mut Context<Self>,
+    ) -> Self {
+        ReleaseNotesScreen {
+            data,
+            mounted: None,
+            generation: 0,
+            theme: ThemeName::DEFAULT,
+            current: current.into(),
+            date: page::format_release_date,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    /// How a release's date prints (the default is local time).
+    pub fn set_date_format(&mut self, f: fn(&str) -> String) {
+        self.date = f;
+    }
+
+    /// Scrolls the page's body to `y` px from its top (the screenshots).
+    pub fn scroll_to(&mut self, y: f32) {
+        self.scroll.set_offset(point(px(0.), px(-y)));
+    }
+
+    /// The releases' state, when mounted.
+    pub fn page(&self) -> Option<&ReleasesPage> {
+        self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// The route showed (`true`) or left (`false`) the page: showing it
+    /// again mounts a new one (loading, the first page, maintenance hidden).
+    pub fn sync(&mut self, shown: bool, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+        match (shown, self.mounted.is_some()) {
+            (false, true) => {
+                self.mounted = None;
+                cx.notify();
+            }
+            (true, false) => {
+                self.generation += 1;
+                let generation = self.generation;
+                self.mounted = Some(Mounted {
+                    page: ReleasesPage::new(),
+                    generation,
+                });
+                let fut = self.data.release_notes();
+                cx.spawn(async move |this, cx| {
+                    let notes = fut.await.ok();
+                    this.update(cx, |this, cx| {
+                        if let Some(m) = this.mounted.as_mut()
+                            && m.generation == generation
+                        {
+                            m.page.loaded(notes);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// Runs `f` on the mounted page (tests, the screenshots).
+    pub fn act(&mut self, f: impl FnOnce(&mut ReleasesPage), cx: &mut Context<Self>) {
+        if let Some(m) = self.mounted.as_mut() {
+            f(&mut m.page);
+            cx.notify();
+        }
+    }
+}
+
+// ---- drawing --------------------------------------------------------------
+
+/// The page's palette colors.
+#[derive(Clone, Copy)]
+struct Colors {
+    background: Rgba,
+    foreground: Rgba,
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            background: p.background,
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+/// Tailwind's `/N`.
+fn a(c: Rgba, pct: f64) -> Hsla {
+    hsla(color::with_opacity(c, pct))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+/// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
+/// infinite`); GPUI stills it under reduced motion, as `globals.css` does.
+fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .with_animation(
+                id,
+                gpui_kit::Animation::new(Duration::from_secs(1)).repeat(),
+                |icon, delta| {
+                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
+                        delta,
+                    )))
+                },
+            )
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+fn text_px<E: Styled>(size: f32, line: f32) -> impl Fn(E) -> E {
+    move |d: E| d.text_size(px(size)).line_height(px(line))
+}
+
+/// A clickable element with a test selector.
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+/// An element with a test selector.
+fn tagged(id: impl Into<String>) -> Div {
+    let id: String = id.into();
+    div().debug_selector(move || id.clone())
+}
+
+/// An `<h2>`: `text-sm font-medium uppercase tracking-wide text-muted`.
+fn h2(title: &str, mb: f32, c: &Colors) -> Div {
+    div()
+        .mb(px(mb))
+        .map(text_px(14., 20.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(h(c.muted))
+        .child(title.to_uppercase())
+}
+
+/// The drawn checkbox.
+fn checkbox(checked: bool, c: &Colors) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(12.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if checked { h(c.accent) } else { h(c.muted) })
+        .when(checked, |d| {
+            d.bg(h(c.accent)).child(icon("Check", 9., h(c.background)))
+        })
+}
+
+/// `ChangelogGroups`: the "New / Fixes / Improvements" lists.
+fn changelog_groups(groups: &[ChangelogGroup], c: &Colors) -> Div {
+    let mut out = div().flex().flex_col().gap(px(12.));
+    for g in groups {
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for e in &g.entries {
+            let text = div()
+                .flex()
+                .items_start()
+                .flex_1()
+                .min_w_0()
+                .when_some(e.scope.clone(), |d, scope| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .mt(px(2.))
+                            .mr(px(6.))
+                            .rounded(px(4.))
+                            .bg(h(c.panel_2))
+                            .px(px(4.))
+                            .py(px(1.))
+                            .font_family(fonts::MONO)
+                            .map(text_px(10., 14.))
+                            .text_color(h(c.muted))
+                            .child(scope),
+                    )
+                })
+                .child(div().flex_1().min_w_0().child(e.text.clone()));
+            list = list.child(
+                tagged(format!("changelog-entry-{}", e.sha))
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .map(text_px(12., 19.5))
+                    .child(
+                        div()
+                            .flex_none()
+                            .mt(px(5.4))
+                            .size(px(4.))
+                            .rounded_full()
+                            .bg(h(c.muted)),
+                    )
+                    .child(text),
+            );
+        }
+        out = out.child(
+            tagged(format!("changelog-group-{}", g.key))
+                .child(
+                    div()
+                        .mb(px(4.))
+                        .map(text_px(11., 16.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(h(c.muted))
+                        .child(g.title.to_uppercase()),
+                )
+                .child(list),
+        );
+    }
+    out
+}
+
+impl ReleaseNotesScreen {
+    fn header(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        div()
+            .flex()
+            .flex_none()
+            .h(px(36.))
+            .items_center()
+            .gap(px(12.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .px(px(16.))
+            .map(text_px(12., 16.))
+            .child(
+                hit("release-notes-back")
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_color(muted)
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(fg))
+                    .child(icon("ArrowLeft", 14., muted))
+                    .child("Chat")
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(ReleaseNotesEvent::Navigate("/".into()));
+                    })),
+            )
+            .child(div().opacity(0.5).child("\u{b7}"))
+            .child(icon("FileText", 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Release notes"))
+    }
+
+    /// `ReleaseNoteSection`: one release in its card.
+    fn release(&self, note: &ReleaseNote, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let accent = h(c.accent);
+        let current = page::is_current(note, &self.current);
+        let url = note.compare_url.clone();
+        let head = div()
+            .flex()
+            .items_baseline()
+            .gap(px(8.))
+            .child(
+                div()
+                    .font_family(fonts::MONO)
+                    .map(text_px(12., 16.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(note.tag.clone()),
+            )
+            .when(current, |d| {
+                d.child(
+                    tagged(format!("release-note-current-{}", note.tag))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(a(c.accent, 40.))
+                        .bg(a(c.accent, 10.))
+                        .px(px(6.))
+                        .map(text_px(10., 16.))
+                        .text_color(accent)
+                        .child("this version"),
+                )
+            })
+            .child(
+                div()
+                    .map(text_px(11., 16.))
+                    .text_color(muted)
+                    .child((self.date)(&note.date)),
+            )
+            .child(
+                hit(format!("release-note-diff-{}", note.tag))
+                    .ml_auto()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .map(text_px(11., 16.))
+                    .text_color(muted)
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(accent))
+                    .tooltip(tooltip(page::diff_title(note)))
+                    .child("Diff")
+                    .child(icon("ExternalLink", 12., muted))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ReleaseNotesEvent::External(url.clone()));
+                    })),
+            );
+        let body = if note.shown == 0 {
+            tagged(format!("release-note-maintenance-{}", note.tag))
+                .map(text_px(12., 16.))
+                .text_color(muted)
+                .child("Maintenance release \u{2014} internal changes only.")
+        } else {
+            changelog_groups(&note.groups, c)
+        };
+        let section = tagged(format!("release-note-{}", note.tag))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(head)
+            .child(body)
+            .when_some(page::hidden_label(note), |d, label| {
+                d.child(
+                    tagged(format!("release-note-hidden-{}", note.tag))
+                        .map(text_px(11., 16.))
+                        .text_color(muted)
+                        .child(label),
+                )
+            });
+        div()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .p(px(12.))
+            .child(section)
+    }
+
+    /// `ClaudiusReleases`.
+    fn releases(&self, p: &ReleasesPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let accent = h(c.accent);
+        match &p.notes {
+            Notes::Loading => {
+                return tagged("release-notes-loading")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .map(text_px(12., 16.))
+                    .text_color(muted)
+                    .child(spinning_icon(
+                        "Loader2",
+                        14.,
+                        muted,
+                        "release-notes-spinner",
+                    ))
+                    .child("Loading release notes\u{2026}");
+            }
+            Notes::Unavailable => {
+                return tagged("release-notes-unavailable")
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(4.))
+                    .text_color(muted)
+                    .child("This build doesn't include release notes.")
+                    .child(
+                        hit("release-notes-github")
+                            .text_color(accent)
+                            .cursor_pointer()
+                            .hover(|s| s.underline())
+                            .child("See releases on GitHub")
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(ReleaseNotesEvent::External(GITHUB_RELEASES_URL.into()));
+                            })),
+                    );
+            }
+            Notes::Ready(_) => {}
+        }
+        let all = p.all().len();
+        let maintenance = p.maintenance();
+        let visible = p.visible();
+        let more = p.more();
+        let show = p.show_maintenance;
+        let bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(12.))
+            .gap_y(px(4.))
+            .map(text_px(12., 16.))
+            .text_color(muted)
+            .child(tagged("release-notes-summary").child(page::summary(all)))
+            .when(maintenance > 0, |d| {
+                d.child(
+                    hit("release-notes-show-maintenance")
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .cursor_pointer()
+                        .child(checkbox(show, c))
+                        .child(page::maintenance_label(maintenance))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.act(|p| p.set_show_maintenance(!show), cx);
+                        })),
+                )
+            })
+            .child(
+                hit("release-notes-whats-new")
+                    .ml_auto()
+                    .text_color(accent)
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .child("Open What's new")
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(ReleaseNotesEvent::OpenWhatsNew);
+                    })),
+            );
+        let list = if visible.is_empty() {
+            tagged("release-notes-empty")
+                .text_color(muted)
+                .child("No user-facing changes recorded yet.")
+        } else {
+            let mut l = tagged("release-notes-history")
+                .flex()
+                .flex_col()
+                .gap(px(12.));
+            for note in visible {
+                l = l.child(self.release(note, c, cx));
+            }
+            l
+        };
+        let hover = h(c.panel_2);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(bar)
+            .child(list)
+            .when(more > 0, |d| {
+                d.child(
+                    div().flex().child(
+                        hit("release-notes-more")
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .px(px(12.))
+                            .py(px(6.))
+                            .map(text_px(12., 16.))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover))
+                            .child(page::more_label(more))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(ReleasesPage::show_more, cx);
+                            })),
+                    ),
+                )
+            })
+    }
+
+    fn claude_code(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let hover = a(c.accent, 20.);
+        div()
+            .child(h2("Claude Code release notes", 8., c))
+            .child(
+                div()
+                    .mb(px(12.))
+                    .text_color(h(c.muted))
+                    .child("The agent and tool behavior come from the Claude Agent SDK and Claude Code itself. Their official changelog is here:"),
+            )
+            .child(
+                div().flex().child(
+                    hit("release-notes-cc-changelog")
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(a(c.accent, 40.))
+                        .bg(a(c.accent, 10.))
+                        .px(px(12.))
+                        .py(px(6.))
+                        .text_color(h(c.accent))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .child("Claude Code changelog")
+                        .child(icon("ExternalLink", 14., h(c.accent)))
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(ReleaseNotesEvent::External(
+                                CLAUDE_CODE_CHANGELOG_URL.into(),
+                            ));
+                        })),
+                ),
+            )
+    }
+
+    fn diagnostics(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        div().child(h2("Diagnostics", 8., c)).child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x(px(4.))
+                .text_color(h(c.muted))
+                .child("If something looks off, run")
+                .child(
+                    hit("release-notes-doctor")
+                        .text_color(h(c.accent))
+                        .cursor_pointer()
+                        .hover(|s| s.underline())
+                        .child("/doctor")
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(ReleaseNotesEvent::Navigate("/doctor".into()));
+                        })),
+                )
+                .child("\u{2014} it checks Node, the SDK, auth, ~/.claude permissions, and git."),
+        )
+    }
+}
+
+impl Render for ReleaseNotesScreen {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = Colors::of(self.theme);
+        let root = div()
+            .id("release-notes-screen")
+            .debug_selector(|| "release-notes-screen".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS);
+        let Some(m) = self.mounted.as_ref() else {
+            return root;
+        };
+        let page = m.page.clone();
+        let content = div().flex().justify_center().child(
+            div()
+                .w_full()
+                .max_w(px(768.))
+                .px(px(24.))
+                .py(px(32.))
+                .flex()
+                .flex_col()
+                .gap(px(20.))
+                .map(text_px(14., 20.))
+                .child(
+                    div()
+                        .child(
+                            div()
+                                .mb(px(8.))
+                                .map(text_px(24., 32.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Claudius"),
+                        )
+                        .child(div().text_color(h(c.muted)).child(BLURB)),
+                )
+                .child(
+                    div()
+                        .child(h2("Claudius releases", 12., &c))
+                        .child(self.releases(&page, &c, cx)),
+                )
+                .child(self.claude_code(&c, cx))
+                .child(self.diagnostics(&c, cx)),
+        );
+        root.child(self.header(&c, cx)).child(
+            div()
+                .id("release-notes-scroll")
+                .debug_selector(|| "release-notes-scroll".into())
+                .track_scroll(&self.scroll)
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(content),
+        )
+    }
+}

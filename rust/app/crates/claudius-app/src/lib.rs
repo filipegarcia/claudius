@@ -30,6 +30,7 @@ pub mod nav;
 pub mod overlays;
 mod permissions;
 pub mod rail;
+mod release_notes;
 pub mod route;
 mod schedule;
 mod screens;

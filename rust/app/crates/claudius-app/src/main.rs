@@ -84,6 +84,8 @@ use claudius_permissions::fixture::FixturePermissionsData;
 use claudius_permissions::{PermissionsData, TransportPermissionsData};
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
+use claudius_release_notes::fixture::FixtureReleaseNotesData;
+use claudius_release_notes::{ReleaseNotesData, TransportReleaseNotesData};
 use claudius_schedule::fixture::FixtureScheduleData;
 use claudius_schedule::{ScheduleData, TransportScheduleData};
 use claudius_settings::fixture::FixtureSettingsData;
@@ -262,6 +264,16 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Release notes page (U14e): the engine's
+            // `/release-notes.json` (404 in-process: no static UI), or the
+            // demo history over the fixture.
+            let release_notes: Arc<dyn ReleaseNotesData> = match &backend {
+                Some(b) => Arc::new(TransportReleaseNotesData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureReleaseNotesData::demo()),
+            };
             // The Workspace settings page (U25): the engine's workspace,
             // move-sessions and notifications routes, or the demo workspace
             // over the fixture.
@@ -370,6 +382,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_release_notes_data(release_notes, cx);
                     s.set_workspace_page_data(workspace_page, cx);
                     s.set_doctor_data(doctor, cx);
                     s.set_schedule_data(schedule, cx);

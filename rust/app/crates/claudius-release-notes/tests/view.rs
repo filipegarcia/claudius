@@ -1,0 +1,389 @@
+//! The Release notes page in a headless window (`TestAppContext`,
+//! CoreText) over the fixture: what each state draws (loading, the build
+//! without notes, no user-facing changes, the history), the maintenance
+//! checkbox, "Show older releases", "this version", the links, and the
+//! unmount and remount. macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_gpui_theme::ThemeName;
+use claudius_release_notes::data::ReleaseNotesData;
+use claudius_release_notes::fixture::{Answer, DEMO_CURRENT, FixtureReleaseNotesData, demo_notes};
+use claudius_release_notes::notes::{GITHUB_RELEASES_URL, parse_release_notes};
+use claudius_release_notes::page::{Notes, ReleasesPage, format_release_date_at};
+use claudius_release_notes::view::{
+    CLAUDE_CODE_CHANGELOG_URL, ReleaseNotesEvent, ReleaseNotesScreen,
+};
+use gpui::{
+    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::json;
+
+struct Ui {
+    screen: Entity<ReleaseNotesScreen>,
+    data: FixtureReleaseNotesData,
+    events: Arc<Mutex<Vec<ReleaseNotesEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn utc(iso: &str) -> String {
+    format_release_date_at(iso, 0)
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixtureReleaseNotesData) -> Ui {
+    let notes: Arc<dyn ReleaseNotesData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| {
+                    let mut s = ReleaseNotesScreen::new(notes, DEMO_CURRENT, cx);
+                    s.set_date_format(utc);
+                    s
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(20000.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &ReleaseNotesEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx));
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx.debug_bounds(s).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn page(&mut self) -> Option<ReleasesPage> {
+        self.cx.update(|_, cx| self.screen.read(cx).page().cloned())
+    }
+
+    fn sync(&mut self, shown: bool) {
+        let screen = self.screen.clone();
+        self.cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.sync(shown, ThemeName::Light, cx)));
+        self.settle();
+    }
+
+    fn events(&self) -> Vec<ReleaseNotesEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
+    /// The history's cards, by tag, as drawn.
+    fn cards(&mut self, tags: &[String]) -> Vec<String> {
+        tags.iter()
+            .filter(|t| self.drawn(&format!("release-note-{t}")))
+            .cloned()
+            .collect()
+    }
+}
+
+const STATIC: [&str; 5] = [
+    "release-notes-screen",
+    "release-notes-back",
+    "release-notes-cc-changelog",
+    "release-notes-doctor",
+    "release-notes-scroll",
+];
+
+#[test]
+fn loading_then_the_history() {
+    let app = &mut app();
+    let data = FixtureReleaseNotesData::with(Answer::Pending);
+    let mut ui = open(app, data.clone());
+    assert!(ui.drawn("release-notes-loading"));
+    for s in STATIC {
+        assert!(ui.drawn(s), "{s}");
+    }
+    for s in [
+        "release-notes-history",
+        "release-notes-unavailable",
+        "release-notes-summary",
+        "release-notes-empty",
+    ] {
+        assert!(!ui.drawn(s), "{s}");
+    }
+    assert_eq!(ui.page().unwrap().notes, Notes::Loading);
+    assert_eq!(data.calls(), 1);
+    // The answer lands on the next mount (the shared answer, as the TS's).
+    data.set(Answer::Ready(Ok(demo_notes())));
+    ui.sync(false);
+    assert!(!ui.drawn("release-notes-loading"));
+    assert!(ui.page().is_none());
+    ui.sync(true);
+    assert_eq!(data.calls(), 2);
+    assert!(!ui.drawn("release-notes-loading"));
+    assert!(ui.drawn("release-notes-history"));
+    assert!(ui.drawn("release-notes-summary"));
+    assert!(ui.drawn("release-notes-show-maintenance"));
+    assert!(ui.drawn("release-notes-whats-new"));
+    assert!(ui.drawn("release-notes-more"));
+    for s in STATIC {
+        assert!(ui.drawn(s), "{s}");
+    }
+}
+
+#[test]
+fn the_history_pages_and_filters() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::demo());
+    let all: Vec<String> = demo_notes().iter().map(|n| n.tag.clone()).collect();
+    let listed: Vec<String> = demo_notes()
+        .iter()
+        .filter(|n| n.shown > 0)
+        .map(|n| n.tag.clone())
+        .collect();
+    assert_eq!(ui.cards(&all), listed[..25].to_vec());
+    // "this version" on the current build's release only.
+    assert!(ui.drawn(&format!("release-note-current-{DEMO_CURRENT}")));
+    assert!(!ui.drawn(&format!("release-note-current-{}", listed[1])));
+    // The newest has groups, entries and hidden commits.
+    assert!(ui.drawn("changelog-group-feat"));
+    assert!(ui.drawn(&format!("release-note-hidden-{DEMO_CURRENT}")));
+    assert!(ui.drawn(&format!("release-note-diff-{DEMO_CURRENT}")));
+    // Show older releases: the last 4.
+    ui.click("release-notes-more");
+    assert_eq!(ui.cards(&all), listed);
+    assert!(!ui.drawn("release-notes-more"));
+    assert_eq!(ui.page().unwrap().limit, 50);
+    // The maintenance ones, with their note.
+    ui.click("release-notes-show-maintenance");
+    assert!(ui.page().unwrap().show_maintenance);
+    assert_eq!(ui.cards(&all), all);
+    let maintenance = demo_notes()
+        .iter()
+        .find(|n| n.shown == 0)
+        .unwrap()
+        .tag
+        .clone();
+    assert!(ui.drawn(&format!("release-note-maintenance-{maintenance}")));
+    assert!(!ui.drawn(&format!("release-note-hidden-{maintenance}")));
+    // And off again.
+    ui.click("release-notes-show-maintenance");
+    assert_eq!(ui.cards(&all), listed);
+}
+
+#[test]
+fn the_maintenance_checkbox_keeps_the_page_step() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::demo());
+    let all: Vec<String> = demo_notes().iter().map(|n| n.tag.clone()).collect();
+    ui.click("release-notes-show-maintenance");
+    // 25 of all 40, 15 more.
+    assert_eq!(ui.cards(&all), all[..25].to_vec());
+    assert_eq!(ui.page().unwrap().more(), 15);
+    ui.click("release-notes-more");
+    assert_eq!(ui.cards(&all), all);
+}
+
+#[test]
+fn a_build_without_notes() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::unavailable());
+    assert!(ui.drawn("release-notes-unavailable"));
+    assert!(ui.drawn("release-notes-github"));
+    for s in [
+        "release-notes-loading",
+        "release-notes-summary",
+        "release-notes-history",
+        "release-notes-whats-new",
+    ] {
+        assert!(!ui.drawn(s), "{s}");
+    }
+    ui.click("release-notes-github");
+    assert_eq!(
+        ui.events(),
+        vec![ReleaseNotesEvent::External(GITHUB_RELEASES_URL.into())]
+    );
+    // A remount asks again (a failure isn't kept).
+    ui.sync(false);
+    ui.sync(true);
+    assert_eq!(ui.data.calls(), 2);
+}
+
+#[test]
+fn no_releases_and_only_maintenance() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::empty());
+    assert!(ui.drawn("release-notes-summary"));
+    assert!(ui.drawn("release-notes-empty"));
+    assert!(ui.drawn("release-notes-whats-new"));
+    assert!(!ui.drawn("release-notes-show-maintenance"));
+    assert!(!ui.drawn("release-notes-history"));
+    assert!(!ui.drawn("release-notes-more"));
+
+    let only = parse_release_notes(&json!({"releases": [
+        {"tag": "v0.3.2.0", "previous": "v0.3.1.0", "date": "2026-01-02T00:00:00Z",
+         "commits": [{"sha": "a", "subject": "chore: x"}]}
+    ]}));
+    let mut ui = open(
+        &mut self::app(),
+        FixtureReleaseNotesData::with(Answer::Ready(Ok(only))),
+    );
+    assert!(ui.drawn("release-notes-empty"));
+    assert!(ui.drawn("release-notes-show-maintenance"));
+    ui.click("release-notes-show-maintenance");
+    assert!(!ui.drawn("release-notes-empty"));
+    assert!(ui.drawn("release-note-maintenance-v0.3.2.0"));
+}
+
+#[test]
+fn the_links() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::demo());
+    ui.click("release-notes-back");
+    ui.click("release-notes-whats-new");
+    ui.click(&format!("release-note-diff-{DEMO_CURRENT}"));
+    ui.click("release-notes-cc-changelog");
+    ui.click("release-notes-doctor");
+    let compare = demo_notes()[0].compare_url.clone();
+    assert_eq!(
+        ui.events(),
+        vec![
+            ReleaseNotesEvent::Navigate("/".into()),
+            ReleaseNotesEvent::OpenWhatsNew,
+            ReleaseNotesEvent::External(compare),
+            ReleaseNotesEvent::External(CLAUDE_CODE_CHANGELOG_URL.into()),
+            ReleaseNotesEvent::Navigate("/doctor".into()),
+        ]
+    );
+    assert_eq!(
+        CLAUDE_CODE_CHANGELOG_URL,
+        "https://docs.claude.com/en/release-notes/claude-code"
+    );
+}
+
+#[test]
+fn an_answer_for_an_earlier_mount_is_dropped() {
+    let app = &mut app();
+    let data = FixtureReleaseNotesData::with(Answer::Pending);
+    let first = data.defer();
+    let mut ui = open(app, data.clone());
+    assert!(ui.drawn("release-notes-loading"));
+    // Leave and come back while the first answer is in flight.
+    data.set(Answer::Pending);
+    ui.sync(false);
+    ui.sync(true);
+    assert_eq!(data.calls(), 2);
+    first.send(Ok(demo_notes())).unwrap();
+    ui.settle();
+    assert_eq!(ui.page().unwrap().notes, Notes::Loading);
+    assert!(ui.drawn("release-notes-loading"));
+    // The current mount's answer lands.
+    let second = data.defer();
+    ui.sync(false);
+    ui.sync(true);
+    second.send(Err("release notes: HTTP 404".into())).unwrap();
+    ui.settle();
+    assert_eq!(ui.page().unwrap().notes, Notes::Unavailable);
+}
+
+/// tests/e2e/whats-new.spec.ts's history half: user-facing releases only,
+/// newest first; release-machinery and docs commits counted, not listed;
+/// the maintenance one behind the checkbox.
+#[test]
+fn the_whats_new_spec_history() {
+    let fixture = json!({"version": 1, "head": null, "releases": [
+        {"tag": "v0.0.1.3", "previous": "v0.0.1.2", "date": "2026-11-10T07:43:41Z", "commits": [
+            {"sha": "c3000001", "subject": "feat(chat): show the rename shortcut on hover"},
+            {"sha": "c3000002", "subject": "fix(release): pin Linux jobs"},
+            {"sha": "c3000003", "subject": "docs: internal note"}]},
+        {"tag": "v0.0.1.2", "previous": "v0.0.1.1", "date": "2026-11-09T07:43:41Z", "commits": [
+            {"sha": "c2000001", "subject": "chore: refresh analytics [skip ci]"}]},
+        {"tag": "v0.0.1.1", "previous": "v0.0.1.0", "date": "2026-11-08T07:43:41Z", "commits": [
+            {"sha": "c1000001", "subject": "fix(files): stop the tree flickering"}]}
+    ]});
+    let notes = parse_release_notes(&fixture);
+    let tags: Vec<String> = notes.iter().map(|n| n.tag.clone()).collect();
+    let app = &mut app();
+    let mut ui = open(
+        app,
+        FixtureReleaseNotesData::with(Answer::Ready(Ok(notes.clone()))),
+    );
+    assert_eq!(ui.cards(&tags), ["v0.0.1.3", "v0.0.1.1"]);
+    let first = &notes[0];
+    assert_eq!(
+        first.groups[0].entries[0].text,
+        "Show the rename shortcut on hover"
+    );
+    assert_eq!(first.shown, 1);
+    assert!(ui.drawn("changelog-entry-c3000001"));
+    assert!(!ui.drawn("changelog-entry-c3000002"));
+    assert_eq!(
+        claudius_release_notes::page::hidden_label(first).as_deref(),
+        Some("+2 internal changes")
+    );
+    assert!(ui.drawn("release-note-hidden-v0.0.1.3"));
+    ui.click("release-notes-show-maintenance");
+    assert_eq!(ui.cards(&tags), ["v0.0.1.3", "v0.0.1.2", "v0.0.1.1"]);
+    assert!(ui.drawn("release-note-maintenance-v0.0.1.2"));
+}
+
+#[test]
+fn a_remount_resets_the_list() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureReleaseNotesData::demo());
+    ui.click("release-notes-more");
+    ui.click("release-notes-show-maintenance");
+    ui.sync(false);
+    assert!(ui.page().is_none());
+    assert!(!ui.drawn("release-notes-history"));
+    ui.sync(true);
+    let p = ui.page().unwrap();
+    assert_eq!((p.limit, p.show_maintenance), (25, false));
+    assert!(ui.drawn("release-notes-more"));
+}

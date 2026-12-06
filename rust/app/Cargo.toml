@@ -23,6 +23,7 @@ members = [
     "crates/claudius-permissions",
     "crates/claudius-prompts",
     "crates/claudius-schedule",
+    "crates/claudius-release-notes",
     "crates/claudius-settings",
     "crates/claudius-skills",
     "crates/claudius-status",
@@ -52,6 +53,8 @@ claudius-composer = { path = "crates/claudius-composer" }
 claudius-cost = { path = "crates/claudius-cost" }
 # The Doctor page (U14d): the /api/doctor checks, Re-run and the per-check Fix.
 claudius-doctor = { path = "crates/claudius-doctor" }
+# The Release notes page (U14e): the bundled release history.
+claudius-release-notes = { path = "crates/claudius-release-notes" }
 # The Files page (U12c): the tree, the preview / editor, find in file / folder.
 claudius-files = { path = "crates/claudius-files" }
 # The native Git page (U12a).

@@ -209,6 +209,9 @@ pub struct Shell {
     pub(crate) skills: crate::skills::SkillsSlot,
     /// The Cost page (U14a), once [`Shell::set_cost_data`] gave it data.
     pub(crate) cost: crate::cost::CostSlot,
+    /// The Release notes page (U14e), once [`Shell::set_release_notes_data`]
+    /// gave it data.
+    pub(crate) release_notes: crate::release_notes::ReleaseNotesSlot,
     /// The Workspace settings page (U25), once
     /// [`Shell::set_workspace_page_data`] gave it data.
     pub(crate) workspace_page: crate::workspace_page::WorkspacePageSlot,
@@ -415,6 +418,7 @@ impl Shell {
             mcp: Default::default(),
             skills: Default::default(),
             cost: Default::default(),
+            release_notes: Default::default(),
             workspace_page: Default::default(),
             doctor: Default::default(),
             schedule: Default::default(),
@@ -1700,6 +1704,7 @@ impl Render for Shell {
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);
         crate::cost::sync(self, cx);
+        crate::release_notes::sync(self, cx);
         crate::workspace_page::sync(self, cx);
         crate::doctor::sync(self, cx);
         crate::schedule::sync(self, cx);

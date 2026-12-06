@@ -1127,6 +1127,7 @@ dependencies = [
  "claudius-panels",
  "claudius-permissions",
  "claudius-prompts",
+ "claudius-release-notes",
  "claudius-schedule",
  "claudius-server",
  "claudius-settings",
@@ -1511,6 +1512,30 @@ dependencies = [
  "svgtypes 0.16.2",
  "url",
  "usvg 0.46.0",
+]
+
+[[package]]
+name = "claudius-release-notes"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "claudius-agent",
+ "claudius-core",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

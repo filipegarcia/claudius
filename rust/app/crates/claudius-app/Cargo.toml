@@ -28,6 +28,8 @@ claudius-cost.workspace = true
 claudius-schedule.workspace = true
 # The Doctor page (U14d).
 claudius-doctor.workspace = true
+# The Release notes route (U14e).
+claudius-release-notes.workspace = true
 # The Files route (U12c).
 claudius-files.workspace = true
 # The Git page (U12a).
