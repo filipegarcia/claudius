@@ -43,6 +43,7 @@ pub mod tabs;
 pub mod targets;
 pub mod transcripts;
 mod ui;
+mod usage;
 
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::App;

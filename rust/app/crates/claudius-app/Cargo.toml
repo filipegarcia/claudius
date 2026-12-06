@@ -39,6 +39,8 @@ claudius-memory.workspace = true
 claudius-skills.workspace = true
 # The Agents page (U13d).
 claudius-agents-page.workspace = true
+# The Account / Usage page (U14b).
+claudius-usage.workspace = true
 # The command palette, the cheatsheet and the slash commands' help (U10a).
 claudius-overlays.workspace = true
 claudius-gpui-theme.workspace = true

@@ -22,6 +22,7 @@ members = [
     "crates/claudius-settings",
     "crates/claudius-skills",
     "crates/claudius-status",
+    "crates/claudius-usage",
 ]
 
 [workspace.package]
@@ -60,6 +61,8 @@ claudius-memory = { path = "crates/claudius-memory" }
 claudius-skills = { path = "crates/claudius-skills" }
 # The Agents page (U13d): the /api/agents routes as a model over AgentsData.
 claudius-agents-page = { path = "crates/claudius-agents-page" }
+# The Account / Usage page (U14b): the account switcher and the spend overview.
+claudius-usage = { path = "crates/claudius-usage" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }

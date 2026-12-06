@@ -404,8 +404,10 @@ fn refresh_prices_shows_its_message() {
     let app = &mut app();
     let data = FixtureCostData::demo_at(NOW);
     let mut ui = open(app, data.clone());
+    assert!(!ui.drawn("cost-refresh-prices-spin"));
     ui.click("cost-refresh-prices");
     assert!(ui.drawn("cost-price-msg"));
+    assert!(!ui.drawn("cost-refresh-prices-spin"));
     assert_eq!(
         ui.page(|p| p.price_msg.clone()),
         Some("Updated 87 prices".into())
@@ -417,6 +419,8 @@ fn refresh_prices_shows_its_message() {
     data.set_refresh(Answer::Pending);
     ui.click("cost-refresh-prices");
     assert!(ui.page(|p| p.price_busy && p.price_msg.is_none()));
+    // The icon turns while it's out (`animate-spin`).
+    assert!(ui.drawn("cost-refresh-prices-spin"));
     ui.click("cost-refresh-prices");
     assert_eq!(ui.count(|c| matches!(c, Call::RefreshPrices)), 2);
 }

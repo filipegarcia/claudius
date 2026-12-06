@@ -80,6 +80,8 @@ use claudius_settings::{SettingsData, TransportSettingsData};
 use claudius_skills::fixture::FixtureSkillsData;
 use claudius_skills::{SkillsData, TransportSkillsData};
 use claudius_transport::CookieJar;
+use claudius_usage::fixture::FixtureUsageData;
+use claudius_usage::{TransportUsageData, UsageData};
 
 fn main() -> anyhow::Result<()> {
     let mut backend: Option<Arc<Backend>> = None;
@@ -244,6 +246,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Account page (U14b): the engine's accounts and overview
+            // routes, or the demo machine over the fixture.
+            let usage: Arc<dyn UsageData> = match &backend {
+                Some(b) => Arc::new(TransportUsageData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureUsageData::demo()),
+            };
             // The Hooks page (U13e): the engine's `/api/hooks` routes, or the
             // demo hooks over the fixture.
             let hooks: Arc<dyn HooksData> = match &backend {
@@ -287,6 +298,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_usage_data(usage, cx);
                     s.set_hooks_data(hooks, cx);
                     s.set_memory_data(memory, cx);
                     s.set_agents_data(agents, cx);

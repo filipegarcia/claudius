@@ -26,6 +26,7 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
+use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::chart::BarChart;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -369,6 +370,27 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
         Some(i) => Icon::new(i)
             .size(px(size))
             .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+/// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
+/// infinite`); GPUI stills it under reduced motion, as `globals.css` does.
+fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .with_animation(
+                id,
+                gpui_kit::Animation::new(Duration::from_secs(1)).repeat(),
+                |icon, delta| {
+                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
+                        delta,
+                    )))
+                },
+            )
             .into_any_element(),
         None => div().size(px(size)).into_any_element(),
     }
@@ -867,7 +889,14 @@ impl CostScreen {
                             .text_color(fg)
                             .tooltip(tooltip("Fetch the latest model list prices from LiteLLM".into()))
                             .when(busy, |d| d.opacity(0.5).cursor_default())
-                            .child(icon("RefreshCw", 12., fg))
+                            .child(if busy {
+                                let id = "cost-refresh-prices-spin";
+                                tagged(id)
+                                    .child(spinning_icon("RefreshCw", 12., fg, id))
+                                    .into_any_element()
+                            } else {
+                                icon("RefreshCw", 12., fg)
+                            })
                             .child(if busy { "Fetching\u{2026}" } else { "Refresh prices" })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(CostPage::refresh_prices, cx);

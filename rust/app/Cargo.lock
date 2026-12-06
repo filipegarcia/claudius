@@ -1130,6 +1130,7 @@ dependencies = [
  "claudius-status",
  "claudius-theme",
  "claudius-transport",
+ "claudius-usage",
  "futures",
  "gpui-kit",
  "gpui-pre",
@@ -1546,6 +1547,31 @@ dependencies = [
  "tokio",
  "tower",
  "url",
+]
+
+[[package]]
+name = "claudius-usage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "claudius-agent",
+ "claudius-core",
+ "claudius-cost",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
