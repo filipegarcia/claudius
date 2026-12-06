@@ -6,6 +6,7 @@
 //! strip, focus mode) without GPUI; [`shell::Shell`] puts it on screen and
 //! runs its effects against the data source.
 
+mod agents;
 mod card_host;
 pub mod chat;
 pub mod chat_banners;

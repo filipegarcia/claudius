@@ -70,6 +70,10 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             page: WorkspacePage::Skills,
             ..
         } => crate::skills::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Workspace {
+            page: WorkspacePage::Agents,
+            ..
+        } => crate::agents::element(this).unwrap_or_else(|| placeholder(route, c)),
         _ => placeholder(route, c),
     };
     // The transcript scrolls itself (a virtualized list), the Files page

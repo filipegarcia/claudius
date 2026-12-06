@@ -33,6 +33,8 @@ claudius-settings.workspace = true
 claudius-mcp.workspace = true
 # The Skills page (U13c).
 claudius-skills.workspace = true
+# The Agents page (U13d).
+claudius-agents-page.workspace = true
 # The command palette, the cheatsheet and the slash commands' help (U10a).
 claudius-overlays.workspace = true
 claudius-gpui-theme.workspace = true

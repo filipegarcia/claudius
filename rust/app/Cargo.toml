@@ -5,6 +5,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/claudius-agents-page",
     "crates/claudius-app",
     "crates/claudius-chat",
     "crates/claudius-composer",
@@ -50,6 +51,8 @@ claudius-settings = { path = "crates/claudius-settings" }
 claudius-mcp = { path = "crates/claudius-mcp" }
 # The Skills page (U13c): the /api/skills routes as a model over SkillsData.
 claudius-skills = { path = "crates/claudius-skills" }
+# The Agents page (U13d): the /api/agents routes as a model over AgentsData.
+claudius-agents-page = { path = "crates/claudius-agents-page" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }

@@ -22,7 +22,9 @@
 //! claudius-git's demo repository. The MCP page (U13a) reads the engine's
 //! `/api/mcp` routes, or over the fixture claudius-mcp's demo servers.
 //! The Skills page (U13c) reads the engine's `/api/skills` routes, or over
-//! the fixture claudius-skills' demo skills.
+//! the fixture claudius-skills' demo skills. The Agents page (U13d) reads
+//! the engine's `/api/agents` routes, or over the fixture
+//! claudius-agents-page's demo agents.
 //! Over the fixture the status line reads the shown tab's fixture row
 //! (`status::FixtureShellStatus`, U09e).
 //! `CLAUDIUS_APP_PROMPTS` puts sample prompt cards on the fixture's demo
@@ -38,6 +40,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_agents_page::fixture::FixtureAgentsData;
+use claudius_agents_page::{AgentsData, TransportAgentsData};
 use claudius_app::data::ShellData;
 use claudius_app::engine::{Backend, EngineOptions};
 use claudius_app::fixture::FixtureShellData;
@@ -232,6 +236,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Agents page (U13d): the engine's `/api/agents` routes, or
+            // the demo agents over the fixture.
+            let agents: Arc<dyn AgentsData> = match &backend {
+                Some(b) => Arc::new(TransportAgentsData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureAgentsData::demo()),
+            };
             match open_main_window(data, transcripts, sessions, appearance, store, cx) {
                 Ok(shell) => shell.update(cx, |s, cx| {
                     if let Some(composer) = composer {
@@ -248,6 +261,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_agents_data(agents, cx);
                     s.set_settings_data(settings.clone(), settings_cwd.clone(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.
