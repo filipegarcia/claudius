@@ -1,0 +1,39 @@
+[package]
+name = "claudius-doctor"
+description = "The Doctor page (U14d): app/doctor/page.tsx (the runtime stats, the Checks and Prompt audit sections, Re-run, the per-check Fix and the ?section=prompt-audit deep link) as a model over the DoctorData trait and its GPUI view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# `String(v)`, `JSON.parse`'s messages and truthiness, as the page's JS
+# reads them.
+claudius-agent.workspace = true
+# The Cost page's transport readers (`res.json()`, a rejection's message).
+claudius-cost.workspace = true
+claudius-gpui-theme.workspace = true
+claudius-theme.workspace = true
+# The live `DoctorData`: the page's requests through a `Transport`.
+claudius-transport.workspace = true
+futures = "0.3"
+gpui-kit.workspace = true
+serde_json.workspace = true
+# The transport's futures need the engine's runtime (as the shell's do).
+tokio.workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+# The scripted `Transport` of the data tests.
+async-trait = "0.1"
+bytes = "1"
+http = "1"
+# `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+# The screenshot example's PNGs.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# CoreText (real glyph widths) and the offscreen Metal renderer.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

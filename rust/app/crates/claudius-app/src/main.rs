@@ -64,6 +64,8 @@ use claudius_chat::fixture::{FixtureTranscripts, ids};
 use claudius_composer::fixture::FixtureComposer;
 use claudius_cost::fixture::FixtureCostData;
 use claudius_cost::{CostData, TransportCostData};
+use claudius_doctor::fixture::FixtureDoctorData;
+use claudius_doctor::{DoctorData, TransportDoctorData};
 use claudius_files::FilesData;
 use claudius_files::fixture::FixtureFilesData;
 use claudius_files::live::LiveFilesData;
@@ -258,6 +260,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Doctor page (U14d): the engine's `/api/doctor` routes, or
+            // the demo checks over the fixture.
+            let doctor: Arc<dyn DoctorData> = match &backend {
+                Some(b) => Arc::new(TransportDoctorData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureDoctorData::demo()),
+            };
             // The Schedule page (U14c): the engine's `/api/schedule` routes,
             // or the demo jobs over the fixture.
             let schedule: Arc<dyn ScheduleData> = match &backend {
@@ -347,6 +358,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_doctor_data(doctor, cx);
                     s.set_schedule_data(schedule, cx);
                     s.set_workspaces_data(workspaces, cx);
                     s.set_permissions_data(permissions, cx);

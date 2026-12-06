@@ -26,6 +26,8 @@ claudius-composer.workspace = true
 claudius-cost.workspace = true
 # The Schedule route (U14c).
 claudius-schedule.workspace = true
+# The Doctor page (U14d).
+claudius-doctor.workspace = true
 # The Files route (U12c).
 claudius-files.workspace = true
 # The Git page (U12a).

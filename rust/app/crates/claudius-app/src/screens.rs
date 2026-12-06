@@ -58,6 +58,9 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             page: WorkspacePage::Cost,
             ..
         } => crate::cost::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Doctor { .. } => {
+            crate::doctor::element(this).unwrap_or_else(|| placeholder(route, c))
+        }
         Route::Workspace {
             page: WorkspacePage::Schedule,
             ..

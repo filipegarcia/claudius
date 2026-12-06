@@ -14,6 +14,7 @@ mod chrome;
 pub mod composer_host;
 mod cost;
 pub mod data;
+mod doctor;
 pub mod download;
 pub mod engine;
 mod files;
