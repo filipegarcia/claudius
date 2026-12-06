@@ -950,10 +950,14 @@ function SessionLoopsGroup({
               return loop.humanSchedule ?? loop.cron ?? "scheduled";
             })();
             return (
+              // The whole card opens the owning session: the session link
+              // below stretches over the card (`after:inset-0`), and the
+              // cancel button sits above it (`relative z-10`).
               <li
                 key={key}
+                data-testid="schedule-session-loop"
                 className={cn(
-                  "border-b border-[var(--border)]/60 px-3 py-2 text-xs",
+                  "group relative border-b border-[var(--border)]/60 px-3 py-2 text-xs hover:bg-[var(--panel-2)]/40",
                   muted && "opacity-60",
                 )}
                 title={loop.prompt}
@@ -989,7 +993,7 @@ function SessionLoopsGroup({
                       type="button"
                       data-testid="scheduled-loop-cancel"
                       onClick={() => void onCancel(loop)}
-                      className="ml-auto rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]"
+                      className="relative z-10 ml-auto rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]"
                       aria-label={
                         loop.kind === "wakeup"
                           ? "Ask the agent to stop this self-paced loop"
@@ -1020,9 +1024,13 @@ function SessionLoopsGroup({
                   {loop.kind === "cron" && loop.cron && loop.humanSchedule && (
                     <span className="font-mono">{loop.cron}</span>
                   )}
-                  <span className="truncate">
+                  <Link
+                    href={`/?session=${encodeURIComponent(loop.sessionId)}`}
+                    data-testid="schedule-session-loop-open"
+                    className="truncate after:absolute after:inset-0 group-hover:text-[var(--foreground)] group-hover:underline"
+                  >
                     in {loop.sessionTitle ?? loop.sessionId.slice(0, 8) + "…"}
-                  </span>
+                  </Link>
                 </div>
               </li>
             );
