@@ -1,0 +1,1954 @@
+//! [`MemoryScreen`]: the Memory page on screen over a [`MemoryData`]. The
+//! host keeps one and tells it the workspace whenever the route shows the
+//! page ([`MemoryScreen::sync`]: `None` unmounts it, as leaving the route
+//! does, so coming back reads everything again); the page's rules are
+//! [`MemoryPage`]'s, and this carries out its [`Out`]s and draws its state.
+//!
+//! Where GPUI draws differently from the browser:
+//! - the two `<select>`s (a memory's type) are rows of choices, as the
+//!   native MCP and Settings pages draw theirs;
+//! - `confirm()` is a dialog over the page, as the Skills page's;
+//! - the read-only inputs (a file's name) are plain text in the input's
+//!   frame; the textareas are gpui-kit's plain `Textarea` (no spell check
+//!   either way, no resize handle);
+//! - Enter in a form's one-line field submits it, as the browser's form.
+
+use std::sync::Arc;
+
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, deferred, div, px, relative,
+};
+
+use crate::data::MemoryData;
+use crate::page::{CreateForm, EditForm, Field, Files, MemoryPage, Out, Section};
+use crate::types::{
+    self, IaScope, MEMORY_INDEX, MdFile, MemoryType, Resolved, Stamp, fmt_modified,
+};
+
+/// What the screen asks its host for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MemoryEvent {
+    /// `<Link href>` (the header's "Chat").
+    Navigate(String),
+}
+
+/// The page's text fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    Search,
+    ClaudeMd,
+    AutoName,
+    AutoDescription,
+    AutoFilename,
+    AutoBody,
+    AutoEditDescription,
+    AutoEditBody,
+    RulesFilename,
+    RulesBody,
+    RulesEditBody,
+}
+
+impl Slot {
+    const LINES: [Slot; 6] = [
+        Slot::Search,
+        Slot::AutoName,
+        Slot::AutoDescription,
+        Slot::AutoFilename,
+        Slot::AutoEditDescription,
+        Slot::RulesFilename,
+    ];
+    const AREAS: [Slot; 5] = [
+        Slot::ClaudeMd,
+        Slot::AutoBody,
+        Slot::AutoEditBody,
+        Slot::RulesBody,
+        Slot::RulesEditBody,
+    ];
+
+    /// Whether the field is one line (`<input>`), else a textarea.
+    fn is_line(self) -> bool {
+        Slot::LINES.contains(&self)
+    }
+
+    fn all() -> impl Iterator<Item = Slot> {
+        Slot::LINES.into_iter().chain(Slot::AREAS)
+    }
+
+    /// The field's placeholder (page.tsx:51, :215, :494, :504, :516, :916,
+    /// :934); the create body's follows the type.
+    fn placeholder(self, p: &MemoryPage) -> &'static str {
+        match self {
+            Slot::Search => types::SEARCH_PLACEHOLDER,
+            Slot::ClaudeMd => types::EDITOR_PLACEHOLDER,
+            Slot::AutoName => "user_role",
+            Slot::AutoDescription => "One-line description used in MEMORY.md",
+            Slot::AutoFilename => "user_role.md",
+            Slot::AutoBody => p
+                .auto
+                .create
+                .as_ref()
+                .map_or(MemoryType::User, |c| c.type_)
+                .hint(),
+            Slot::RulesFilename => "style.md",
+            Slot::RulesBody => {
+                "Markdown rule content \u{2014} the exact text Claude Code will read."
+            }
+            Slot::AutoEditDescription | Slot::AutoEditBody | Slot::RulesEditBody => "",
+        }
+    }
+
+    /// The model's text for the field (empty when its form is closed).
+    fn value(self, p: &MemoryPage) -> String {
+        let create = |s: Section, f: fn(&CreateForm) -> &String| {
+            p.files(s)
+                .create
+                .as_ref()
+                .map(f)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let edit = |s: Section, f: fn(&EditForm) -> &String| {
+            p.files(s).edit.as_ref().map(f).cloned().unwrap_or_default()
+        };
+        match self {
+            Slot::Search => p.query.clone(),
+            Slot::ClaudeMd => p.claude_md.draft.clone(),
+            Slot::AutoName => create(Section::Auto, |c| &c.name),
+            Slot::AutoDescription => create(Section::Auto, |c| &c.description),
+            Slot::AutoFilename => create(Section::Auto, |c| &c.filename),
+            Slot::AutoBody => create(Section::Auto, |c| &c.body),
+            Slot::AutoEditDescription => edit(Section::Auto, |e| &e.description),
+            Slot::AutoEditBody => edit(Section::Auto, |e| &e.body),
+            Slot::RulesFilename => create(Section::Rules, |c| &c.filename),
+            Slot::RulesBody => create(Section::Rules, |c| &c.body),
+            Slot::RulesEditBody => edit(Section::Rules, |e| &e.body),
+        }
+    }
+
+    /// Typing into the field.
+    fn apply(self, p: &mut MemoryPage, text: &str) {
+        match self {
+            Slot::Search => p.set_query(text),
+            Slot::ClaudeMd => p.edit_draft(text),
+            Slot::AutoName => p.set_create_field(Section::Auto, Field::Name, text),
+            Slot::AutoDescription => p.set_create_field(Section::Auto, Field::Description, text),
+            Slot::AutoFilename => p.set_create_field(Section::Auto, Field::Filename, text),
+            Slot::AutoBody => p.set_create_field(Section::Auto, Field::Body, text),
+            Slot::AutoEditDescription => p.set_edit_field(Section::Auto, Field::Description, text),
+            Slot::AutoEditBody => p.set_edit_field(Section::Auto, Field::Body, text),
+            Slot::RulesFilename => p.set_create_field(Section::Rules, Field::Filename, text),
+            Slot::RulesBody => p.set_create_field(Section::Rules, Field::Body, text),
+            Slot::RulesEditBody => p.set_edit_field(Section::Rules, Field::Body, text),
+        }
+    }
+
+    /// Enter in a form's one-line field: the form's submit.
+    fn submit(self, p: &mut MemoryPage) -> Vec<Out> {
+        match self {
+            Slot::AutoName | Slot::AutoDescription | Slot::AutoFilename => {
+                p.submit_create(Section::Auto)
+            }
+            Slot::RulesFilename => p.submit_create(Section::Rules),
+            Slot::AutoEditDescription => p.submit_edit(Section::Auto),
+            _ => Vec::new(),
+        }
+    }
+}
+
+struct Mounted {
+    page: MemoryPage,
+    /// Bumped on each mount: a reply of an earlier mount is dropped
+    /// (React's unmount).
+    generation: u64,
+}
+
+/// The text fields, made on the first frame of a mount.
+struct Inputs {
+    lines: Vec<(Slot, Entity<InputState>)>,
+    areas: Vec<(Slot, Entity<TextareaState>)>,
+    /// The create body's placeholder as last set.
+    body_hint: &'static str,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Inputs {
+    fn line(&self, slot: Slot) -> Option<Entity<InputState>> {
+        self.lines
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map(|(_, e)| e.clone())
+    }
+
+    fn area(&self, slot: Slot) -> Option<Entity<TextareaState>> {
+        self.areas
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map(|(_, e)| e.clone())
+    }
+}
+
+/// See the module docs.
+pub struct MemoryScreen {
+    data: Arc<dyn MemoryData>,
+    theme: ThemeName,
+    mounted: Option<Mounted>,
+    generation: u64,
+    inputs: Option<Inputs>,
+}
+
+impl EventEmitter<MemoryEvent> for MemoryScreen {}
+
+impl MemoryScreen {
+    pub fn new(data: Arc<dyn MemoryData>, _cx: &mut Context<Self>) -> Self {
+        MemoryScreen {
+            data,
+            theme: ThemeName::DEFAULT,
+            mounted: None,
+            generation: 0,
+            inputs: None,
+        }
+    }
+
+    /// The route's workspace root (`None` off the page): mounts the page
+    /// over a new cwd, unmounts it off the route; the same cwd again
+    /// changes nothing.
+    pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+        match cwd {
+            None => {
+                if self.mounted.take().is_some() {
+                    self.inputs = None;
+                    cx.notify();
+                }
+            }
+            Some(cwd) => {
+                if self.mounted.as_ref().is_some_and(|m| m.page.cwd() == cwd) {
+                    return;
+                }
+                self.generation += 1;
+                let (page, outs) = MemoryPage::mount(&cwd);
+                self.mounted = Some(Mounted {
+                    page,
+                    generation: self.generation,
+                });
+                self.inputs = None;
+                self.run(outs, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// The mounted page.
+    pub fn page(&self) -> Option<&MemoryPage> {
+        self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// Runs `f` on the page and carries out what it asks for.
+    pub fn act(&mut self, f: impl FnOnce(&mut MemoryPage) -> Vec<Out>, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let outs = f(&mut m.page);
+        self.run(outs, cx);
+        cx.notify();
+    }
+
+    /// [`MemoryScreen::act`] for an action that asks for nothing.
+    pub fn update_page(&mut self, f: impl FnOnce(&mut MemoryPage), cx: &mut Context<Self>) {
+        self.act(
+            |p| {
+                f(p);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+        let Some(generation) = self.mounted.as_ref().map(|m| m.generation) else {
+            return;
+        };
+        // Applies `f` to the page when the reply belongs to this mount.
+        fn back(
+            this: &mut MemoryScreen,
+            generation: u64,
+            cx: &mut Context<MemoryScreen>,
+            f: impl FnOnce(&mut MemoryPage) -> Vec<Out>,
+        ) {
+            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                this.act(f, cx);
+            }
+        }
+        macro_rules! spawn {
+            ($fut:expr, |$p:ident, $reply:ident| $body:expr) => {{
+                let fut = $fut;
+                cx.spawn(async move |this, cx| {
+                    let $reply = fut.await;
+                    this.update(cx, |this, cx| back(this, generation, cx, |$p| $body))
+                        .ok();
+                })
+                .detach();
+            }};
+        }
+        for out in outs {
+            let data = self.data.clone();
+            match out {
+                Out::ReadClaudeMd { mount, read, cwd } => {
+                    spawn!(data.claude_md(&cwd), |p, reply| p
+                        .claude_md_settled(mount, read, reply))
+                }
+                Out::SaveClaudeMd {
+                    mount,
+                    scope,
+                    cwd,
+                    content,
+                } => spawn!(data.save_claude_md(scope, &cwd, &content), |p, reply| p
+                    .claude_md_saved(mount, reply)),
+                Out::List {
+                    section,
+                    mount,
+                    read,
+                    kind,
+                    cwd,
+                } => spawn!(data.list(kind, &cwd), |p, reply| p
+                    .list_settled(section, mount, read, reply)),
+                Out::Read {
+                    section,
+                    mount,
+                    reload_key,
+                    kind,
+                    cwd,
+                    name,
+                } => {
+                    let fut = data.read(kind, &cwd, &name);
+                    spawn!(fut, |p, reply| p
+                        .read_settled(section, mount, &name, reload_key, reply))
+                }
+                Out::Create {
+                    section,
+                    mount,
+                    form,
+                    kind,
+                    cwd,
+                    file,
+                } => spawn!(data.create(kind, &cwd, &file), |p, reply| p
+                    .create_settled(section, mount, form, reply)),
+                Out::Update {
+                    section,
+                    mount,
+                    form,
+                    kind,
+                    cwd,
+                    filename,
+                    patch,
+                } => spawn!(data.update(kind, &cwd, &filename, &patch), |p, reply| p
+                    .update_settled(section, mount, form, reply)),
+                Out::Delete {
+                    section,
+                    mount,
+                    form,
+                    kind,
+                    cwd,
+                    filename,
+                } => spawn!(data.delete(kind, &cwd, &filename), |p, reply| p
+                    .delete_settled(section, mount, form, reply)),
+                Out::Navigate(url) => cx.emit(MemoryEvent::Navigate(url)),
+            }
+        }
+    }
+
+    /// Types `text` into a field (as the user would: its whole value).
+    pub fn type_into(
+        &mut self,
+        slot: Slot,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_inputs(window, cx);
+        if let Some(i) = &self.inputs {
+            let text = text.to_owned();
+            if let Some(e) = i.line(slot) {
+                e.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
+            } else if let Some(e) = i.area(slot) {
+                e.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+        }
+        let text = text.to_owned();
+        self.update_page(|p| slot.apply(p, &text), cx);
+    }
+
+    /// A field's text as drawn (`None` before the first frame).
+    pub fn field_text(&self, slot: Slot, cx: &App) -> Option<String> {
+        let i = self.inputs.as_ref()?;
+        match i.line(slot) {
+            Some(e) => Some(e.read(cx).value().to_string()),
+            None => i.area(slot).map(|e| e.read(cx).value().to_string()),
+        }
+    }
+
+    /// The search field.
+    pub fn search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.type_into(Slot::Search, text, window, cx);
+    }
+
+    /// Enter in a one-line field.
+    pub fn press_enter(&mut self, slot: Slot, cx: &mut Context<Self>) {
+        self.act(|p| slot.submit(p), cx);
+    }
+
+    /// The text fields, made on the first frame of a mount; each follows
+    /// the model's text (a re-seed, a derived filename, a closed form).
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.page().cloned() else {
+            self.inputs = None;
+            return;
+        };
+        if self.inputs.is_none() {
+            let mut lines = Vec::new();
+            let mut areas = Vec::new();
+            let mut subs = Vec::new();
+            for slot in Slot::all() {
+                let on_event = move |this: &mut Self,
+                                     text: String,
+                                     ev: &InputEvent,
+                                     cx: &mut Context<Self>| {
+                    match ev {
+                        InputEvent::Change => this.update_page(|p| slot.apply(p, &text), cx),
+                        InputEvent::PressEnter { .. } if slot.is_line() => {
+                            this.act(|p| slot.submit(p), cx)
+                        }
+                        _ => {}
+                    }
+                };
+                let placeholder = slot.placeholder(&page);
+                if slot.is_line() {
+                    let e = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+                    subs.push(cx.subscribe(&e, move |this, input, ev: &InputEvent, cx| {
+                        let text = input.read(cx).value().to_string();
+                        on_event(this, text, ev, cx)
+                    }));
+                    lines.push((slot, e));
+                } else {
+                    let e = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder));
+                    subs.push(cx.subscribe(&e, move |this, input, ev: &InputEvent, cx| {
+                        let text = input.read(cx).value().to_string();
+                        on_event(this, text, ev, cx)
+                    }));
+                    areas.push((slot, e));
+                }
+            }
+            self.inputs = Some(Inputs {
+                lines,
+                areas,
+                body_hint: Slot::AutoBody.placeholder(&page),
+                _subscriptions: subs,
+            });
+        }
+        let Some(inputs) = &self.inputs else {
+            return;
+        };
+        for (slot, e) in &inputs.lines {
+            let want = slot.value(&page);
+            if e.read(cx).value().as_ref() != want {
+                e.update(cx, |s, cx| s.set_value(want, window, cx));
+            }
+        }
+        for (slot, e) in &inputs.areas {
+            let want = slot.value(&page);
+            if e.read(cx).value().as_ref() != want {
+                e.update(cx, |s, cx| s.set_value(want, window, cx));
+            }
+        }
+        // The create body's placeholder follows the type (TYPE_HINTS).
+        let hint = Slot::AutoBody.placeholder(&page);
+        if let Some(inputs) = self.inputs.as_mut()
+            && inputs.body_hint != hint
+        {
+            inputs.body_hint = hint;
+            if let Some(e) = inputs.area(Slot::AutoBody) {
+                e.update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+            }
+        }
+    }
+}
+
+// ---- colors and small pieces ------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Colors {
+    background: Rgba,
+    foreground: Rgba,
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            background: p.background,
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+/// Tailwind's `/N`.
+fn a(c: Rgba, pct: f64) -> Hsla {
+    hsla(color::with_opacity(c, pct))
+}
+
+fn step(name: &str) -> Rgba {
+    tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A clickable element with a test selector.
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+/// A test selector on a plain element.
+fn tag(selector: impl Into<String>) -> Div {
+    let selector = selector.into();
+    div().debug_selector(move || selector.clone())
+}
+
+/// A section's selector prefix.
+fn pre(section: Section) -> &'static str {
+    match section {
+        Section::Auto => "auto",
+        Section::Rules => "rules",
+    }
+}
+
+/// A form field's label (`text-[10px] uppercase tracking-wide`).
+fn label(text: &str, c: &Colors) -> Div {
+    div()
+        .mb(px(4.))
+        .text_size(px(10.))
+        .text_color(h(c.muted))
+        .child(text.to_uppercase())
+}
+
+/// An `<input>`'s frame (`rounded-md border bg-panel-2 px-2 py-1.5`).
+fn frame(c: &Colors, amber: bool) -> Div {
+    div()
+        .w_full()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(if amber {
+            a(step("amber-500"), 50.)
+        } else {
+            h(c.border)
+        })
+        .bg(h(c.panel_2))
+        .px(px(8.))
+        .py(px(4.))
+        .text_size(px(12.))
+}
+
+/// A red box under a form (`rounded-md border-red-500/30 bg-red-500/10`).
+fn form_error(selector: String, text: String) -> Div {
+    tag(selector)
+        .mt(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(a(step("red-500"), 30.))
+        .bg(a(step("red-500"), 10.))
+        .px(px(8.))
+        .py(px(4.))
+        .text_size(px(11.))
+        .text_color(h(step("red-300")))
+        .child(text)
+}
+
+/// A full-width red bar (the CLAUDE.md errors).
+fn error_bar(selector: &'static str, text: String) -> Div {
+    tag(selector)
+        .border_b_1()
+        .border_color(a(step("red-500"), 30.))
+        .bg(a(step("red-500"), 10.))
+        .px(px(12.))
+        .py(px(8.))
+        .text_size(px(12.))
+        .text_color(h(step("red-300")))
+        .child(text)
+}
+
+/// The accent button (`bg-accent text-white disabled:opacity-40`).
+fn primary(selector: String, text: &'static str, enabled: bool, c: &Colors) -> Stateful<Div> {
+    hit(selector)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(6.))
+        .bg(h(c.accent))
+        .px(px(12.))
+        .py(px(6.))
+        .text_size(px(12.))
+        .text_color(h(step("white")))
+        .when(enabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+        .when(!enabled, |d| d.opacity(0.4))
+        .child(text)
+}
+
+/// The plain button (Cancel).
+fn secondary(selector: String, text: &'static str, c: &Colors) -> Stateful<Div> {
+    let panel = h(c.panel);
+    hit(selector)
+        .flex_none()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(h(c.panel_2))
+        .px(px(12.))
+        .py(px(6.))
+        .text_size(px(12.))
+        .cursor_pointer()
+        .hover(move |d| d.bg(panel))
+        .child(text)
+}
+
+/// The red Delete button.
+fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> {
+    let red = h(step("red-300"));
+    hit(selector)
+        .flex_none()
+        .mr_auto()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(a(step("red-500"), 30.))
+        .bg(a(step("red-500"), 10.))
+        .px(px(12.))
+        .py(px(6.))
+        .text_size(px(12.))
+        .text_color(red)
+        .when(enabled, |d| {
+            d.cursor_pointer().hover(|d| d.bg(a(step("red-500"), 20.)))
+        })
+        .when(!enabled, |d| d.opacity(0.4))
+        .child(text)
+}
+
+/// Plain text in a monospace block (`<pre … whitespace-pre-wrap>`).
+fn pre_text(selector: String, text: String, c: &Colors) -> Div {
+    tag(selector)
+        .p(px(12.))
+        .font_family(fonts::MONO)
+        .text_size(px(11.))
+        .line_height(px(20.))
+        .text_color(h(c.foreground))
+        .child(text)
+}
+
+// ---- the page -----------------------------------------------------------------
+
+impl Render for MemoryScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_inputs(window, cx);
+        let c = Colors::of(self.theme);
+        let root = div()
+            .id("memory-screen")
+            .debug_selector(|| "memory-screen".into())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS);
+        let Some(m) = &self.mounted else {
+            return root;
+        };
+        let p = m.page.clone();
+        let header = self.header(&p, &c, cx);
+        let body = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(self.claude_md_section(&p, &c, cx))
+            .child(self.files_section(&p, Section::Auto, &c, cx))
+            .child(self.files_section(&p, Section::Rules, &c, cx));
+        let dialog = self.confirm(&p, &c, cx);
+        root.child(header).child(body).children(dialog)
+    }
+}
+
+impl MemoryScreen {
+    fn header(&self, p: &MemoryPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let toggle_side = |side: IaScope, cx: &mut Context<Self>| {
+            let on = p.ia_scope == side;
+            hit(format!("memory-scope-{}", side.label().to_lowercase()))
+                .rounded(px(4.))
+                .px(px(8.))
+                .py(px(2.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
+                .when(!on, |d| {
+                    d.text_color(muted).hover(move |d| d.text_color(fg))
+                })
+                .child(side.label())
+                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(side), cx)))
+        };
+        let toggle = div()
+            .debug_selector(|| "memory-scope-toggle".into())
+            .ml(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(panel_2)
+            .p(px(2.))
+            .text_size(px(10.))
+            .child(toggle_side(IaScope::Workspace, cx))
+            .child(toggle_side(IaScope::Account, cx));
+        let search = self.inputs.as_ref().and_then(|i| i.line(Slot::Search));
+        let query_set = !p.query.is_empty();
+        let search_box = div().flex_1().min_w_0().px(px(12.)).child(
+            div()
+                .debug_selector(|| "memory-search".into())
+                .relative()
+                .mx_auto()
+                .max_w(px(448.))
+                .w_full()
+                .flex()
+                .items_center()
+                .h(px(26.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(panel_2)
+                .pl(px(32.))
+                .pr(px(28.))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(10.))
+                        .top(px(5.))
+                        .child(icon("Search", 14., muted)),
+                )
+                .when_some(search, |d, s| {
+                    d.child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&s)
+                                .appearance(false)
+                                .h(px(20.))
+                                .text_size(px(12.)),
+                        ),
+                    )
+                })
+                .when(query_set, |d| {
+                    d.child(
+                        hit("memory-search-clear")
+                            .absolute()
+                            .right(px(6.))
+                            .top(px(2.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(20.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .tooltip(tooltip("Clear search".into()))
+                            .child(icon("X", 12., muted))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.search("", window, cx)),
+                            ),
+                    )
+                }),
+        );
+        let cwd = p.cwd().to_owned();
+        div()
+            .debug_selector(|| "memory-header".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .h(px(36.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(panel)
+            .px(px(16.))
+            .text_size(px(12.))
+            .child(
+                hit("memory-chat-link")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_color(muted)
+                    .cursor_pointer()
+                    .hover(move |d| d.text_color(fg))
+                    .child(icon("ArrowLeft", 14., muted))
+                    .child("Chat")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+            )
+            .child(div().opacity(0.5).child("\u{b7}"))
+            .child(icon("BookText", 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Memory"))
+            .child(toggle)
+            .when(!cwd.is_empty(), |d| {
+                d.child(
+                    tag("memory-cwd")
+                        .ml(px(8.))
+                        .max_w(px(240.))
+                        .min_w_0()
+                        .truncate()
+                        .font_family(fonts::MONO)
+                        .text_color(muted)
+                        .child(cwd),
+                )
+            })
+            .child(search_box)
+    }
+
+    // ---- CLAUDE.md ------------------------------------------------------------
+
+    fn claude_md_section(&self, p: &MemoryPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let cm = &p.claude_md;
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let panel_2 = h(c.panel_2);
+        let mut tabs = div()
+            .debug_selector(|| "claudemd-tabs".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 40.))
+            .px(px(12.))
+            .py(px(8.));
+        for &s in p.ia_scope.claude_md_scopes() {
+            let on = cm.active == s;
+            let exists = cm.file(s).is_some_and(|f| f.exists);
+            tabs = tabs.child(
+                hit(format!("claudemd-tab-{}", s.as_str()))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if on {
+                        h(c.border)
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(panel_2))
+                    .when(!on, |d| {
+                        d.text_color(muted)
+                            .hover(move |d| d.bg(panel_2).text_color(fg))
+                    })
+                    .tooltip(tooltip(types::scope_hint(s).into()))
+                    .child(types::scope_label(s))
+                    .child(
+                        tag(format!(
+                            "claudemd-dot-{}-{}",
+                            s.as_str(),
+                            if exists { "exists" } else { "missing" }
+                        ))
+                        .ml(px(4.))
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(if exists {
+                            h(step("emerald-400"))
+                        } else {
+                            a(c.muted, 40.)
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_page(|p| p.select_scope(s), cx)
+                    })),
+            );
+        }
+        let can_save = cm.can_save();
+        let panel = h(c.panel);
+        tabs = tabs.child(
+            div()
+                .ml_auto()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    hit("claudemd-resolved-toggle")
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .when(cm.show_resolved, |d| d.bg(panel))
+                        .when(!cm.show_resolved, |d| {
+                            d.bg(panel_2).hover(move |d| d.bg(panel))
+                        })
+                        .child(types::resolved_label(cm.show_resolved, cm.total_chars()))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update_page(MemoryPage::toggle_resolved, cx)
+                        })),
+                )
+                .child(
+                    hit("claudemd-save")
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .rounded(px(6.))
+                        .bg(h(c.accent))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(12.))
+                        .text_color(h(step("white")))
+                        .when(can_save, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+                        .when(!can_save, |d| d.opacity(0.4))
+                        .child(icon("Save", 12., h(step("white"))))
+                        .child(if cm.saving { "Saving\u{2026}" } else { "Save" })
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.act(MemoryPage::save_claude_md, cx)),
+                        ),
+                ),
+        );
+        let file = cm.active_file();
+        let path_bar = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel_2, 30.))
+            .px(px(12.))
+            .py(px(4.))
+            .font_family(fonts::MONO)
+            .text_size(px(11.))
+            .text_color(muted)
+            .child(
+                tag("claudemd-path").min_w_0().flex_1().truncate().child(
+                    file.and_then(|f| f.path.clone())
+                        .unwrap_or_else(|| types::DASH.into()),
+                ),
+            )
+            .when(file.is_some_and(|f| f.using_agents_fallback), |d| {
+                d.child(
+                    hit("claudemd-agents-badge")
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel))
+                        .px(px(6.))
+                        .font_family(fonts::SANS)
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .tooltip(tooltip(types::AGENTS_TITLE.into()))
+                        .child(types::AGENTS_BADGE),
+                )
+            });
+        let notice = cm.read_only_notice().map(|text| {
+            tag("claudemd-readonly-notice")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .border_b_1()
+                .border_color(a(step("amber-500"), 30.))
+                .bg(a(step("amber-500"), 10.))
+                .px(px(12.))
+                .py(px(6.))
+                .text_size(px(11.))
+                .text_color(h(step("amber-100")))
+                .child(icon("AlertTriangle", 14., h(step("amber-400"))))
+                .child(text)
+        });
+        let content: AnyElement = if cm.loading {
+            tag("claudemd-loading")
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .text_size(px(14.))
+                .text_color(muted)
+                .child("Loading\u{2026}")
+                .into_any_element()
+        } else if cm.show_resolved {
+            self.resolved_view(cm.resolved.as_ref(), c)
+        } else {
+            let area = self.inputs.as_ref().and_then(|i| i.area(Slot::ClaudeMd));
+            tag("claudemd-editor")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .bg(h(c.background))
+                .font_family(fonts::MONO)
+                .child(match area {
+                    Some(t) => Textarea::new(&t)
+                        .appearance(false)
+                        .h_full()
+                        .p(px(16.))
+                        .text_size(px(12.))
+                        .line_height(px(20.))
+                        .into_any_element(),
+                    None => div()
+                        .p(px(16.))
+                        .text_size(px(12.))
+                        .line_height(px(20.))
+                        .child(cm.draft.clone())
+                        .into_any_element(),
+                })
+                .into_any_element()
+        };
+        div()
+            .debug_selector(|| "claudemd-section".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .border_r_1()
+            .border_color(h(c.border))
+            .child(tabs)
+            .child(path_bar)
+            .when_some(cm.error.clone(), |d, e| {
+                d.child(error_bar("claudemd-error", e))
+            })
+            .children(notice)
+            .when_some(cm.save_error.clone(), |d, e| {
+                d.child(error_bar("claudemd-save-error", e))
+            })
+            .child(content)
+    }
+
+    /// `ResolvedView` (page.tsx:223).
+    fn resolved_view(&self, resolved: Option<&Resolved>, c: &Colors) -> AnyElement {
+        let Some(r) = resolved else {
+            return div().flex_1().into_any_element();
+        };
+        let muted = h(c.muted);
+        let mut list = div()
+            .id("claudemd-resolved")
+            .debug_selector(|| "claudemd-resolved".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        for s in &r.scopes {
+            let head = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .bg(a(c.panel_2, 40.))
+                .px(px(12.))
+                .py(px(6.))
+                .text_size(px(11.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(types::scope_label(s.scope)),
+                )
+                .child(
+                    div()
+                        .font_family(fonts::MONO)
+                        .text_color(muted)
+                        .child(s.path.clone()),
+                );
+            let italic = |text: &'static str, sel: String| {
+                tag(sel)
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(11.))
+                    .italic()
+                    .text_color(muted)
+                    .child(text)
+            };
+            let mut block = div()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .border_b_1()
+                .border_color(h(c.border))
+                .child(head);
+            if !s.exists {
+                block = block.child(italic(
+                    "(file does not exist)",
+                    format!("claudemd-resolved-missing-{}", s.scope.as_str()),
+                ));
+            } else if s.segments.is_empty() {
+                block = block.child(italic(
+                    "(empty)",
+                    format!("claudemd-resolved-empty-{}", s.scope.as_str()),
+                ));
+            } else {
+                for (i, seg) in s.segments.iter().enumerate() {
+                    let mut item = div()
+                        .flex()
+                        .flex_col()
+                        .border_t_1()
+                        .border_color(a(c.border, 50.));
+                    if seg.source != "(inline)" {
+                        item = item.child(
+                            tag(format!("claudemd-segment-source-{}-{i}", s.scope.as_str()))
+                                .flex()
+                                .gap(px(4.))
+                                .bg(a(c.panel, 40.))
+                                .px(px(12.))
+                                .py(px(4.))
+                                .font_family(fonts::MONO)
+                                .text_size(px(10.))
+                                .text_color(muted)
+                                .child(seg.source.clone())
+                                .when(seg.depth > 0.0, |d| {
+                                    d.child(div().opacity(0.6).child(format!(
+                                        "depth {}",
+                                        claudius_agent::js::number_to_string(seg.depth)
+                                    )))
+                                }),
+                        );
+                    }
+                    item = item.child(
+                        div()
+                            .px(px(12.))
+                            .py(px(8.))
+                            .font_family(fonts::MONO)
+                            .text_size(px(11.))
+                            .line_height(px(20.))
+                            .child(seg.content.clone()),
+                    );
+                    block = block.child(item);
+                }
+            }
+            list = list.child(block);
+        }
+        list.into_any_element()
+    }
+
+    // ---- the file sections -------------------------------------------------------
+
+    fn files_section(
+        &self,
+        p: &MemoryPage,
+        section: Section,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let f = p.files(section);
+        let shell = div()
+            .debug_selector(move || format!("{}-section", pre(section)))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(relative(0.3))
+            .min_w(px(300.))
+            .h_full()
+            .when(section == Section::Auto, |d| {
+                d.border_r_1().border_color(h(c.border))
+            });
+        if section == Section::Auto && p.ia_scope == IaScope::Account {
+            // page.tsx:285: the note, centered.
+            return shell.items_center().justify_center().px(px(24.)).child(
+                tag("auto-account-note")
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child(types::AUTO_ACCOUNT_LEAD)
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(IaScope::Workspace.label()),
+                    )
+                    .child(types::AUTO_ACCOUNT_TAIL),
+            );
+        }
+        let (icon_name, title) = match (section, f.kind) {
+            (Section::Auto, _) => ("FileText", "Auto-memory"),
+            (Section::Rules, crate::data::Kind::Rules(s)) => ("ScrollText", s.title()),
+            (Section::Rules, _) => ("ScrollText", "Project rules"),
+        };
+        let creating = f.create.is_some();
+        let can_toggle = p.can_toggle_create(section);
+        let panel_2 = h(c.panel_2);
+        let fg = h(c.foreground);
+        let add_title = match (creating, section, f.loading) {
+            (true, _, _) => "Cancel",
+            (false, Section::Auto, true) => "Loading\u{2026}",
+            (false, Section::Auto, false) => "Add memory",
+            (false, Section::Rules, _) => "Add rule",
+        };
+        let head = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 40.))
+            .px(px(12.))
+            .py(px(8.))
+            .text_size(px(12.))
+            .child(icon(icon_name, 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child(title))
+            .child(
+                tag(format!("{}-count", pre(section)))
+                    .text_color(muted)
+                    .child(format!("({})", f.files.len())),
+            )
+            .when(f.loading, |d| {
+                d.child(
+                    tag(format!("{}-loading", pre(section)))
+                        .text_color(muted)
+                        .child("loading\u{2026}"),
+                )
+            })
+            .when_some(f.error.clone(), |d, e| {
+                d.child(
+                    tag(format!("{}-error", pre(section)))
+                        .min_w_0()
+                        .truncate()
+                        .text_color(h(step("red-400")))
+                        .child(e),
+                )
+            })
+            .child(
+                hit(format!("{}-add", pre(section)))
+                    .ml_auto()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(20.))
+                    .rounded(px(4.))
+                    .tooltip(tooltip(add_title.into()))
+                    .when(can_toggle, |d| {
+                        d.cursor_pointer()
+                            .hover(move |d| d.bg(panel_2).text_color(fg))
+                    })
+                    .when(!can_toggle, |d| d.opacity(0.4))
+                    .child(icon(if creating { "X" } else { "Plus" }, 14., muted))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_page(|p| p.toggle_create(section), cx)
+                    })),
+            );
+        let dir = tag(format!("{}-dir", pre(section)))
+            .flex_none()
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel_2, 30.))
+            .px(px(12.))
+            .py(px(4.))
+            .font_family(fonts::MONO)
+            .text_size(px(10.))
+            .text_color(muted)
+            .child(f.dir.clone().unwrap_or_else(|| types::DASH.into()));
+        let create = f
+            .create
+            .as_ref()
+            .map(|form| self.create_form(section, form, c, cx));
+        let shown = p.shown(section);
+        let mut list = div()
+            .id(ElementId::Name(format!("{}-list", pre(section)).into()))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(144.))
+            .h_full()
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(h(c.border));
+        if shown.is_empty() {
+            list = list.child(
+                tag(format!("{}-empty", pre(section)))
+                    .px(px(12.))
+                    .py(px(12.))
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child(p.empty_line(section)),
+            );
+        } else {
+            let now = types::now_ms();
+            for file in shown {
+                list = list.child(self.row(f, section, file, now, c, cx));
+            }
+        }
+        let detail = self.detail(f, section, c, cx);
+        let split = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(list)
+            .child(detail);
+        shell.child(head).child(dir).children(create).child(split)
+    }
+
+    fn row(
+        &self,
+        f: &Files,
+        section: Section,
+        file: &MdFile,
+        now: f64,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let panel_2 = h(c.panel_2);
+        let active = f.active.as_deref() == Some(file.name.as_str());
+        let index = section == Section::Auto && file.name == MEMORY_INDEX;
+        let meta = match section {
+            Section::Auto => format!(
+                "{} \u{b7} {}",
+                file.size_label(),
+                fmt_modified(&chrono::Local, Stamp::Ms(file.modified_ms), now)
+            ),
+            Section::Rules => file.size_label(),
+        };
+        let name = file.name.clone();
+        hit(format!("{}-row-{}", pre(section), file.name))
+            .flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(6.))
+            .text_size(px(11.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(panel_2))
+            .when(active, |d| d.bg(panel_2))
+            .when(index, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .child(file.name.clone()),
+            )
+            .child(
+                div()
+                    .id(ElementId::Name(
+                        format!("{}-row-meta-{}", pre(section), file.name).into(),
+                    ))
+                    .flex_none()
+                    .text_size(px(10.))
+                    .text_color(h(c.muted))
+                    .when(section == Section::Auto, |d| {
+                        d.tooltip(tooltip("Last modified".into()))
+                    })
+                    .child(meta),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let name = name.clone();
+                this.act(move |p| p.select_file(section, &name), cx)
+            }))
+    }
+
+    /// The right pane of a file section (page.tsx:358, :836).
+    fn detail(
+        &self,
+        f: &Files,
+        section: Section,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = h(c.muted);
+        let pane = div()
+            .id(ElementId::Name(format!("{}-detail", pre(section)).into()))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll();
+        let Some(active) = f.active.as_ref() else {
+            return pane
+                .child(
+                    tag(format!("{}-pick", pre(section)))
+                        .flex()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .px(px(12.))
+                        .py(px(24.))
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .child(match section {
+                            Section::Auto => "Pick a file to view.",
+                            Section::Rules => "Pick a rule to edit.",
+                        }),
+                )
+                .into_any_element();
+        };
+        let Some(content) = f.content.as_ref() else {
+            return pane
+                .child(
+                    tag(format!("{}-file-loading", pre(section)))
+                        .px(px(12.))
+                        .py(px(12.))
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .child("Loading\u{2026}"),
+                )
+                .into_any_element();
+        };
+        if section == Section::Auto && active == MEMORY_INDEX {
+            return pane
+                .child(pre_text("auto-index".into(), content.clone(), c))
+                .into_any_element();
+        }
+        match f.edit.as_ref() {
+            Some(e) => pane
+                .child(self.edit_form(section, e, c, cx))
+                .into_any_element(),
+            None => pane.into_any_element(),
+        }
+    }
+
+    /// The type `<select>` as a row of choices.
+    fn type_choices(
+        &self,
+        selector: &'static str,
+        value: MemoryType,
+        set: fn(&mut MemoryPage, MemoryType),
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(2.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(panel_2)
+            .p(px(2.))
+            .text_size(px(11.));
+        for t in MemoryType::ALL {
+            let on = t == value;
+            row = row.child(
+                hit(format!("{selector}-{}", t.as_str()))
+                    .rounded(px(4.))
+                    .px(px(5.))
+                    .py(px(2.))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
+                    .when(!on, |d| {
+                        d.text_color(muted).hover(move |d| d.text_color(fg))
+                    })
+                    .child(t.as_str())
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.update_page(|p| set(p, t), cx)),
+                    ),
+            );
+        }
+        row
+    }
+
+    fn line_input(&self, slot: Slot, selector: String, mono: bool, amber: bool, c: &Colors) -> Div {
+        let input = self.inputs.as_ref().and_then(|i| i.line(slot));
+        frame(c, amber)
+            .debug_selector(move || selector.clone())
+            .when(mono, |d| d.font_family(fonts::MONO))
+            .when_some(input, |d, s| {
+                d.child(
+                    Input::new(&s)
+                        .appearance(false)
+                        .h(px(18.))
+                        .text_size(px(12.)),
+                )
+            })
+    }
+
+    fn area_input(&self, slot: Slot, selector: String, height: Option<f32>, c: &Colors) -> Div {
+        let input = self.inputs.as_ref().and_then(|i| i.area(slot));
+        frame(c, false)
+            .debug_selector(move || selector.clone())
+            .flex()
+            .flex_col()
+            .font_family(fonts::MONO)
+            .text_size(px(11.))
+            .map(|d| match height {
+                Some(hh) => d.h(px(hh)),
+                None => d.flex_1().min_h(px(200.)),
+            })
+            .when_some(input, |d, s| {
+                d.child(
+                    Textarea::new(&s)
+                        .appearance(false)
+                        .h_full()
+                        .text_size(px(11.))
+                        .line_height(px(20.)),
+                )
+            })
+    }
+
+    /// CreateMemoryForm (page.tsx:418) / CreateRuleForm (page.tsx:874).
+    fn create_form(
+        &self,
+        section: Section,
+        form: &CreateForm,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let sp = pre(section);
+        let mut d = tag(format!("{sp}-create"))
+            .flex()
+            .flex_none()
+            .flex_col()
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 60.))
+            .p(px(12.));
+        match section {
+            Section::Auto => {
+                d = d
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w_0().child(label("Type", c)).child(
+                                self.type_choices(
+                                    "auto-create-type",
+                                    form.type_,
+                                    MemoryPage::set_create_type,
+                                    c,
+                                    cx,
+                                ),
+                            ))
+                            .child(div().flex_1().min_w_0().child(label("Name", c)).child(
+                                self.line_input(
+                                    Slot::AutoName,
+                                    "auto-create-name".into(),
+                                    false,
+                                    false,
+                                    c,
+                                ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .mt(px(8.))
+                            .child(label("Description", c))
+                            .child(self.line_input(
+                                Slot::AutoDescription,
+                                "auto-create-description".into(),
+                                false,
+                                false,
+                                c,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .mt(px(8.))
+                            .child(label("Filename", c))
+                            .child(self.line_input(
+                                Slot::AutoFilename,
+                                "auto-create-filename".into(),
+                                true,
+                                form.filename_flagged(section),
+                                c,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .mt(px(8.))
+                            .child(label("Body", c))
+                            .child(self.area_input(
+                                Slot::AutoBody,
+                                "auto-create-body".into(),
+                                Some(112.),
+                                c,
+                            )),
+                    );
+            }
+            Section::Rules => {
+                let flagged = form.filename_flagged(section);
+                d = d
+                    .child(
+                        div()
+                            .child(label("Filename", c))
+                            .child(self.line_input(
+                                Slot::RulesFilename,
+                                "rules-create-filename".into(),
+                                true,
+                                flagged,
+                                c,
+                            ))
+                            .when(flagged, |d| {
+                                d.child(
+                                    tag("rules-create-filename-hint")
+                                        .mt(px(4.))
+                                        .flex()
+                                        .flex_wrap()
+                                        .text_size(px(10.))
+                                        .text_color(a(step("amber-300"), 80.))
+                                        .child(types::RULE_FILENAME_HINT_LEAD)
+                                        .child(
+                                            div()
+                                                .font_family(fonts::MONO)
+                                                .child(types::RULE_FILENAME_PATTERN),
+                                        )
+                                        .child(types::RULE_FILENAME_HINT_TAIL),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .mt(px(8.))
+                            .child(label("Body", c))
+                            .child(self.area_input(
+                                Slot::RulesBody,
+                                "rules-create-body".into(),
+                                Some(132.),
+                                c,
+                            )),
+                    );
+            }
+        }
+        let can = form.can_submit(section);
+        d.when_some(form.error.clone(), |d, e| {
+            d.child(form_error(format!("{sp}-create-error"), e))
+        })
+        .child(
+            div()
+                .mt(px(12.))
+                .flex()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    secondary(format!("{sp}-create-cancel"), "Cancel", c).on_click(cx.listener(
+                        move |this, _, _, cx| this.update_page(|p| p.cancel_create(section), cx),
+                    )),
+                )
+                .child(
+                    primary(
+                        format!("{sp}-create-submit"),
+                        if form.submitting {
+                            "Creating\u{2026}"
+                        } else {
+                            "Create"
+                        },
+                        can,
+                        c,
+                    )
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.act(|p| p.submit_create(section), cx)
+                        }),
+                    ),
+                ),
+        )
+    }
+
+    /// EditMemoryForm (page.tsx:593) / EditRuleForm (page.tsx:963).
+    fn edit_form(&self, section: Section, e: &EditForm, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let sp = pre(section);
+        let muted = h(c.muted);
+        if section == Section::Auto && e.parsed.is_none() {
+            return tag("auto-edit-unparsed")
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(
+                    div()
+                        .border_b_1()
+                        .border_color(a(step("amber-500"), 30.))
+                        .bg(a(step("amber-500"), 10.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .text_size(px(11.))
+                        .text_color(h(step("amber-200")))
+                        .child(types::UNPARSEABLE),
+                )
+                .child(pre_text("auto-edit-raw".into(), e.raw.clone(), c));
+        }
+        let read_only = |text: String, mono: bool, selector: String| {
+            tag(selector)
+                .w_full()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(a(c.panel, 40.))
+                .px(px(8.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .text_color(muted)
+                .truncate()
+                .when(mono, |d| d.font_family(fonts::MONO))
+                .child(text)
+        };
+        let mut d = tag(format!("{sp}-edit"))
+            .flex()
+            .flex_col()
+            .size_full()
+            .p(px(12.));
+        if let Some(parsed) = e.parsed.as_ref() {
+            let modified = parsed.modified.clone();
+            d = d
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(div().flex_1().min_w_0().child(label("Filename", c)).child(
+                            read_only(e.filename.clone(), true, "auto-edit-filename".into()),
+                        ))
+                        .child(
+                            div()
+                                .id("auto-edit-name-cell")
+                                .flex_1()
+                                .min_w_0()
+                                .tooltip(tooltip(types::NAME_LOCKED_TITLE.into()))
+                                .child(label("Name (read-only)", c))
+                                .child(read_only(
+                                    parsed.name.clone(),
+                                    false,
+                                    "auto-edit-name".into(),
+                                )),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("memory-modified")
+                        .debug_selector(|| "memory-modified".into())
+                        .mt(px(8.))
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .when(!modified.is_empty(), |d| {
+                            d.tooltip(tooltip(modified.clone()))
+                        })
+                        .child(format!(
+                            "Last modified: {}",
+                            fmt_modified(&chrono::Local, Stamp::Text(&modified), types::now_ms())
+                        )),
+                )
+                .child(
+                    div()
+                        .mt(px(8.))
+                        .child(label("Type", c))
+                        .child(self.type_choices(
+                            "auto-edit-type",
+                            e.type_,
+                            MemoryPage::set_edit_type,
+                            c,
+                            cx,
+                        )),
+                )
+                .child(
+                    div()
+                        .mt(px(8.))
+                        .child(label("Description", c))
+                        .child(self.line_input(
+                            Slot::AutoEditDescription,
+                            "auto-edit-description".into(),
+                            false,
+                            false,
+                            c,
+                        )),
+                )
+                .child(
+                    div()
+                        .mt(px(8.))
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .child(label("Body", c))
+                        .child(self.area_input(
+                            Slot::AutoEditBody,
+                            "auto-edit-body".into(),
+                            None,
+                            c,
+                        )),
+                );
+        } else {
+            d = d
+                .child(div().child(label("Filename", c)).child(read_only(
+                    e.filename.clone(),
+                    true,
+                    "rules-edit-filename".into(),
+                )))
+                .child(
+                    div()
+                        .mt(px(8.))
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .child(label("Body", c))
+                        .child(self.area_input(
+                            Slot::RulesEditBody,
+                            "rules-edit-body".into(),
+                            None,
+                            c,
+                        )),
+                );
+        }
+        let can_save = e.can_save(section);
+        let can_delete = e.can_delete();
+        d.when_some(e.error.clone(), |d, err| {
+            d.child(form_error(format!("{sp}-edit-error"), err))
+        })
+        .child(
+            div()
+                .mt(px(12.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    danger(
+                        format!("{sp}-edit-delete"),
+                        if e.deleting {
+                            "Deleting\u{2026}"
+                        } else {
+                            "Delete"
+                        },
+                        can_delete,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_page(|p| p.ask_delete(section), cx)
+                    })),
+                )
+                .child(
+                    primary(
+                        format!("{sp}-edit-save"),
+                        if e.submitting {
+                            "Saving\u{2026}"
+                        } else {
+                            "Save"
+                        },
+                        can_save,
+                        c,
+                    )
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.act(|p| p.submit_edit(section), cx)),
+                    ),
+                ),
+        )
+    }
+
+    /// The delete `confirm()`, over the page.
+    fn confirm(&self, p: &MemoryPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = p.confirm.as_ref()?;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            hit(id)
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .when(primary, |d| {
+                    d.bg(h(c.accent))
+                        .text_color(h(step("white")))
+                        .border_color(h(c.accent))
+                })
+                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
+                .child(label)
+        };
+        let card = div()
+            .debug_selector(|| "memory-confirm".into())
+            .w(px(420.))
+            .p(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .text_color(h(c.foreground))
+            .shadow_2xl()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(div().text_size(px(13.)).child(d.message.clone()))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(button("memory-confirm-cancel", "Cancel", false).on_click(
+                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(false), cx)),
+                    ))
+                    .child(button("memory-confirm-ok", "OK", true).on_click(
+                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(true), cx)),
+                    )),
+            );
+        Some(
+            deferred(
+                div()
+                    .id("memory-dialog")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(a(step("black"), 40.))
+                    .occlude()
+                    .child(card),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+}

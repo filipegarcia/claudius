@@ -1,0 +1,1071 @@
+//! [`MemoryPage`]: `app/[workspaceId]/memory/page.tsx` and its hooks as a
+//! model without GPUI. Each action returns the [`Out`]s to carry out (the
+//! requests, a navigation); each reply comes back through its `*_settled`
+//! method.
+//!
+//! The page's rules, as the TS runs them:
+//! - three sections side by side: CLAUDE.md, Auto-memory and Rules. The
+//!   header's scope toggle remounts the CLAUDE.md section (`key={iaScope}`,
+//!   page.tsx:69) and the Rules one (`key={`rules-${iaScope}`}`, :71): each
+//!   reads again from scratch (tab, draft, open file, create form all
+//!   reset). The Auto-memory section is not keyed: it keeps its state and
+//!   only draws a note on the account side (page.tsx:284);
+//! - **CLAUDE.md** (useClaudeMd.ts, page.tsx:78): both reads at once; the
+//!   tab's draft is re-seeded from its file each time the tab or its
+//!   content changes (dirty and the save error cleared, page.tsx:95-102), so
+//!   switching tabs drops an unsaved edit; Save is enabled when dirty and
+//!   not saving; ok re-reads (Loading…) and clears dirty, a refusal keeps
+//!   the draft and shows the route's error (CC 2.1.326);
+//! - **Auto-memory / Rules** (useAutoMemory.ts / useRules.ts, page.tsx:257,
+//!   :751): the list, searched by name; opening a file reads it ("Loading…"
+//!   until it lands, forever when the read fails); the edit form is seeded
+//!   from that read; Save re-reads it and the list; Delete asks `confirm()`;
+//!   the create form toggles from the header's `+` (auto-memory's is
+//!   disabled while its list loads), ok closes it and opens the new file;
+//!   a refused create or save shows `<status>: <error>` in its form; a
+//!   refused delete shows nothing (page.tsx:387).
+//!
+//! With no workspace (`cwd` empty) the CLAUDE.md and auto-memory hooks
+//! never read (`if (!cwd) return`: loading forever), the project rules
+//! neither; a CLAUDE.md save answers `no cwd`.
+
+use claudius_agent::js;
+use claudius_core::js_string;
+
+use crate::data::{Kind, NewFile, Patch, Reply};
+use crate::types::{
+    self, ClaudeMdRead, IaScope, Listing, MEMORY_INDEX, MdFile, MemoryType, Parsed, Resolved,
+    Scope, ScopeFile, is_valid_filename, parse_frontmatter,
+};
+
+/// The two file sections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Section {
+    Auto,
+    Rules,
+}
+
+/// The CLAUDE.md section's state (page.tsx:79-102).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClaudeMd {
+    /// Which mount this is (a remount drops the old one's replies).
+    pub mount: u64,
+    pub scopes: Vec<ScopeFile>,
+    pub resolved: Option<Resolved>,
+    /// `useState(true)`.
+    pub loading: bool,
+    pub error: Option<String>,
+    pub active: Scope,
+    pub draft: String,
+    pub dirty: bool,
+    pub saving: bool,
+    pub save_error: Option<String>,
+    pub show_resolved: bool,
+    seed_key: (Scope, String),
+    read: u64,
+}
+
+impl ClaudeMd {
+    fn new(mount: u64, ia: IaScope) -> ClaudeMd {
+        let active = ia.first_claude_md_scope();
+        ClaudeMd {
+            mount,
+            scopes: Vec::new(),
+            resolved: None,
+            loading: true,
+            error: None,
+            active,
+            draft: String::new(),
+            dirty: false,
+            saving: false,
+            save_error: None,
+            show_resolved: false,
+            seed_key: (active, String::new()),
+            read: 0,
+        }
+    }
+
+    /// `scopes.find((s) => s.scope === active)` (page.tsx:103).
+    pub fn active_file(&self) -> Option<&ScopeFile> {
+        self.file(self.active)
+    }
+
+    pub fn file(&self, scope: Scope) -> Option<&ScopeFile> {
+        self.scopes.iter().find(|s| s.scope == scope)
+    }
+
+    /// The "store previous props" re-seed (page.tsx:94-102).
+    fn reseed(&mut self) {
+        let content = self
+            .active_file()
+            .map(|f| f.content.clone())
+            .unwrap_or_default();
+        let key = (self.active, content);
+        if self.seed_key != key {
+            self.draft = key.1.clone();
+            self.seed_key = key;
+            self.dirty = false;
+            self.save_error = None;
+        }
+    }
+
+    /// The read-only notice over the editor (page.tsx:184-191): the file's
+    /// or, when it doesn't exist yet, its folder's.
+    pub fn read_only_notice(&self) -> Option<&'static str> {
+        let f = self.active_file()?;
+        if !f.read_only || self.show_resolved {
+            return None;
+        }
+        Some(if f.exists {
+            types::MEMORY_READONLY_NOTICE
+        } else {
+            types::MEMORY_READONLY_FOLDER_NOTICE
+        })
+    }
+
+    /// Save's `disabled={!dirty || saving}` (page.tsx:160).
+    pub fn can_save(&self) -> bool {
+        self.dirty && !self.saving
+    }
+
+    /// `resolved?.totalChars ?? 0` (page.tsx:118).
+    pub fn total_chars(&self) -> f64 {
+        self.resolved.as_ref().map_or(0.0, |r| r.total_chars)
+    }
+}
+
+/// A create form's fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Description,
+    Filename,
+    Body,
+}
+
+/// CreateMemoryForm (page.tsx:431-438) / CreateRuleForm (page.tsx:884).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreateForm {
+    /// Which form this is (a reopened form is a new one).
+    pub id: u64,
+    pub type_: MemoryType,
+    pub name: String,
+    pub description: String,
+    pub filename: String,
+    pub filename_dirty: bool,
+    derived_key: (MemoryType, String),
+    pub body: String,
+    pub submitting: bool,
+    pub error: Option<String>,
+}
+
+impl CreateForm {
+    fn new(id: u64) -> CreateForm {
+        CreateForm {
+            id,
+            type_: MemoryType::User,
+            name: String::new(),
+            description: String::new(),
+            filename: String::new(),
+            filename_dirty: false,
+            derived_key: (MemoryType::User, String::new()),
+            body: String::new(),
+            submitting: false,
+            error: None,
+        }
+    }
+
+    /// The filename follows type and name until it is typed into
+    /// (page.tsx:443-451): only once they change, so it starts empty.
+    fn derive(&mut self) {
+        let key = (self.type_, self.name.clone());
+        if self.derived_key != key {
+            if !self.filename_dirty {
+                self.filename = types::derived_filename(self.type_, &self.name);
+            }
+            self.derived_key = key;
+        }
+    }
+
+    /// `validFilename` (page.tsx:453).
+    pub fn valid_filename(&self) -> bool {
+        is_valid_filename(&self.filename)
+    }
+
+    /// CreateRuleForm's amber border and hint (page.tsx:919, :922): only a
+    /// non-empty invalid name.
+    pub fn filename_flagged(&self, section: Section) -> bool {
+        match section {
+            Section::Auto => !self.valid_filename(),
+            Section::Rules => !self.filename.is_empty() && !self.valid_filename(),
+        }
+    }
+
+    /// `canSubmit` (page.tsx:454, :890).
+    pub fn can_submit(&self, section: Section) -> bool {
+        if self.submitting || !self.valid_filename() {
+            return false;
+        }
+        match section {
+            Section::Auto => {
+                !js::trim(&self.name).is_empty() && !js::trim(&self.description).is_empty()
+            }
+            Section::Rules => true,
+        }
+    }
+}
+
+/// EditMemoryForm (page.tsx:606-613) / EditRuleForm (page.tsx:976-979),
+/// seeded once from the read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditForm {
+    pub id: u64,
+    pub filename: String,
+    pub raw: String,
+    /// The memory file's frontmatter (`None` for a rule, or a memory file
+    /// that doesn't parse).
+    pub parsed: Option<Parsed>,
+    pub type_: MemoryType,
+    pub description: String,
+    pub body: String,
+    pub submitting: bool,
+    pub deleting: bool,
+    pub error: Option<String>,
+}
+
+impl EditForm {
+    fn new(id: u64, section: Section, filename: &str, raw: &str) -> EditForm {
+        let parsed = match section {
+            Section::Auto => parse_frontmatter(raw),
+            Section::Rules => None,
+        };
+        EditForm {
+            id,
+            filename: filename.to_owned(),
+            raw: raw.to_owned(),
+            type_: parsed.as_ref().map_or(MemoryType::User, |p| p.type_),
+            description: parsed
+                .as_ref()
+                .map_or_else(String::new, |p| p.description.clone()),
+            body: match (section, &parsed) {
+                (Section::Rules, _) => raw.to_owned(),
+                (Section::Auto, Some(p)) => p.body.clone(),
+                (Section::Auto, None) => String::new(),
+            },
+            parsed,
+            submitting: false,
+            deleting: false,
+            error: None,
+        }
+    }
+
+    /// `dirty` (page.tsx:628, :981).
+    pub fn dirty(&self, section: Section) -> bool {
+        match (section, &self.parsed) {
+            (Section::Rules, _) => self.body != self.raw,
+            (Section::Auto, Some(p)) => {
+                self.type_ != p.type_ || self.description != p.description || self.body != p.body
+            }
+            (Section::Auto, None) => false,
+        }
+    }
+
+    /// Save's `disabled={!dirty || submitting}`.
+    pub fn can_save(&self, section: Section) -> bool {
+        self.dirty(section) && !self.submitting
+    }
+
+    /// Delete's `disabled={deleting || submitting}`.
+    pub fn can_delete(&self) -> bool {
+        !self.deleting && !self.submitting
+    }
+
+    /// The changed fields (page.tsx:635-639).
+    fn patch(&self, section: Section) -> Option<Patch> {
+        match (section, &self.parsed) {
+            (Section::Rules, _) => Some(Patch::Rule {
+                body: self.body.clone(),
+            }),
+            (Section::Auto, Some(p)) => {
+                let type_ = (self.type_ != p.type_).then_some(self.type_);
+                let description =
+                    (self.description != p.description).then(|| self.description.clone());
+                let body = (self.body != p.body).then(|| self.body.clone());
+                if type_.is_none() && description.is_none() && body.is_none() {
+                    return None;
+                }
+                Some(Patch::Memory {
+                    type_,
+                    description,
+                    body,
+                })
+            }
+            (Section::Auto, None) => None,
+        }
+    }
+}
+
+/// AutoMemorySection's / RulesSection's state (page.tsx:258-265,
+/// :753-763) and its hook's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Files {
+    pub kind: Kind,
+    pub mount: u64,
+    pub dir: Option<String>,
+    pub files: Vec<MdFile>,
+    /// `useState(true)`.
+    pub loading: bool,
+    pub error: Option<String>,
+    pub active: Option<String>,
+    /// The open file's text; `None` while it loads.
+    pub content: Option<String>,
+    pub reload_key: u64,
+    pub create: Option<CreateForm>,
+    pub edit: Option<EditForm>,
+    list_read: u64,
+}
+
+impl Files {
+    fn new(kind: Kind, mount: u64) -> Files {
+        Files {
+            kind,
+            mount,
+            dir: None,
+            files: Vec::new(),
+            loading: true,
+            error: None,
+            active: None,
+            content: None,
+            reload_key: 0,
+            create: None,
+            edit: None,
+            list_read: 0,
+        }
+    }
+
+    /// The hook reads (`ready`, useRules.ts:27; `if (!cwd)`,
+    /// useAutoMemory.ts:18).
+    fn ready(&self, cwd: &str) -> bool {
+        match self.kind {
+            Kind::Auto | Kind::Rules(types::RuleScope::Project) => !cwd.is_empty(),
+            Kind::Rules(types::RuleScope::User) => true,
+        }
+    }
+}
+
+/// The `confirm()` over the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Confirm {
+    pub section: Section,
+    pub mount: u64,
+    pub form: u64,
+    pub filename: String,
+    pub message: String,
+}
+
+/// What the page asks its host to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    /// Both CLAUDE.md reads, answered through
+    /// [`MemoryPage::claude_md_settled`].
+    ReadClaudeMd { mount: u64, read: u64, cwd: String },
+    /// `PUT /api/claudemd`, answered through [`MemoryPage::claude_md_saved`].
+    SaveClaudeMd {
+        mount: u64,
+        scope: Scope,
+        cwd: String,
+        content: String,
+    },
+    /// A list, answered through [`MemoryPage::list_settled`].
+    List {
+        section: Section,
+        mount: u64,
+        read: u64,
+        kind: Kind,
+        cwd: String,
+    },
+    /// One file, answered through [`MemoryPage::read_settled`].
+    Read {
+        section: Section,
+        mount: u64,
+        reload_key: u64,
+        kind: Kind,
+        cwd: String,
+        name: String,
+    },
+    /// A create, answered through [`MemoryPage::create_settled`].
+    Create {
+        section: Section,
+        mount: u64,
+        form: u64,
+        kind: Kind,
+        cwd: String,
+        file: NewFile,
+    },
+    /// An update, answered through [`MemoryPage::update_settled`].
+    Update {
+        section: Section,
+        mount: u64,
+        form: u64,
+        kind: Kind,
+        cwd: String,
+        filename: String,
+        patch: Patch,
+    },
+    /// A delete, answered through [`MemoryPage::delete_settled`].
+    Delete {
+        section: Section,
+        mount: u64,
+        form: u64,
+        kind: Kind,
+        cwd: String,
+        filename: String,
+    },
+    /// `<Link href="/">` (the header's "Chat").
+    Navigate(String),
+}
+
+/// The page's state (see the module docs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MemoryPage {
+    cwd: String,
+    pub ia_scope: IaScope,
+    pub query: String,
+    pub claude_md: ClaudeMd,
+    pub auto: Files,
+    pub rules: Files,
+    pub confirm: Option<Confirm>,
+    ids: u64,
+}
+
+impl MemoryPage {
+    /// The page mounted over `cwd` (the active workspace's root, `""` for
+    /// none), and its first reads.
+    pub fn mount(cwd: &str) -> (MemoryPage, Vec<Out>) {
+        let ia = IaScope::Workspace;
+        let mut page = MemoryPage {
+            cwd: cwd.to_owned(),
+            ia_scope: ia,
+            query: String::new(),
+            claude_md: ClaudeMd::new(1, ia),
+            auto: Files::new(Kind::Auto, 2),
+            rules: Files::new(Kind::Rules(ia.rule_scope()), 3),
+            confirm: None,
+            ids: 3,
+        };
+        let mut outs = page.read_claude_md();
+        outs.extend(page.read_list(Section::Auto));
+        outs.extend(page.read_list(Section::Rules));
+        (page, outs)
+    }
+
+    pub fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
+    fn next_id(&mut self) -> u64 {
+        self.ids += 1;
+        self.ids
+    }
+
+    pub fn files(&self, section: Section) -> &Files {
+        match section {
+            Section::Auto => &self.auto,
+            Section::Rules => &self.rules,
+        }
+    }
+
+    fn files_mut(&mut self, section: Section) -> &mut Files {
+        match section {
+            Section::Auto => &mut self.auto,
+            Section::Rules => &mut self.rules,
+        }
+    }
+
+    // ---- the header ---------------------------------------------------------
+
+    /// The scope toggle: the CLAUDE.md and Rules sections remount and read
+    /// again.
+    pub fn set_ia_scope(&mut self, side: IaScope) -> Vec<Out> {
+        if self.ia_scope == side {
+            return Vec::new();
+        }
+        self.ia_scope = side;
+        let cm = self.next_id();
+        self.claude_md = ClaudeMd::new(cm, side);
+        let rm = self.next_id();
+        self.rules = Files::new(Kind::Rules(side.rule_scope()), rm);
+        let mut outs = self.read_claude_md();
+        outs.extend(self.read_list(Section::Rules));
+        outs
+    }
+
+    pub fn set_query(&mut self, query: &str) {
+        self.query = query.to_owned();
+    }
+
+    /// `query.trim().toLowerCase()` (page.tsx:259).
+    pub fn q(&self) -> String {
+        js_string::to_lower(js::trim(&self.query))
+    }
+
+    /// The header's "Chat" (`<Link href="/">`).
+    pub fn chat_link(&mut self) -> Vec<Out> {
+        vec![Out::Navigate("/".into())]
+    }
+
+    // ---- CLAUDE.md --------------------------------------------------------------
+
+    fn read_claude_md(&mut self) -> Vec<Out> {
+        if self.cwd.is_empty() {
+            return Vec::new();
+        }
+        self.claude_md.read += 1;
+        vec![Out::ReadClaudeMd {
+            mount: self.claude_md.mount,
+            read: self.claude_md.read,
+            cwd: self.cwd.clone(),
+        }]
+    }
+
+    /// `refresh()` (useClaudeMd.ts:72): "Loading…" and both reads again.
+    fn refresh_claude_md(&mut self) -> Vec<Out> {
+        self.claude_md.loading = true;
+        self.read_claude_md()
+    }
+
+    /// Both reads landed (useClaudeMd.ts:57-68); an earlier read's answer
+    /// is dropped (its `AbortController`).
+    pub fn claude_md_settled(
+        &mut self,
+        mount: u64,
+        read: u64,
+        reply: Result<ClaudeMdRead, String>,
+    ) -> Vec<Out> {
+        let cm = &mut self.claude_md;
+        if cm.mount != mount || cm.read != read {
+            return Vec::new();
+        }
+        match reply {
+            Ok(r) => {
+                cm.scopes = r.scopes;
+                if let Some(resolved) = r.resolved {
+                    cm.resolved = Some(resolved);
+                }
+                cm.error = None;
+            }
+            Err(e) => cm.error = Some(e),
+        }
+        cm.loading = false;
+        cm.reseed();
+        Vec::new()
+    }
+
+    /// A tab (page.tsx:128).
+    pub fn select_scope(&mut self, scope: Scope) {
+        self.claude_md.active = scope;
+        self.claude_md.reseed();
+    }
+
+    /// Resolved / Editor (page.tsx:149).
+    pub fn toggle_resolved(&mut self) {
+        self.claude_md.show_resolved = !self.claude_md.show_resolved;
+    }
+
+    /// The textarea's `onChange` (page.tsx:210).
+    pub fn edit_draft(&mut self, text: &str) {
+        self.claude_md.draft = text.to_owned();
+        self.claude_md.dirty = true;
+    }
+
+    /// Save (page.tsx:105, `save` useClaudeMd.ts:77).
+    pub fn save_claude_md(&mut self) -> Vec<Out> {
+        if !self.claude_md.can_save() {
+            return Vec::new();
+        }
+        let cm = &mut self.claude_md;
+        cm.saving = true;
+        cm.save_error = None;
+        if self.cwd.is_empty() {
+            let mount = cm.mount;
+            return self.claude_md_saved(
+                mount,
+                Reply::Failed {
+                    status: 0,
+                    error: "no cwd".into(),
+                },
+            );
+        }
+        vec![Out::SaveClaudeMd {
+            mount: cm.mount,
+            scope: cm.active,
+            cwd: self.cwd.clone(),
+            content: cm.draft.clone(),
+        }]
+    }
+
+    /// The `PUT` answered (page.tsx:109-114): ok re-reads and clears dirty,
+    /// a refusal keeps the draft dirty and says why.
+    pub fn claude_md_saved(&mut self, mount: u64, reply: Reply) -> Vec<Out> {
+        if self.claude_md.mount != mount {
+            return Vec::new();
+        }
+        self.claude_md.saving = false;
+        match reply {
+            Reply::Ok(()) => {
+                self.claude_md.dirty = false;
+                self.refresh_claude_md()
+            }
+            Reply::Failed { error, .. } => {
+                self.claude_md.save_error = Some(error);
+                Vec::new()
+            }
+            Reply::Rejected(_) => Vec::new(),
+        }
+    }
+
+    // ---- the file sections ------------------------------------------------------
+
+    fn read_list(&mut self, section: Section) -> Vec<Out> {
+        let cwd = self.cwd.clone();
+        let f = self.files_mut(section);
+        if !f.ready(&cwd) {
+            return Vec::new();
+        }
+        f.list_read += 1;
+        vec![Out::List {
+            section,
+            mount: f.mount,
+            read: f.list_read,
+            kind: f.kind,
+            cwd,
+        }]
+    }
+
+    /// The hook's `refresh()`: "loading…" and the list again.
+    fn refresh_list(&mut self, section: Section) -> Vec<Out> {
+        self.files_mut(section).loading = true;
+        self.read_list(section)
+    }
+
+    /// A list landed (useAutoMemory.ts:26-37); an earlier read's answer is
+    /// dropped.
+    pub fn list_settled(
+        &mut self,
+        section: Section,
+        mount: u64,
+        read: u64,
+        reply: Result<Listing, String>,
+    ) -> Vec<Out> {
+        let f = self.files_mut(section);
+        if f.mount != mount || f.list_read != read {
+            return Vec::new();
+        }
+        match reply {
+            Ok(l) => {
+                f.dir = l.dir;
+                f.files = l.files;
+                f.error = None;
+            }
+            Err(e) => f.error = Some(e),
+        }
+        f.loading = false;
+        Vec::new()
+    }
+
+    /// The list's rows under the search (page.tsx:260, :758).
+    pub fn shown(&self, section: Section) -> Vec<&MdFile> {
+        let q = self.q();
+        let files = &self.files(section).files;
+        if q.is_empty() {
+            files.iter().collect()
+        } else {
+            files
+                .iter()
+                .filter(|f| types::name_matches(&f.name, &q))
+                .collect()
+        }
+    }
+
+    /// An emptied list's line (page.tsx:332, :813).
+    pub fn empty_line(&self, section: Section) -> &'static str {
+        match (self.q().is_empty(), section) {
+            (false, _) => "No matches.",
+            (true, Section::Auto) => "No memory files.",
+            (true, Section::Rules) => "No rule files.",
+        }
+    }
+
+    /// The `readFile` effect (`[active, readFile, reloadKey]`,
+    /// page.tsx:277).
+    fn read_active(&mut self, section: Section) -> Vec<Out> {
+        let cwd = self.cwd.clone();
+        let f = self.files(section);
+        let Some(name) = f.active.clone() else {
+            return Vec::new();
+        };
+        if !f.ready(&cwd) {
+            // `readFile` answers null: "Loading…" stays.
+            return Vec::new();
+        }
+        vec![Out::Read {
+            section,
+            mount: f.mount,
+            reload_key: f.reload_key,
+            kind: f.kind,
+            cwd,
+            name,
+        }]
+    }
+
+    /// Opens `name`, a row's click (page.tsx:338): another file clears the
+    /// shown one first, the same one changes nothing.
+    pub fn select_file(&mut self, section: Section, name: &str) -> Vec<Out> {
+        let f = self.files_mut(section);
+        if f.active.as_deref() == Some(name) {
+            return Vec::new();
+        }
+        f.content = None;
+        f.edit = None;
+        f.active = Some(name.to_owned());
+        self.read_active(section)
+    }
+
+    /// The read landed: its text, and the edit form seeded from it. A read
+    /// for a file no longer open, or before the last save, is dropped (TS:
+    /// whichever lands last wins).
+    pub fn read_settled(
+        &mut self,
+        section: Section,
+        mount: u64,
+        name: &str,
+        reload_key: u64,
+        content: Option<String>,
+    ) -> Vec<Out> {
+        let id = self.next_id();
+        let f = self.files_mut(section);
+        if f.mount != mount || f.active.as_deref() != Some(name) || f.reload_key != reload_key {
+            return Vec::new();
+        }
+        let Some(raw) = content else {
+            return Vec::new();
+        };
+        f.edit = (section == Section::Rules || name != MEMORY_INDEX)
+            .then(|| EditForm::new(id, section, name, &raw));
+        f.content = Some(raw);
+        Vec::new()
+    }
+
+    // -- create
+
+    /// The header's `+` / `×` (page.tsx:301, :783): auto-memory's `+` is
+    /// disabled while its list loads.
+    pub fn can_toggle_create(&self, section: Section) -> bool {
+        let f = self.files(section);
+        match section {
+            Section::Auto => f.create.is_some() || !f.loading,
+            Section::Rules => true,
+        }
+    }
+
+    pub fn toggle_create(&mut self, section: Section) {
+        if !self.can_toggle_create(section) {
+            return;
+        }
+        let id = self.next_id();
+        let f = self.files_mut(section);
+        f.create = match f.create {
+            Some(_) => None,
+            None => Some(CreateForm::new(id)),
+        };
+    }
+
+    /// The form's Cancel.
+    pub fn cancel_create(&mut self, section: Section) {
+        self.files_mut(section).create = None;
+    }
+
+    /// The create memory form's `<select>`.
+    pub fn set_create_type(&mut self, t: MemoryType) {
+        if let Some(c) = self.auto.create.as_mut() {
+            c.type_ = t;
+            c.derive();
+        }
+    }
+
+    /// Typing into a create form's field.
+    pub fn set_create_field(&mut self, section: Section, field: Field, value: &str) {
+        let Some(c) = self.files_mut(section).create.as_mut() else {
+            return;
+        };
+        match field {
+            Field::Name => c.name = value.to_owned(),
+            Field::Description => c.description = value.to_owned(),
+            Field::Filename => {
+                if section == Section::Auto {
+                    c.filename_dirty = true;
+                }
+                c.filename = value.to_owned();
+            }
+            Field::Body => c.body = value.to_owned(),
+        }
+        if section == Section::Auto {
+            c.derive();
+        }
+    }
+
+    /// Create (the form's `onSubmit`, page.tsx:456, :892).
+    pub fn submit_create(&mut self, section: Section) -> Vec<Out> {
+        let cwd = self.cwd.clone();
+        let f = self.files_mut(section);
+        let (kind, mount, ready) = (f.kind, f.mount, f.ready(&cwd));
+        let Some(c) = f.create.as_mut() else {
+            return Vec::new();
+        };
+        if !c.can_submit(section) {
+            return Vec::new();
+        }
+        c.error = None;
+        let file = match section {
+            Section::Auto => NewFile::Memory {
+                filename: c.filename.clone(),
+                type_: c.type_,
+                name: js::trim(&c.name).to_owned(),
+                description: js::trim(&c.description).to_owned(),
+                body: c.body.clone(),
+            },
+            Section::Rules => NewFile::Rule {
+                filename: c.filename.clone(),
+                body: c.body.clone(),
+            },
+        };
+        let form = c.id;
+        if !ready {
+            // `{ ok: false, status: 0, error: "no cwd" | "not ready" }`.
+            let error = match section {
+                Section::Auto => "no cwd",
+                Section::Rules => "not ready",
+            };
+            c.error = Some(format!("0: {error}"));
+            return Vec::new();
+        }
+        c.submitting = true;
+        vec![Out::Create {
+            section,
+            mount,
+            form,
+            kind,
+            cwd,
+            file,
+        }]
+    }
+
+    /// The create answered (page.tsx:316-324, :797-805): ok closes the
+    /// form and opens the file (the hook re-reads the list); a refusal
+    /// shows `<status>: <error>` in the form.
+    pub fn create_settled(
+        &mut self,
+        section: Section,
+        mount: u64,
+        form: u64,
+        reply: Reply<Option<String>>,
+    ) -> Vec<Out> {
+        let f = self.files_mut(section);
+        if f.mount != mount {
+            return Vec::new();
+        }
+        if let Some(c) = f.create.as_mut().filter(|c| c.id == form) {
+            c.submitting = false;
+        }
+        match reply {
+            Reply::Ok(name) => {
+                f.create = None;
+                let changed = name != f.active;
+                if changed {
+                    f.content = None;
+                    f.edit = None;
+                }
+                f.active = name;
+                let mut outs = self.refresh_list(section);
+                if changed {
+                    outs.extend(self.read_active(section));
+                }
+                outs
+            }
+            Reply::Failed { status, error } => {
+                if let Some(c) = f.create.as_mut().filter(|c| c.id == form) {
+                    c.error = Some(format!("{status}: {error}"));
+                }
+                Vec::new()
+            }
+            Reply::Rejected(_) => Vec::new(),
+        }
+    }
+
+    // -- edit
+
+    /// The edit memory form's `<select>`.
+    pub fn set_edit_type(&mut self, t: MemoryType) {
+        if let Some(e) = self.auto.edit.as_mut() {
+            e.type_ = t;
+        }
+    }
+
+    /// Typing into an edit form's description or body.
+    pub fn set_edit_field(&mut self, section: Section, field: Field, value: &str) {
+        let Some(e) = self.files_mut(section).edit.as_mut() else {
+            return;
+        };
+        match field {
+            Field::Description => e.description = value.to_owned(),
+            Field::Body => e.body = value.to_owned(),
+            Field::Name | Field::Filename => {}
+        }
+    }
+
+    /// Save (the edit form's `onSubmit`, page.tsx:631, :983).
+    pub fn submit_edit(&mut self, section: Section) -> Vec<Out> {
+        let cwd = self.cwd.clone();
+        let f = self.files_mut(section);
+        let (kind, mount, ready) = (f.kind, f.mount, f.ready(&cwd));
+        let Some(e) = f.edit.as_mut() else {
+            return Vec::new();
+        };
+        if !e.can_save(section) {
+            return Vec::new();
+        }
+        e.error = None;
+        let Some(patch) = e.patch(section) else {
+            return Vec::new();
+        };
+        if !ready {
+            let error = match section {
+                Section::Auto => "no cwd",
+                Section::Rules => "not ready",
+            };
+            e.error = Some(format!("0: {error}"));
+            return Vec::new();
+        }
+        e.submitting = true;
+        vec![Out::Update {
+            section,
+            mount,
+            form: e.id,
+            kind,
+            cwd,
+            filename: e.filename.clone(),
+            patch,
+        }]
+    }
+
+    /// The update answered (page.tsx:375-383, :849-856): ok clears the
+    /// shown text and reads it again (the hook re-reads the list too).
+    pub fn update_settled(
+        &mut self,
+        section: Section,
+        mount: u64,
+        form: u64,
+        reply: Reply,
+    ) -> Vec<Out> {
+        let f = self.files_mut(section);
+        if f.mount != mount {
+            return Vec::new();
+        }
+        if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
+            e.submitting = false;
+        }
+        match reply {
+            Reply::Ok(()) => {
+                f.content = None;
+                f.edit = None;
+                f.reload_key += 1;
+                let mut outs = self.refresh_list(section);
+                outs.extend(self.read_active(section));
+                outs
+            }
+            Reply::Failed { status, error } => {
+                if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
+                    e.error = Some(format!("{status}: {error}"));
+                }
+                Vec::new()
+            }
+            Reply::Rejected(_) => Vec::new(),
+        }
+    }
+
+    // -- delete
+
+    /// Delete (page.tsx:385, :858): the `confirm()`.
+    pub fn ask_delete(&mut self, section: Section) {
+        let f = self.files(section);
+        let Some(e) = f.edit.as_ref().filter(|e| e.can_delete()) else {
+            return;
+        };
+        let Some(active) = f.active.clone() else {
+            return;
+        };
+        self.confirm = Some(Confirm {
+            section,
+            mount: f.mount,
+            form: e.id,
+            message: types::delete_message(&active),
+            filename: active,
+        });
+    }
+
+    /// The `confirm()`'s answer.
+    pub fn answer_delete(&mut self, ok: bool) -> Vec<Out> {
+        let Some(c) = self.confirm.take() else {
+            return Vec::new();
+        };
+        if !ok {
+            return Vec::new();
+        }
+        let cwd = self.cwd.clone();
+        let f = self.files_mut(c.section);
+        if f.mount != c.mount {
+            return Vec::new();
+        }
+        if !f.ready(&cwd) {
+            return Vec::new();
+        }
+        if let Some(e) = f.edit.as_mut().filter(|e| e.id == c.form) {
+            e.deleting = true;
+        }
+        vec![Out::Delete {
+            section: c.section,
+            mount: c.mount,
+            form: c.form,
+            kind: f.kind,
+            cwd,
+            filename: c.filename,
+        }]
+    }
+
+    /// The delete answered (page.tsx:387-391): ok closes the file (the
+    /// hook re-reads the list); a refusal shows nothing.
+    pub fn delete_settled(
+        &mut self,
+        section: Section,
+        mount: u64,
+        form: u64,
+        reply: Reply,
+    ) -> Vec<Out> {
+        let f = self.files_mut(section);
+        if f.mount != mount {
+            return Vec::new();
+        }
+        if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
+            e.deleting = false;
+        }
+        match reply {
+            Reply::Ok(()) => {
+                f.active = None;
+                f.content = None;
+                f.edit = None;
+                self.refresh_list(section)
+            }
+            Reply::Failed { .. } | Reply::Rejected(_) => Vec::new(),
+        }
+    }
+}

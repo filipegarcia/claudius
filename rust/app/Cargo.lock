@@ -1119,6 +1119,7 @@ dependencies = [
  "claudius-git",
  "claudius-gpui-theme",
  "claudius-mcp",
+ "claudius-memory",
  "claudius-overlays",
  "claudius-panels",
  "claudius-prompts",
@@ -1320,6 +1321,28 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "claudius-agent",
+ "claudius-core",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "claudius-memory"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "chrono",
  "claudius-agent",
  "claudius-core",
  "claudius-gpui-theme",

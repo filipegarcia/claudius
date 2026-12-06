@@ -25,6 +25,8 @@
 //! the fixture claudius-skills' demo skills. The Agents page (U13d) reads
 //! the engine's `/api/agents` routes, or over the fixture
 //! claudius-agents-page's demo agents.
+//! The Memory page (U13f) reads the engine's `/api/claudemd` and
+//! `/api/memory/*` routes, or over the fixture claudius-memory's demo files.
 //! Over the fixture the status line reads the shown tab's fixture row
 //! (`status::FixtureShellStatus`, U09e).
 //! `CLAUDIUS_APP_PROMPTS` puts sample prompt cards on the fixture's demo
@@ -65,6 +67,8 @@ use claudius_git::fixture::FixtureGitData;
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
 use claudius_mcp::fixture::FixtureMcpData;
 use claudius_mcp::{McpData, TransportMcpData};
+use claudius_memory::fixture::FixtureMemoryData;
+use claudius_memory::{MemoryData, TransportMemoryData};
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
 use claudius_settings::fixture::FixtureSettingsData;
@@ -236,6 +240,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Memory page (U13f): the engine's CLAUDE.md, auto-memory
+            // and rules routes, or the demo files over the fixture.
+            let memory: Arc<dyn MemoryData> = match &backend {
+                Some(b) => Arc::new(TransportMemoryData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureMemoryData::demo()),
+            };
             // The Agents page (U13d): the engine's `/api/agents` routes, or
             // the demo agents over the fixture.
             let agents: Arc<dyn AgentsData> = match &backend {
@@ -261,6 +274,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_memory_data(memory, cx);
                     s.set_agents_data(agents, cx);
                     s.set_settings_data(settings.clone(), settings_cwd.clone(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the

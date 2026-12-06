@@ -31,6 +31,8 @@ claudius-git.workspace = true
 claudius-settings.workspace = true
 # The MCP page (U13a).
 claudius-mcp.workspace = true
+# The Memory page (U13f).
+claudius-memory.workspace = true
 # The Skills page (U13c).
 claudius-skills.workspace = true
 # The Agents page (U13d).

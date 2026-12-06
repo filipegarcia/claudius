@@ -21,6 +21,7 @@ pub mod fixture;
 pub mod limits;
 pub mod live;
 mod mcp;
+mod memory;
 pub mod motion;
 pub mod nav;
 pub mod overlays;
