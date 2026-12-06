@@ -29,6 +29,9 @@
 //! `/api/memory/*` routes, or over the fixture claudius-memory's demo files.
 //! The Hooks page (U13e) reads the engine's `/api/hooks` routes, or over
 //! the fixture claudius-hooks' demo hooks.
+//! The Keybindings page (U13h) reads and writes the CLI's
+//! `~/.claude/keybindings.json` through the engine's `/api/keybindings`
+//! route, or over the fixture a demo file.
 //! Over the fixture the status line reads the shown tab's fixture row
 //! (`status::FixtureShellStatus`, U09e).
 //! `CLAUDIUS_APP_PROMPTS` puts sample prompt cards on the fixture's demo
@@ -69,6 +72,8 @@ use claudius_git::fixture::FixtureGitData;
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
 use claudius_hooks::fixture::FixtureHooksData;
 use claudius_hooks::{HooksData, TransportHooksData};
+use claudius_keybindings::fixture::FixtureKeybindingsData;
+use claudius_keybindings::{KeybindingsData, TransportKeybindingsData};
 use claudius_mcp::fixture::FixtureMcpData;
 use claudius_mcp::{McpData, TransportMcpData};
 use claudius_memory::fixture::FixtureMemoryData;
@@ -246,6 +251,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Keybindings page (U13h): the engine's `/api/keybindings`
+            // route, or the demo file over the fixture.
+            let keybindings: Arc<dyn KeybindingsData> = match &backend {
+                Some(b) => Arc::new(TransportKeybindingsData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureKeybindingsData::demo()),
+            };
             // The Account page (U14b): the engine's accounts and overview
             // routes, or the demo machine over the fixture.
             let usage: Arc<dyn UsageData> = match &backend {
@@ -298,6 +312,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_keybindings_data(keybindings, cx);
                     s.set_usage_data(usage, cx);
                     s.set_hooks_data(hooks, cx);
                     s.set_memory_data(memory, cx);

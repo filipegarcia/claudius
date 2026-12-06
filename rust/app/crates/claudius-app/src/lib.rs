@@ -19,6 +19,7 @@ pub mod engine;
 mod files;
 pub mod fixture;
 mod hooks;
+mod keybindings;
 pub mod limits;
 pub mod live;
 mod mcp;
