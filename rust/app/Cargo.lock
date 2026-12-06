@@ -1092,6 +1092,7 @@ dependencies = [
  "claudius-client",
  "claudius-composer",
  "claudius-core",
+ "claudius-cost",
  "claudius-files",
  "claudius-git",
  "claudius-gpui-theme",
@@ -1215,6 +1216,30 @@ dependencies = [
  "unicode-normalization",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "claudius-cost"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "claudius-agent",
+ "claudius-core",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

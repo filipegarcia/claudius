@@ -1,0 +1,501 @@
+//! The Cost page in a headless window (`TestAppContext`, CoreText) over the
+//! fixture: what each state draws (loading, data, empty, errors, the
+//! account scope, the limits panel), the clicks (the toggles, the sort and
+//! the pager, Refresh, Refresh prices, the links), the 30 s poll, typing
+//! and saving the limits (the `cc-parity-2.1.214-tool-caps` and
+//! `cc-parity-2.1.245-loops-breakdown` e2e specs), and the unmount.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use claudius_cost::data::CostData;
+use claudius_cost::fixture::{Answer, Call, DEMO_CWD, FixtureCostData};
+use claudius_cost::page::{Scope, SortKey, View};
+use claudius_cost::types::{LimitsInput, LimitsState, LoopRow};
+use claudius_cost::view::{ACCOUNT_USAGE_URL, CostEvent, CostScreen, RouteInfo};
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+const WS: &str = "wks_3f2a9c81d0e4";
+/// 2026-12-06T11:30:00Z.
+const NOW: f64 = 1_796_556_600_000.0;
+
+fn now() -> f64 {
+    NOW
+}
+
+struct Ui {
+    screen: Entity<CostScreen>,
+    data: FixtureCostData,
+    events: Arc<Mutex<Vec<CostEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn route(cwd: Option<&str>) -> Option<RouteInfo> {
+    Some(RouteInfo {
+        workspace: WS.into(),
+        cwd: cwd.map(str::to_owned),
+    })
+}
+
+fn open(app: &mut TestAppContext, data: FixtureCostData) -> Ui {
+    let cost: Arc<dyn CostData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| {
+                    let mut s = CostScreen::new(cost, cx);
+                    s.set_clock(now);
+                    s
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1440.), px(3000.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &CostEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| {
+            s.sync(route(Some(DEMO_CWD)), ThemeName::Dark, cx)
+        });
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx.debug_bounds(s).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn type_into(&mut self, selector: &str, text: &str) {
+        self.click(selector);
+        self.cx.simulate_keystrokes("cmd-a backspace");
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&claudius_cost::page::CostPage) -> T) -> T {
+        self.cx
+            .update(|_, cx| f(self.screen.read(cx).page().expect("mounted")))
+    }
+
+    fn events(&self) -> Vec<CostEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn count(&self, f: impl Fn(&Call) -> bool) -> usize {
+        self.data.count(f)
+    }
+}
+
+#[test]
+fn the_spend_view_draws_the_report() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureCostData::demo_at(NOW));
+    assert_eq!(
+        ui.data.calls(),
+        vec![
+            Call::Cost(DEMO_CWD.into()),
+            Call::PriceStatus,
+            Call::Loops(DEMO_CWD.into()),
+        ]
+    );
+    assert!(ui.page(|p| !p.loading && p.data.is_some() && p.price_status.is_some()));
+    for s in [
+        "cost-tile-total",
+        "cost-tile-today",
+        "cost-tile-week",
+        "cost-tile-month",
+        "cost-chart-box",
+        "cost-sessions",
+        "cost-pager",
+        "cost-models",
+        "loops-breakdown-table",
+        "cost-price-line",
+        "cost-refresh-prices",
+        "cost-footer-note",
+    ] {
+        assert!(ui.drawn(s), "{s}");
+    }
+    for s in [
+        "cost-refreshing",
+        "cost-error",
+        "cost-chart-pending",
+        "cost-chart-empty",
+        "cost-sessions-empty",
+        "loops-breakdown-loading",
+        "cost-pricing-override-badge",
+        "limits-panel",
+    ] {
+        assert!(!ui.drawn(s), "{s}");
+    }
+    // 25 rows of 32 on the first page; the 3 loops.
+    assert!(ui.drawn("loops-breakdown-row"));
+    assert_eq!(
+        ui.page(|p| p.spend.as_ref().unwrap().loops.rows.as_ref().map(Vec::len)),
+        Some(3)
+    );
+    // The chart pinned its "today".
+    assert_eq!(
+        ui.page(|p| p.spend.as_ref().unwrap().chart_today),
+        Some(NOW)
+    );
+}
+
+#[test]
+fn loading_then_the_states_of_an_empty_project() {
+    let app = &mut app();
+    let data = FixtureCostData::empty();
+    data.set_cost(Answer::Pending);
+    data.set_loops(Answer::Pending);
+    let mut ui = open(app, data.clone());
+    for s in [
+        "cost-refreshing",
+        "cost-chart-pending",
+        "cost-sessions-empty",
+        "cost-models-empty",
+        "loops-breakdown-loading",
+    ] {
+        assert!(ui.drawn(s), "{s}");
+    }
+    // The answers land on the next request (Refresh).
+    data.set_cost(Answer::Ready(Ok(Default::default())));
+    data.set_loops(Answer::Ready(Ok(Some(Vec::new()))));
+    ui.click("cost-refresh");
+    assert!(!ui.drawn("cost-refreshing"));
+    assert!(ui.drawn("cost-chart-empty"));
+    assert!(ui.drawn("cost-sessions-empty"));
+    assert!(!ui.drawn("cost-pager"));
+    // The loops' fetch was the mount's, still pending.
+    assert!(ui.drawn("loops-breakdown-loading"));
+    ui.click("cost-scope-account");
+    ui.click("cost-scope-workspace");
+    assert!(ui.drawn("loops-breakdown-empty"));
+}
+
+#[test]
+fn errors_show_where_the_ts_shows_them() {
+    let app = &mut app();
+    let data = FixtureCostData::empty();
+    data.set_cost(Answer::Ready(Err("HTTP 500".into())));
+    data.set_loops(Answer::Ready(Err("HTTP 400".into())));
+    data.set_limits(Answer::Ready(Err("Failed to fetch".into())));
+    let mut ui = open(app, data);
+    assert!(ui.drawn("cost-error"));
+    assert!(ui.drawn("loops-breakdown-error"));
+    assert!(
+        ui.drawn("cost-chart-pending"),
+        "no data yet: the empty chart box"
+    );
+    assert_eq!(ui.page(|p| p.error.clone()), Some("HTTP 500".into()));
+    ui.click("cost-view-limits");
+    assert!(ui.drawn("limits-error"));
+    assert!(ui.drawn("limits-audit-empty"));
+}
+
+#[test]
+fn the_account_scope_and_its_links() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureCostData::demo_at(NOW));
+    ui.click("cost-scope-account");
+    assert!(ui.drawn("cost-account-card"));
+    assert!(!ui.drawn("cost-sessions"));
+    assert_eq!(ui.page(|p| p.scope), Scope::Account);
+    ui.click("cost-account-open");
+    ui.click("cost-account-usage");
+    ui.click("cost-back");
+    assert_eq!(
+        ui.events(),
+        vec![
+            CostEvent::External(ACCOUNT_USAGE_URL.into()),
+            CostEvent::External(ACCOUNT_USAGE_URL.into()),
+            CostEvent::Navigate("/".into()),
+        ]
+    );
+    // The scope toggle hides on Limits.
+    ui.click("cost-view-limits");
+    assert!(!ui.drawn("cost-scope-workspace"));
+    assert!(ui.drawn("limits-panel"));
+}
+
+#[test]
+fn the_session_and_loop_links_open_the_chat() {
+    let app = &mut app();
+    let data = FixtureCostData::demo_at(NOW);
+    data.set_loops(Answer::Ready(Ok(Some(vec![LoopRow {
+        session_id: "11111111-2222".into(),
+        session_title: Some("Watch CI until green".into()),
+        run_count: 14.0,
+        total_tokens: 182_000.0,
+        tokens_per_run: 13_000.0,
+        last_run: NOW - 60_000.0,
+        last_prompt: "/loop watch".into(),
+    }]))));
+    let mut ui = open(app, data);
+    ui.click("loops-session-11111111-2222");
+    let first = ui.page(|p| {
+        p.spend
+            .as_ref()
+            .unwrap()
+            .table
+            .slice(&p.data.as_ref().unwrap().by_session)[0]
+            .session_id
+            .clone()
+    });
+    ui.click(&format!("cost-session-{first}"));
+    assert_eq!(
+        ui.events(),
+        vec![
+            CostEvent::Navigate("/?session=11111111-2222".into()),
+            CostEvent::Navigate(format!("/?session={first}")),
+        ]
+    );
+}
+
+#[test]
+fn sorting_and_paging_the_sessions() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureCostData::demo_at(NOW));
+    ui.click("cost-sort-numTurns");
+    assert_eq!(
+        ui.page(|p| p.spend.as_ref().map(|b| (b.table.sort_key, b.table.dir))),
+        Some((SortKey::NumTurns, -1))
+    );
+    ui.click("cost-sort-numTurns");
+    assert_eq!(ui.page(|p| p.spend.as_ref().unwrap().table.dir), 1);
+    ui.click("cost-page-next");
+    assert_eq!(ui.page(|p| p.spend.as_ref().unwrap().table.page), 1);
+    ui.click("cost-page-next");
+    assert_eq!(ui.page(|p| p.spend.as_ref().unwrap().table.page), 1);
+    ui.click("cost-page-prev");
+    assert_eq!(ui.page(|p| p.spend.as_ref().unwrap().table.page), 0);
+}
+
+#[test]
+fn refresh_and_the_poll() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureCostData::demo_at(NOW));
+    let costs = |ui: &Ui| ui.count(|c| matches!(c, Call::Cost(_)));
+    assert_eq!(costs(&ui), 1);
+    ui.click("cost-refresh");
+    assert_eq!(costs(&ui), 2);
+    ui.cx.executor().advance_clock(Duration::from_secs(29));
+    ui.settle();
+    assert_eq!(costs(&ui), 2);
+    ui.cx.executor().advance_clock(Duration::from_secs(1));
+    ui.settle();
+    assert_eq!(costs(&ui), 3);
+    ui.cx.executor().advance_clock(Duration::from_secs(30));
+    ui.settle();
+    assert_eq!(costs(&ui), 4);
+    // Leaving the route unmounts the page and stops the poll.
+    ui.cx.update(|_, cx| {
+        ui.screen
+            .update(cx, |s, cx| s.sync(None, ThemeName::Dark, cx))
+    });
+    ui.settle();
+    assert!(!ui.drawn("cost-tile-total"));
+    assert!(ui.cx.update(|_, cx| ui.screen.read(cx).page().is_none()));
+    ui.cx.executor().advance_clock(Duration::from_secs(90));
+    ui.settle();
+    assert_eq!(costs(&ui), 4);
+    // Coming back mounts a fresh page (Spend, Workspace, loading).
+    ui.cx.update(|_, cx| {
+        ui.screen.update(cx, |s, cx| {
+            s.sync(route(Some(DEMO_CWD)), ThemeName::Dark, cx)
+        })
+    });
+    ui.settle();
+    assert_eq!(costs(&ui), 5);
+    assert_eq!(
+        ui.page(|p| (p.view, p.scope)),
+        (View::Spend, Scope::Workspace)
+    );
+}
+
+#[test]
+fn a_new_workspace_remounts_and_a_new_cwd_refetches() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureCostData::demo_at(NOW));
+    ui.click("cost-view-limits");
+    ui.cx.update(|_, cx| {
+        ui.screen.update(cx, |s, cx| {
+            s.sync(route(Some("/moved")), ThemeName::Dark, cx)
+        })
+    });
+    ui.settle();
+    // The same workspace: the hooks follow the cwd, the view stays.
+    assert_eq!(ui.page(|p| p.view), View::Limits);
+    assert!(ui.data.calls().contains(&Call::Cost("/moved".into())));
+    assert!(ui.data.calls().contains(&Call::Limits("/moved".into())));
+    ui.cx.update(|_, cx| {
+        ui.screen.update(cx, |s, cx| {
+            s.sync(
+                Some(RouteInfo {
+                    workspace: "wks_other".into(),
+                    cwd: Some("/other".into()),
+                }),
+                ThemeName::Light,
+                cx,
+            )
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.page(|p| p.view), View::Spend);
+    assert!(ui.data.calls().contains(&Call::Loops("/other".into())));
+}
+
+#[test]
+fn refresh_prices_shows_its_message() {
+    let app = &mut app();
+    let data = FixtureCostData::demo_at(NOW);
+    let mut ui = open(app, data.clone());
+    ui.click("cost-refresh-prices");
+    assert!(ui.drawn("cost-price-msg"));
+    assert_eq!(
+        ui.page(|p| p.price_msg.clone()),
+        Some("Updated 87 prices".into())
+    );
+    // The status again, and the report repriced.
+    assert_eq!(ui.count(|c| matches!(c, Call::PriceStatus)), 2);
+    assert_eq!(ui.count(|c| matches!(c, Call::Cost(_))), 2);
+    // While the POST is out: busy, and a second click does nothing.
+    data.set_refresh(Answer::Pending);
+    ui.click("cost-refresh-prices");
+    assert!(ui.page(|p| p.price_busy && p.price_msg.is_none()));
+    ui.click("cost-refresh-prices");
+    assert_eq!(ui.count(|c| matches!(c, Call::RefreshPrices)), 2);
+}
+
+#[test]
+fn the_limits_panel_saves_the_tool_caps() {
+    let app = &mut app();
+    // cc-parity-2.1.214-tool-caps.spec.ts: empty caps, type 50 and 10,
+    // Save, "Saved.", and the values come back on a fresh panel.
+    let data = FixtureCostData::demo_at(NOW);
+    data.set_limits(Answer::Ready(Ok(Some(LimitsState::default()))));
+    let mut ui = open(app, data.clone());
+    ui.click("cost-view-limits");
+    assert_eq!(ui.data.calls().last(), Some(&Call::Limits(DEMO_CWD.into())));
+    assert!(ui.drawn("limits-panel"));
+    assert!(ui.drawn("limits-audit-empty"));
+    assert!(!ui.drawn("limits-saved"));
+    assert!(!ui.drawn("limits-breach"));
+    assert_eq!(
+        ui.page(|p| p.limits.as_ref().unwrap().inputs.clone()),
+        ["", "", "", ""].map(String::from)
+    );
+    ui.type_into("limits-max-web-searches", "50");
+    ui.type_into("limits-max-subagents", "10");
+    assert_eq!(
+        ui.page(|p| p.limits.as_ref().unwrap().inputs.clone()),
+        ["", "", "50", "10"].map(String::from)
+    );
+    ui.click("limits-save");
+    assert!(ui.drawn("limits-saved"));
+    assert_eq!(
+        ui.data.calls().last(),
+        Some(&Call::SaveLimits(
+            DEMO_CWD.into(),
+            LimitsInput {
+                project_daily_usd: 0.0,
+                session_usd: 0.0,
+                max_web_searches: 50.0,
+                max_subagents: 10.0,
+            }
+        ))
+    );
+    // A fresh panel reads the saved caps back into its fields.
+    ui.click("cost-view-spend");
+    ui.click("cost-view-limits");
+    assert!(!ui.drawn("limits-saved"));
+    assert_eq!(
+        ui.page(|p| p.limits.as_ref().unwrap().inputs.clone()),
+        ["", "", "50", "10"].map(String::from)
+    );
+    let shown: Vec<String> = ui.cx.update(|_, cx| ui.screen.read(cx).field_values(cx));
+    assert_eq!(shown, ["", "", "50", "10"]);
+}
+
+#[test]
+fn the_breach_banner_and_the_audit_log() {
+    let app = &mut app();
+    let data = FixtureCostData::demo_at(NOW);
+    let mut l = claudius_cost::fixture::demo_limits(NOW);
+    l.limits.project_daily_usd = Some(1.0);
+    data.set_limits(Answer::Ready(Ok(Some(l))));
+    let mut ui = open(app, data);
+    ui.click("cost-view-limits");
+    assert!(ui.drawn("limits-breach"));
+    assert!(ui.drawn("limits-audit"));
+    let shown: Vec<String> = ui.cx.update(|_, cx| ui.screen.read(cx).field_values(cx));
+    assert_eq!(shown, ["1", "5", "", "40"]);
+}
+
+#[test]
+fn without_a_cwd_the_limits_say_so() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureCostData::demo_at(NOW));
+    ui.cx.update(|_, cx| {
+        ui.screen
+            .update(cx, |s, cx| s.sync(route(None), ThemeName::Dark, cx))
+    });
+    ui.settle();
+    ui.click("cost-view-limits");
+    assert!(ui.drawn("limits-no-workspace"));
+    assert_eq!(ui.count(|c| matches!(c, Call::Limits(_))), 0);
+}

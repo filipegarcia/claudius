@@ -8,6 +8,7 @@ members = [
     "crates/claudius-app",
     "crates/claudius-chat",
     "crates/claudius-composer",
+    "crates/claudius-cost",
     "crates/claudius-files",
     "crates/claudius-git",
     "crates/claudius-gpui-theme",
@@ -37,6 +38,8 @@ claudius-core = { path = "../crates/claudius-core" }
 claudius-chat = { path = "crates/claudius-chat" }
 # The composer (U07): the editor, history, drafts, `!` mode and the queue strip.
 claudius-composer = { path = "crates/claudius-composer" }
+# The Cost page (U14a): spend, the chart, the breakdowns and the limits.
+claudius-cost = { path = "crates/claudius-cost" }
 # The Files page (U12c): the tree, the preview / editor, find in file / folder.
 claudius-files = { path = "crates/claudius-files" }
 # The native Git page (U12a).

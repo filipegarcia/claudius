@@ -11,6 +11,7 @@ pub mod chat;
 pub mod chat_banners;
 mod chrome;
 pub mod composer_host;
+mod cost;
 pub mod data;
 pub mod download;
 pub mod engine;

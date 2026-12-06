@@ -51,6 +51,8 @@ use claudius_app::store::{self, LocalStore};
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::{FixtureTranscripts, ids};
 use claudius_composer::fixture::FixtureComposer;
+use claudius_cost::fixture::FixtureCostData;
+use claudius_cost::{CostData, TransportCostData};
 use claudius_files::FilesData;
 use claudius_files::fixture::FixtureFilesData;
 use claudius_files::live::LiveFilesData;
@@ -221,6 +223,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureSkillsData::demo()),
             };
+            // The Cost page (U14a): the engine's cost and limits routes, or
+            // the demo project over the fixture.
+            let cost: Arc<dyn CostData> = match &backend {
+                Some(b) => Arc::new(TransportCostData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureCostData::demo()),
+            };
             match open_main_window(data, transcripts, sessions, appearance, store, cx) {
                 Ok(shell) => shell.update(cx, |s, cx| {
                     if let Some(composer) = composer {
@@ -236,6 +247,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_git_data(git, cx);
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
+                    s.set_cost_data(cost, cx);
                     s.set_settings_data(settings.clone(), settings_cwd.clone(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.
