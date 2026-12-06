@@ -43,6 +43,8 @@ claudius-agents-page.workspace = true
 claudius-usage.workspace = true
 # The Keybindings page (U13h).
 claudius-keybindings.workspace = true
+# The Permissions page (U13g).
+claudius-permissions.workspace = true
 # The command palette, the cheatsheet and the slash commands' help (U10a).
 claudius-overlays.workspace = true
 claudius-gpui-theme.workspace = true

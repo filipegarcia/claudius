@@ -209,6 +209,9 @@ pub struct Shell {
     pub(crate) skills: crate::skills::SkillsSlot,
     /// The Cost page (U14a), once [`Shell::set_cost_data`] gave it data.
     pub(crate) cost: crate::cost::CostSlot,
+    /// The Permissions page (U13g), once [`Shell::set_permissions_data`]
+    /// gave it data.
+    pub(crate) permissions: crate::permissions::PermissionsSlot,
     /// The Keybindings page (U13h), once [`Shell::set_keybindings_data`] gave it data.
     pub(crate) keybindings: crate::keybindings::KeybindingsSlot,
     /// The Account page (U14b), once [`Shell::set_usage_data`] gave it data.
@@ -402,6 +405,7 @@ impl Shell {
             mcp: Default::default(),
             skills: Default::default(),
             cost: Default::default(),
+            permissions: Default::default(),
             keybindings: Default::default(),
             usage: Default::default(),
             hooks: Default::default(),
@@ -1669,6 +1673,7 @@ impl Render for Shell {
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);
         crate::cost::sync(self, cx);
+        crate::permissions::sync(self, cx);
         crate::keybindings::sync(self, cx);
         crate::usage::sync(self, cx);
         crate::hooks::sync(self, cx);

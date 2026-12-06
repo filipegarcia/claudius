@@ -1,0 +1,78 @@
+//! The Permissions route (U13g): claudius-permissions'
+//! [`PermissionsScreen`] as the content area on `/<ws>/permissions`, once
+//! [`Shell::set_permissions_data`] gave it data (the route draws its
+//! placeholder without). Each frame the screen is told the route's
+//! workspace root (`useActiveCwd`, which the page uses to find the live
+//! session whose denials it shows; `None` elsewhere, which unmounts the
+//! page, as leaving the React route does); its "Chat" link goes through the
+//! shell's router.
+
+use std::sync::Arc;
+
+use claudius_permissions::{PermissionsData, PermissionsEvent, PermissionsScreen};
+use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription};
+
+use crate::route::{Route, WorkspacePage};
+use crate::shell::Shell;
+
+/// The shell's Permissions page: its screen, once it has data.
+#[derive(Default)]
+pub(crate) struct PermissionsSlot {
+    screen: Option<(Entity<PermissionsScreen>, Subscription)>,
+}
+
+impl Shell {
+    /// Puts the Permissions page on `/<ws>/permissions`, over `data`.
+    pub fn set_permissions_data(&mut self, data: Arc<dyn PermissionsData>, cx: &mut Context<Self>) {
+        let screen = cx.new(|cx| PermissionsScreen::new(data, cx));
+        let sub = cx.subscribe(
+            &screen,
+            |this: &mut Shell, _, ev: &PermissionsEvent, cx| match ev {
+                PermissionsEvent::Navigate(url) => this.open_url(url, cx),
+            },
+        );
+        self.permissions = PermissionsSlot {
+            screen: Some((screen, sub)),
+        };
+        cx.notify();
+    }
+
+    /// The Permissions page's screen, when the shell has one.
+    pub fn permissions_screen(&self) -> Option<Entity<PermissionsScreen>> {
+        self.permissions.screen.as_ref().map(|(s, _)| s.clone())
+    }
+}
+
+/// Tells the screen the route's workspace root (each frame).
+pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(screen) = shell.permissions_screen() else {
+        return;
+    };
+    let state = shell.state();
+    let cwd = match state.route() {
+        Route::Workspace {
+            id,
+            page: WorkspacePage::Permissions,
+        } => Some(
+            state
+                .workspaces()
+                .iter()
+                .find(|w| &w.id == id)
+                .map(|w| w.root_path.clone())
+                .unwrap_or_default(),
+        ),
+        _ => None,
+    };
+    let theme = shell.theme;
+    screen.update(cx, |s, cx| s.sync(cwd, theme, cx));
+}
+
+/// The content area on the Permissions route, when the shell has the
+/// screen.
+pub(crate) fn element(shell: &Shell) -> Option<AnyElement> {
+    shell
+        .permissions
+        .screen
+        .as_ref()
+        .map(|(s, _)| s.clone().into_any_element())
+}

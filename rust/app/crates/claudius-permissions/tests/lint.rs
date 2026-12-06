@@ -1,0 +1,313 @@
+//! `tests/unit/permission-rule-lint.test.ts`, ported case for case, plus
+//! the edges of the hand-spelled patterns (JS `\s`, `.` and line
+//! terminators, `\d`, the escapes) and `RuleLints`' allow-only order.
+
+use claudius_permissions::lint::*;
+
+fn scoped(tool: &'static str, suggestion: &'static str) -> Option<UnsupportedScopedRule> {
+    Some(UnsupportedScopedRule { tool, suggestion })
+}
+
+fn bash(command: &str) -> Option<BashWildcardWarning> {
+    Some(BashWildcardWarning {
+        command: command.into(),
+    })
+}
+
+fn env_cmd(rule: &str) -> Option<String> {
+    lint_bash_env_wildcard_rule(rule).map(|w| w.command)
+}
+
+#[test]
+fn windows_path_paren() {
+    assert_eq!(
+        lint_windows_path_paren("Edit(C:\\dir\\(name)\\**)"),
+        Some(WindowsPathParenWarning { sequence: "\\(" })
+    );
+    assert_eq!(
+        lint_windows_path_paren("Read(C:\\a\\)b)"),
+        Some(WindowsPathParenWarning { sequence: "\\)" })
+    );
+    assert_eq!(lint_windows_path_paren("Edit(C:/dir/(name)/**)"), None);
+    assert_eq!(lint_windows_path_paren("Read(./src/**)"), None);
+    assert_eq!(lint_windows_path_paren("Bash(git commit *)"), None);
+    // `\(` wins when both are there, and the rule isn't trimmed.
+    assert_eq!(
+        lint_windows_path_paren("x\\) y\\("),
+        Some(WindowsPathParenWarning { sequence: "\\(" })
+    );
+}
+
+#[test]
+fn permission_rule() {
+    assert_eq!(
+        lint_permission_rule("Write(./src/**)"),
+        scoped("Write", "Edit(path)")
+    );
+    assert_eq!(
+        lint_permission_rule("NotebookEdit(./notebooks/**/*.ipynb)"),
+        scoped("NotebookEdit", "Edit(path)")
+    );
+    assert_eq!(
+        lint_permission_rule("Glob(./src/**)"),
+        scoped("Glob", "Read(path)")
+    );
+    for ok in [
+        "Write",
+        "Glob",
+        "NotebookEdit",
+        "Edit(./src/**/*.ts)",
+        "Read(./src/**)",
+        "Bash(npm run *)",
+        "",
+        "mcp__server__tool",
+        "Write(unterminated",
+        "write(./x)",
+        // The tool starts the rule.
+        "Edit(./Write(x))",
+    ] {
+        assert_eq!(lint_permission_rule(ok), None, "{ok}");
+    }
+    assert_eq!(
+        lint_permission_rule("  Write(./src/**)  "),
+        scoped("Write", "Edit(path)")
+    );
+    // JS trim: a no-break space and a BOM go too.
+    assert_eq!(
+        lint_permission_rule("\u{a0}\u{feff}Glob(x)\u{3000}"),
+        scoped("Glob", "Read(path)")
+    );
+}
+
+#[test]
+fn bash_wildcard() {
+    assert_eq!(
+        lint_bash_wildcard_rule("Bash(git * main)"),
+        bash("git * main")
+    );
+    assert_eq!(
+        lint_bash_wildcard_rule("Bash(git * origin main)"),
+        bash("git * origin main")
+    );
+    for ok in [
+        "Bash(npm run *)",
+        "Bash(git commit *)",
+        "Bash(*)",
+        "Bash(git status)",
+        "Bash",
+        "Read(./src/**)",
+        "mcp__server__tool",
+        "",
+        "Bash(unterminated",
+        "Bash()",
+        "Bash(   )",
+        // `*` glued to a word isn't the `*` token.
+        "Bash(git *x main)",
+        // JS `.` stops at a line terminator.
+        "Bash(git *\nmain)",
+        "Bash(git * main\u{2028})",
+    ] {
+        assert_eq!(lint_bash_wildcard_rule(ok), None, "{ok:?}");
+    }
+    assert_eq!(
+        lint_bash_wildcard_rule("  Bash(git * main)  "),
+        bash("git * main")
+    );
+    // The inner text is trimmed; `\s+` splits on any JS whitespace.
+    assert_eq!(
+        lint_bash_wildcard_rule("Bash( git\t*\u{a0}main )"),
+        bash("git\t*\u{a0}main")
+    );
+}
+
+#[test]
+fn trailing_garbage() {
+    let t = |s: &str| Some(TrailingGarbageWarning { trailing: s.into() });
+    assert_eq!(lint_trailing_garbage_rule("Bash(ls) x"), t("x"));
+    assert_eq!(lint_trailing_garbage_rule("Bash(ls)x"), t("x"));
+    assert_eq!(lint_trailing_garbage_rule("Bash(ls) a b "), t("a b"));
+    for ok in [
+        "Bash(ls)",
+        "Write(./src/**)",
+        "Bash",
+        "",
+        "Bash(ls)   ",
+        "Edit(C:\\dir\\(name)\\**)",
+        "Bash(unterminated",
+        // A `)` with no `(` at all isn't a scoped rule.
+        "Bash) x",
+    ] {
+        assert_eq!(lint_trailing_garbage_rule(ok), None, "{ok:?}");
+    }
+}
+
+#[test]
+fn bash_env_wildcard() {
+    assert_eq!(
+        lint_bash_env_wildcard_rule("Bash(PORT=* npm run dev)"),
+        Some(BashEnvWildcardWarning {
+            rule: "Bash(PORT=* npm run dev)".into(),
+            command: "npm".into(),
+        })
+    );
+    assert_eq!(
+        env_cmd("  Bash(A=1 B=x* make build)  ").as_deref(),
+        Some("make")
+    );
+    assert_eq!(
+        lint_bash_env_wildcard_rule("  Bash(A=1 B=x* make build)  ").map(|w| w.rule),
+        Some("Bash(A=1 B=x* make build)".into())
+    );
+    assert_eq!(
+        env_cmd("Bash(PATH+=* node app.js)").as_deref(),
+        Some("node")
+    );
+    assert_eq!(env_cmd("Bash(ENV=* npm*)").as_deref(), Some("npm"));
+    assert_eq!(env_cmd("Bash(_X1=* go)").as_deref(), Some("go"));
+    assert_eq!(env_cmd("Bash(MY_VAR_2=* npm)").as_deref(), Some("npm"));
+    // A run of whitespace is one separator.
+    assert_eq!(
+        env_cmd("Bash(PORT=*  \t npm run dev)").as_deref(),
+        Some("npm")
+    );
+    for ok in [
+        "Bash(npm run dev --port=*)",
+        "Bash(NODE_ENV=production npm run *)",
+        "Bash(NODE_ENV*)",
+        "Bash(PORT=*)",
+        "Bash(PORT=* *)",
+        "Bash(PORT=* | tee x)",
+        "Bash(PORT=* ; ls)",
+        "Bash(PORT=* 2>x)",
+        "Bash(PORT=* 12<x)",
+        "Bash(PORT=\\* npm run dev)",
+        "Bash(PORT=*:*)",
+        // The legacy `:*` suffix opts out, whatever comes before it.
+        "Bash(PORT=* npm:*)",
+        "Bash(PORT=* &x)",
+        "Bash(PORT=* <x)",
+        "Bash(PORT=* >x)",
+        "Bash",
+        "Read(PORT=* npm)",
+        // Not assignments: a leading digit, a `-`, a bare `+=` / `=`.
+        "Bash(1A=* npm)",
+        "Bash(A-B=* npm)",
+        "Bash(=* npm)",
+        "Bash(PORT=* \n npm)",
+    ] {
+        assert_eq!(lint_bash_env_wildcard_rule(ok), None, "{ok:?}");
+    }
+    // `2x` isn't an fd redirect: the command is `2x`.
+    assert_eq!(env_cmd("Bash(A=* 2x)").as_deref(), Some("2x"));
+    // `\\` unescapes to one backslash first, which then escapes the `*`;
+    // four leave two, which escape each other, and the `*` counts.
+    assert_eq!(env_cmd("Bash(A=\\\\* go)"), None);
+    assert_eq!(env_cmd("Bash(A=\\\\\\\\* go)").as_deref(), Some("go"));
+    // Unescaped as the engine reads it.
+    assert_eq!(
+        env_cmd("Bash(PORT=* run\\(x\\))").as_deref(),
+        Some("run(x)")
+    );
+    assert_eq!(env_cmd("Bash(A=* x\\\\y)").as_deref(), Some("x\\y"));
+}
+
+#[test]
+fn rule_lints_are_allow_only_for_the_bash_wildcards() {
+    let rule = "Bash(PORT=* git * main)";
+    let allow = RuleLints::of(rule, true);
+    assert!(allow.env.is_some());
+    // The env lint wins over the subcommand one.
+    assert_eq!(allow.bash, None);
+    let deny = RuleLints::of(rule, false);
+    assert_eq!(deny.env, None);
+    assert_eq!(deny.bash, None);
+    assert!(deny.is_empty());
+    let sub = RuleLints::of("Bash(git * main)", true);
+    assert_eq!(sub.bash, bash("git * main"));
+    assert_eq!(RuleLints::of("Bash(git * main)", false).bash, None);
+    // The others apply to every kind.
+    let all = RuleLints::of("Write(C:\\a\\(b)) x", false);
+    assert!(all.scoped.is_none());
+    assert!(all.trailing.is_some());
+    assert!(all.windows.is_some());
+    assert!(RuleLints::of("Write(./x)", false).scoped.is_some());
+}
+
+#[test]
+fn icon_titles_and_warning_texts() {
+    let l = RuleLints::of("Write(./a) x\\(", true);
+    let icons = l.icons();
+    let ids: Vec<_> = icons.iter().map(|i| i.0).collect();
+    assert_eq!(
+        ids,
+        [
+            "permission-rule-trailing-garbage-warning-icon",
+            "permission-rule-windows-paren-warning-icon"
+        ]
+    );
+    assert_eq!(
+        icons[0].1,
+        "\"x\\(\" after the closing parenthesis never matches anything \u{2014} this rule is invalid"
+    );
+    let l = RuleLints::of("Glob(./src/**)", true);
+    assert_eq!(
+        l.icons(),
+        [(
+            "permission-rule-warning-icon",
+            "Glob(path) isn't a supported path-scoped rule \u{2014} use Read(path) instead".into()
+        )]
+    );
+    let w = l.warnings();
+    let text: String = w[0].1.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(
+        text,
+        "Glob(path) isn't a supported path-scoped rule \u{2014} use Read(path) instead. The rule will still save as typed."
+    );
+    let codes: Vec<_> = w[0]
+        .1
+        .iter()
+        .filter(|p| p.1)
+        .map(|p| p.0.as_str())
+        .collect();
+    assert_eq!(codes, ["Glob(path)", "Read(path)"]);
+    let env = RuleLints::of("Bash(PORT=* npm run dev)", true);
+    assert_eq!(
+        env.icons()[0].1,
+        "The * in a variable's value also matches spaces \u{2014} this rule can approve a different command that has \"npm\" later in the line. Use an exact value."
+    );
+    let text: String = env.warnings()[0].1.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(
+        text,
+        "Bash(PORT=* npm run dev) has a * in a variable's value. A * also matches spaces, so this rule can also approve a different command that has npm later in the line, without a prompt. Give the variable an exact value instead. The rule will still save as typed."
+    );
+    let sub = RuleLints::of("Bash(git * main)", true);
+    assert_eq!(
+        sub.icons()[0].1,
+        "The wildcard in \"git * main\" sits before a fixed word \u{2014} it also matches options inserted in between, not just the subcommand you intended"
+    );
+    let text: String = sub.warnings()[0].1.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(
+        text,
+        "The wildcard in git * main sits before a fixed word \u{2014} it also matches options inserted in between (e.g. a flag), not just the subcommand you intended. The rule will still save as typed."
+    );
+    let win = RuleLints::of("Edit(C:\\d\\)", false);
+    assert_eq!(
+        win.icons()[0].1,
+        "\"\\)\" is ambiguous against the rule's scope parenthesis \u{2014} use forward slashes (C:/dir/...) in Windows paths"
+    );
+    let text: String = win.warnings()[0].1.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(
+        text,
+        "\\) is ambiguous against the rule's scope parenthesis \u{2014} in a Windows path use forward slashes (C:/dir/(name)/**). The rule will still save as typed."
+    );
+    let trailing = RuleLints::of("Bash(ls) x", false);
+    let text: String = trailing.warnings()[0]
+        .1
+        .iter()
+        .map(|p| p.0.as_str())
+        .collect();
+    assert_eq!(
+        text,
+        "x after the closing parenthesis never matches anything \u{2014} this rule is invalid. The rule will still save as typed."
+    );
+}

@@ -71,6 +71,10 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             ..
         } => crate::skills::element(this).unwrap_or_else(|| placeholder(route, c)),
         Route::Workspace {
+            page: WorkspacePage::Permissions,
+            ..
+        } => crate::permissions::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Workspace {
             page: WorkspacePage::Keybindings,
             ..
         } => crate::keybindings::element(this).unwrap_or_else(|| placeholder(route, c)),

@@ -1,0 +1,673 @@
+//! The Permissions page in a headless window (`TestAppContext`, CoreText)
+//! over the fixture: the reads on mount, the columns, the lint icons and
+//! the typed draft's warnings, add (typed, Enter and the + button) and
+//! remove with the deltas they send and the merged list, the toggles and
+//! "loading…", a failed save's banner through the rollback read, the
+//! scope toggle and file buttons, the Auto mode tab (its read, typing and
+//! blur, Keep built-in rules, classify-all-shell, the reset confirm), the
+//! recent denials, the error state, the Chat link and the unmount.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_gpui_theme::ThemeName;
+use claudius_permissions::PermissionsData;
+use claudius_permissions::data::{Delta, Save, SaveReply};
+use claudius_permissions::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixturePermissionsData, Gate};
+use claudius_permissions::page::PermissionsPage;
+use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
+use claudius_permissions::view::{PermissionsEvent, PermissionsScreen};
+use gpui::{
+    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::json;
+
+struct Ui {
+    screen: Entity<PermissionsScreen>,
+    data: FixturePermissionsData,
+    events: Arc<Mutex<Vec<PermissionsEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixturePermissionsData) -> Ui {
+    let d: Arc<dyn PermissionsData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| PermissionsScreen::new(d, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(1400.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &PermissionsEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
+        });
+    });
+    // An active window, as the app's: focus and blur reach the inputs.
+    cx.update(|window, _| window.activate_window());
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx.debug_bounds(s).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn type_into(&mut self, selector: &str, text: &str) {
+        self.click(selector);
+        self.cx.simulate_keystrokes("cmd-a backspace");
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&PermissionsPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn act(
+        &mut self,
+        f: impl FnOnce(&mut PermissionsPage) -> Vec<claudius_permissions::page::Out>,
+    ) {
+        let screen = self.screen.clone();
+        self.cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.act(f, cx)));
+        self.settle();
+    }
+
+    fn saves(&self) -> Vec<Save> {
+        self.data
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::Save(s) => Some(s),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn mounting_reads_the_rules_the_session_and_its_denials() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    assert_eq!(
+        ui.data.calls(),
+        vec![
+            Call::Rules,
+            Call::Sessions {
+                cwd: DEMO_CWD.into()
+            },
+            Call::Denials {
+                session_id: DEMO_SESSION.into()
+            }
+        ]
+    );
+    assert!(!ui.page(|p| p.loading));
+    assert!(!ui.drawn("permissions-loading"));
+    assert!(ui.drawn("permissions-header"));
+    assert!(ui.drawn("permissions-file-project"));
+    assert!(ui.drawn("permissions-file-local"));
+    assert!(!ui.drawn("permissions-file-user"));
+    assert!(!ui.drawn("permissions-tab-rules"));
+    assert!(ui.drawn("permissions-syntax"));
+    // The project file's columns, with their rows.
+    for (k, n) in [("allow", 4), ("ask", 2), ("deny", 2)] {
+        assert!(ui.drawn(&format!("permissions-column-{k}")));
+        for i in 0..n {
+            assert!(ui.drawn(&format!("permission-rule-{k}-{i}")), "{k} {i}");
+        }
+        assert!(!ui.drawn(&format!("permission-rule-{k}-{n}")));
+    }
+    // The flags: reads on (the project file), writes off; no deny flag on
+    // the workspace side.
+    assert!(ui.drawn("block-reads-outside-working-dirs"));
+    assert!(ui.drawn("block-writes-outside-working-dirs"));
+    assert!(!ui.drawn("deny-instead-of-prompting"));
+    // Three denials, the newest first.
+    assert!(ui.drawn("recent-denials-count"));
+    for i in 0..3 {
+        assert!(ui.drawn(&format!("recent-denial-entry-{i}")));
+    }
+    let newest = ui.page(|p| p.denials_newest_first()[0].tool_name.clone());
+    assert_eq!(newest, "WebFetch");
+    // The columns sit side by side at this width (`lg:grid-cols-3`).
+    let allow = ui.cx.debug_bounds("permissions-column-allow").unwrap();
+    let deny = ui.cx.debug_bounds("permissions-column-deny").unwrap();
+    assert_eq!(allow.origin.y, deny.origin.y);
+    assert!(deny.origin.x > allow.origin.x);
+}
+
+#[test]
+fn saved_rules_carry_their_lint_icons() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // allow: npm run * (none), git * main (bash), Edit (none), Write(path).
+    assert!(!ui.drawn("permission-rule-bash-wildcard-warning-icon-allow-0"));
+    assert!(ui.drawn("permission-rule-bash-wildcard-warning-icon-allow-1"));
+    assert!(ui.drawn("permission-rule-warning-icon-allow-3"));
+    // ask: `Bash(git push *)` is a trailing wildcard, and not allow anyway.
+    assert!(!ui.drawn("permission-rule-bash-wildcard-warning-icon-ask-0"));
+    // The local file's env-wildcard rule.
+    ui.click("permissions-file-local");
+    assert_eq!(ui.page(|p| p.scope), Scope::Local);
+    assert!(ui.drawn("permission-rule-bash-env-wildcard-warning-icon-allow-0"));
+    assert!(!ui.drawn("permission-rule-bash-wildcard-warning-icon-allow-0"));
+    assert!(ui.drawn("permissions-empty-ask"));
+    assert!(ui.drawn("permissions-empty-deny"));
+}
+
+#[test]
+fn typing_a_rule_shows_its_warnings_and_enter_adds_it() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.type_into("permission-rule-input-allow", "Bash(PORT=* npm start)");
+    assert_eq!(
+        ui.page(|p| p.draft(RuleKind::Allow).to_owned()),
+        "Bash(PORT=* npm start)"
+    );
+    assert!(ui.drawn("permission-rule-bash-env-wildcard-warning-allow"));
+    assert!(!ui.drawn("permission-rule-bash-wildcard-warning-allow"));
+    // The same text in the ask column warns of nothing.
+    ui.type_into("permission-rule-input-ask", "Bash(PORT=* npm start)");
+    assert!(!ui.drawn("permission-rule-bash-env-wildcard-warning-ask"));
+    ui.type_into("permission-rule-input-deny", "Glob(./x) y\\(");
+    assert!(!ui.drawn("permission-rule-warning-deny"));
+    assert!(ui.drawn("permission-rule-trailing-garbage-warning-deny"));
+    assert!(ui.drawn("permission-rule-windows-paren-warning-deny"));
+    ui.type_into("permission-rule-input-deny", "Glob(./src/**)");
+    assert!(ui.drawn("permission-rule-warning-deny"));
+    assert!(!ui.drawn("permission-rule-trailing-garbage-warning-deny"));
+    ui.data.clear_calls();
+    ui.click("permission-rule-input-allow");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(
+        ui.saves(),
+        [Save::Rule {
+            scope: Scope::Project,
+            kind: RuleKind::Allow,
+            delta: Delta::Add("Bash(PORT=* npm start)".into()),
+        }]
+    );
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Allow).to_owned()), "");
+    assert!(!ui.drawn("permission-rule-bash-env-wildcard-warning-allow"));
+    assert!(ui.drawn("permission-rule-allow-4"));
+    assert!(ui.drawn("permission-rule-bash-env-wildcard-warning-icon-allow-4"));
+    assert_eq!(
+        ui.data.permissions(Scope::Project)["allow"][4],
+        json!("Bash(PORT=* npm start)")
+    );
+    // The cleared input takes the same text again.
+    ui.type_into("permission-rule-input-allow", "Bash(PORT=* npm start)");
+    assert_eq!(
+        ui.page(|p| p.draft(RuleKind::Allow).to_owned()),
+        "Bash(PORT=* npm start)"
+    );
+    assert!(ui.drawn("permission-rule-bash-env-wildcard-warning-allow"));
+}
+
+#[test]
+fn the_plus_button_adds_and_is_disabled_for_a_blank_draft() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permission-rule-add-deny");
+    assert!(ui.saves().is_empty());
+    ui.type_into("permission-rule-input-deny", "   ");
+    ui.click("permission-rule-add-deny");
+    assert!(ui.saves().is_empty());
+    ui.type_into("permission-rule-input-deny", "  WebSearch ");
+    ui.click("permission-rule-add-deny");
+    assert_eq!(
+        ui.saves(),
+        [Save::Rule {
+            scope: Scope::Project,
+            kind: RuleKind::Deny,
+            delta: Delta::Add("WebSearch".into()),
+        }]
+    );
+    assert_eq!(
+        ui.page(|p| p.list(RuleKind::Deny).clone()),
+        ["Read(./.env)", "Bash(rm -rf *)", "WebSearch"]
+    );
+}
+
+#[test]
+fn a_save_shows_the_server_s_merged_list() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // Someone hand-adds a rule to the file after the page read it.
+    ui.data.hand_add(Scope::Project, "ask", "Bash(make *)");
+    ui.type_into("permission-rule-input-ask", "Read(./docs/**)");
+    ui.click("permission-rule-add-ask");
+    assert_eq!(
+        ui.page(|p| p.list(RuleKind::Ask).clone()),
+        [
+            "Bash(git push *)",
+            "WebFetch",
+            "Bash(make *)",
+            "Read(./docs/**)"
+        ]
+    );
+    assert!(ui.drawn("permission-rule-ask-3"));
+}
+
+#[test]
+fn remove_sends_the_delta_and_drops_the_row() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permission-rule-remove-deny-1");
+    assert_eq!(
+        ui.saves(),
+        [Save::Rule {
+            scope: Scope::Project,
+            kind: RuleKind::Deny,
+            delta: Delta::Remove("Bash(rm -rf *)".into()),
+        }]
+    );
+    assert_eq!(
+        ui.page(|p| p.list(RuleKind::Deny).clone()),
+        ["Read(./.env)"]
+    );
+    assert!(!ui.drawn("permission-rule-deny-1"));
+    assert_eq!(
+        ui.data.permissions(Scope::Project)["deny"],
+        json!(["Read(./.env)"])
+    );
+}
+
+#[test]
+fn a_held_save_shows_at_once() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.hold(Gate::Save);
+    let mut ui = open(&mut app, data);
+    ui.click("permission-rule-remove-allow-0");
+    assert_eq!(ui.page(|p| p.list(RuleKind::Allow).len()), 3);
+    ui.data.release(Gate::Save);
+    ui.settle();
+    assert_eq!(ui.page(|p| p.list(RuleKind::Allow).len()), 3);
+    assert_eq!(ui.page(|p| p.save_error.clone()), None);
+}
+
+#[test]
+fn a_failed_save_shows_the_banner_through_the_rollback_until_one_lands() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.data.fail_saves(Some(SaveReply::Failed {
+        status: 500,
+        body: Some(
+            json!({"error": "Couldn't save .claude/settings.json: permission denied (EACCES)"}),
+        ),
+    }));
+    ui.type_into("permission-rule-input-allow", "Bash(ls)");
+    ui.click("permission-rule-add-allow");
+    assert!(ui.drawn("permissions-save-error"));
+    assert_eq!(
+        ui.page(|p| p.save_error.clone()).as_deref(),
+        Some("Couldn't save .claude/settings.json: permission denied (EACCES)")
+    );
+    // The rollback read ran and dropped the rule; the banner stayed.
+    assert_eq!(
+        ui.data
+            .calls()
+            .iter()
+            .filter(|c| **c == Call::Rules)
+            .count(),
+        2
+    );
+    assert_eq!(ui.page(|p| p.list(RuleKind::Allow).len()), 4);
+    assert!(!ui.drawn("permission-rule-allow-4"));
+    // The banner sits above the scroll area, not in it.
+    let banner = ui.cx.debug_bounds("permissions-save-error").unwrap();
+    let scroll = ui.cx.debug_bounds("permissions-scroll").unwrap();
+    assert!(banner.origin.y + banner.size.height <= scroll.origin.y);
+    // No `{error}`: `save failed: <status>`.
+    ui.data.fail_saves(Some(SaveReply::Failed {
+        status: 422,
+        body: None,
+    }));
+    ui.click("block-writes-outside-working-dirs");
+    assert_eq!(
+        ui.page(|p| p.save_error.clone()).as_deref(),
+        Some("save failed: 422")
+    );
+    // The next landed save clears it.
+    ui.data.fail_saves(None);
+    ui.click("block-writes-outside-working-dirs");
+    assert!(!ui.drawn("permissions-save-error"));
+}
+
+#[test]
+fn the_flags_are_disabled_until_the_read_lands() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.hold(Gate::Rules);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("permissions-loading"));
+    ui.click("block-reads-outside-working-dirs");
+    assert!(ui.saves().is_empty());
+    ui.data.release(Gate::Rules);
+    ui.settle();
+    assert!(!ui.drawn("permissions-loading"));
+    assert!(ui.page(|p| p.flag(Flag::BlockReads)));
+    ui.click("block-reads-outside-working-dirs");
+    assert_eq!(
+        ui.saves(),
+        [Save::Flag {
+            scope: Scope::Project,
+            flag: Flag::BlockReads,
+            on: false
+        }]
+    );
+    assert_eq!(
+        ui.data.permissions(Scope::Project)["blockReadsOutsideWorkingDirectories"],
+        json!(false)
+    );
+}
+
+#[test]
+fn the_account_side_shows_the_user_file_its_deny_flag_and_the_tabs() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    assert_eq!(
+        ui.page(|p| (p.ia_scope, p.scope)),
+        (IaScope::Account, Scope::User)
+    );
+    assert!(ui.drawn("permissions-file-user"));
+    assert!(!ui.drawn("permissions-file-project"));
+    assert!(ui.drawn("permissions-tab-rules"));
+    assert!(ui.drawn("permissions-tab-auto-mode"));
+    assert!(ui.drawn("deny-instead-of-prompting"));
+    assert!(ui.drawn("permission-rule-allow-2"));
+    ui.click("deny-instead-of-prompting");
+    assert_eq!(
+        ui.saves(),
+        [Save::Flag {
+            scope: Scope::User,
+            flag: Flag::DenyInsteadOfPrompting,
+            on: true
+        }]
+    );
+    ui.click("permissions-scope-workspace");
+    assert_eq!(ui.page(|p| p.scope), Scope::Project);
+    assert!(!ui.drawn("deny-instead-of-prompting"));
+}
+
+#[test]
+fn the_auto_mode_tab_reads_edits_and_commits_on_blur() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    assert_eq!(ui.page(|p| p.tab), Tab::AutoMode);
+    assert!(ui.data.calls().contains(&Call::AutoMode));
+    assert!(ui.drawn("auto-mode-card"));
+    assert!(!ui.drawn("permissions-column-allow"));
+    assert!(!ui.drawn("recent-denials-section"));
+    assert!(!ui.drawn("block-reads-outside-working-dirs"));
+    let env = ui.page(|p| {
+        p.auto
+            .as_ref()
+            .unwrap()
+            .section(Section::Environment)
+            .draft
+            .clone()
+    });
+    assert_eq!(
+        env,
+        "The claudius GitHub org and its repos\nThe staging bucket s3://claudius-staging"
+    );
+    ui.data.clear_calls();
+    ui.type_into(
+        "auto-mode-soft-deny",
+        "Force-pushing to main\n  Dropping tables ",
+    );
+    assert!(ui.data.calls().is_empty(), "typing doesn't save");
+    let typed = ui.page(|p| {
+        p.auto
+            .as_ref()
+            .unwrap()
+            .section(Section::SoftDeny)
+            .draft
+            .clone()
+    });
+    assert_eq!(typed, "Force-pushing to main\n  Dropping tables ");
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    assert_eq!(
+        ui.data.calls(),
+        [Call::AutoSave {
+            key: "soft_deny".into(),
+            value: json!(["Force-pushing to main", "Dropping tables"]),
+        }]
+    );
+    assert_eq!(
+        ui.data.auto_mode_config()["soft_deny"],
+        json!(["Force-pushing to main", "Dropping tables"])
+    );
+    // Keep built-in rules commits the draft with the sentinel.
+    ui.data.clear_calls();
+    ui.click("auto-mode-hard-deny-keep-defaults");
+    assert_eq!(
+        ui.data.calls(),
+        [Call::AutoSave {
+            key: "hard_deny".into(),
+            value: json!(["$defaults", "Deleting production data"]),
+        }]
+    );
+    ui.data.clear_calls();
+    ui.click("auto-mode-classify-all-shell");
+    assert_eq!(
+        ui.data.calls(),
+        [Call::AutoSave {
+            key: "classifyAllShell".into(),
+            value: json!(true),
+        }]
+    );
+    // Back to Rules: the tab unmounts.
+    ui.click("permissions-tab-rules");
+    assert!(ui.page(|p| p.auto.is_none()));
+    assert!(ui.drawn("permissions-column-allow"));
+}
+
+#[test]
+fn a_failed_auto_mode_save_shows_its_error_and_rereads() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.fail_auto_saves(Some(500));
+    data.hold(Gate::AutoMode);
+    let mut ui = open(&mut app, data);
+    ui.act(|p| {
+        p.set_ia_scope(IaScope::Account);
+        p.set_tab(Tab::AutoMode)
+    });
+    assert!(ui.page(|p| p.auto.as_ref().unwrap().loading));
+    ui.data.release(Gate::AutoMode);
+    ui.settle();
+    ui.data.hold(Gate::AutoMode);
+    ui.click("auto-mode-classify-all-shell");
+    assert_eq!(
+        ui.page(|p| p.auto.as_ref().unwrap().error.clone())
+            .as_deref(),
+        Some("save failed: 500")
+    );
+    assert!(ui.page(|p| p.auto.as_ref().unwrap().loading));
+    ui.data.release(Gate::AutoMode);
+    ui.settle();
+    let a = ui.page(|p| p.auto.clone().unwrap());
+    assert_eq!(a.error, None);
+    assert!(!a.config.contains_key("classifyAllShell"));
+}
+
+#[test]
+fn reset_asks_then_clears_and_rereads() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    ui.click("auto-mode-reset");
+    assert!(ui.drawn("auto-mode-reset-confirm"));
+    ui.click("auto-mode-reset-cancel");
+    assert!(!ui.drawn("auto-mode-reset-confirm"));
+    assert!(!ui.data.calls().contains(&Call::AutoReset));
+    ui.click("auto-mode-reset");
+    ui.data.clear_calls();
+    ui.click("auto-mode-reset-ok");
+    assert_eq!(ui.data.calls(), [Call::AutoReset, Call::AutoMode]);
+    assert!(ui.data.auto_mode_config().is_empty());
+    let a = ui.page(|p| p.auto.clone().unwrap());
+    assert!(!a.has_config());
+    assert_eq!(a.section(Section::Environment).draft, "");
+    // At the defaults, the button is disabled.
+    ui.click("auto-mode-reset");
+    assert!(!ui.drawn("auto-mode-reset-confirm"));
+}
+
+#[test]
+fn an_empty_workspace_says_no_rules_and_no_denials() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::empty());
+    for k in ["allow", "ask", "deny"] {
+        assert!(ui.drawn(&format!("permissions-empty-{k}")));
+    }
+    assert!(ui.drawn("recent-denials-empty"));
+    assert!(!ui.drawn("recent-denials-count"));
+    // No live session: no denials read.
+    assert!(
+        !ui.data
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::Denials { .. }))
+    );
+}
+
+#[test]
+fn a_failed_read_shows_its_error_in_the_header() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.fail_rules(Some("HTTP 500"));
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("permissions-error"));
+    assert_eq!(ui.page(|p| p.error.clone()).as_deref(), Some("HTTP 500"));
+    assert!(ui.drawn("permissions-empty-allow"));
+}
+
+#[test]
+fn the_chat_link_navigates_home() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-chat-link");
+    assert_eq!(
+        ui.events.lock().unwrap().clone(),
+        [PermissionsEvent::Navigate("/".into())]
+    );
+}
+
+#[test]
+fn leaving_the_route_unmounts_and_coming_back_reads_again() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.hold(Gate::Rules);
+    let mut ui = open(&mut app, data);
+    let screen = ui.screen.clone();
+    // The same workspace again keeps the page.
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
+        })
+    });
+    assert_eq!(
+        ui.data
+            .calls()
+            .iter()
+            .filter(|c| **c == Call::Rules)
+            .count(),
+        1
+    );
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(None, ThemeName::Dark, cx)));
+    ui.settle();
+    assert!(ui.cx.read(|cx| screen.read(cx).page().is_none()));
+    assert!(!ui.drawn("permissions-header"));
+    // The held read of the unmounted page lands nowhere.
+    ui.data.release(Gate::Rules);
+    ui.settle();
+    ui.data.clear_calls();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.data.calls()[0], Call::Rules);
+    assert!(ui.page(|p| !p.loading && p.list(RuleKind::Allow).len() == 4));
+}
+
+#[test]
+fn a_narrow_window_stacks_the_columns() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.cx.simulate_resize(size(px(900.), px(1400.)));
+    ui.settle();
+    let allow = ui.cx.debug_bounds("permissions-column-allow").unwrap();
+    let ask = ui.cx.debug_bounds("permissions-column-ask").unwrap();
+    assert!(ask.origin.y > allow.origin.y);
+    assert_eq!(ask.origin.x, allow.origin.x);
+}

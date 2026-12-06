@@ -19,6 +19,7 @@ members = [
     "crates/claudius-memory",
     "crates/claudius-overlays",
     "crates/claudius-panels",
+    "crates/claudius-permissions",
     "crates/claudius-prompts",
     "crates/claudius-settings",
     "crates/claudius-skills",
@@ -66,6 +67,9 @@ claudius-agents-page = { path = "crates/claudius-agents-page" }
 claudius-usage = { path = "crates/claudius-usage" }
 # The Keybindings page (U13h): /api/keybindings as a model over KeybindingsData.
 claudius-keybindings = { path = "crates/claudius-keybindings" }
+# The Permissions page (U13g): the permissions and auto-mode settings routes
+# and the session denials as a model over PermissionsData.
+claudius-permissions = { path = "crates/claudius-permissions" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }

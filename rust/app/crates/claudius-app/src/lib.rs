@@ -27,6 +27,7 @@ mod memory;
 pub mod motion;
 pub mod nav;
 pub mod overlays;
+mod permissions;
 pub mod rail;
 pub mod route;
 mod screens;

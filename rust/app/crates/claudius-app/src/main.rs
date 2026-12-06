@@ -78,6 +78,8 @@ use claudius_mcp::fixture::FixtureMcpData;
 use claudius_mcp::{McpData, TransportMcpData};
 use claudius_memory::fixture::FixtureMemoryData;
 use claudius_memory::{MemoryData, TransportMemoryData};
+use claudius_permissions::fixture::FixturePermissionsData;
+use claudius_permissions::{PermissionsData, TransportPermissionsData};
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
 use claudius_settings::fixture::FixtureSettingsData;
@@ -251,6 +253,16 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Permissions page (U13g): the engine's permissions,
+            // auto-mode and session routes, or the demo rules over the
+            // fixture.
+            let permissions: Arc<dyn PermissionsData> = match &backend {
+                Some(b) => Arc::new(TransportPermissionsData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixturePermissionsData::demo()),
+            };
             // The Keybindings page (U13h): the engine's `/api/keybindings`
             // route, or the demo file over the fixture.
             let keybindings: Arc<dyn KeybindingsData> = match &backend {
@@ -312,6 +324,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_permissions_data(permissions, cx);
                     s.set_keybindings_data(keybindings, cx);
                     s.set_usage_data(usage, cx);
                     s.set_hooks_data(hooks, cx);
