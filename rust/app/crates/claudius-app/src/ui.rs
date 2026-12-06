@@ -423,6 +423,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
             })
             .when(!is_active, |d| d.opacity(0.8).hover(|d| d.opacity(1.)))
             .child(workspace_icon(w, 40., this.icon_image(&w.id)))
+            .children(crate::notifications::tile_badge(this, &w.id, c, cx))
             .when_some(go.map(|_| idx + 1), |d, n| {
                 d.child(
                     div()
@@ -739,6 +740,7 @@ fn drawer_toggle(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElemen
     div()
         .id("sidenav-workspaces-toggle")
         .debug_selector(|| "sidenav-workspaces-toggle".into())
+        .relative()
         .mb(px(4.))
         .flex()
         .flex_none()
@@ -753,6 +755,7 @@ fn drawer_toggle(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElemen
             18.,
             if open { c.foreground } else { c.muted },
         ))
+        .children(crate::notifications::hamburger_badge(this, c, cx))
         .tooltip(tooltip("Show workspaces".into()))
         .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx)))
         .into_any_element()
@@ -886,9 +889,13 @@ fn tab_strip(
         .filter(|(_, t)| !hidden.contains(&t.id))
         .collect();
     let visible_ids: Vec<String> = visible.iter().map(|(_, t)| t.id.clone()).collect();
+    let unread = crate::notifications::tab_unread(this, cx);
     let tabs = visible
         .into_iter()
-        .map(|(i, t)| tab(&t, i, len, label_w, drag.as_ref(), c, cx))
+        .map(|(i, t)| {
+            let n = unread.get(&t.id).copied().unwrap_or(0);
+            tab(&t, i, len, label_w, drag.as_ref(), n, c, cx)
+        })
         .collect::<Vec<_>>();
     let new_tab = div()
         .id("tabs-new")
@@ -1019,12 +1026,14 @@ fn tab_strip(
 /// draws nothing (its clone follows the pointer), and the others slide to
 /// open the slot it would drop into (`transition: transform 140ms ease`,
 /// a spring here).
+#[allow(clippy::too_many_arguments)]
 fn tab(
     t: &TabView,
     idx: usize,
     len: usize,
     label_w: f32,
     drag: Option<&crate::tab_drag::TabDrag>,
+    unread: u32,
     c: &Colors,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -1100,7 +1109,9 @@ fn tab(
                         .when(t.active, |d| d.font_weight(FontWeight::MEDIUM))
                         .child(t.label.clone()),
                 )
-        });
+        })
+        // `t.unread > 0` (U15a): the tab's unread badge.
+        .children(crate::notifications::tab_badge(unread, idx, c));
     let pin = (!compact).then(|| {
         small_button(
             ElementId::Name(format!("tab-pin-{}", t.id).into()),

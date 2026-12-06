@@ -1124,6 +1124,7 @@ dependencies = [
  "claudius-keybindings",
  "claudius-mcp",
  "claudius-memory",
+ "claudius-notifications",
  "claudius-overlays",
  "claudius-panels",
  "claudius-permissions",
@@ -1450,6 +1451,27 @@ dependencies = [
  "gpui-pre-apple",
  "http",
  "image",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "claudius-notifications"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "claudius-agent",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde",
  "serde_json",
  "tokio",
 ]

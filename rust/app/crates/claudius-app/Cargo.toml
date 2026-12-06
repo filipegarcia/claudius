@@ -57,6 +57,8 @@ claudius-permissions.workspace = true
 claudius-workspaces-ui.workspace = true
 # The Workspace settings page (U25).
 claudius-workspace-page.workspace = true
+# The notifications center (U15a): the drawer and the badges.
+claudius-notifications.workspace = true
 # The command palette, the cheatsheet and the slash commands' help (U10a).
 claudius-overlays.workspace = true
 claudius-gpui-theme.workspace = true

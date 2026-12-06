@@ -312,9 +312,12 @@ impl Shell {
                 .detach();
             }
             StatusEvent::Store { key, value } => self.store.set(key, value),
-            // No native notification bridge yet (U15): the menu shows
-            // "Sent" as the desktop's bridge would.
-            StatusEvent::TestNotification { .. } => {}
+            // `sendTestNotification()`: the desktop bridge's
+            // `notifications.show`, the notifications center's OS seam
+            // (U15a; the OS delivery is U15b's). The menu shows "Sent".
+            StatusEvent::TestNotification { title, body } => {
+                self.send_test_notification(title, body, cx)
+            }
         }
     }
 }

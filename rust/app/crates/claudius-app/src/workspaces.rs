@@ -113,8 +113,9 @@ impl Shell {
         };
         let active = self.state.active_workspace().map(|w| w.id.as_str()) == Some(id);
         let theme = self.theme;
-        // Unread counts are U15's; the "Clear notifications" item stays hidden.
-        let menu = cx.new(|cx| WorkspaceMenu::new(data, ws, pos, active, 0, theme, cx));
+        // `counts[menuWorkspace.id] ?? 0` (U15a): "Clear N notifications".
+        let unread = crate::notifications::unread_count(self, id, cx);
+        let menu = cx.new(|cx| WorkspaceMenu::new(data, ws, pos, active, unread, theme, cx));
         let sub = cx.subscribe(&menu, |this: &mut Shell, _, ev: &MenuEvent, cx| match ev {
             MenuEvent::Close => {
                 this.workspaces_ui.menu = None;
@@ -125,7 +126,7 @@ impl Shell {
                 let route = Route::page(id, WorkspacePage::Workspace);
                 this.update_state(cx, |s| s.navigate(route));
             }
-            MenuEvent::ClearNotifications(_) => {}
+            MenuEvent::ClearNotifications(id) => this.clear_notifications(id, cx),
         });
         self.workspaces_ui.menu = Some((menu, sub));
         cx.notify();
@@ -164,7 +165,7 @@ impl Shell {
     }
 
     /// Re-reads the workspace list (`refresh()`), then opens `url`.
-    fn reload_workspaces_then(&mut self, url: Option<String>, cx: &mut Context<Self>) {
+    pub(crate) fn reload_workspaces_then(&mut self, url: Option<String>, cx: &mut Context<Self>) {
         let fut = self.data.workspaces();
         cx.spawn(async move |this, cx| {
             let Ok(list) = fut.await else {

@@ -28,6 +28,7 @@ mod mcp;
 mod memory;
 pub mod motion;
 pub mod nav;
+mod notifications;
 pub mod overlays;
 mod permissions;
 pub mod rail;

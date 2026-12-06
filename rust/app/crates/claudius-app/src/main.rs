@@ -84,6 +84,8 @@ use claudius_mcp::fixture::FixtureMcpData;
 use claudius_mcp::{McpData, TransportMcpData};
 use claudius_memory::fixture::FixtureMemoryData;
 use claudius_memory::{MemoryData, TransportMemoryData};
+use claudius_notifications::fixture::FixtureNotificationsData;
+use claudius_notifications::{NotificationsData, TransportNotificationsData};
 use claudius_overlays::{FixtureOverlayData, OverlaySources, TransportOverlayData};
 use claudius_permissions::fixture::FixturePermissionsData;
 use claudius_permissions::{PermissionsData, TransportPermissionsData};
@@ -269,6 +271,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The notifications center (U15a): the engine's notification
+            // routes and stream, or the demo inbox over the fixture.
+            let notifications: Arc<dyn NotificationsData> = match &backend {
+                Some(b) => Arc::new(TransportNotificationsData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureNotificationsData::demo()),
+            };
             // The context, skills and diff overlays (U10b1): the engine's
             // context and skill-overrides routes and the Git page's, or the
             // demo session over the fixtures.
@@ -409,6 +420,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_notifications_data(notifications, cx);
                     s.set_overlay_data(overlay_data, cx);
                     s.set_assets_data(assets, cx);
                     s.set_release_notes_data(release_notes, cx);

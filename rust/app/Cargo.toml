@@ -19,6 +19,7 @@ members = [
     "crates/claudius-keybindings",
     "crates/claudius-mcp",
     "crates/claudius-memory",
+    "crates/claudius-notifications",
     "crates/claudius-overlays",
     "crates/claudius-panels",
     "crates/claudius-permissions",
@@ -91,6 +92,9 @@ claudius-workspaces-ui = { path = "crates/claudius-workspaces-ui" }
 # The Workspace settings page (U25): identity, defaults, the commit prefix
 # and notifications over WorkspacePageData.
 claudius-workspace-page = { path = "crates/claudius-workspace-page" }
+# The in-app notifications center (U15a): the unread state, the stream, the
+# drawer and the OS seam over NotificationsData.
+claudius-notifications = { path = "crates/claudius-notifications" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }

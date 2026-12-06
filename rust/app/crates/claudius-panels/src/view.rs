@@ -21,8 +21,9 @@
 //!
 //! Named seams (events the host may wire, or nothing): "Open" / "Message"
 //! on an earlier subagent, a shell's output viewer (BashViewer), the
-//! context overlay, the cost overlay ("Details", the metrics row) and the
-//! notifications drawer are not drawn here.
+//! context overlay and the cost overlay ("Details", the metrics row) are
+//! not drawn here; the notifications drawer is the host's view
+//! ([`RailPanel::set_notifications`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -104,6 +105,8 @@ pub struct RailPanel {
     renders: usize,
     /// The rail's width in the shell's window (`w-64 lg:w-72`).
     width: f32,
+    /// The host's notifications drawer (U15a), drawn under the plan card.
+    notifications: Option<gpui_kit::AnyView>,
     _listen: Option<Task<()>>,
     _status_sub: Option<Subscription>,
 }
@@ -158,6 +161,7 @@ impl RailPanel {
             ticks: 0,
             renders: 0,
             width: rail::rail_width(1024.),
+            notifications: None,
             _listen: listen,
             _status_sub: status_sub,
         };
@@ -239,6 +243,17 @@ impl RailPanel {
     /// rail's cached box with [`RailPanel::width`] before it draws).
     pub fn set_viewport_width(&mut self, viewport_width: f32) {
         self.width = rail::rail_width(viewport_width);
+    }
+
+    /// The notifications drawer (`BackgroundTasksPanel`'s
+    /// `<NotificationsDrawer />`), the host's view; none draws nothing.
+    pub fn set_notifications(&mut self, view: Option<gpui_kit::AnyView>, cx: &mut Context<Self>) {
+        if self.notifications.as_ref().map(|v| v.entity_id())
+            != view.as_ref().map(|v| v.entity_id())
+        {
+            self.notifications = view;
+            cx.notify();
+        }
     }
 
     /// The rail's width (`w-64 lg:w-72`) in the window last given.
@@ -758,6 +773,14 @@ impl Render for RailPanel {
                 d.child(stop_all_confirm(m.header.stop_all.unwrap_or(0), &c, cx))
             })
             .children(m.plan.as_ref().map(|p| plan_card(p, &c, cx)))
+            // `<div data-pane-name="notifications" className="px-2 pt-2">`.
+            .children(self.notifications.clone().map(|v| {
+                div()
+                    .debug_selector(|| "rail-notifications".into())
+                    .px(px(8.))
+                    .pt(px(8.))
+                    .child(v)
+            }))
             .child(scroll)
             .into_any_element()
     }

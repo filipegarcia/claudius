@@ -1,0 +1,386 @@
+//! The notifications center (U15a) in the shell: claudius-notifications'
+//! [`NotificationCenter`] (`NotificationsProvider` with the drawer it
+//! draws), once [`Shell::set_notifications_data`] gave it data.
+//!
+//! - It is made on the first frame and told each frame what the page knows
+//!   ([`Host`]): the active workspace, the session on screen (the chat
+//!   route's tab), whether the window is attended (active), the names.
+//! - The drawer sits in the chat's right rail, under the plan usage card
+//!   (`BackgroundTasksPanel`'s `data-pane-name="notifications"`).
+//! - The badges read its one state map: the workspace tiles
+//!   (`counts[w.id]`), the tabs (`unreadBySession`), the narrow window's
+//!   hamburger (every workspace but the active one), the drawer header.
+//! - `markSessionRead` runs where `ChatSurface` runs it: when the session
+//!   on screen changes (a tab click, a jump, boot), when a tab closes, and
+//!   when the window regains attention.
+//! - Its jumps navigate: a session's chat (in its workspace), a finished
+//!   run's Schedule page.
+//! - The tile menu's "Clear N notifications" and the status line's "Send
+//!   test notification" go through it (`markAllRead`, the OS seam).
+//!
+//! OS notifications and the dock badge are U15b's: [`Shell::set_os_notifier`]
+//! is where it plugs in ([`claudius_notifications::os`]).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use claudius_notifications::os::NotifyState;
+use claudius_notifications::state::{Jump, badge_label, tab_badge_title};
+use claudius_notifications::{
+    CenterEvent, Host, NoOsNotifier, NotificationCenter, NotificationsData, OsNotifier,
+};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    px,
+};
+
+use crate::route::{Route, WorkspacePage};
+use crate::shell::Shell;
+
+/// What the last frame saw, for the `markSessionRead` triggers.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Seen {
+    workspace: Option<String>,
+    session: Option<String>,
+    tabs: Vec<String>,
+    attending: bool,
+}
+
+/// The shell's notifications center: its data, the OS seam, then the
+/// center.
+#[derive(Default)]
+pub(crate) struct NotificationsSlot {
+    data: Option<Arc<dyn NotificationsData>>,
+    os: Option<Arc<dyn OsNotifier>>,
+    center: Option<Entity<NotificationCenter>>,
+    seen: Seen,
+    /// The stale workspaces the list was last re-read for
+    /// (`refetchedForStaleRef`).
+    refetched_for_stale: String,
+    _subs: Vec<Subscription>,
+}
+
+impl Shell {
+    /// Starts the notifications center over `data` (made on the next
+    /// render).
+    pub fn set_notifications_data(
+        &mut self,
+        data: Arc<dyn NotificationsData>,
+        cx: &mut Context<Self>,
+    ) {
+        let os = self.notifications.os.take();
+        self.notifications = NotificationsSlot {
+            data: Some(data),
+            os,
+            ..Default::default()
+        };
+        cx.notify();
+    }
+
+    /// Where OS notifications go (U15b); none until set. Set it before the
+    /// data.
+    pub fn set_os_notifier(&mut self, os: Arc<dyn OsNotifier>) {
+        self.notifications.os = Some(os);
+    }
+
+    /// The center, once made.
+    pub fn notification_center(&self) -> Option<Entity<NotificationCenter>> {
+        self.notifications.center.clone()
+    }
+
+    /// `markAllRead(id)` (the tile menu's "Clear N notifications").
+    pub(crate) fn clear_notifications(&mut self, workspace_id: &str, cx: &mut Context<Self>) {
+        if let Some(c) = self.notifications.center.clone() {
+            c.update(cx, |c, cx| c.clear_workspace(workspace_id, cx));
+        }
+    }
+
+    /// "Send test notification": the OS seam (the TS's desktop bridge).
+    pub(crate) fn send_test_notification(&self, title: &str, body: &str, cx: &Context<Self>) {
+        match &self.notifications.center {
+            Some(c) => {
+                c.read(cx).send_test(title, body);
+            }
+            None => {
+                if let Some(os) = &self.notifications.os {
+                    os.test(title, body);
+                }
+            }
+        }
+    }
+
+    fn on_center_event(&mut self, ev: &CenterEvent, cx: &mut Context<Self>) {
+        match ev {
+            CenterEvent::Jump(jump) => {
+                let ws = self.state.active_workspace().map(|w| w.id.clone());
+                if let Some(route) = jump_route(jump, ws.as_deref()) {
+                    self.navigate(route, cx);
+                }
+            }
+            // The desktop is the bridge: there is no browser prompt.
+            CenterEvent::RequestPermission => {}
+        }
+    }
+}
+
+/// Where a jump lands natively. A run's own page isn't ported: its
+/// Schedule page.
+pub fn jump_route(jump: &Jump, active: Option<&str>) -> Option<Route> {
+    let page_of = |path: &str| {
+        if path.starts_with("/schedule/") {
+            WorkspacePage::Schedule
+        } else {
+            WorkspacePage::Chat {
+                session: path
+                    .strip_prefix("/?session=")
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+            }
+        }
+    };
+    match jump {
+        Jump::Workspace { workspace, path } => Some(Route::page(workspace, page_of(path))),
+        Jump::Path(path) => Some(Route::page(active?, page_of(path))),
+        Jump::Session(s) => Some(Route::page(
+            active?,
+            WorkspacePage::Chat {
+                session: Some(s.clone()),
+            },
+        )),
+        Jump::Nothing => None,
+    }
+}
+
+/// Makes the center if it's due, tells it the page, runs the
+/// `markSessionRead` triggers and hands the drawer to the rail.
+pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(data) = shell.notifications.data.clone() else {
+        return;
+    };
+    let center = match &shell.notifications.center {
+        Some(c) => c.clone(),
+        None => {
+            let os = shell
+                .notifications
+                .os
+                .clone()
+                .unwrap_or_else(|| Arc::new(NoOsNotifier));
+            let center = cx.new(|cx| NotificationCenter::new(data, os, cx));
+            shell.notifications._subs = vec![
+                cx.observe(&center, |_, _, cx| cx.notify()),
+                cx.subscribe(&center, |this: &mut Shell, _, ev: &CenterEvent, cx| {
+                    this.on_center_event(ev, cx)
+                }),
+                // Attention regained: the frame's sync clears the session.
+                cx.observe_window_activation(window, |_, _, cx| cx.notify()),
+            ];
+            shell.notifications.center = Some(center.clone());
+            center
+        }
+    };
+    let state = shell.state();
+    let workspace = state.active_workspace().map(|w| w.id.clone());
+    let strip = workspace.as_deref().and_then(|ws| state.strip(ws));
+    let session = state
+        .on_chat()
+        .then(|| strip.and_then(|s| s.active()).map(str::to_owned))
+        .flatten();
+    let tabs: Vec<String> = strip.map(|s| s.tabs().to_vec()).unwrap_or_default();
+    let names: BTreeMap<String, String> = state
+        .workspaces()
+        .iter()
+        .map(|w| (w.id.clone(), w.name.clone()))
+        .collect();
+    let attending = window.is_window_active();
+    let host = Host {
+        active_workspace: workspace.clone(),
+        active_session: session.clone(),
+        attending,
+        names,
+        theme: shell.theme,
+        permission: NotifyState::Granted,
+    };
+    let seen = Seen {
+        workspace,
+        session,
+        tabs,
+        attending,
+    };
+    let prev = std::mem::replace(&mut shell.notifications.seen, seen.clone());
+    let regained = attending && !prev.attending;
+    center.update(cx, |c, cx| {
+        c.set_host(host, cx);
+        // The provider's visibility recovery: the counts again, in case
+        // the stream silently dropped.
+        if regained && shell_had_frame(&prev) {
+            c.refresh_counts(cx);
+        }
+        // ChatSurface's effect on `session.sessionId`, and the attention
+        // regain.
+        if let Some(sid) = &seen.session
+            && (prev.session != seen.session || prev.workspace != seen.workspace || regained)
+        {
+            c.mark_session_read(sid, cx);
+        }
+        // A closed tab ("I'm done with this session").
+        if prev.workspace == seen.workspace {
+            for id in prev.tabs.iter().filter(|t| !seen.tabs.contains(t)) {
+                c.mark_session_read(id, cx);
+            }
+        }
+    });
+    if let Some(rail) = shell.rail_view() {
+        let view = center.clone().into();
+        rail.update(cx, |r, cx| r.set_notifications(Some(view), cx));
+    }
+    // A workspace in the state map the list doesn't have (made elsewhere):
+    // the list again, once per set of strangers (rows outlive their
+    // workspace, so it may never show up).
+    let known: Vec<String> = shell
+        .state()
+        .workspaces()
+        .iter()
+        .map(|w| w.id.clone())
+        .collect();
+    let mut stale: Vec<String> = center
+        .read(cx)
+        .unread()
+        .counts()
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| !known.contains(id))
+        .collect();
+    stale.sort();
+    // Not before the list's first answer.
+    if !stale.is_empty() && !known.is_empty() {
+        let key = stale.join(",");
+        if shell.notifications.refetched_for_stale != key {
+            shell.notifications.refetched_for_stale = key;
+            shell.reload_workspaces_then(None, cx);
+        }
+    }
+}
+
+/// Whether an earlier frame was seen (the first frame's "regain" is the
+/// mount, whose counts fetch the center already made).
+fn shell_had_frame(prev: &Seen) -> bool {
+    *prev != Seen::default()
+}
+
+/// `counts[id] ?? 0`.
+pub(crate) fn unread_count(shell: &Shell, workspace_id: &str, cx: &gpui_kit::App) -> u32 {
+    shell
+        .notifications
+        .center
+        .as_ref()
+        .map_or(0, |c| c.read(cx).unread().count(workspace_id))
+}
+
+/// `unreadBySession` for the active workspace.
+pub(crate) fn tab_unread(shell: &Shell, cx: &gpui_kit::App) -> BTreeMap<String, u32> {
+    let Some(ws) = shell.state().active_workspace().map(|w| w.id.clone()) else {
+        return BTreeMap::new();
+    };
+    shell
+        .notifications
+        .center
+        .as_ref()
+        .map(|c| c.read(cx).unread().per_session(&ws))
+        .unwrap_or_default()
+}
+
+/// A workspace tile's badge (`workspace-notification-badge-<id>`): the
+/// accent dot at the top right, `99+` past 99, ringed in the rail's
+/// background.
+pub(crate) fn tile_badge(
+    shell: &Shell,
+    workspace_id: &str,
+    c: &crate::ui::Colors,
+    cx: &gpui_kit::App,
+) -> Option<AnyElement> {
+    let n = unread_count(shell, workspace_id, cx);
+    let selector = format!("workspace-notification-badge-{workspace_id}");
+    (n > 0).then(|| corner_badge(n, selector, c.accent, c.background))
+}
+
+/// The narrow window's hamburger badge
+/// (`sidenav-workspaces-toggle-badge`): the other workspaces' unread.
+pub(crate) fn hamburger_badge(
+    shell: &Shell,
+    c: &crate::ui::Colors,
+    cx: &gpui_kit::App,
+) -> Option<AnyElement> {
+    let center = shell.notifications.center.as_ref()?;
+    let active = shell.state().active_workspace().map(|w| w.id.clone());
+    let n = center.read(cx).unread().others_unread(active.as_deref());
+    (n > 0).then(|| {
+        corner_badge(
+            n,
+            "sidenav-workspaces-toggle-badge".into(),
+            c.accent,
+            c.panel,
+        )
+    })
+}
+
+/// `absolute -right-0.5 -top-0.5 h-3.5 min-w-3.5 rounded-full
+/// bg-[var(--accent)] px-1 text-[9px] font-medium leading-none text-white
+/// shadow ring-1`.
+fn corner_badge(
+    n: u32,
+    selector: String,
+    accent: gpui_kit::Hsla,
+    ring: gpui_kit::Hsla,
+) -> AnyElement {
+    div()
+        .debug_selector(move || selector.clone())
+        .absolute()
+        .right(px(-2.))
+        .top(px(-2.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(14.))
+        .min_w(px(14.))
+        .px(px(4.))
+        .rounded_full()
+        .bg(accent)
+        .border_1()
+        .border_color(ring)
+        .shadow_sm()
+        .text_size(px(9.))
+        .line_height(px(9.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(gpui_kit::white())
+        .child(badge_label(n))
+        .into_any_element()
+}
+
+/// A tab's badge (`session-tab-unread`): `rounded-full px-1.5 py-px
+/// text-[9px] font-semibold leading-none bg-[var(--accent)]/85
+/// text-[var(--background)]`, titled "N unread notification(s)".
+pub(crate) fn tab_badge(n: u32, idx: usize, c: &crate::ui::Colors) -> Option<AnyElement> {
+    (n > 0).then(|| {
+        let title = tab_badge_title(n);
+        div()
+            .id(gpui_kit::ElementId::Name(
+                format!("tab-unread-{idx}").into(),
+            ))
+            .debug_selector(move || format!("tab-unread-{idx}"))
+            .flex_none()
+            .rounded_full()
+            .px(px(6.))
+            .py(px(1.))
+            .bg(c.alpha(c.accent, 85.))
+            .text_color(c.background)
+            .text_size(px(9.))
+            .line_height(px(9.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(badge_label(n))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+            })
+            .into_any_element()
+    })
+}
