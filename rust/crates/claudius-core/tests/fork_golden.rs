@@ -69,7 +69,7 @@ fn stage(case: &Value) -> (tempfile::TempDir, std::path::PathBuf) {
 #[test]
 fn fork_matches_the_sdk() {
     let cases = fixture();
-    assert!(cases.len() >= 30, "fixture lost cases");
+    assert!(cases.len() >= 120, "fixture lost cases");
     let mut failures = Vec::new();
     for case in &cases {
         let name = case["name"].as_str().unwrap();

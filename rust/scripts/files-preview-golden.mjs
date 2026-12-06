@@ -27,11 +27,11 @@
 // `write` text / hex, `zero` (a sparse file of `size` bytes), `symlink`,
 // `fifo`, `chmod`) and requests (`req`: the `url`). A request records `got`:
 // `status`, `type`, `cache` and the body (`text` for a text/plain refusal,
-// else `hex` up to 64 bytes or `sha`: sha256 and length), `threw` (Next's
-// empty 500), or `garbage: n` for an empty file, which TS serves as the
-// 64 KiB uninitialized buffer Node's `readFile` read it into (the Rust port
-// serves it empty). `perms` marks groups that need permissions enforced
-// (not root).
+// else `hex` up to 64 bytes or `sha`: sha256 and length), or `threw` (Next's
+// empty 500). A request marked `emptyFile` must get an empty body: until
+// T08b (c3f930c0) TS served an empty file as the 64 KiB uninitialized buffer
+// Node's `readFile` read it into, which Rust never did. `perms` marks groups
+// that need permissions enforced (not root).
 //
 // Placeholders: `$ROOT` in paths, file texts and link targets. Strings stay
 // ASCII here: non-ASCII text is built with String.fromCodePoint and lone
@@ -508,10 +508,8 @@ async function request(s) {
   const others = [...res.headers.keys()].filter((k) => !["content-type", "cache-control"].includes(k));
   if (others.length) got.headers = others;
   const buf = Buffer.from(await res.arrayBuffer());
-  if (s.emptyFile) {
-    if (buf.length !== 65536) throw new Error(`empty file served as ${buf.length} bytes`);
-    got.garbage = buf.length;
-  } else if (type === "text/plain;charset=UTF-8") got.text = buf.toString("utf8");
+  if (s.emptyFile && buf.length !== 0) throw new Error(`empty file served as ${buf.length} bytes`);
+  if (type === "text/plain;charset=UTF-8") got.text = buf.toString("utf8");
   else if (buf.length <= 64) got.hex = buf.toString("hex");
   else got.sha = `${sha(buf)}:${buf.length}`;
   return got;

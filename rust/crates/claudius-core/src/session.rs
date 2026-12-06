@@ -2083,7 +2083,7 @@ impl Session {
             tokio::spawn(async move {
                 if let Ok(models) = handle.supported_models().await {
                     let m = me.effective_model();
-                    me.leave_auto_if_model_unsupported(m.as_deref(), Some(&models))
+                    me.leave_auto_if_model_unsupported(m.as_deref(), Some(&models), false)
                         .await;
                 }
             });
@@ -2555,7 +2555,9 @@ impl Session {
             return;
         }
         self.with(|st| st.model = Some(to.to_owned()));
-        let off = self.leave_auto_if_model_unsupported(Some(to), None).await;
+        let off = self
+            .leave_auto_if_model_unsupported(Some(to), None, false)
+            .await;
         let mut ev = json!({"type": "model_changed", "model": to, "source": source});
         if let Some(o) = off {
             ev["autoModeOffFor"] = json!(o);
@@ -2952,7 +2954,7 @@ impl Session {
         {
             self.with(|st| st.model = Some(new_model.clone()));
             let off = self
-                .leave_auto_if_model_unsupported(Some(&new_model), None)
+                .leave_auto_if_model_unsupported(Some(&new_model), None, false)
                 .await;
             let mut ev =
                 json!({"type": "model_changed", "model": new_model, "source": "chat_command"});
@@ -4011,6 +4013,10 @@ impl Session {
     }
 
     async fn model_catalog_info(&self, model: &str, models: Option<&Value>) -> Option<Value> {
+        // `!model` / `findModelInfo`'s `!id`: an empty id has no row.
+        if model.is_empty() {
+            return None;
+        }
         let fetched;
         let models = match models {
             Some(m) => m,
@@ -4037,10 +4043,16 @@ impl Session {
     /// `leaveAutoIfModelUnsupported` → display name when auto was turned off.
     /// None when the engine refused to leave auto (CC 2.1.314): the session
     /// is still in auto, so there is no "auto mode is off" to announce.
+    ///
+    /// `inside_mode_switch` (`{insideModeSwitch: true}`): called by a running
+    /// switch, [`Session::apply_permission_mode`]'s re-check, which leaves
+    /// auto straight away. Queueing behind that switch, which waits on this
+    /// call, would deadlock the chain.
     async fn leave_auto_if_model_unsupported(
         &self,
         model: Option<&str>,
         models: Option<&Value>,
+        inside_mode_switch: bool,
     ) -> Option<String> {
         let model = model?;
         if self.permission_mode() != "auto" {
@@ -4050,9 +4062,18 @@ impl Session {
         if info.as_ref().and_then(|i| i.get("supportsAutoMode")) != Some(&Value::Bool(false)) {
             return None;
         }
-        if let Ok(switched) = self.try_set_permission_mode("default", true).await
-            && switched.refused.is_some()
-        {
+        let refused = if inside_mode_switch {
+            self.apply_permission_mode_boxed("default".into(), true)
+                .await
+                .refused
+                .is_some()
+        } else {
+            matches!(
+                self.try_set_permission_mode("default", true).await,
+                Ok(switched) if switched.refused.is_some()
+            )
+        };
+        if refused {
             return None;
         }
         Some(
@@ -4120,6 +4141,18 @@ impl Session {
         }
     }
 
+    /// [`Session::apply_permission_mode`] behind a named future type: it and
+    /// [`Session::leave_auto_if_model_unsupported`] await each other, and
+    /// without one the compiler can't tell their futures are `Send`.
+    fn apply_permission_mode_boxed(
+        &self,
+        mode: String,
+        skip_auto_exit_reminder: bool,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = SetPermissionModeResult> + Send + '_>>
+    {
+        Box::pin(self.apply_permission_mode(mode, skip_auto_exit_reminder))
+    }
+
     /// `applyPermissionMode`: one switch, its turn in the chain come.
     async fn apply_permission_mode(
         &self,
@@ -4140,12 +4173,18 @@ impl Session {
                 mode = "default".into();
             }
         }
-        if mode == "auto"
-            && let Some(m) = self.effective_model()
-            && let Some(info) = self.model_catalog_info(&m, None).await
-            && info.get("supportsAutoMode") == Some(&Value::Bool(false))
-        {
-            mode = "default".into();
+        // CC 2.1.299: a model without auto mode can't go (back) into auto.
+        // The model checked is kept: one a `set_model` puts in place during
+        // the awaits below is re-checked at the end.
+        let mut auto_checked: Option<String> = None;
+        if mode == "auto" {
+            auto_checked = self.effective_model();
+            if let Some(m) = auto_checked.as_deref()
+                && let Some(info) = self.model_catalog_info(m, None).await
+                && info.get("supportsAutoMode") == Some(&Value::Bool(false))
+            {
+                mode = "default".into();
+            }
         }
         let (was_plan, was_auto, prev, seq) = self.with(|st| {
             let was = (st.permission_mode == "plan", st.permission_mode == "auto");
@@ -4215,6 +4254,18 @@ impl Session {
                 );
             }
         });
+        // A `set_model` that landed during the awaits above ran its auto
+        // check while the mode wasn't `auto` yet, so nothing re-checked the
+        // new model against the `auto` just written: do it now (after our
+        // own `mode_changed`, so the `default` one broadcasts last). The
+        // model the SDK resolved counts too, as at the check.
+        if mode == "auto" {
+            let model = self.effective_model();
+            if model != auto_checked {
+                self.leave_auto_if_model_unsupported(model.as_deref(), None, true)
+                    .await;
+            }
+        }
         SetPermissionModeResult {
             mode: self.permission_mode(),
             refused: None,
@@ -4274,12 +4325,17 @@ impl Session {
                 let target = model
                     .clone()
                     .or_else(|| self.with(|st| st.sdk_model.clone()));
-                self.leave_auto_if_model_unsupported(target.as_deref(), Some(ms))
+                self.leave_auto_if_model_unsupported(target.as_deref(), Some(ms), false)
                     .await
             }
             None => None,
         };
-        let mut ev = json!({"type": "model_changed", "model": model, "source": source});
+        // TS's `model: undefined` (a reset to the default) is left out.
+        let mut ev = json!({"type": "model_changed"});
+        if let Some(m) = &model {
+            ev["model"] = json!(m);
+        }
+        ev["source"] = json!(source);
         if let Some(f) = fast {
             ev["fastModeNowSupported"] = json!(f);
         }
@@ -4295,11 +4351,14 @@ impl Session {
                 tracing::error!(target: log::SESSION, "[session.setModel] advisor settings write failed: {e}");
             }
             self.set_advisor_model(None).await;
-            self.broadcast(json!({
+            let mut ev = json!({
                 "type": "advisor_disabled_on_model_change",
                 "previousAdvisor": previous_advisor,
-                "newModel": model,
-            }));
+            });
+            if let Some(m) = &model {
+                ev["newModel"] = json!(m);
+            }
+            self.broadcast(ev);
         }
         Ok(model)
     }

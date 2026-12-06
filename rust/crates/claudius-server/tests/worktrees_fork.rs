@@ -253,6 +253,17 @@ impl Replay {
             )
             .unwrap(),
             "hardlink" => std::fs::hard_link(self.abs(s("target")), self.abs(s("path"))).unwrap(),
+            // `count` empty files: the index, zero-padded to 5, then `x`s up
+            // to `width` characters.
+            "fill" => {
+                let dir = self.abs(s("dir"));
+                let width = step["width"].as_u64().unwrap() as usize;
+                for i in 0..step["count"].as_u64().unwrap() {
+                    let name = format!("{i:05}");
+                    let name = format!("{name}{}", "x".repeat(width.saturating_sub(name.len())));
+                    std::fs::write(format!("{dir}/{name}"), "").unwrap();
+                }
+            }
             "transcript" => {
                 let dir = format!(
                     "{}/config/projects/{}",

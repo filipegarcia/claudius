@@ -28,7 +28,8 @@
 //   SDK `query` is stubbed by the resolve hook: the stub keeps the options
 //   (so the real `PreToolUse` / `PostToolUse` hooks and `canUseTool` can be
 //   called) and yields the messages the scenario feeds it to the real
-//   `consume()`. Ops, in order:
+//   `consume()`; `setPermissionMode` is accepted, any other control call
+//   rejects. Ops, in order:
 //     ["send", text, opts?]  `sendInput(text, undefined, opts)`; records the
 //                            queued message's content
 //     ["emit", message]      a CLI message (session_id and uuid filled in)
@@ -169,6 +170,13 @@ globalThis.__remindersQuery = (args) => {
     },
     return() {
       return Promise.resolve({ value: undefined, done: true });
+    },
+    // The engine takes every mode switch, as the fake CLI the Rust replay
+    // runs on does. Since CC 2.1.314 (afeccfb4) a rejected
+    // `setPermissionMode` is a refused switch: the mode rolls back and the
+    // plan re-entry / auto-exit reminders aren't queued.
+    setPermissionMode() {
+      return Promise.resolve();
     },
   };
   lastQuery = q;

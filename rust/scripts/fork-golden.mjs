@@ -61,6 +61,21 @@ const system = (n, parent, subtype, extra = {}) => ({ ...base(U(n), parent, n), 
 const attachment = (n, parent, att, extra = {}) => ({ ...base(U(n), parent, n), type: "attachment", attachment: att, ...extra });
 const linear = () => [user(1, null, "hello there"), asst(2, U(1), "hi"), user(3, U(2), "next"), asst(4, U(3), "done")];
 
+// SDK 0.3.327's data-flow and derived-from lines (R14l2).
+const THIRD = "33333333-3333-4333-8333-333333333333";
+const FOURTH = "44444444-4444-4444-8444-444444444444";
+const FIFTH = "55555555-5555-4555-8555-555555555555";
+const SIXTH = "66666666-6666-4666-8666-666666666666";
+const on = { dataFlowOn: true };
+const linearOn = () => [user(1, null, "hello there", on), asst(2, U(1), "hi", on), user(3, U(2), "next", on), asst(4, U(3), "done", on)];
+const dfr = (sessionId, records, extra = {}) => ({ type: "data-flow-records", v: 1, sessionId, records, ...extra });
+const snap = (sessionId, records, extra = {}) => dfr(sessionId, records, { snapshot: true, ...extra });
+const dfi = (sessionId, extra = {}) => ({ type: "data-flow-incomplete", v: 1, sessionId, ...extra });
+const call = (id, extra = {}) => ({ tool_name: "Bash", tool_use_id: id, ...extra });
+const resp = (id, listed, extra = {}) => ({ response_id: `msg_${id}`, ...(listed ? { listed: listed.map((l) => `msg_${l}`) } : {}), ...extra });
+const derived = (sessions, extra = {}) => ({ type: "derived-from", v: 1, sessionId: SID, sessions, ...extra });
+const ccs = (id, via = "fork", extra = {}) => ({ type: "claude_code_session", id, via, ...extra });
+
 // [name, transcript lines (objects or raw strings), options, sidecar title?]
 const cases = [
   ["full_copy_with_title", linear(), { title: "  My fork  " }],
@@ -686,6 +701,488 @@ const cases = [
         pluginPrompt: { text: "hi" },
       }),
       asst(2, U(1), "ok"),
+    ],
+    {},
+  ],
+  // ---- SDK 0.3.327: data-flow records and derived-from (R14l2) ----
+  ["df_snapshot", [...linearOn(), snap(SID, [call("t1"), call("t2", { inner_call_index: 0 }), resp("A"), call("t1"), resp("B")])], {}],
+  [
+    // Each non-snapshot line takes the trailing responses off, merges its
+    // tool records in (a known key gains `no_message`), then puts the
+    // responses back after them.
+    "df_incremental",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t1"), resp("A")]),
+      dfr(SID, [resp("B"), call("t2")]),
+      dfr(SID, [call("t1", { no_message: true }), resp("C"), resp("A", [], { mark_sent_by: "user" })]),
+      dfr(SID, [resp("D")]),
+    ],
+    {},
+  ],
+  [
+    // A snapshot keeps the first record of each key: a later copy neither
+    // replaces a carried one nor adds `no_message`.
+    "df_snapshot_keeps_first",
+    [
+      ...linearOn(),
+      snap(SID, [call("t1", { carried: true }), call("t1"), call("t2"), call("t2", { no_message: true }), call("t3", { implicit: true }), call("t3")]),
+    ],
+    {},
+  ],
+  // Only `snapshot: true` is a snapshot; a truthy one merges.
+  ["df_snapshot_not_true", [...linearOn(), dfr(SID, [call("t1"), resp("A")]), dfr(SID, [call("t2")], { snapshot: 1 }), dfr(SID, [call("t3")], { snapshot: "true" })], {}],
+  [
+    // A carried record replaces nothing: the kept one stays as it was.
+    "df_carried_over_carried",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t7", { carried: true, implicit: true })]),
+      dfr(SID, [call("t7", { carried: true, mcp_tool_name: "m2" })]),
+      dfr(OTHER, [call("t7", { carried: true, server: { type: "anthropic", id: "a" } })]),
+    ],
+    {},
+  ],
+  [
+    "df_snapshot_replaces",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t1"), call("t2"), resp("A")]),
+      snap(SID, [call("t3"), resp("B")]),
+      dfr(SID, [call("t4")]),
+    ],
+    {},
+  ],
+  [
+    // `listed` drops responses from this line's map and, when the last
+    // matching record of a state is a listed response, from every state.
+    "df_listed",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t1"), resp("A"), resp("B")]),
+      dfr(OTHER, [call("o1"), resp("A"), resp("C")]),
+      dfr(THIRD, [resp("A")]),
+      dfr(FOURTH, [call("f1"), resp("C")]),
+      dfr(SID, [resp("D", ["A", "X"])]),
+      dfr(SID, [resp("B", ["B"])]),
+    ],
+    {},
+  ],
+  [
+    "df_listed_odd_values",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t1"), resp("A"), resp("B"), resp("C")]),
+      dfr(SID, [{ response_id: "msg_D", listed: ["msg_A", "bad", 5, null, "msg_staging_B"] }]),
+      dfr(SID, [{ response_id: "msg_E", listed: "msg_C" }]),
+    ],
+    {},
+  ],
+  [
+    "df_snapshot_listed",
+    [
+      ...linearOn(),
+      dfr(OTHER, [call("o1"), resp("A")]),
+      dfr(SID, [call("t1"), resp("B")]),
+      snap(SID, [call("t2"), resp("C", ["A", "B", "C"])]),
+    ],
+    {},
+  ],
+  [
+    "df_carried",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t1", { carried: true }), call("t2"), call("t3", { carried: true })]),
+      dfr(SID, [call("t1"), call("t2", { carried: true }), call("t3", { carried: true, no_message: true })]),
+      dfr(SID, [call("t5", { touched: { kind: "artifact", id: "a", action: "read" } }), call("t6", { carried: true })]),
+      dfr(OTHER, [call("t5", { no_message: true, touched: { kind: "artifact", id: "a", action: "read" } }), call("t6"), call("t1", { carried: true })]),
+    ],
+    {},
+  ],
+  [
+    "df_merge_keys",
+    [
+      ...linearOn(),
+      dfr(SID, [
+        call("k", { inner_call_index: 1 }),
+        { tool_name: "Other", tool_use_id: "k", inner_call_index: 1 },
+        { tool_name: "Other", tool_use_id: "k" },
+        call("k"),
+        { event_id: "k" },
+        { event_id: "k", tool_name: "N" },
+        { event_id: "k", inner_call_index: 2 },
+        { tool_use_id: "k", event_id: "e" },
+        call("k", { source: { type: "s", id: null } }),
+        call("k", { source: { type: "s", id: "i" } }),
+        call("k", { touched: { kind: "artifact", id: null, action: "copy" } }),
+        call("k", { touched: { kind: "artifact", id: null, action: "copy", to: "t" } }),
+      ]),
+      dfr(SID, [{ tool_name: "Third", tool_use_id: "k", no_message: true }, { event_id: "k", tool_name: "N", carried: true }]),
+    ],
+    {},
+  ],
+  [
+    "df_record_shapes",
+    [
+      ...linearOn(),
+      snap(SID, [
+        { tool_use_id: "t1" },
+        { event_id: "e1" },
+        {
+          extra: 1,
+          touched: { to: "z", action: "write", id: "k", kind: "memory", more: 1 },
+          source: { id: null, type: "mcp", more: 1 },
+          mcp_tool_name: "m",
+          carried: true,
+          implicit: true,
+          no_message: true,
+          inner_call_index: 3,
+          event_id: "e2",
+          tool_use_id: "t2",
+          tool_name: "X",
+        },
+        { tool_name: 5, tool_use_id: "t3" },
+        { tool_name: "", event_id: "e3" },
+        { no_message: 1, implicit: "true", carried: false, tool_use_id: "t4", mcp_tool_name: "" },
+        { tool_use_id: "t5", inner_call_index: 2147483647 },
+        { tool_use_id: "a".repeat(256) },
+        { tool_use_id: "\ud83d\ude00".repeat(128) },
+        { tool_use_id: "t6", touched: { kind: "session", id: null, action: "copy" } },
+        { response_id: "msg_R1", listed: "msg_x", mark_sent_by: "u", tool_use_id: "t9" },
+        { response_id: "msg_local_R2", mark_sent_by: "" },
+        { response_id: "msg_staging_R3", mark_sent_by: "a\u0001" },
+      ]),
+    ],
+    {},
+  ],
+  [
+    "df_invalid_records",
+    [
+      ...linearOn(),
+      dfr(SID, [
+        5,
+        null,
+        "s",
+        [1],
+        {},
+        { tool_name: "x" },
+        { tool_use_id: "" },
+        { tool_use_id: "a".repeat(257) },
+        { tool_use_id: "\ud83d\ude00".repeat(128) + "a" },
+        { tool_use_id: "a\u0001" },
+        { tool_use_id: "a\u007f" },
+        { tool_use_id: 5 },
+        call("i1", { inner_call_index: -1 }),
+        call("i2", { inner_call_index: 1.5 }),
+        call("i3", { inner_call_index: 2147483648 }),
+        call("i4", { inner_call_index: "1" }),
+        call("i5", { inner_call_index: null }),
+        call("s1", { source: null }),
+        call("s2", { source: { type: "x" } }),
+        call("s3", { source: { type: "", id: null } }),
+        call("s4", { source: { type: "x", id: 5 } }),
+        call("s5", { source: [1] }),
+        call("u1", { touched: { kind: "file", id: null, action: "read" } }),
+        call("u2", { touched: { kind: "memory", id: null, action: "read", to: null } }),
+        call("u3", { touched: { kind: "memory", action: "read" } }),
+        call("u4", { touched: { kind: "memory", id: null, action: "move" } }),
+        call("u5", { touched: "x" }),
+        { response_id: null },
+        { response_id: "msg_" },
+        { response_id: 5 },
+        { response_id: "msg_a_b" },
+        call("ok"),
+      ]),
+    ],
+    {},
+  ],
+  [
+    "df_servers",
+    [
+      user(1, null, "connector ids: 00000000-0000-0000-0000-000000000001 147d4cd4-e06d-9572-d7a4-52c9b85b5c32 ffffffff-ffff-ffff-ffff-ffffffffffff", on),
+      asst(2, U(1), "ok", on),
+      snap(SID, [
+        call("s1", { server: { type: "anthropic", id: "a", extra: 1 } }),
+        call("s2", { server: { type: "anthropic" } }),
+        call("s3", { server: null }),
+        call("s4", { server: "x" }),
+        call("s5", { server: { type: "claude_ai_connector", id: "conn_011111111111111111111112", directory_id: null } }),
+        call("s6", { server: { directory_id: "d", id: "c", type: "claude_ai_connector" } }),
+        call("s7", { server: { type: "claude_ai_connector", id: "c" } }),
+        call("s8", { server: { type: "claude_ai_connector", id: "a_b_013XkLmNpQrStUvWxYz9AbCd", directory_id: "d" } }),
+        call("s9", { server: { type: "claude_ai_connector", id: "x_01YcVfxkQb6JRzqk5kF2tNLv", directory_id: null } }),
+        call("s10", { server: { type: "claude_ai_connector", id: "x_01YcVfxkQb6JRzqk5kF2tNLw", directory_id: null } }),
+        call("s11", { server: { type: "claude_ai_connector", id: "x_0111111111111111111111", directory_id: null } }),
+        call("s12", { server: { type: "claude_ai_connector", id: "x_02111111111111111111111", directory_id: null } }),
+        call("s13", { server: { type: "claude_ai_connector", id: "x_01111111111111111111110", directory_id: null } }),
+        call("s14", { server: { type: "claude_ai_connector", id: "c", directory_id: 5 } }),
+        call("s15", { server: { type: "client_configured", transport: "stdio" } }),
+        call("s16", { server: { type: "client_configured", transport: "ws" } }),
+        call("s17", { server: { plugin_id_hash: "h", transport: "in_process", type: "client_configured", id: "x" } }),
+        call("s18", { server: { type: "client_configured", transport: "http", plugin_id_hash: 5 } }),
+        call("s19", { server: { type: "unknown", id: "x" } }),
+        call("s20", { server: [1] }),
+        call("s21", { server: { type: "anthropic", id: "" } }),
+      ]),
+    ],
+    {},
+  ],
+  // `v` must be 1 (`1.0` parses as 1); anything else leaves the state
+  // incomplete and merges nothing.
+  ["df_v_mismatch", [...linearOn(), dfr(SID, [call("t1")]), dfr(SID, [call("t2")], { v: 2 })], {}],
+  [
+    "df_v_float",
+    [...linearOn(), `{"type":"data-flow-records","v":1.0,"sessionId":"${SID}","records":[{"tool_use_id":"t1"}]}`],
+    {},
+  ],
+  ["df_v_string", [...linearOn(), dfr(SID, [call("t1")], { v: "1" })], {}],
+  ["df_v_missing", [...linearOn(), { type: "data-flow-records", sessionId: SID, records: [call("t1")] }], {}],
+  ["df_records_not_array", [...linearOn(), dfr(SID, [call("t1")]), dfr(SID, { 0: call("t2") })], {}],
+  // A transcript entry written without data flow on leaves every state so
+  // far incomplete; one read before any state is harmless.
+  ["df_data_flow_on_missing", [user(1, null, "a", on), dfr(SID, [call("t1")]), asst(2, U(1), "no flag")], {}],
+  ["df_data_flow_on_before_state", [...linear(), dfr(SID, [call("t1")])], {}],
+  [
+    "df_data_flow_on_sidechain",
+    [...linearOn(), dfr(SID, [call("t1")]), asst(5, U(4), "side", { isSidechain: true }), asst(6, U(4), "side 1", { isSidechain: 1 })],
+    {},
+  ],
+  ["df_data_flow_on_not_true", [...linearOn(), dfr(SID, [call("t1")]), user(5, U(4), "x", { dataFlowOn: 1 })], {}],
+  ["df_data_flow_on_progress", [...linearOn(), dfr(SID, [call("t1")]), progress(5, U(4))], {}],
+  [
+    "df_data_flow_on_other_state",
+    [user(1, null, "a", on), dfr(OTHER, [call("o1")]), asst(2, U(1), "no flag"), dfr(SID, [call("t1")])],
+    {},
+  ],
+  // A compaction leaves its session uncovered until a snapshot.
+  [
+    "df_uncovered_boundary",
+    [...linearOn(), system(5, U(4), "compact_boundary", on), dfr(SID, [call("t1")])],
+    {},
+  ],
+  [
+    "df_boundary_then_snapshot",
+    [...linearOn(), system(5, U(4), "compact_boundary", on), dfr(SID, [call("t1")]), snap(SID, [call("t2")])],
+    {},
+  ],
+  [
+    "df_snapshot_then_boundary",
+    [...linearOn(), snap(SID, [call("t1")]), system(5, U(4), "compact_boundary", on)],
+    {},
+  ],
+  [
+    "df_boundary_bad_snapshots",
+    [
+      ...linearOn(),
+      system(5, U(4), "compact_boundary", on),
+      snap(SID, [call("t1")], { agentId: "a" }),
+      dfr(SID, [call("t2")], { snapshot: "true" }),
+      dfi(SID, { snapshot: true }),
+    ],
+    {},
+  ],
+  [
+    "df_boundary_bad_version_snapshot",
+    [...linearOn(), system(5, U(4), "compact_boundary", on), snap(SID, [call("t1")], { v: 2 })],
+    {},
+  ],
+  [
+    "df_boundary_sidechain",
+    [
+      system(1, null, "compact_boundary", { isSidechain: true }),
+      user(2, null, "a", on),
+      dfr(SID, [call("t1")]),
+      system(3, U(2), "compact_boundary", { isSidechain: true, dataFlowOn: true }),
+    ],
+    {},
+  ],
+  [
+    "df_boundary_sidechain_one",
+    [system(1, null, "compact_boundary", { isSidechain: 1 }), user(2, null, "a", on), dfr(SID, [call("t1")])],
+    {},
+  ],
+  [
+    "df_boundary_other_session",
+    [...linearOn(), system(5, U(4), "compact_boundary", { ...on, sessionId: OTHER }), dfr(SID, [call("t1")])],
+    {},
+  ],
+  [
+    "df_boundary_other_session_state",
+    [...linearOn(), system(5, U(4), "compact_boundary", { ...on, sessionId: OTHER }), dfr(SID, [call("t1")]), dfr(OTHER, [call("o1")])],
+    {},
+  ],
+  [
+    "df_boundary_odd_session",
+    [...linearOn(), system(5, U(4), "compact_boundary", { ...on, sessionId: 5 }), dfr(SID, [call("t1")]), dfr("5", [call("o1")])],
+    {},
+  ],
+  // Only the forked session's state makes the fork carry records.
+  ["df_other_session_only", [...linearOn(), dfr(OTHER, [call("o1")]), dfi(THIRD)], {}],
+  ["df_sessions_in_order", [...linearOn(), dfr(OTHER, [call("o1"), resp("A")]), dfr(SID, [call("t1"), resp("B")]), dfr(OTHER, [call("o2")])], {}],
+  [
+    "df_agent_lines_skipped",
+    [
+      ...linearOn(),
+      dfr(SID, [call("t1")], { agentId: "a1" }),
+      dfr(SID, [call("t2")], { agentId: null }),
+      dfi(SID, { agentId: "a1" }),
+      dfr(5, [call("t3")]),
+      dfi(null),
+    ],
+    {},
+  ],
+  [
+    "df_agent_lines_then_main",
+    [...linearOn(), dfr(SID, [call("t1")], { agentId: "a1" }), dfi(SID, { agentId: "a1" }), dfr(SID, [call("t2")])],
+    {},
+  ],
+  ["df_incomplete_line", [...linearOn(), dfi(SID, { v: 7 }), dfr(SID, [call("t1")])], {}],
+  ["df_incomplete_only", [...linearOn(), dfi(SID)], {}],
+  ["df_incomplete_other", [...linearOn(), dfi(OTHER), dfr(SID, [call("t1")])], {}],
+  ["df_empty_records", [...linearOn(), dfr(SID, [])], {}],
+  ["df_up_to", [...linearOn(), dfr(SID, [call("t1"), resp("A")])], { upToMessageId: U(2) }],
+  // derived-from: the forked session's last good line wins; a lost one adds.
+  [
+    "derived_from_basic",
+    [
+      ...linearOn(),
+      derived([
+        ccs(OTHER, "clear"),
+        ccs(OTHER, "clear"),
+        { started: "2026-01-01", via: "resume", id: null, type: "unknown", extra: 1 },
+        ccs(THIRD, "fork", { started: "s" }),
+        ccs(THIRD, "fork"),
+      ]),
+    ],
+    {},
+  ],
+  ["derived_from_replaced", [...linearOn(), derived([ccs(OTHER)]), derived([ccs(THIRD, "branch")])], {}],
+  ["derived_from_lost", [...linearOn(), derived([ccs(OTHER)]), derived([ccs(THIRD), { type: "bogus" }, ccs(OTHER)])], {}],
+  [
+    "derived_from_lost_then_good",
+    [...linearOn(), derived([ccs(OTHER), 5]), derived([ccs(THIRD, "teleport")]), derived([ccs(FOURTH, "cloud"), null])],
+    {},
+  ],
+  ["derived_from_v_mismatch", [...linearOn(), derived([ccs(OTHER)], { v: 2 })], {}],
+  ["derived_from_sessions_not_array", [...linearOn(), derived({ 0: ccs(OTHER) })], {}],
+  ["derived_from_other_session", [...linearOn(), { ...derived([ccs(OTHER)]), sessionId: OTHER }], {}],
+  ["derived_from_empty", [...linearOn(), derived([])], {}],
+  [
+    "derived_from_shapes",
+    [
+      ...linearOn(),
+      derived([
+        ccs(""),
+        { type: "unknown", id: "x", via: "fork" },
+        { type: "unknown", via: "fork" },
+        ccs(OTHER, "nope"),
+        ccs(OTHER, 5),
+        { type: "Claude_code_session", id: OTHER, via: "fork" },
+        null,
+        5,
+        [ccs(OTHER)],
+        ccs("a\u0001"),
+        ccs("a".repeat(257)),
+        ccs(OTHER, "compact", { started: "" }),
+        ccs(OTHER, "compact", { started: 5 }),
+        ccs(OTHER, "compact"),
+        ccs(OTHER, "subprocess", { started: "x\n" }),
+        ccs("a".repeat(256), "import"),
+        { type: "unknown", id: null, via: "launch" },
+        { type: "unknown", id: null, via: "launch", started: "t" },
+        ccs(THIRD, "background"),
+        ccs(THIRD, "teammate"),
+      ]),
+    ],
+    {},
+  ],
+  [
+    // The fork names every session its entries were forked from (the whole
+    // file: sidechains and progress too), then itself.
+    "derived_from_walk",
+    [
+      user(1, null, "a", { forkedFrom: { sessionId: OTHER, messageUuid: U(90) } }),
+      asst(2, U(1), "b", { forkedFrom: { sessionId: OTHER } }),
+      asst(3, U(2), "side", { isSidechain: true, forkedFrom: { sessionId: THIRD } }),
+      { ...progress(4, U(2)), forkedFrom: { sessionId: FOURTH } },
+      user(5, U(2), "c", { forkedFrom: [OTHER] }),
+      user(6, U(5), "d", { forkedFrom: { sessionId: 5 } }),
+      user(7, U(6), "e", { forkedFrom: { sessionId: "" } }),
+      user(8, U(7), "f", { forkedFrom: { sessionId: "x\n" } }),
+      user(9, U(8), "g", { forkedFrom: { sessionId: SID } }),
+      user(10, U(9), "h", { forkedFrom: { sessionId: FIFTH } }),
+      { type: "custom-title", customTitle: "x", sessionId: SID, forkedFrom: { sessionId: SIXTH } },
+      derived([ccs(OTHER, "clear"), { type: "unknown", id: null, via: "fork" }]),
+    ],
+    {},
+  ],
+  [
+    "derived_from_walk_up_to",
+    [
+      user(1, null, "a", on),
+      asst(2, U(1), "b", on),
+      user(3, U(2), "c", { ...on, forkedFrom: { sessionId: OTHER } }),
+      dfr(SID, [call("t1")]),
+    ],
+    { upToMessageId: U(2) },
+  ],
+  [
+    "derived_from_walk_without_lines",
+    [user(1, null, "a", { forkedFrom: { sessionId: OTHER } }), asst(2, U(1), "b")],
+    {},
+  ],
+  [
+    "derived_from_with_data_flow",
+    [...linearOn(), dfr(SID, [call("t1")]), derived([ccs(OTHER, "branch", { started: "2026" })]), dfr(OTHER, [call("o1")])],
+    {},
+  ],
+  [
+    // The data-flow and derived-from lines come after `tools-used` and
+    // before `relocated`.
+    "df_trailer_order",
+    [
+      { type: "history-suppression", sessionId: SID, cause: "x" },
+      ...linearOn(),
+      { type: "relocated", sessionId: SID, relocatedCwd: "/moved" },
+      derived([ccs(OTHER, "clear")]),
+      dfi(SID),
+      { type: "tools-used", sessionId: SID, tools: ["Bash"] },
+      dfr(SID, [call("t1")]),
+      { type: "atis-latch", sessionId: SID, atis: "A" },
+      { type: "content-replacement", sessionId: SID, replacements: [{ a: 1 }] },
+    ],
+    { title: "T" },
+  ],
+  // Lines that don't parse are skipped; `JSON.parse` reads an overflow as
+  // Infinity (written `null`) and keeps a lone surrogate.
+  [
+    "df_malformed_lines",
+    [
+      ...linearOn(),
+      `{"type":"data-flow-records","v":1,"sessionId":"${SID}","records":[{"tool_use_id":"t1"}]`,
+      `{"type":"data-flow-records","v":1,"sessionId":5,"records":[{"tool_use_id":"t2"}]}`,
+      `{"type":"data-flow-records","v":1,"sessionId":"${SID}","records":[{"tool_use_id":"t3","inner_call_index":1e400}]}`,
+      `{"type":"data-flow-records","v":1,"sessionId":"${SID}","records":[{"tool_use_id":"\\ud800x","tool_name":"\\udfff"}]}`,
+      `{"type":"derived-from","v":1,"sessionId":"${SID}","sessions":[{"type":"claude_code_session","id":"\\ud800x","via":"fork"}]}`,
+      "null",
+      "5",
+      '"str"',
+      "[]",
+      "{}",
+    ],
+    {},
+  ],
+  [
+    "df_overflow_version",
+    [...linearOn(), `{"type":"data-flow-records","v":1e400,"sessionId":"${SID}","records":[]}`],
+    {},
+  ],
+  [
+    "malformed_overflow_and_lone_surrogate_messages",
+    [
+      user(1, null, "a"),
+      `{"type":"assistant","uuid":"${U(2)}","parentUuid":"${U(1)}","sessionId":"${SID}","n":1e400,"m":-1e400,"message":{"id":"m","content":[{"type":"text","text":"lone \\ud83d here"}]}}`,
+      user(3, U(2), "c"),
     ],
     {},
   ],

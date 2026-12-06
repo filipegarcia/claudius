@@ -18,8 +18,10 @@
 //   `JSON.stringify` text.
 // * `steps`: repos, worktrees, stores and transcripts set up as data (`git`
 //   in a dir under the root, `write` / `mkdir` / `rm` / `symlink` /
-//   `hardlink` on paths under it, `transcript` into the SDK's project dir of a cwd, `cleanForks`
-//   to remove a repo's fork worktrees and `claudius/*` branches), interleaved
+//   `hardlink` on paths under it, `fill` to write `count` empty files with
+//   `width`-character names in a dir, `transcript` into the SDK's project
+//   dir of a cwd, `cleanForks` to remove a repo's fork worktrees and
+//   `claudius/*` branches), interleaved
 //   with the real route handlers (`req`) and snapshots of what they wrote
 //   (`state`). `got` is the status, content type and body text, or `threw`
 //   (Next's empty 500); a fork's new transcript is `forked`. The root shows
@@ -234,6 +236,9 @@ function normForked(text, source) {
     .replace(ISO_RE, (t) => (source.includes(t) ? t : "$NOW"));
 }
 
+/** A `fill` step's file names: the index, zero-padded to 5, then `x`s. */
+const fillNames = ({ count, width }) => Array.from({ length: count }, (_, i) => String(i).padStart(5, "0").padEnd(width, "x"));
+
 function git(cwd, args) {
   return spawnSync("git", args, { cwd, encoding: "utf8" });
 }
@@ -263,6 +268,9 @@ function exec(step) {
       break;
     case "hardlink":
       linkSync(abs(step.target), abs(step.path));
+      break;
+    case "fill":
+      for (const name of fillNames(step)) writeFileSync(join(abs(step.dir), name), "");
       break;
     case "transcript": {
       const dir = join(ROOT, "config/projects", encode(abs(step.cwd)));
@@ -343,6 +351,7 @@ const MKDIR = (path) => S.push({ op: "mkdir", path });
 const RM = (path) => S.push({ op: "rm", path });
 const LINK = (path, target) => S.push({ op: "symlink", path, target });
 const HARDLINK = (path, target) => S.push({ op: "hardlink", path, target });
+const FILL = (dir, count, width) => S.push({ op: "fill", dir, count, width });
 const CLEAN = (repoDir) => S.push({ op: "cleanForks", repo: repoDir });
 const STATE = (...repos) => S.push({ op: "state", repos });
 const LIST = (label, query) => S.push({ op: "req", label, method: "GET", url: `/api/worktrees${query}` });
@@ -405,6 +414,15 @@ const reftableRepo = (dir) => {
   G(dir, "add", "a.txt");
   G(dir, "commit", "-q", "-m", "init");
 };
+// CC 2.1.321 / 2.1.323: a `git status` that fails (a corrupt index) leaves
+// `dirty` unknown (`null`); one past execFile's 1 MiB maxBuffer is dirty.
+// `worktree add` doesn't read the source's index, so both forks get one.
+repoWithCommit("repos/badindex");
+W("repos/badindex/.git/index", "not an index\n");
+repoWithCommit("repos/huge");
+// 4200 untracked names of 250 characters: `?? <name>\n` is 254 bytes, so
+// the status prints 1,066,800 > 1,048,576.
+FILL("repos/huge", 4200, 250);
 reftableRepo("repos/rt");
 reftableRepo("repos/rthl");
 HARDLINK("repos/rthl/.git/tables.list-copy", "repos/rthl/.git/reftable/tables.list");
@@ -444,6 +462,8 @@ W(
         ws("wks_wtfile", "repos/wtfile"),
         ws("wks_rt", "repos/rt"),
         ws("wks_rthl", "repos/rthl"),
+        ws("wks_badindex", "repos/badindex"),
+        ws("wks_huge", "repos/huge"),
       ],
     },
     null,
@@ -593,6 +613,12 @@ FORK("worktree: a truthy string", { sessionId: S1, worktree: "yes", cwd: "$ROOT/
 CLEAN("repos/a");
 FORK("worktree off a dirty repo", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/dirty" });
 CLEAN("repos/dirty");
+FORK("worktree: git status fails, dirty unknown", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/badindex" });
+STATE("repos/badindex");
+CLEAN("repos/badindex");
+FORK("worktree: git status past maxBuffer, dirty", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/huge" });
+STATE("repos/huge");
+CLEAN("repos/huge");
 FORK("worktree off a repo with no commits", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/empty" });
 FORK("worktree: an overflow is truthy", `{"sessionId":"${S1}","worktree":1e400,"cwd":"$ROOT/repos/empty"}`);
 FORK("worktree off a bare repo", { sessionId: S1, worktree: true, cwd: "$ROOT/repos/bare.git" });

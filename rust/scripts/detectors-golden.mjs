@@ -217,7 +217,11 @@ const visit = (n) => {
 };
 ts.forEachChild(sessionClass, visit);
 
-const LOOP = "for const message of this.query as AsyncIterable<SDKMessage>";
+// CC 2.1.323 (c7eddac4): the loop reads `raw` and the notes see the
+// message `stampUserRejectedToolResults` returns, which only adds
+// `tool_result_meta` to a user message; none of the detectors reads it. Its
+// place, before the `sdk` broadcast, is checked below.
+const LOOP = "for const raw of this.query as AsyncIterable<SDKMessage>";
 const RESULT = 'if ((message as { type?: string }).type === "result")';
 const SUCCESS = 'if ((message as { subtype?: string }).subtype === "success")';
 const INIT = [
@@ -272,13 +276,14 @@ const at = (needle, from = 0) => {
   if (i < 0) throw new Error(`session.ts: no ${needle}`);
   return i;
 };
-const loopStart = at("for await (const message of this.query as AsyncIterable<SDKMessage>)");
+const loopStart = at("for await (const raw of this.query as AsyncIterable<SDKMessage>)");
 const ordered = (...xs) => xs.every((x, i) => i === 0 || xs[i - 1] < x);
 const pos = (text) => sites.find((s) => s.text === text).pos;
 const bcast = at("private broadcast(event: ServerEvent): void {");
 if (
   !ordered(
     loopStart,
+    at("const message = stampUserRejectedToolResults(raw, this.userRejectedToolUseIds);", loopStart),
     at('this.broadcast({ type: "sdk", message });', loopStart),
     pos("this.noteOverloadObservation(isOverloadSignal(message));"),
     at(`${RESULT} {`, loopStart),

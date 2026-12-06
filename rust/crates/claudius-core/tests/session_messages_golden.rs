@@ -5,6 +5,13 @@
 //!   system messages, against [`transcript::session_messages`], compared as
 //!   `JSON.stringify` text: a task-notification `origin` keeps `taskKind`
 //!   only as `"mcp-task"`, and the "session ended" interrupt text is a reply.
+//!   On 0.3.327 (R14m2): the voice-call rewrite (`ep`) and its `fold.command`
+//!   as a queued command (`zz`), `voice-call` keeping `isMeta` visible, a
+//!   queued command on a compaction's anchor trailing the leaf (`eNe`),
+//!   `tool_result_meta`, a non-string preserved uuid skipping its boundary,
+//!   the two new interrupt texts, and queued copies compared as printed;
+//!   and a boundary without `anchorUuid` / `tailUuid` (`undefined`, not
+//!   `null`: the `null` roots are not relinked).
 //! - The SDK's macOS git-stub check (`PD`, run on a fake fs) against
 //!   [`git_stub::is_git_stub_with`].
 //! - `getSessionMessages` over transcript files as written (I14b), against
@@ -30,7 +37,7 @@ fn fixture() -> Value {
 fn messages_match_the_sdk() {
     let fx = fixture();
     let cases = fx["cases"].as_array().unwrap();
-    assert!(cases.len() >= 13, "{} cases", cases.len());
+    assert!(cases.len() >= 39, "{} cases", cases.len());
     let mut diffs = Vec::new();
     for case in cases {
         let name = case["name"].as_str().unwrap();

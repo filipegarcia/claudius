@@ -9,8 +9,9 @@
 //! they skip exactly as it would for a `Value`: a line a `Value` parse
 //! rejects (a bad escape, a lone surrogate, a number past `f64`, nesting past
 //! 128) is rejected here too and dropped the same way. The few lines the
-//! pipeline reads whole (`queue-operation` lines and `queued_command`
-//! attachments) are also parsed into a `Value`.
+//! pipeline reads whole (`queue-operation` lines, `queued_command`
+//! attachments, and `voice_call_talk` lines, which 0.3.327's `ep` rewrites
+//! before anything reads them) are also parsed into a `Value`.
 //!
 //! The outcome is a [`Plan`]: for each message `getSessionMessages` returns,
 //! the byte range of the line it comes from and what `SA` does to it (keep
@@ -482,6 +483,8 @@ struct LineInfo {
     is_meta: bool,
     is_compact_summary: bool,
     compact_boundary: bool,
+    /// `subtype: "voice_call_talk"` (0.3.327 `ep`).
+    voice_call: bool,
     compact_meta: Option<Value>,
     attachment: AttachmentKind,
     message: MessageInfo,
@@ -549,8 +552,9 @@ impl<'de> Visitor<'de> for LineV {
                 K::IsMeta => l.is_meta = a.next_value::<Truthy>()?.0,
                 K::IsCompactSummary => l.is_compact_summary = a.next_value::<Truthy>()?.0,
                 K::Subtype => {
-                    l.compact_boundary =
-                        a.next_value::<Str>()?.0.as_deref() == Some("compact_boundary")
+                    let subtype = a.next_value::<Str>()?.0;
+                    l.compact_boundary = subtype.as_deref() == Some("compact_boundary");
+                    l.voice_call = subtype.as_deref() == Some("voice_call_talk");
                 }
                 K::CompactMetadata => l.compact_meta = Some(a.next_value()?),
                 K::Attachment => {
@@ -568,10 +572,11 @@ impl<'de> Visitor<'de> for LineV {
                     l.prompt_source = true;
                 }
                 K::Origin => {
-                    l.origin_keeps_meta = matches!(
-                        a.next_value::<FieldOf<true>>()?.0.as_deref(),
-                        Some("channel" | "observer" | "observer-activity" | "slack-ping" | "peer")
-                    )
+                    l.origin_keeps_meta = a
+                        .next_value::<FieldOf<true>>()?
+                        .0
+                        .as_deref()
+                        .is_some_and(|k| tr::META_ORIGIN_KINDS.contains(&k))
                 }
                 K::Other => {
                     a.next_value::<Skip>()?;
@@ -621,7 +626,8 @@ struct Rec {
     timestamp: Option<Box<str>>,
     prompt_source: bool,
     origin_keeps_meta: bool,
-    /// The whole entry, for a `queued_command` attachment (`AN`, `Dve`).
+    /// The whole entry, for a `queued_command` attachment (`AN`, `Dve`) and
+    /// a `voice_call_talk` system entry `ep` left as it is (`zz`).
     full: Option<Box<Obj>>,
 }
 
@@ -750,9 +756,22 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
     for (start, end) in lines(&src[from..to]) {
         let (start, end) = (from + start, from + end);
         let text = decode(&src[start..end]);
-        let Ok(Line(Some(l))) = serde_json::from_str::<Line>(&text) else {
+        let Ok(Line(Some(mut l))) = serde_json::from_str::<Line>(&text) else {
             continue;
         };
+        // `ep`: a voice-call talk line is read whole and rewritten, and its
+        // fields are those of the entry it stands for.
+        let mut whole = None;
+        if l.voice_call && l.ty.as_deref() == Some("system") {
+            let Ok(Value::Object(o)) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            let o = tr::voice_call(o);
+            if let Ok(Line(Some(rewritten))) = Line::deserialize(&Value::Object(o.clone())) {
+                l = rewritten;
+            }
+            whole = Some(Box::new(o));
+        }
         let ty = match l.ty.as_deref() {
             Some("user") => Ty::User,
             Some("assistant") => Ty::Assistant,
@@ -769,13 +788,17 @@ fn parse_lines(src: &[u8], from: usize, to: usize) -> Vec<Event> {
             _ => continue,
         };
         let Some(uuid) = l.uuid else { continue };
-        let full = if ty == Ty::Attachment && l.attachment == AttachmentKind::QueuedCommand {
-            match serde_json::from_str::<Value>(&text) {
-                Ok(Value::Object(o)) => Some(Box::new(o)),
-                _ => continue,
+        let full = match whole {
+            // A voice-call line kept whole: as a queued command, or as the
+            // system entry whose `fold.command` is one (`zz`).
+            Some(o) => (ty != Ty::User).then_some(o),
+            None if ty == Ty::Attachment && l.attachment == AttachmentKind::QueuedCommand => {
+                match serde_json::from_str::<Value>(&text) {
+                    Ok(Value::Object(o)) => Some(Box::new(o)),
+                    _ => continue,
+                }
             }
-        } else {
-            None
+            None => None,
         };
         out.push(Event::Entry(Rec {
             start,
@@ -927,24 +950,27 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
             .and_then(|m| m.get("preservedMessages"))
             .filter(|v| v.is_object())
         {
+            // A uuid that isn't a string skips the boundary.
             let uuids: Vec<&str> = pm
                 .get("uuids")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .and_then(|a| a.iter().map(Value::as_str).collect::<Option<_>>())
                 .unwrap_or_default();
             if uuids.is_empty() || uuids.iter().any(|u| n.get(u).is_none()) {
                 continue;
             }
-            let anchor = Small::from(pm.get("anchorUuid").cloned().unwrap_or(Value::Null));
+            // A missing `anchorUuid` (`undefined`) matches only a record
+            // without a `parentUuid` (`None`), never a `null` one.
+            let anchor = pm.get("anchorUuid").cloned().map(Small::from);
             let mut prev = anchor.clone();
             for u in &uuids {
                 let s = n.get(u).unwrap();
-                n.slots[s].parent = Some(prev);
-                prev = Small::Str((*u).into());
+                n.slots[s].parent = prev;
+                prev = Some(Small::Str((*u).into()));
             }
             let (first, last) = (uuids[0], *uuids.last().unwrap());
             for slot in &mut n.slots {
-                if slot.parent.as_ref() == Some(&anchor) && slot.uuid != first {
+                if slot.parent == anchor && slot.uuid != first {
                     slot.parent = Some(Small::Str(last.into()));
                 }
             }
@@ -953,14 +979,14 @@ fn resolve_chain<'a>(recs: &'a [Rec]) -> (Entries<'a>, Vec<usize>, Option<usize>
             .filter(|v| v.is_object())
         {
             let head = seg.get("headUuid").and_then(Value::as_str);
-            let anchor = Small::from(seg.get("anchorUuid").cloned().unwrap_or(Value::Null));
-            let tail = Small::from(seg.get("tailUuid").cloned().unwrap_or(Value::Null));
+            let anchor = seg.get("anchorUuid").cloned().map(Small::from);
+            let tail = seg.get("tailUuid").cloned().map(Small::from);
             if let Some(s) = head.and_then(|h| n.get(h)) {
-                n.slots[s].parent = Some(anchor.clone());
+                n.slots[s].parent = anchor.clone();
             }
             for slot in &mut n.slots {
-                if slot.parent.as_ref() == Some(&anchor) && Some(slot.uuid) != head {
-                    slot.parent = Some(tail.clone());
+                if slot.parent == anchor && Some(slot.uuid) != head {
+                    slot.parent = tail.clone();
                 }
             }
         }
@@ -1217,13 +1243,26 @@ fn splice_parallel<'a>(
 
 // ───────────────────────────── trailing queued ─────────────────────────────
 
-/// `Mve` — queued commands hanging off the leaf, as record indices.
-fn trailing_queued(recs: &[Rec], chain: &[&str], leaf: Option<&str>) -> Vec<usize> {
+/// `Mve` (0.3.327 `eNe`) — queued commands hanging off the leaf, as record
+/// indices. A non-message record is a child of its raw parent and of its
+/// parent after the compact relinks (`n`).
+fn trailing_queued<'a>(
+    recs: &'a [Rec],
+    n: &'a Entries<'a>,
+    chain: &[&'a str],
+    leaf: Option<&'a str>,
+) -> Vec<usize> {
     let Some(leaf) = leaf else { return vec![] };
     let mut kids: HashMap<&str, Vec<usize>> = HashMap::new();
     for (i, d) in recs.iter().enumerate() {
-        if let Some(p) = parent_str(d.parent.as_ref())
-            && !d.is_turn()
+        if d.is_turn() {
+            continue;
+        }
+        let raw = parent_str(d.parent.as_ref());
+        let moved = n.get(&d.uuid).and_then(|s| n.parent(s));
+        for p in [raw, moved.filter(|m| Some(*m) != raw)]
+            .into_iter()
+            .flatten()
         {
             kids.entry(p).or_default().push(i);
         }
@@ -1326,9 +1365,10 @@ impl Plan {
     /// `None` when the text isn't the line the plan was made from.
     pub fn message(&self, i: usize, line: &str) -> Option<Value> {
         let item = self.items[i];
-        let Ok(Value::Object(mut x)) = serde_json::from_str::<Value>(line) else {
+        let Ok(Value::Object(x)) = serde_json::from_str::<Value>(line) else {
             return None;
         };
+        let mut x = tr::voice_call(x);
         let x = match item.kind {
             Kind::Plain => x,
             Kind::Completed => {
@@ -1347,7 +1387,7 @@ pub(crate) fn plan(src: &[u8]) -> Plan {
     let (recs, delivered) = parse(src);
     let (n, chain, leaf) = resolve_chain(&recs);
     let chain_ids: Vec<&str> = chain.iter().map(|&s| n.slots[s].uuid).collect();
-    let trailing = trailing_queued(&recs, &chain_ids, leaf.map(|l| n.slots[l].uuid));
+    let trailing = trailing_queued(&recs, &n, &chain_ids, leaf.map(|l| n.slots[l].uuid));
     let trailing_ids: HashSet<&str> = trailing.iter().map(|&r| &*recs[r].uuid).collect();
     // `all`: (record, its parent as the step left it).
     let all: Vec<(usize, Option<&Small>)> = chain
@@ -1412,9 +1452,9 @@ pub(crate) fn plan(src: &[u8]) -> Plan {
             let Some(x) = rec(c).full.as_deref() else {
                 continue;
             };
-            let key = tr::queued_attr(x, "delivery_id")
+            let key = tr::queued_field(x, "delivery_id")
                 .map(|d| format!("delivery:{d}"))
-                .or_else(|| tr::queued_attr(x, "source_uuid").map(|u| format!("uuid:{u}")));
+                .or_else(|| tr::queued_field(x, "source_uuid").map(|u| format!("uuid:{u}")));
             let Some(key) = key.filter(|k| delivered.contains_key(k)) else {
                 continue;
             };

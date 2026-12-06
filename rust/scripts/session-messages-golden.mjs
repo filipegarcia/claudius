@@ -20,6 +20,17 @@
 //   U+2028 / U+2029, blank and torn lines, no trailing newline; and the
 //   lookup and read failures (empty, a directory, an unreadable file, a
 //   dangling link), each `[]` with no throw.
+// - `cases` after the first 13 (R14m2, appended with session ids of their
+//   own so the cases and files above keep their bytes): what 0.3.327 reads
+//   differently. A voice-call talk line rewritten at parse (`ep`: no `fold`
+//   is a user turn, an object `fold.command` a queued_command attachment,
+//   else kept); a `fold.command` that `ep` left counting as a queued command
+//   for deliveries (`zz`); `voice-call` keeping `isMeta` visible (`NLe`); a
+//   queued command on a compaction's anchor trailing the leaf (0.3.323
+//   `eNe`); `tool_result_meta` (`WT`); a non-string preserved uuid skipping
+//   its boundary (`Bp`); the 0.3.322 / 0.3.327 interrupt texts (`AF`);
+//   queued copies compared as `JSON.stringify` prints them; and `Bp`'s
+//   relinks with no `anchorUuid` / `tailUuid` (`undefined`, not `null`).
 // - `gitStub`: the SDK's private macOS check that `git` is only the
 //   developer-tools stub (0.3.312 `PD`, guarding `git worktree list`), lifted
 //   out of sdk.mjs by shape and run with a fake `process.platform`, env and
@@ -279,6 +290,273 @@ for (const [name, make] of FILES) {
     );
   }
   files.push(kept);
+}
+
+// ---- 1c. getSessionMessages on 0.3.327 (R14m2) ----
+//
+// Appended to `cases` after the files, with session ids of their own, so the
+// cases and files above keep their bytes. An entry is an object (written
+// with `JSON.stringify`, like the cases above) or a string, written as it is
+// (for number spellings and key orders `JSON.stringify` can't write).
+
+let v = 0;
+const vsid = () => `00000000-0000-4000-a000-${String(++v).padStart(12, "0")}`;
+const system = (id, parent, subtype, extra) => entry(id, parent, "system", { subtype, content: `${subtype} text`, ...extra });
+const VOICE = { kind: "voice-call", callId: "call-1" };
+/** A `voice_call_talk` line that `ep` rewrites, unless `extra` breaks it. */
+const talk = (id, parent, extra) =>
+  entry(id, parent, "system", { subtype: "voice_call_talk", level: "info", msgV: 1, content: `said ${id}`, origin: VOICE, ...extra });
+/** The removal that marks a queued command delivered mid-turn. */
+const absorbed = (extra) => ({ type: "queue-operation", operation: "remove", reason: "absorbed_mid_turn", timestamp: "2026-01-01T00:01:00.000Z", ...extra });
+const toolUse = (id, parent) =>
+  entry(id, parent, "assistant", {
+    message: { id: `msg_${id}`, role: "assistant", content: [{ type: "tool_use", id: `toolu_${id}`, name: "Bash", input: {} }] },
+  });
+const denial = (toolUseId) => ({ type: "tool_result", tool_use_id: toolUseId, content: "denied", is_error: true });
+/** A boundary preserving `uuids` (u3, u4) under the summary s6, then a turn. */
+const preserving = (uuids) => [
+  user("u1", null, "old prompt"),
+  assistant("u2", "u1", "old reply"),
+  user("u3", "u2", "kept prompt"),
+  assistant("u4", "u3", "kept reply"),
+  system("b5", null, "compact_boundary", { compactMetadata: { trigger: "manual", preservedMessages: { uuids, anchorUuid: "s6" } } }),
+  user("s6", "b5", "summary", { isCompactSummary: true }),
+  user("u7", "s6", "after"),
+  assistant("u8", "u7", "after reply"),
+];
+/** A compaction whose queued command q7 hangs off its anchor, not the leaf. */
+const queuedOnAnchor = (meta, anchor) => [
+  user("u1", null, "old prompt"),
+  assistant("u2", "u1", "old reply"),
+  user("u3", "u2", "kept prompt"),
+  assistant("u4", "u3", "kept reply"),
+  system("b5", null, "compact_boundary", { compactMetadata: { trigger: "manual", ...meta } }),
+  user("s6", "b5", "summary", { isCompactSummary: true }),
+  queued("q7", anchor, { prompt: "queued during compaction" }),
+];
+/** user u1, then for each `[content, extra]` a tool call and its result. */
+function denials(steps) {
+  const out = [user("u1", null, "go")];
+  let prev = "u1";
+  let k = 2;
+  for (const [content, extra] of steps) {
+    const a = `u${k++}`;
+    const r = `u${k++}`;
+    out.push(toolUse(a, prev), user(r, a, content(`toolu_${a}`), extra));
+    prev = r;
+  }
+  out.push(assistant(`u${k}`, prev, "done"));
+  return out;
+}
+const KINDS = ["user-rejected", "permission-rule", "automode-blocked", "automode-unavailable", "automode-parsing-error", "interrupted", "cancelled"];
+const SYSTEM_STOPPED =
+  "[Request interrupted: the system running this conversation stopped before this turn finished. Nobody asked to stop this turn.]";
+const AGENT_STOPPED =
+  "[Agent call interrupted: the process running this conversation stopped before this agent finished, so it returned no result. Nobody asked it to stop.]";
+
+const CASES_327 = [
+  // (a) `ep`: a voice-call talk line without a `fold` is the user's turn
+  // (`blocks` as its content when they're an array); with an object
+  // `fold.command` it is a queued_command attachment built from that
+  // command; anything else is left as a system entry.
+  ["voice_talk_is_a_user_turn", [user("u1", null, "go"), assistant("u2", "u1", "listening"), talk("t3", "u2"), assistant("u4", "t3", "heard")]],
+  [
+    "voice_talk_blocks_are_the_content",
+    [
+      user("u1", null, "go"),
+      talk("t2", "u1", { blocks: [{ type: "text", text: "from blocks" }], message: { role: "system", content: "old" } }),
+      talk("t3", "t2", { blocks: { type: "text", text: "not an array" } }),
+      assistant("u4", "t3", "ok"),
+    ],
+  ],
+  ["voice_talk_meta_stays_visible", [user("u1", null, "go"), talk("t2", "u1", { isMeta: true }), assistant("u3", "t2", "ok")]],
+  [
+    "voice_talk_left_as_system",
+    [
+      user("u1", null, "go"),
+      talk("t2", "u1", { content: ["not", "a", "string"] }),
+      talk("t3", "t2", { content: 7 }),
+      talk("t4", "t3", { origin: { kind: "human" } }),
+      talk("t5", "t4", { origin: [VOICE] }),
+      talk("t6", "t5", { origin: "voice-call" }),
+      talk("t7", "t6", { origin: undefined }),
+      talk("t8", "t7", { fold: null }),
+      talk("t9", "t8", { fold: {} }),
+      talk("t10", "t9", { fold: { command: [] } }),
+      talk("t11", "t10", { fold: { command: "x" } }),
+      talk("t12", "t11", { fold: [{ command: {} }] }),
+      system("t13", "t12", "voice_call", { origin: VOICE }),
+      user("t14", "t13", "typed", { subtype: "voice_call_talk", content: "top level", origin: VOICE }),
+      assistant("u15", "t14", "ok"),
+    ],
+  ],
+  [
+    "voice_talk_fold_is_a_queued_command",
+    [
+      user("u1", null, "go"),
+      assistant("u2", "u1", "on it"),
+      talk("t3", "u2", { isMeta: true, fold: { command: { source_uuid: "voice-src-1", commandMode: "prompt" }, note: "kept" } }),
+      talk("t4", "t3", { blocks: [{ type: "text", text: "block prompt" }], fold: { command: { isMeta: true } } }),
+      assistant("u5", "t4", "heard"),
+    ],
+  ],
+  [
+    "voice_talk_fold_keys_reach_the_entry",
+    [
+      user("u1", null, "go"),
+      talk("t2", "u1", { fold: { command: {}, teamName: "crew" } }),
+      talk("t3", "t2", { fold: { command: {}, uuid: "from-fold", timestamp: "2026-01-02T00:00:00.000Z" } }),
+      assistant("u4", "t3", "ok"),
+    ],
+  ],
+  // Key order: the rewritten attachment is `{...command, type, prompt,
+  // origin}`, and two copies of one queued command compare as
+  // `JSON.stringify` prints them (different: "mixed", the removal no longer
+  // counts; equal: only the last copy is delivered).
+  [
+    "voice_fold_copy_differs_by_key_order",
+    [
+      user("u1", null, "go"),
+      queued("q2", "u1", { prompt: "said t3", source_uuid: "src-k", origin: VOICE }),
+      talk("t3", "q2", { fold: { command: { source_uuid: "src-k" } } }),
+      assistant("u4", "t3", "ok"),
+      absorbed({ commandUuid: "src-k" }),
+    ],
+  ],
+  [
+    "voice_fold_copy_matches_in_key_order",
+    [
+      user("u1", null, "go"),
+      queued("q2", "u1", { prompt: "said t3", source_uuid: "src-m", origin: VOICE }),
+      talk("t3", "q2", { fold: { command: { type: "x", prompt: "y", source_uuid: "src-m", origin: "z" } } }),
+      assistant("u4", "t3", "ok"),
+      absorbed({ commandUuid: "src-m" }),
+    ],
+  ],
+  [
+    "queued_copies_compare_as_printed",
+    [
+      user("u1", null, "go"),
+      '{"parentUuid":"u1","isSidechain":false,"uuid":"q2","timestamp":"2026-01-01T00:00:02.000Z","type":"attachment","attachment":{"type":"queued_command","prompt":"p","source_uuid":"src-n","n":1.0,"10":"x"}}',
+      '{"parentUuid":"q2","isSidechain":false,"uuid":"q3","timestamp":"2026-01-01T00:00:03.000Z","type":"attachment","attachment":{"10":"x","type":"queued_command","prompt":"p","source_uuid":"src-n","n":1}}',
+      assistant("u4", "q3", "ok"),
+      absorbed({ commandUuid: "src-n" }),
+    ],
+  ],
+  // (b) `zz`: a voice-call line left as a system entry still carries its
+  // `fold.command` as a queued command when deliveries are counted, its
+  // `delivery_id` first.
+  [
+    "voice_fold_command_shares_the_delivery",
+    [
+      user("u1", null, "go"),
+      queued("q2", "u1", { prompt: "typed", source_uuid: "src-b" }),
+      talk("t3", "q2", { content: ["not a string"], fold: { command: { source_uuid: "src-b" } } }),
+      assistant("u4", "t3", "ok"),
+      absorbed({ commandUuid: "src-b" }),
+    ],
+  ],
+  [
+    "voice_fold_command_other_origin_shares_the_delivery",
+    [
+      user("u1", null, "go"),
+      queued("q2", "u1", { prompt: "typed", source_uuid: "src-o" }),
+      talk("t3", "q2", { origin: { kind: "human" }, fold: { command: { source_uuid: "src-o", delivery_id: "" } } }),
+      assistant("u4", "t3", "ok"),
+      absorbed({ commandUuid: "src-o" }),
+    ],
+  ],
+  [
+    "voice_fold_needs_the_talk_subtype",
+    [
+      user("u1", null, "go"),
+      queued("q2", "u1", { prompt: "typed", source_uuid: "src-t" }),
+      system("t3", "q2", "voice_call", { origin: VOICE, fold: { command: { source_uuid: "src-t" } } }),
+      assistant("u4", "t3", "ok"),
+      absorbed({ commandUuid: "src-t" }),
+    ],
+  ],
+  [
+    "voice_fold_delivery_id_comes_first",
+    [
+      user("u1", null, "go"),
+      queued("q2", "u1", { prompt: "typed", source_uuid: "src-d" }),
+      talk("t3", "q2", { content: ["not a string"], fold: { command: { delivery_id: "dlv-1", source_uuid: "src-d" } } }),
+      assistant("u4", "t3", "ok"),
+      absorbed({ commandUuid: "src-d" }),
+    ],
+  ],
+  // (c) `NLe`: a `voice-call` origin keeps an `isMeta` entry visible.
+  [
+    "voice_call_origin_keeps_meta",
+    [
+      user("u1", null, "go"),
+      user("u2", "u1", "meta voice", { isMeta: true, origin: VOICE }),
+      user("u3", "u2", "meta human", { isMeta: true, origin: { kind: "human" } }),
+      queued("q4", "u3", { prompt: "queued meta voice", isMeta: true, origin: VOICE }),
+      queued("q5", "q4", { prompt: "queued meta human", isMeta: true, origin: { kind: "human" } }),
+      assistant("u6", "q5", "ok"),
+    ],
+  ],
+  // (d) 0.3.323 `eNe`: a non-message entry is also a child of its relinked
+  // parent, so a queued command on the compaction's anchor (relinked to the
+  // preserved tail, the leaf) trails the leaf and is delivered.
+  ["compaction_queued_on_anchor_segment", queuedOnAnchor({ preservedSegment: { headUuid: "u3", anchorUuid: "s6", tailUuid: "u4" } }, "s6")],
+  ["compaction_queued_on_anchor_messages", queuedOnAnchor({ preservedMessages: { uuids: ["u3", "u4"], anchorUuid: "s6" } }, "s6")],
+  ["compaction_queued_on_boundary", queuedOnAnchor({ preservedSegment: { headUuid: "u3", anchorUuid: "b5", tailUuid: "u4" } }, "b5")],
+  // (e) `WT`: `tool_result_meta` for the seven denial kinds, only with
+  // exactly one tool_result and a string tool_use_id.
+  [
+    "tool_result_meta",
+    denials([
+      ...KINDS.map((kind) => [(t) => [denial(t)], { toolDenialKind: kind }]),
+      [(t) => [denial(t)], { toolDenialKind: "denied" }],
+      [(t) => [denial(t)], { toolDenialKind: "USER-REJECTED" }],
+      [(t) => [denial(t)], { toolDenialKind: ["cancelled"] }],
+      [(t) => [denial(t), denial(t)], { toolDenialKind: "user-rejected" }],
+      [() => [{ type: "tool_result", tool_use_id: 5 }], { toolDenialKind: "cancelled" }],
+      [() => [{ type: "tool_result" }], { toolDenialKind: "cancelled" }],
+      [() => [denial("")], { toolDenialKind: "cancelled" }],
+      [(t) => [{ type: "text", text: "why" }, denial(t), "odd", null], { toolDenialKind: "interrupted" }],
+      [() => "a string content", { toolDenialKind: "interrupted" }],
+      [(t) => [denial(t)], { toolDenialKind: "user-rejected", toolDenialUnanswered: "stream-closed", isCompactSummary: true }],
+    ]),
+  ],
+  // (f) `Bp`: a preservedMessages uuid that isn't a string is in no entry,
+  // so the boundary is skipped; with strings only it relinks.
+  ["preserved_uuids_relink", preserving(["u3", "u4"])],
+  ["preserved_uuid_not_a_string_skips_the_boundary", preserving(["u3", "u4", 5])],
+  ["preserved_uuid_null_skips_the_boundary", preserving([null, "u3", "u4"])],
+  // `Bp` compares parents with a missing `anchorUuid` as `undefined`: only
+  // entries without a `parentUuid` match it, not the `null` roots.
+  [
+    "relink_without_anchor_segment",
+    queuedOnAnchor({ preservedSegment: { headUuid: "u3", tailUuid: "u4" } }, "s6").concat([user("u8", "s6", "after"), assistant("u9", "u8", "after reply")]),
+  ],
+  [
+    "relink_without_anchor_messages",
+    preserving(["u3", "u4"]).map((e) => (e.uuid === "b5" ? { ...e, compactMetadata: { preservedMessages: { uuids: ["u3", "u4"] } } } : e)),
+  ],
+  [
+    "relink_without_tail",
+    queuedOnAnchor({ preservedSegment: { headUuid: "u3", anchorUuid: "s6" } }, "s6").concat([user("u8", "s6", "after"), assistant("u9", "u8", "after reply")]),
+  ],
+  // `AF`: the 0.3.322 and 0.3.327 interrupt texts are replies.
+  ["system_stopped_is_a_reply", queuedThen(user("u4", "u3", SYSTEM_STOPPED))],
+  ["agent_stopped_is_a_reply", queuedThen(user("u4", "u3", [{ type: "text", text: AGENT_STOPPED }]))],
+];
+
+for (const [name, entries] of CASES_327) {
+  const id = vsid();
+  const transcript = `${entries.map((e) => (typeof e === "string" ? e : JSON.stringify({ ...e, sessionId: id }))).join("\n")}\n`;
+  writeFileSync(join(projects, `${id}.jsonl`), transcript);
+  const results = {};
+  for (const includeSystemMessages of [false, true]) {
+    results[includeSystemMessages ? "withSystem" : "withoutSystem"] = JSON.stringify(
+      await getSessionMessages(id, { includeSystemMessages }),
+    );
+  }
+  cases.push({ name, sessionId: id, transcript, ...results });
 }
 
 // ---- 2. the git stub check ----

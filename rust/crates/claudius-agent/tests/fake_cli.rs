@@ -541,6 +541,50 @@ async fn scripted_control_overrides_errors_and_emits() {
     h.close().await;
 }
 
+/// `$serve` in a control's `$before`: the host's later requests (another
+/// one, then the `set_model` it waits for) are answered while the
+/// `initialize` reply waits, and a prompt read meanwhile still runs once
+/// the main loop is back.
+#[tokio::test]
+async fn serve_answers_a_later_request_first() {
+    let script = json!({"control": {"initialize": {"$before": [{"$serve": "set_model"}]}}});
+    let mut q = Query::spawn(with_env(
+        base_options(),
+        &[("FAKE_CLAUDE_SCRIPT", script.to_string())],
+    ))
+    .await
+    .unwrap();
+    let h = q.handle();
+    h.send_user_message(&user("hello")).await.unwrap();
+    let init = tokio::spawn({
+        let h = h.clone();
+        async move { h.initialization_result().await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!init.is_finished(), "the initialize reply waits");
+    let settings = tokio::time::timeout(
+        Duration::from_secs(10),
+        h.request(json!({"subtype": "get_settings"})),
+    )
+    .await
+    .expect("answered while the initialize reply waits")
+    .unwrap();
+    assert_eq!(settings["applied"]["model"], "fake-model");
+    assert!(!init.is_finished(), "still waiting for the set_model");
+    tokio::time::timeout(Duration::from_secs(10), h.set_model(Some("other")))
+        .await
+        .unwrap()
+        .unwrap();
+    let init = tokio::time::timeout(Duration::from_secs(10), init)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(init["models"], json!([{"value": "fake-model"}]));
+    assert_eq!(run_turn(&mut q).await, "echo:hello");
+    h.close().await;
+}
+
 struct WritePolicy;
 
 #[async_trait]

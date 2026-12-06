@@ -8,10 +8,15 @@
 //! and reports `{mode, refused: {requested, reason}}`; switches run one at a
 //! time in call order; the plan re-entry / auto-exit reminders are queued
 //! only once the engine took the switch; a closed transport (or a session
-//! that died under the switch) isn't a refusal; and a host leaving auto
-//! raises no notice when the engine refused to leave. Each case compares
-//! what every switch resolved to, the `mode_changed` / `model_changed`
-//! events, the mode afterwards, the `set_permission_mode` requests the CLI
+//! that died under the switch) isn't a refusal; a host leaving auto
+//! raises no notice when the engine refused to leave; and (R14s2, CC
+//! 2.1.299's `autoCheckedModel`) a switch into auto re-checks a model that
+//! changed under it (a `set_model` landing in its catalog lookup or its
+//! engine round trip, or the model the SDK resolved) and leaves auto from
+//! inside the switch, not through the chain it holds (that would deadlock:
+//! the switch timeout below catches it). Each case compares
+//! what every switch resolved to, the `mode_changed` / `model_changed` /
+//! `advisor_disabled_on_model_change` events, the mode afterwards, the `set_permission_mode` requests the CLI
 //! read, the user messages it read (where the reminders ride) and the
 //! session row's state bag. Plus the ports of the TS unit tests'
 //! ordering checks the fixture can't show.
@@ -118,8 +123,9 @@ impl Case {
     /// The session started in `opts`, its CLI up: the log shows the
     /// `initialize` and the init's `effort_applied` is in (as the recorder
     /// waits), then 100 ms for a session starting in auto to check its
-    /// model on the side.
-    async fn started(&self, opts: SessionOptions) -> (Arc<Session>, Subscription) {
+    /// model on the side. With `hold` (the script holds the `initialize`
+    /// reply), only the first.
+    async fn started(&self, opts: SessionOptions, hold: bool) -> (Arc<Session>, Subscription) {
         let s = self
             .mgr
             .create(SessionOptions {
@@ -129,10 +135,23 @@ impl Case {
             .await
             .expect("create");
         let mut sub = s.subscribe(None, None);
-        until(&mut sub, |e| e["type"] == "effort_applied").await;
+        if !hold {
+            until(&mut sub, |e| e["type"] == "effort_applied").await;
+        }
         eventually(|| self.read().contains("\"subtype\":\"initialize\"")).await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        if !hold {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         (s, sub)
+    }
+
+    /// The `model` the user settings.json names, if it parses.
+    fn persisted_model(&self) -> Option<Value> {
+        let text = std::fs::read_to_string(env().home.join(".claude/settings.json")).ok()?;
+        serde_json::from_str::<Value>(&text)
+            .ok()?
+            .get("model")
+            .cloned()
     }
 
     fn read(&self) -> String {
@@ -232,17 +251,21 @@ async fn replay(c: &Value) -> Value {
     let options = &c["options"];
     let t0 = now_ms();
     let (s, mut sub) = f
-        .started(SessionOptions {
-            id: Some(id.into()),
-            permission_mode: Some(c["start"].as_str().unwrap().into()),
-            restricted_mode: options["restrictedMode"].as_bool(),
-            model: options["model"].as_str().map(str::to_owned),
-            ..Default::default()
-        })
+        .started(
+            SessionOptions {
+                id: Some(id.into()),
+                permission_mode: Some(c["start"].as_str().unwrap().into()),
+                restricted_mode: options["restrictedMode"].as_bool(),
+                model: options["model"].as_str().map(str::to_owned),
+                ..Default::default()
+            },
+            c["hold"] == true,
+        )
         .await;
     let mark = s.buffer_snapshot().len();
     let mut pending = vec![];
     let mut results = vec![];
+    let mut models = vec![];
     let mut plan_request = String::new();
     for op in c["ops"].as_array().unwrap() {
         let arg = &op[1];
@@ -273,9 +296,43 @@ async fn replay(c: &Value) -> Value {
                 assert!(s.resolve_plan(&plan_request, PlanDecision::Accept { edited_plan: None }));
             }
             "model" => {
-                s.set_model(Some(arg.as_str().unwrap().into()), "picker")
+                s.set_model(arg.as_str().map(str::to_owned), "picker")
                     .await
                     .unwrap();
+            }
+            "modelStart" => {
+                let s = s.clone();
+                let model = arg.as_str().map(str::to_owned);
+                models.push(tokio::spawn(
+                    async move { s.set_model(model, "picker").await },
+                ));
+            }
+            "modelAwait" => {
+                for m in models.drain(..) {
+                    tokio::time::timeout(DEADLINE, m)
+                        .await
+                        .unwrap_or_else(|_| panic!("{name}: model switch timeout"))
+                        .unwrap()
+                        .unwrap();
+                }
+            }
+            "persisted" => {
+                eventually(|| f.persisted_model().as_ref() == Some(arg)).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            "gate" => {
+                std::fs::write(Path::new(&f.cwd).join(arg.as_str().unwrap()), "").unwrap();
+            }
+            "sleep" => {
+                tokio::time::sleep(Duration::from_millis(arg.as_u64().unwrap())).await;
+            }
+            "event" => {
+                eventually(|| {
+                    s.buffer_snapshot()[mark..]
+                        .iter()
+                        .any(|e| e["type"] == *arg)
+                })
+                .await;
             }
             "prompt" => {
                 s.send_input(arg.as_str().unwrap(), &[], SendOptions::default());
@@ -285,10 +342,18 @@ async fn replay(c: &Value) -> Value {
         }
     }
     assert!(pending.is_empty(), "{name}: a switch was never awaited");
+    assert!(
+        models.is_empty(),
+        "{name}: a model switch was never awaited"
+    );
     let t1 = now_ms();
     let events: Vec<Value> = s.buffer_snapshot()[mark..]
         .iter()
-        .filter(|e| e["type"] == "mode_changed" || e["type"] == "model_changed")
+        .filter(|e| {
+            e["type"] == "mode_changed"
+                || e["type"] == "model_changed"
+                || e["type"] == "advisor_disabled_on_model_change"
+        })
         .cloned()
         .collect();
     let prompts: Vec<Value> = f
@@ -313,7 +378,7 @@ async fn replay(c: &Value) -> Value {
 async fn switches_match_ts() {
     let _serial = serial().lock().await;
     let cases = fixture()["cases"].as_array().unwrap();
-    assert!(cases.len() >= 26, "{}", cases.len());
+    assert!(cases.len() >= 43, "{}", cases.len());
     let mut refused = 0;
     for c in cases {
         let got = replay(c).await;
@@ -354,10 +419,13 @@ async fn a_switch_waits_for_the_one_before_it() {
     ]}}});
     let f = case(&script.to_string(), &json!({"feedbackSurveyRate": 0}));
     let (s, _sub) = f
-        .started(SessionOptions {
-            id: Some("r14s-wait".into()),
-            ..Default::default()
-        })
+        .started(
+            SessionOptions {
+                id: Some("r14s-wait".into()),
+                ..Default::default()
+            },
+            false,
+        )
         .await;
     let first = s.try_set_permission_mode("bypassPermissions", false);
     let second = tokio::spawn(s.try_set_permission_mode("acceptEdits", false));
@@ -416,10 +484,13 @@ async fn a_switch_runs_to_the_end_without_its_caller() {
     ]}}});
     let f = case(&script.to_string(), &json!({"feedbackSurveyRate": 0}));
     let (s, _sub) = f
-        .started(SessionOptions {
-            id: Some("r14s-dropped".into()),
-            ..Default::default()
-        })
+        .started(
+            SessionOptions {
+                id: Some("r14s-dropped".into()),
+                ..Default::default()
+            },
+            false,
+        )
         .await;
     // Called first, polled never.
     let first = s.try_set_permission_mode("plan", false);

@@ -6,7 +6,11 @@
 // the plan re-entry / auto-exit reminders are queued only once the engine
 // took the switch; a closed transport isn't a refusal; and a host leaving
 // auto (`leaveAutoIfModelUnsupported`) raises no notice when the engine
-// refused to leave. Recorded from the TS sources:
+// refused to leave; and (R14s2, CC 2.1.299's `autoCheckedModel`) a switch
+// into auto re-checks a model that changed under it (a `setModel`, a
+// `/model`, or the model the SDK resolved) and leaves auto straight from
+// inside the switch, not through the chain it holds. Recorded from the TS
+// sources:
 //
 //   node rust/scripts/permission-mode-switch-golden.mjs   (node@22:
 //                                                          session.ts needs
@@ -23,7 +27,8 @@
 // Each case runs the real `new Session(options).start()` in its own project
 // dir against the fake CLI, with `script` as FAKE_CLAUDE_SCRIPT, the user
 // settings.json written as `settings`, and the state bag seeded with
-// `priorPlan` when given; once the CLI is up, it runs `ops` in order:
+// `priorPlan` when given; once the CLI is up (with `hold`: once it has read
+// the `initialize` request, which the script holds), it runs `ops` in order:
 // - ["switch", mode]: `setPermissionMode(mode)`, not awaited (switches in a
 //   row are concurrent);
 // - ["await"]: await every switch started so far, in call order;
@@ -31,12 +36,21 @@
 //   requests;
 // - ["plan"]: send "plan:go" (the fake's ExitPlanMode round trip) and wait
 //   for its `plan_approval_request`; ["acceptPlan"]: `resolvePlan(accept)`;
-// - ["model", id]: `await setModel(id, "picker")`;
+// - ["model", id]: `await setModel(id, "picker")` (`null`: no id);
+// - ["modelStart", id]: `setModel(id, "picker")`, not awaited;
+//   ["modelAwait"]: await it;
+// - ["persisted", id]: wait until the user settings.json names model `id`
+//   (`setModel` persisted the pick: its catalog lookup and auto check come
+//   next), then 100 ms for them;
+// - ["gate", name]: create the file `name` in the project dir (the fake's
+//   `$wait_file` gates);
+// - ["sleep", ms];
+// - ["event", type]: wait until an event of that type is buffered;
 // - ["prompt", text]: send it and wait for the turn's `result`.
 // Records:
 // - `results`: what each switch resolved to, in call order;
-// - `events`: the `mode_changed` / `model_changed` events buffered from the
-//   first op on;
+// - `events`: the `mode_changed` / `model_changed` /
+//   `advisor_disabled_on_model_change` events buffered from the first op on;
 // - `mode`: `getPermissionMode()` afterwards;
 // - `requests`: the modes of the `set_permission_mode` requests the CLI
 //   read, in order;
@@ -198,13 +212,55 @@ const MODELS = {
     { value: "no-auto", displayName: "No Auto", supportsAutoMode: false },
   ],
 };
+// R14s2: a second model with auto mode, for a supported switch.
+const CATALOG = {
+  models: [
+    { value: "fake-model", displayName: "Fake" },
+    { value: "fake-two", displayName: "Fake Two" },
+    { value: "no-auto", displayName: "No Auto", supportsAutoMode: false },
+  ],
+};
+// The engine round trip of a switch, held: the host's `set_model` is
+// answered first, then the reply waits for the "mode-gate" file.
+const HELD = { $before: [{ $serve: "set_model" }, { $wait_file: "mode-gate" }], $response: {} };
+// A row whose `resolvedModel` is empty, which an empty model id still
+// doesn't find (`modelCatalogInfo`'s `!model`, `findModelInfo`'s `!id`).
+const ODD_CATALOG = {
+  models: [
+    { value: "fake-model", displayName: "Fake" },
+    { value: "odd", resolvedModel: "", displayName: "Odd", supportsAutoMode: false },
+  ],
+};
+// A `system/init` naming the model the SDK resolved (`sdkModel`).
+const SDK_INIT = (model) => ({
+  type: "system",
+  subtype: "init",
+  model,
+  tools: ["Bash", "Read"],
+  mcp_servers: [],
+  slash_commands: ["clear", "compact"],
+  apiKeySource: "none",
+});
+// The CLI's `/model` output: the host takes `model` as the session's
+// (`source: "chat_command"`), and runs its auto check before any catalog
+// lookup, so it lands whole while the switch awaits the catalog.
+const SET_MODEL_OUTPUT = (model) => ({ type: "system", subtype: "local_command_output", content: `Set model to ${model}` });
+// The `initialize` reply held: `SET_MODEL_OUTPUT(model)` goes out at
+// "cmd-gate", the reply at "init-gate".
+const CMD_IN_CATALOG = (model) => ({
+  $before: [{ $wait_file: "cmd-gate" }, SET_MODEL_OUTPUT(model), { $wait_file: "init-gate" }],
+});
+// The engine round trip of a switch, during which the SDK resolves `model`.
+const RESOLVES = (model) => ({ $before: [SDK_INIT(model), { $delay_ms: 150 }], $response: {} });
 const S = (mode) => ["switch", mode];
 const AWAIT = ["await"];
 // A scripted turn: the fake would read "plan:" in the re-entry reminder as
 // its built-in ExitPlanMode round trip.
 const PROMPT = ["prompt", "script:[]"];
+// A `/model` landing while the switch into auto awaits the catalog.
+const CMD_OPS = [S("auto"), ["sleep", 100], ["gate", "cmd-gate"], ["event", "model_changed"], ["gate", "init-gate"], AWAIT, PROMPT];
 
-// [name, {start, options, settings, priorPlan, control, initialize, ops}]
+// [name, {start, hold, options, settings, priorPlan, init, control, initialize, ops}]
 const CASES = [
   // ---- one switch ----
   ["accepted", { ops: [S("plan"), AWAIT] }],
@@ -248,6 +304,95 @@ const CASES = [
   // ---- the host leaving auto ----
   ["a model without auto takes the session out of auto", { start: "auto", initialize: MODELS, ops: [["model", "no-auto"], PROMPT] }],
   ["the engine refuses to leave auto: no notice", { start: "auto", initialize: MODELS, control: REFUSE, ops: [["model", "no-auto"], PROMPT] }],
+  // ---- R14s2: the model re-checked after a switch into auto ----
+  ["into auto, the model unchanged: no re-check", { options: { model: "fake-model" }, initialize: CATALOG, control: sequence(ACCEPT, ERR), ops: [S("auto"), AWAIT, PROMPT] }],
+  [
+    "a model with auto lands while the switch awaits the catalog",
+    {
+      hold: true,
+      options: { model: "fake-model" },
+      initialize: CATALOG,
+      control: {
+        initialize: { $before: [{ $serve: "set_model" }, { $wait_file: "init-gate" }] },
+        set_permission_mode: { $before: [{ $wait_file: "mode-gate" }], $response: {} },
+      },
+      ops: [S("auto"), ["sleep", 100], ["modelStart", "fake-two"], ["persisted", "fake-two"], ["gate", "init-gate"], ["modelAwait"], ["gate", "mode-gate"], AWAIT],
+    },
+  ],
+  [
+    "a /model to a model without auto lands while the switch awaits the catalog: the re-check leaves auto",
+    { hold: true, options: { model: "fake-model" }, initialize: CATALOG, control: { initialize: CMD_IN_CATALOG("no-auto") }, ops: CMD_OPS },
+  ],
+  [
+    "a /model to a model without auto lands while the switch awaits the catalog: the engine refuses to leave",
+    {
+      hold: true,
+      options: { model: "fake-model" },
+      initialize: CATALOG,
+      control: { initialize: CMD_IN_CATALOG("no-auto"), set_permission_mode: { $sequence: [ACCEPT, ERR] } },
+      ops: CMD_OPS,
+    },
+  ],
+  [
+    "a model with auto lands during the engine round trip",
+    { options: { model: "fake-model" }, initialize: CATALOG, control: { set_permission_mode: HELD }, ops: [S("auto"), ["sent", 1], ["model", "fake-two"], ["gate", "mode-gate"], AWAIT] },
+  ],
+  [
+    "a model without auto lands during the engine round trip: the re-check leaves auto",
+    {
+      options: { model: "fake-model" },
+      initialize: CATALOG,
+      control: sequence(HELD, ACCEPT),
+      ops: [S("auto"), ["sent", 1], ["modelStart", "no-auto"], ["persisted", "no-auto"], ["gate", "mode-gate"], AWAIT, ["modelAwait"], PROMPT],
+    },
+  ],
+  [
+    "the engine refuses the re-check's leave, then takes the model switch's",
+    {
+      options: { model: "fake-model" },
+      initialize: CATALOG,
+      control: sequence(HELD, ERR, ACCEPT),
+      ops: [S("auto"), ["sent", 1], ["modelStart", "no-auto"], ["persisted", "no-auto"], ["gate", "mode-gate"], AWAIT, ["modelAwait"], PROMPT],
+    },
+  ],
+  [
+    "the engine refuses both leaves: auto kept, no notice",
+    {
+      options: { model: "fake-model" },
+      initialize: CATALOG,
+      control: sequence(HELD, ERR),
+      ops: [S("auto"), ["sent", 1], ["modelStart", "no-auto"], ["persisted", "no-auto"], ["gate", "mode-gate"], AWAIT, ["modelAwait"], PROMPT],
+    },
+  ],
+  ["the SDK resolves a model without auto mid-switch: the re-check leaves auto", { initialize: CATALOG, control: sequence(RESOLVES("no-auto"), ACCEPT), ops: [S("auto"), AWAIT, PROMPT] }],
+  ["the SDK resolves a model with auto mid-switch: auto kept", { initialize: CATALOG, control: sequence(RESOLVES("fake-two"), ERR), ops: [S("auto"), AWAIT] }],
+  ["the SDK resolves a model without auto mid-switch: the engine refuses to leave", { initialize: CATALOG, control: sequence(RESOLVES("no-auto"), ERR), ops: [S("auto"), AWAIT, PROMPT] }],
+  [
+    "a switch queued behind it runs after the re-check",
+    { initialize: CATALOG, control: sequence(RESOLVES("no-auto"), ACCEPT), ops: [S("auto"), ["sent", 1], S("plan"), AWAIT] },
+  ],
+  // acbc549c's unit tests: with no explicit pick, the model the SDK resolved
+  // is the one checked
+  ["auto with no explicit model: the model the SDK resolved is checked", { init: { model: "no-auto" }, initialize: CATALOG, ops: [S("auto"), AWAIT] }],
+  [
+    "a reset to the default model is checked against the model the SDK resolved",
+    { start: "auto", options: { model: "fake-model" }, init: { model: "no-auto" }, initialize: CATALOG, ops: [["model", null], PROMPT] },
+  ],
+  [
+    "a reset to the default model drops the advisor",
+    { options: { model: "fake-model" }, settings: { advisorModel: "opus" }, initialize: CATALOG, ops: [["model", null]] },
+  ],
+  ["an empty model id has no catalog row", { start: "auto", initialize: ODD_CATALOG, control: REFUSE, ops: [["model", ""], S("auto"), AWAIT] }],
+  [
+    "the catalog stalls past 3 s: auto kept, the same model not re-checked",
+    {
+      hold: true,
+      options: { model: "no-auto" },
+      initialize: CATALOG,
+      control: { initialize: { $before: [{ $wait_file: "init-gate" }] }, set_permission_mode: { $sequence: [ACCEPT, ERR] } },
+      ops: [S("auto"), ["sleep", 3500], ["gate", "init-gate"], AWAIT],
+    },
+  ],
 ];
 
 // ------------------------------- recording ------------------------------
@@ -307,6 +452,7 @@ for (const [i, [name, spec]] of CASES.entries()) {
   const settings = { feedbackSurveyRate: 0, ...(spec.settings ?? {}) };
   writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
   const script = JSON.stringify({
+    ...(spec.init ? { init: spec.init } : {}),
     ...(spec.initialize ? { initialize: spec.initialize } : {}),
     ...(spec.control ? { control: spec.control } : {}),
   });
@@ -325,14 +471,17 @@ for (const [i, [name, spec]] of CASES.entries()) {
   });
   const initialized = () => (readText(log) ?? "").includes('"subtype":"initialize"');
   if (!(await waitFor(initialized, 10_000))) throw new Error(`${name}: no initialize`);
-  // The init's `get_settings` reply lands on its own; let it in first.
-  if (!(await waitFor(() => live.some((e) => e.type === "effort_applied"), 10_000))) throw new Error(`${name}: no effort_applied`);
-  // A session that starts in auto checks its model on the side; let it.
-  await sleep(100);
+  if (!spec.hold) {
+    // The init's `get_settings` reply lands on its own; let it in first.
+    if (!(await waitFor(() => live.some((e) => e.type === "effort_applied"), 10_000))) throw new Error(`${name}: no effort_applied`);
+    // A session that starts in auto checks its model on the side; let it.
+    await sleep(100);
+  }
 
   const mark = s.buffer.length;
   const pending = [];
   const settled = [];
+  const models = [];
   let planRequest = null;
   for (const op of spec.ops) {
     if (op[0] === "switch") {
@@ -349,7 +498,27 @@ for (const [i, [name, spec]] of CASES.entries()) {
     } else if (op[0] === "acceptPlan") {
       await s.resolvePlan(planRequest, { kind: "accept" });
     } else if (op[0] === "model") {
-      await s.setModel(op[1], "picker");
+      await s.setModel(op[1] ?? undefined, "picker");
+    } else if (op[0] === "modelStart") {
+      models.push(s.setModel(op[1], "picker"));
+    } else if (op[0] === "modelAwait") {
+      for (const p of models.splice(0)) await p;
+    } else if (op[0] === "persisted") {
+      const persisted = () => {
+        try {
+          return JSON.parse(readText(settingsFile) ?? "null")?.model === op[1];
+        } catch {
+          return false;
+        }
+      };
+      if (!(await waitFor(persisted, 15_000))) throw new Error(`${name}: model never persisted`);
+      await sleep(100);
+    } else if (op[0] === "gate") {
+      writeFileSync(join(cwd, op[1]), "");
+    } else if (op[0] === "sleep") {
+      await sleep(op[1]);
+    } else if (op[0] === "event") {
+      if (!(await waitFor(() => s.buffer.slice(mark).some((e) => e.type === op[1]), 15_000))) throw new Error(`${name}: no ${op[1]}`);
     } else if (op[0] === "prompt") {
       const before = results(s);
       s.sendInput(op[1]);
@@ -359,17 +528,21 @@ for (const [i, [name, spec]] of CASES.entries()) {
     }
   }
   if (pending.length > 0) throw new Error(`${name}: a switch was never awaited`);
+  if (models.length > 0) throw new Error(`${name}: a model switch was never awaited`);
   // `mergeSessionState` is fire-and-forget.
   await sleep(150);
   const t1 = Date.now();
 
-  const events = s.buffer.slice(mark).filter((e) => e.type === "mode_changed" || e.type === "model_changed");
+  const events = s.buffer
+    .slice(mark)
+    .filter((e) => e.type === "mode_changed" || e.type === "model_changed" || e.type === "advisor_disabled_on_model_change");
   const row = (await openDb(cwd)).prepare("SELECT state FROM sessions WHERE id = ?").get(id);
   cases.push(
     normalize({
       name,
       id,
       start,
+      ...(spec.hold ? { hold: true } : {}),
       options: spec.options ?? {},
       settings,
       priorPlan: spec.priorPlan ?? null,

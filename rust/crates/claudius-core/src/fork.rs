@@ -6,15 +6,17 @@
 //! `kwe`/`Pwe`). The file lookup, title and write live in
 //! [`crate::sessions_store::fork`].
 //!
-//! Not ported yet (R14l2): 0.3.327's `data-flow-records` /
-//! `data-flow-incomplete` / `derived-from` reads and the trailers they fork
-//! on.
+//! The data-flow records and `derived-from` (`lv`/`cv`/`Pj`/`Mj`, `kj`/`Wp`,
+//! `Dj`/`av`) are [`data_flow`]'s.
 //!
 //! A fork copies the main transcript into a new session. Every message gets a
 //! fresh uuid, the parent chain is kept (progress entries are dropped and
 //! bridged over), the copy is optionally sliced at `upToMessageId`, and
-//! trailer entries are appended (content replacements, ATIS latch, relocated
-//! cwd, the tools used, a `custom-title`).
+//! trailer entries are appended (content replacements, ATIS latch, the tools
+//! used, the data-flow records and where the session derived from, relocated
+//! cwd, a `custom-title`).
+
+pub mod data_flow;
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,7 +42,7 @@ const RESET_KEYS: [&str; 9] = [
     "turnAttributionKey",
 ];
 
-/// What `Awe` pulls out of a source transcript.
+/// What `jUe` (0.3.312's `Awe`) pulls out of a source transcript.
 #[derive(Debug, Default)]
 pub struct Loaded {
     pub transcript: Vec<Obj>,
@@ -52,6 +54,12 @@ pub struct Loaded {
     /// 0.3.312). `None` until a trailer names them; a trailer with an empty
     /// (or all-blank) array still counts, and forks an empty list on.
     pub tools_used: Option<Vec<String>>,
+    /// `dataFlow` (`Mj`): every session's records merged, when the forked
+    /// session has data-flow state.
+    pub data_flow: Option<data_flow::DataFlow>,
+    /// `derivedFrom`: the forked session's `derived-from` sessions, when a
+    /// line named them.
+    pub derived_from: Option<Vec<Value>>,
 }
 
 fn str_field<'a>(o: &'a Obj, k: &str) -> Option<&'a str> {
@@ -74,16 +82,22 @@ fn is_system(o: &Obj, subtype: &str) -> bool {
     ty(o) == Some("system") && str_field(o, "subtype") == Some(subtype)
 }
 
-/// `tTe(buf, sessionId)`: one JSON value per line (leading bytes <= 0x20
-/// skipped, unparseable lines ignored), routed like `jU`.
+/// `jUe(buf, sessionId)`: one JSON value per line (leading bytes <= 0x20
+/// skipped, unparseable lines ignored), routed like `Nj`. A line is read as
+/// `JSON.parse` reads it: a number past the `f64` range is `null` (JS
+/// `Infinity`, which the fork writes as `null`) and a lone-surrogate escape
+/// a [`crate::js_string`] stand-in (written back as its escape).
 pub fn load(buf: &[u8], session_id: &str) -> Loaded {
     let mut out = Loaded::default();
+    let mut flow = data_flow::Reader::default();
     for raw in buf.split(|b| *b == b'\n') {
         let Some(start) = raw.iter().position(|b| *b > 32) else {
             continue;
         };
         let line = String::from_utf8_lossy(&raw[start..]);
-        let Ok(Value::Object(e)) = serde_json::from_str::<Value>(&line) else {
+        let Ok(Value::Object(e)) =
+            serde_json::from_str::<Value>(&line).or_else(|_| crate::js_string::parse(&line))
+        else {
             continue;
         };
         let same_session = str_field(&e, "sessionId") == Some(session_id);
@@ -91,6 +105,7 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
             Some(t)
                 if TRANSCRIPT_TYPES.contains(&t) && e.get("uuid").is_some_and(Value::is_string) =>
             {
+                flow.entry(&e);
                 out.transcript.push(e);
             }
             Some("history-suppression") => out.history_suppressed = true,
@@ -128,9 +143,12 @@ pub fn load(buf: &[u8], session_id: &str) -> Loaded {
                     out.relocated_cwd = Some(cwd.to_owned());
                 }
             }
-            _ => {}
+            _ => {
+                flow.line(&e, session_id);
+            }
         }
     }
+    (out.data_flow, out.derived_from) = flow.finish(session_id);
     out
 }
 
@@ -699,6 +717,13 @@ pub fn build(
     if let Some(tools) = &loaded.tools_used {
         out.push(json!({"type": "tools-used", "sessionId": fork_id, "tools": tools}));
     }
+    out.extend(data_flow::trailers(
+        loaded.data_flow.as_ref(),
+        loaded.derived_from.as_deref(),
+        &loaded.transcript,
+        sid,
+        &fork_id,
+    ));
     if let Some(cwd) = &loaded.relocated_cwd {
         out.push(json!({"type": "relocated", "sessionId": fork_id, "relocatedCwd": cwd}));
     }

@@ -11,10 +11,10 @@
 //! as raw HTTP/1.1 and must match the recorded status, content type, cache
 //! header and body (`text`, `hex`, or the sha256 and length). `threw` is
 //! Next's empty 500; `decode` (a param Next's matcher can't decode, its 400
-//! page) must be handed to Next, here the `--no-next` proxy's 404; `garbage`
-//! is the deliberate difference: TS serves an empty file as the 64 KiB
-//! scratch buffer Node's `readFile` read it into, Rust serves it empty. The
-//! `perms` group runs only where permissions are enforced (not root).
+//! page) must be handed to Next, here the `--no-next` proxy's 404. An empty
+//! file is an empty body on both sides (the TS served Node's 64 KiB scratch
+//! buffer until T08b). The `perms` group runs only where permissions are
+//! enforced (not root).
 //!
 //! The URLs Next doesn't hand the handler as they came (a `//`, a `\`, a
 //! trailing `/`, a dot segment) aren't in the fixture; the last test checks
@@ -235,10 +235,7 @@ fn check(want: &Value, got: &Got) -> Result<(), String> {
         // Next's 400 page: the request goes to Next.
         got.status == 404 && got.body == NO_NEXT.as_bytes()
     } else {
-        let body = if want.get("garbage").is_some() {
-            // Deliberate difference: an empty file is served empty.
-            got.body.is_empty()
-        } else if let Some(t) = want["text"].as_str() {
+        let body = if let Some(t) = want["text"].as_str() {
             got.body == t.as_bytes()
         } else if let Some(h) = want["hex"].as_str() {
             hex(&got.body) == h

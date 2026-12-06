@@ -7689,6 +7689,2776 @@
    ]
   },
   {
+   "name": "cron-delete-ends-wakeup",
+   "sessionId": "golden-cron-delete-ends-wakeup",
+   "title": "Ended",
+   "steps": [
+    {
+     "clock": 1,
+     "at": 100,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_w1",
+         "name": "ScheduleWakeup",
+         "input": {
+          "delaySeconds": 60,
+          "prompt": "p1",
+          "noop": true
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 2,
+     "at": 200,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_d1",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-a"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 3,
+     "at": 300,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d1",
+         "content": "Deleted"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "id": "loop-a",
+       "endedLoopWakeup": true
+      }
+     }
+    },
+    {
+     "clock": 4,
+     "at": 320,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_w2",
+         "name": "ScheduleWakeup",
+         "input": {
+          "delaySeconds": 60,
+          "prompt": "p2"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 5,
+     "at": 325,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_d1",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-a"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 6,
+     "at": 330,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d1",
+         "content": "Deleted"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": true
+      }
+     }
+    },
+    {
+     "clock": 7,
+     "at": 400,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_d2",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-b"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 8,
+     "at": 410,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d2",
+         "content": "boom",
+         "is_error": true
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": true
+      }
+     }
+    },
+    {
+     "clock": 9,
+     "at": 420,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d2",
+         "content": "again"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": true
+      }
+     }
+    },
+    {
+     "clock": 10,
+     "at": 500,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_d3",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-c"
+         }
+        },
+        {
+         "type": "tool_use",
+         "id": "x_d4",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-d"
+         }
+        },
+        {
+         "type": "tool_use",
+         "id": "x_d5",
+         "name": "CronDelete",
+         "input": {
+          "id": ""
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 11,
+     "at": 510,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d3",
+         "content": "ok"
+        },
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d4",
+         "content": "ok"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": "true"
+      }
+     }
+    },
+    {
+     "clock": 12,
+     "at": 515,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d5",
+         "content": "ok"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": true
+      }
+     }
+    },
+    {
+     "clock": 13,
+     "at": 520,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_d6",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-e"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 14,
+     "at": 530,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d6",
+         "content": "ok"
+        }
+       ]
+      },
+      "tool_use_result": "endedLoopWakeup"
+     }
+    },
+    {
+     "clock": 15,
+     "at": 600,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_d7",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-f"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 16,
+     "at": 700,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_w3",
+         "name": "ScheduleWakeup",
+         "input": {
+          "delaySeconds": 30,
+          "prompt": "p3"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 17,
+     "at": 650,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d7",
+         "content": "Deleted"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": true
+      }
+     }
+    },
+    {
+     "clock": 18,
+     "at": 800,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_c1",
+         "name": "CronCreate",
+         "input": {
+          "cron": "* * * * *",
+          "prompt": "c"
+         }
+        },
+        {
+         "type": "tool_use",
+         "id": "x_d8",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-g"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 19,
+     "at": 810,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_c1",
+         "content": "job xc1 (Every minute)"
+        },
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d8",
+         "content": "Deleted"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": true,
+       "nextFireAt": 5000
+      }
+     }
+    },
+    {
+     "clock": 20,
+     "at": 900,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_d9",
+         "name": "CronDelete",
+         "input": {
+          "id": "xc1"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 21,
+     "at": 910,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_d9",
+         "content": "Deleted"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "id": "xc1"
+      }
+     }
+    },
+    {
+     "clock": 22,
+     "at": 1000,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_same",
+         "name": "CronCreate",
+         "input": {
+          "cron": "5 * * * *",
+          "prompt": "s"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 23,
+     "at": 1010,
+     "message": {
+      "type": "assistant",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "tool_use",
+         "id": "x_same",
+         "name": "CronDelete",
+         "input": {
+          "id": "loop-h"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "clock": 24,
+     "at": 1020,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_same",
+         "content": "job xs1 (hourly)"
+        }
+       ]
+      },
+      "tool_use_result": {
+       "endedLoopWakeup": false
+      }
+     }
+    },
+    {
+     "clock": 25,
+     "at": 1030,
+     "message": {
+      "type": "user",
+      "message": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "x_same",
+         "content": "job xs1 (hourly)"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "after": [
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": false,
+       "noop": true,
+       "noopStreak": 1
+      }
+     ],
+     "pending": [],
+     "stops": [],
+     "attribution": [
+      "x_w1"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": false,
+       "noop": true,
+       "noopStreak": 1
+      }
+     ],
+     "pending": [],
+     "stops": [],
+     "attribution": [
+      "x_w1"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w2",
+       "toolUseId": "x_w2",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p2",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 320,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1",
+      "x_d7"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": false
+      }
+     ],
+     "pending": [
+      {
+       "kind": "cron",
+       "id": "x_c1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": null,
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 800,
+       "cancelled": false
+      }
+     ],
+     "stops": [
+      "x_d1",
+      "x_d7"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": true
+      },
+      {
+       "kind": "cron",
+       "id": "xc1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": "Every minute",
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 800,
+       "cancelled": false,
+       "nextFireAt": 5000
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1",
+      "x_d7",
+      "x_d8"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": true
+      },
+      {
+       "kind": "cron",
+       "id": "xc1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": "Every minute",
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 800,
+       "cancelled": true,
+       "nextFireAt": 5000
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1",
+      "x_d7",
+      "x_d8"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": true
+      },
+      {
+       "kind": "cron",
+       "id": "xc1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": "Every minute",
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 800,
+       "cancelled": true,
+       "nextFireAt": 5000
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1",
+      "x_d7",
+      "x_d8"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": true
+      },
+      {
+       "kind": "cron",
+       "id": "xc1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": "Every minute",
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 800,
+       "cancelled": true,
+       "nextFireAt": 5000
+      }
+     ],
+     "pending": [
+      {
+       "kind": "cron",
+       "id": "x_same",
+       "toolUseId": "x_same",
+       "cron": "5 * * * *",
+       "humanSchedule": null,
+       "delaySeconds": null,
+       "prompt": "s",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 1000,
+       "cancelled": false
+      }
+     ],
+     "stops": [
+      "x_d1",
+      "x_d7",
+      "x_d8"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": true
+      },
+      {
+       "kind": "cron",
+       "id": "xc1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": "Every minute",
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 800,
+       "cancelled": true,
+       "nextFireAt": 5000
+      }
+     ],
+     "pending": [
+      {
+       "kind": "cron",
+       "id": "x_same",
+       "toolUseId": "x_same",
+       "cron": "5 * * * *",
+       "humanSchedule": null,
+       "delaySeconds": null,
+       "prompt": "s",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 1000,
+       "cancelled": false
+      }
+     ],
+     "stops": [
+      "x_d1",
+      "x_d7",
+      "x_d8"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": true
+      },
+      {
+       "kind": "cron",
+       "id": "xc1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": "Every minute",
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 800,
+       "cancelled": true,
+       "nextFireAt": 5000
+      }
+     ],
+     "pending": [
+      {
+       "kind": "cron",
+       "id": "x_same",
+       "toolUseId": "x_same",
+       "cron": "5 * * * *",
+       "humanSchedule": null,
+       "delaySeconds": null,
+       "prompt": "s",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 1000,
+       "cancelled": false
+      }
+     ],
+     "stops": [
+      "x_d1",
+      "x_d7",
+      "x_d8"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    },
+    {
+     "loops": [
+      {
+       "kind": "wakeup",
+       "id": "x_w1",
+       "toolUseId": "x_w1",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 60,
+       "prompt": "p1",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 100,
+       "cancelled": true,
+       "noop": true,
+       "noopStreak": 1
+      },
+      {
+       "kind": "wakeup",
+       "id": "x_w3",
+       "toolUseId": "x_w3",
+       "cron": null,
+       "humanSchedule": null,
+       "delaySeconds": 30,
+       "prompt": "p3",
+       "recurring": false,
+       "durable": false,
+       "startedAt": 700,
+       "cancelled": true
+      },
+      {
+       "kind": "cron",
+       "id": "xc1",
+       "toolUseId": "x_c1",
+       "cron": "* * * * *",
+       "humanSchedule": "Every minute",
+       "delaySeconds": null,
+       "prompt": "c",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 800,
+       "cancelled": true,
+       "nextFireAt": 5000
+      },
+      {
+       "kind": "cron",
+       "id": "xs1",
+       "toolUseId": "x_same",
+       "cron": "5 * * * *",
+       "humanSchedule": "hourly",
+       "delaySeconds": null,
+       "prompt": "s",
+       "recurring": false,
+       "durable": true,
+       "startedAt": 1000,
+       "cancelled": false
+      }
+     ],
+     "pending": [],
+     "stops": [
+      "x_d1",
+      "x_d7",
+      "x_d8"
+     ],
+     "attribution": [
+      "x_w1",
+      "x_w2",
+      "x_w3"
+     ],
+     "ticks": [
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w1",
+       "tool_use_id:type": "text",
+       "prompt": "p1",
+       "prompt:type": "text",
+       "fired_at": 100,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 1,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w2",
+       "tool_use_id:type": "text",
+       "prompt": "p2",
+       "prompt:type": "text",
+       "fired_at": 320,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      },
+      {
+       "id:type": "integer",
+       "session_id": "golden-cron-delete-ends-wakeup",
+       "session_id:type": "text",
+       "session_title": "Ended",
+       "session_title:type": "text",
+       "tool_use_id": "x_w3",
+       "tool_use_id:type": "text",
+       "prompt": "p3",
+       "prompt:type": "text",
+       "fired_at": 700,
+       "fired_at:type": "integer",
+       "tokens": null,
+       "tokens:type": "null",
+       "noop": 0,
+       "noop:type": "integer",
+       "created_at:type": "integer"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "ignored",
    "sessionId": "golden-ignored",
    "title": "Ignored",

@@ -105,6 +105,12 @@
 //! * `{"$wait_file": "path"}` — block until `path` (relative to the cwd)
 //!   exists, at most 60 s, so a test can hold a turn open on a gate it
 //!   controls and release it at a point of its choosing.
+//! * `{"$serve": "subtype"}` — answer the host's control requests as the
+//!   main loop would, in the order they arrive (anything else waits for the
+//!   main loop), until one of that subtype has been answered. In a
+//!   control's `$before`, the host's later request is answered ahead of the
+//!   one still waiting: e.g. a `set_model` that lands while the host awaits
+//!   the `initialize` reply (and with it the model catalog).
 //! * `{"$hold_stdout_ms": n}` — start a `sleep` that inherits stdout (only)
 //!   and outlives this process by up to `n` ms, so the host sees the exit
 //!   while its reader still waits for EOF.
@@ -582,6 +588,8 @@ impl Fake {
                 while !std::path::Path::new(path).exists() && std::time::Instant::now() < deadline {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
+            } else if let Some(subtype) = step.get("$serve").and_then(Value::as_str) {
+                self.serve(subtype);
             } else if let Some(s) = step.get("$stderr").and_then(Value::as_str) {
                 eprintln!("{s}");
             } else if let Some(ms) = step.get("$hold_stdout_ms").and_then(Value::as_u64) {
@@ -633,6 +641,34 @@ impl Fake {
         if !ok {
             fail(&format!("$fs failed: {op}"));
         }
+    }
+
+    /// A `$serve` step: answer control requests (stashed ones first) until
+    /// one of `subtype` has been answered. The rest keep their order for the
+    /// main loop.
+    fn serve(&mut self, subtype: &str) {
+        let mut stashed = std::mem::take(&mut self.io.stash);
+        let mut kept = VecDeque::new();
+        loop {
+            let Some(msg) = stashed.pop_front().or_else(|| self.io.read_raw()) else {
+                std::process::exit(0)
+            };
+            match msg["type"].as_str() {
+                Some("control_request") => {
+                    let done = msg["request"]["subtype"] == subtype;
+                    self.on_control_request(&msg);
+                    if done {
+                        break;
+                    }
+                }
+                Some("control_cancel_request") => self.log_control(&msg),
+                _ => kept.push_back(msg),
+            }
+        }
+        // Old stash left unread, then what a nested step read meanwhile.
+        kept.append(&mut stashed);
+        kept.append(&mut self.io.stash);
+        self.io.stash = kept;
     }
 
     /// A scripted turn: a step array or `{steps, result}`.

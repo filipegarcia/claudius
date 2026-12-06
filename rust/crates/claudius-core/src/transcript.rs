@@ -9,6 +9,14 @@
 //! 4. collect trailing queued commands after the leaf       [`Mve`]
 //! 5. local-command / queued-command synthesis              [`SA`/`Pve`/`kve`/`Ive`/`Dve`]
 //! 6. filter + map to `SessionMessage`                      [`Lve`/`EA`]
+//!
+//! Checked against 0.3.327 (its names: `VMe`/`xB`/`kB`, `Bp` + `qMe`, `eNe`,
+//! `GT`/`ZMe`/`YMe`/`JMe`/`XMe`, `QMe`/`WT`), which adds: `ep`'s voice-call
+//! rewrite at line parse ([`voice_call`]); `zz`, a voice-call `fold.command`
+//! as a queued command ([`queued_field`]); `voice-call` as a kind that keeps
+//! `isMeta` visible (`NLe`); trailing non-messages grouped under their raw
+//! and their relinked parent (`eNe`, 0.3.323); `tool_result_meta` (`WT`);
+//! two interrupt texts (`AF`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -21,12 +29,14 @@ pub type Obj = Map<String, Value>;
 static RUN_ID_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.:-]{1,128}$").unwrap());
 
-/// `AD` (0.3.312 `aL`) — synthetic tool_result / user texts that count as a
-/// "reply". 0.3.312 added the second one (a subagent cut off by the session's
-/// end).
+/// `AD` (0.3.312 `aL`, 0.3.327 `AF`) — synthetic tool_result / user texts
+/// that count as a "reply". 0.3.312 added the second one (a subagent cut off
+/// by the session's end), 0.3.322 the fourth and 0.3.327 the third.
 pub(crate) const INTERRUPT_PREFIXES: &[&str] = &[
     "[Request interrupted by user]",
     "[Request interrupted: the session ended before this agent finished. Nobody asked it to stop.]",
+    "[Request interrupted: the system running this conversation stopped before this turn finished. Nobody asked to stop this turn.]",
+    "[Agent call interrupted: the process running this conversation stopped before this agent finished, so it returned no result. Nobody asked it to stop.]",
     "[Request interrupted by user for tool use]",
     "[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing refused it; re-run it if still needed.]",
     "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]",
@@ -125,7 +135,9 @@ fn is_interrupt_user(o: &Obj) -> bool {
     }
 }
 
-/// `AN` — string field of a `queued_command` attachment.
+/// `AN` — string field of a `queued_command` attachment. The delivery
+/// bookkeeping (`xB`) asks it of `{type, uuid, attachment}` only, so a
+/// voice-call `fold.command` never counts there (see [`queued_field`]).
 pub(crate) fn queued_attr<'a>(o: &'a Obj, field: &str) -> Option<&'a str> {
     if ty(o) != Some("attachment") {
         return None;
@@ -139,12 +151,106 @@ pub(crate) fn queued_attr<'a>(o: &'a Obj, field: &str) -> Option<&'a str> {
         .filter(|v| !v.is_empty())
 }
 
-/// `pA` — origins that keep an `isMeta` entry visible.
+/// `Bz` over `zz` (0.3.327) — string field of the queued command an entry
+/// carries: a `queued_command` attachment, or a `voice_call_talk` system
+/// entry's object `fold.command` (one `ep` left as it is). The delivery
+/// verdicts (`JMe`) read whole entries through it.
+pub(crate) fn queued_field<'a>(o: &'a Obj, field: &str) -> Option<&'a str> {
+    if ty(o) == Some("system") && s(o, "subtype") == Some("voice_call_talk") {
+        return o
+            .get("fold")?
+            .as_object()?
+            .get("command")?
+            .as_object()?
+            .get(field)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty());
+    }
+    queued_attr(o, field)
+}
+
+/// `NLe` with `udsInboxEnabled` (0.3.327; `pA` before): the origin kinds
+/// that keep an `isMeta` entry visible. 0.3.327 adds `voice-call`.
+pub(crate) const META_ORIGIN_KINDS: &[&str] = &[
+    "channel",
+    "observer",
+    "observer-activity",
+    "slack-ping",
+    "voice-call",
+    "peer",
+];
+
+/// `pA` / `FT` — origins that keep an `isMeta` entry visible.
 pub(crate) fn origin_keeps_meta(origin: Option<&Value>) -> bool {
-    matches!(
-        origin.and_then(|o| o.get("kind")).and_then(Value::as_str),
-        Some("channel" | "observer" | "observer-activity" | "slack-ping" | "peer")
-    )
+    origin
+        .and_then(|o| o.get("kind"))
+        .and_then(Value::as_str)
+        .is_some_and(|k| META_ORIGIN_KINDS.contains(&k))
+}
+
+/// `ep` (0.3.327) — a voice-call talk line is read as the entry it stands
+/// for: a `system` / `voice_call_talk` entry with a string `content` and an
+/// object `origin` of kind `voice-call`. Without a `fold` it is the user's
+/// turn (`blocks` as the content when it's an array); with an object
+/// `fold.command` it is a `queued_command` attachment built from that
+/// command. Any other line is kept as it is. The keys go as the SDK's
+/// spreads leave them: a key already present keeps its place.
+pub(crate) fn voice_call(e: Obj) -> Obj {
+    if ty(&e) != Some("system") || s(&e, "subtype") != Some("voice_call_talk") {
+        return e;
+    }
+    let voice = e
+        .get("origin")
+        .and_then(Value::as_object)
+        .is_some_and(|o| o.get("kind").and_then(Value::as_str) == Some("voice-call"));
+    if !e.get("content").is_some_and(Value::is_string) || !voice {
+        return e;
+    }
+    // `{a, b, ...rest} = o`: `o` without those keys, in order.
+    let rest = |o: &Obj, drop: &[&str]| -> Obj {
+        o.iter()
+            .filter(|(k, _)| !drop.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    };
+    let content = match e.get("blocks") {
+        Some(b @ Value::Array(_)) => b.clone(),
+        _ => e.get("content").cloned().unwrap_or(Value::Null),
+    };
+    let a = rest(
+        &e,
+        &["subtype", "level", "msgV", "content", "blocks", "fold"],
+    );
+    let Some(fold) = e.get("fold") else {
+        // `{...a, type: "user", message: {role: "user", content}}`
+        let mut out = a;
+        out.insert("type".into(), json!("user"));
+        out.insert(
+            "message".into(),
+            json!({"role": "user", "content": content}),
+        );
+        return out;
+    };
+    let Some((fold, command)) = fold
+        .as_object()
+        .and_then(|f| Some((f, f.get("command")?.as_object()?)))
+    else {
+        return e;
+    };
+    // `{...fold without command, ...a without isMeta / origin, type,
+    // attachment: {...command, type, prompt, origin}}`
+    let mut out = rest(fold, &["command"]);
+    out.extend(rest(&a, &["isMeta", "origin"]));
+    out.insert("type".into(), json!("attachment"));
+    let mut att = command.clone();
+    att.insert("type".into(), json!("queued_command"));
+    att.insert("prompt".into(), content);
+    att.insert(
+        "origin".into(),
+        a.get("origin").cloned().unwrap_or(Value::Null),
+    );
+    out.insert("attachment".into(), Value::Object(att));
+    out
 }
 
 /// `qc`
@@ -226,8 +332,9 @@ impl Delivery {
         let Some(src) = queued_attr(e, "source_uuid") else {
             return;
         };
-        let body =
-            serde_json::to_string(e.get("attachment").unwrap_or(&Value::Null)).unwrap_or_default();
+        // `JSON.stringify(e.attachment)`: copies compare as JS prints them
+        // (`1.0` is `1`, array-index keys first).
+        let body = claudius_agent::js::stringify(e.get("attachment").unwrap_or(&Value::Null));
         match self.copies.get(src) {
             None => {
                 self.copies.insert(src.to_owned(), body);
@@ -259,7 +366,7 @@ pub struct Parsed {
     delivered: HashMap<String, i64>,
 }
 
-/// `xve`
+/// `xve` (0.3.327 `VMe`, each line through [`voice_call`] first)
 pub fn parse(text: &str) -> Parsed {
     let mut entries = Vec::new();
     let mut d = Delivery::default();
@@ -271,6 +378,7 @@ pub fn parse(text: &str) -> Parsed {
         let Ok(Value::Object(o)) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        let o = voice_call(o);
         if matches!(
             ty(&o),
             Some("user" | "assistant" | "progress" | "system" | "attachment")
@@ -309,6 +417,22 @@ pub struct Chain {
     /// `found.terminal`: the main-chain terminal whose walk reached the
     /// leaf. `None` when the leaf came from the roots fallback.
     pub terminal: Option<Obj>,
+    /// `found.relinked` (0.3.327): uuid → entry after the compact relinks.
+    /// Empty without a leaf (the SDK leaves it unset then).
+    pub relinked: HashMap<String, Obj>,
+}
+
+/// `{...e, parentUuid: v}`, a missing `v` (`undefined`) as no key: it then
+/// compares like a `parentUuid` the entry never had.
+fn set_parent(e: &mut Obj, v: Option<Value>) {
+    match v {
+        Some(v) => {
+            e.insert("parentUuid".into(), v);
+        }
+        None => {
+            e.shift_remove("parentUuid");
+        }
+    }
 }
 
 /// `Pu` + `Ove`
@@ -342,28 +466,32 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
             .and_then(|m| m.get("preservedMessages"))
             .filter(|v| v.is_object())
         {
+            // A uuid that isn't a string is in no entry, so it skips the
+            // boundary like a missing one (`b.uuids.some(w => !n.has(w))`).
             let uuids: Vec<String> = pm
                 .get("uuids")
                 .and_then(Value::as_array)
-                .map(|a| {
+                .and_then(|a| {
                     a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
+                        .map(|v| v.as_str().map(str::to_owned))
+                        .collect::<Option<_>>()
                 })
                 .unwrap_or_default();
             if uuids.is_empty() || uuids.iter().any(|u| !n.map.contains_key(u)) {
                 continue;
             }
-            let anchor = pm.get("anchorUuid").cloned().unwrap_or(Value::Null);
+            // A missing `anchorUuid` is `undefined`: it matches only an
+            // entry without a `parentUuid`, never a `null` one.
+            let anchor = pm.get("anchorUuid").cloned();
             let mut prev = anchor.clone();
             for u in &uuids {
-                n.map.get_mut(u).unwrap().insert("parentUuid".into(), prev);
-                prev = Value::String(u.clone());
+                set_parent(n.map.get_mut(u).unwrap(), prev);
+                prev = Some(Value::String(u.clone()));
             }
             let (first, last) = (uuids[0].clone(), uuids.last().unwrap().clone());
             for id in n.order.clone() {
                 let e = n.map.get_mut(&id).unwrap();
-                if e.get("parentUuid") == Some(&anchor) && id != first {
+                if e.get("parentUuid") == anchor.as_ref() && id != first {
                     e.insert("parentUuid".into(), json!(last));
                 }
             }
@@ -375,17 +503,17 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
                 .get("headUuid")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            let anchor = seg.get("anchorUuid").cloned().unwrap_or(Value::Null);
-            let tail = seg.get("tailUuid").cloned().unwrap_or(Value::Null);
+            let anchor = seg.get("anchorUuid").cloned();
+            let tail = seg.get("tailUuid").cloned();
             if let Some(h) = &head
                 && let Some(e) = n.map.get_mut(h)
             {
-                e.insert("parentUuid".into(), anchor.clone());
+                set_parent(e, anchor.clone());
             }
             for id in n.order.clone() {
                 let e = n.map.get_mut(&id).unwrap();
-                if e.get("parentUuid") == Some(&anchor) && Some(&id) != head.as_ref() {
-                    e.insert("parentUuid".into(), tail.clone());
+                if e.get("parentUuid") == anchor.as_ref() && Some(&id) != head.as_ref() {
+                    set_parent(e, tail.clone());
                 }
             }
         }
@@ -472,6 +600,7 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
                     messages: vec![],
                     leaf: None,
                     terminal: None,
+                    relinked: HashMap::new(),
                 };
             }
             let clean: Vec<&Obj> = cands
@@ -509,6 +638,7 @@ pub fn resolve_chain(entries: &[Obj]) -> Chain {
         messages,
         leaf: Some(leaf),
         terminal,
+        relinked: n.map,
     }
 }
 
@@ -671,13 +801,28 @@ fn splice_parallel(e: &OrderedMap, t: Vec<Obj>, n: &mut HashSet<String>) -> Vec<
 
 // ---------- 4. trailing queued commands ----------
 
-/// `Mve`
-fn trailing_queued(e: &[Obj], chain: &[Obj], leaf: Option<&Obj>) -> Vec<Obj> {
+/// `Mve` (0.3.327 `eNe`): the queued commands hanging off the leaf. Since
+/// 0.3.323 a non-message entry is a child of its raw parent and of its
+/// parent after the compact relinks (`relinked`), so a queued command
+/// anchored on a compaction is found under the preserved tail.
+fn trailing_queued(
+    e: &[Obj],
+    relinked: &HashMap<String, Obj>,
+    chain: &[Obj],
+    leaf: Option<&Obj>,
+) -> Vec<Obj> {
     let Some(leaf) = leaf else { return vec![] };
     let mut kids: HashMap<&str, Vec<&Obj>> = HashMap::new();
     for d in e {
-        if let Some(p) = parent(d)
-            && !is_turn(d)
+        if is_turn(d) {
+            continue;
+        }
+        // `new Set([d.parentUuid, relinked.get(d.uuid)?.parentUuid])`
+        let raw = parent(d);
+        let moved = relinked.get(uuid(d)).and_then(parent);
+        for p in [raw, moved.filter(|m| Some(*m) != raw)]
+            .into_iter()
+            .flatten()
         {
             kids.entry(p).or_default().push(d);
         }
@@ -822,9 +967,9 @@ fn delivery_verdicts(e: &[Obj], delivered: &HashMap<String, i64>) -> HashMap<usi
     }
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
     for (idx, x) in e.iter().enumerate() {
-        let key = queued_attr(x, "delivery_id")
+        let key = queued_field(x, "delivery_id")
             .map(|d| format!("delivery:{d}"))
-            .or_else(|| queued_attr(x, "source_uuid").map(|u| format!("uuid:{u}")));
+            .or_else(|| queued_field(x, "source_uuid").map(|u| format!("uuid:{u}")));
         let Some(key) = key.filter(|k| delivered.contains_key(k)) else {
             continue;
         };
@@ -966,9 +1111,10 @@ pub fn reference_session_messages(text: &str, include_system: bool) -> Vec<Value
     let Chain {
         messages: chain,
         leaf,
+        relinked,
         ..
     } = resolve_chain(&entries);
-    let trailing = trailing_queued(&entries, &chain, leaf.as_ref());
+    let trailing = trailing_queued(&entries, &relinked, &chain, leaf.as_ref());
     let trailing_ids: HashSet<String> = trailing.iter().map(|t| uuid(t).to_owned()).collect();
     let mut all = chain;
     all.extend(trailing);
@@ -1011,8 +1157,41 @@ pub(crate) fn kept(x: &Obj, include_system: bool) -> bool {
         && !truthy(x, "teamName")
 }
 
-/// `EA` — an entry as a `SessionMessage` (it takes the entry's `message`).
+/// `OF` (0.3.327) — the `toolDenialKind`s a lone tool result reports as
+/// `tool_result_meta`.
+const NON_EXECUTION_KINDS: &[&str] = &[
+    "user-rejected",
+    "permission-rule",
+    "automode-blocked",
+    "automode-unavailable",
+    "automode-parsing-error",
+    "interrupted",
+    "cancelled",
+];
+
+/// `WT`'s `tool_result_meta` (0.3.327): `[{id, non_execution_kind}]` for an
+/// entry whose `toolDenialKind` is one of [`NON_EXECUTION_KINDS`] and whose
+/// `message.content` holds exactly one `tool_result`, with a string
+/// `tool_use_id`.
+fn tool_result_meta(x: &Obj) -> Option<Value> {
+    let kind = s(x, "toolDenialKind").filter(|k| NON_EXECUTION_KINDS.contains(k))?;
+    let content = x.get("message")?.as_object()?.get("content")?.as_array()?;
+    let results: Vec<Option<&Value>> = content
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
+        .map(|b| b.get("tool_use_id"))
+        .collect();
+    match results.as_slice() {
+        [Some(Value::String(id))] => Some(json!([{"id": id, "non_execution_kind": kind}])),
+        _ => None,
+    }
+}
+
+/// `EA` (0.3.327 `WT`) — an entry as a `SessionMessage` (it takes the
+/// entry's `message`).
 pub(crate) fn session_message(mut x: Obj) -> Value {
+    let meta = tool_result_meta(&x);
     let mut m = Obj::new();
     m.insert("type".into(), x.get("type").cloned().unwrap_or(Value::Null));
     m.insert("uuid".into(), x.get("uuid").cloned().unwrap_or(Value::Null));
@@ -1029,6 +1208,9 @@ pub(crate) fn session_message(mut x: Obj) -> Value {
     }
     if s(&x, "toolDenialUnanswered") == Some("stream-closed") {
         m.insert("toolDenialUnanswered".into(), json!("stream-closed"));
+    }
+    if let Some(meta) = meta {
+        m.insert("tool_result_meta".into(), meta);
     }
     if is_true(&x, "isCompactSummary") {
         m.insert("isCompactSummary".into(), json!(true));
@@ -1109,5 +1291,29 @@ mod tests {
         assert_eq!(out[1]["isQueuedCommand"], true);
         assert_eq!(out[1]["message"]["content"], "also this");
         let _ = obj(json!({}));
+    }
+
+    /// `ep`'s output, key for key, as the SDK's own `ep` prints it (lifted
+    /// from 0.3.327's bundle and run on these lines).
+    #[test]
+    fn voice_call_rewrite_keeps_the_sdks_key_order() {
+        let cases = [
+            (
+                r#"{"parentUuid":"p","type":"system","subtype":"voice_call_talk","level":"info","content":"hi","msgV":1,"origin":{"kind":"voice-call"},"message":{"old":1},"uuid":"t1"}"#,
+                r#"{"parentUuid":"p","type":"user","origin":{"kind":"voice-call"},"message":{"role":"user","content":"hi"},"uuid":"t1"}"#,
+            ),
+            (
+                r#"{"isMeta":true,"type":"system","subtype":"voice_call_talk","content":"hi","uuid":"t2","origin":{"kind":"voice-call","n":1},"fold":{"x":1,"command":{"prompt":"old","source_uuid":"s"},"uuid":"f"},"attachment":5,"blocks":[{"type":"text"}]}"#,
+                r#"{"x":1,"uuid":"t2","type":"attachment","attachment":{"prompt":[{"type":"text"}],"source_uuid":"s","type":"queued_command","origin":{"kind":"voice-call","n":1}}}"#,
+            ),
+            (
+                r#"{"type":"system","subtype":"voice_call_talk","content":"hi","uuid":"t3","origin":{"kind":"voice-call"},"fold":{"command":{}},"timestamp":"t"}"#,
+                r#"{"type":"attachment","uuid":"t3","timestamp":"t","attachment":{"type":"queued_command","prompt":"hi","origin":{"kind":"voice-call"}}}"#,
+            ),
+        ];
+        for (line, want) in cases {
+            let e: Obj = serde_json::from_str(line).unwrap();
+            assert_eq!(serde_json::to_string(&voice_call(e)).unwrap(), want);
+        }
     }
 }

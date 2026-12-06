@@ -214,3 +214,311 @@ fn a_record_stays_small() {
         std::mem::size_of::<Rec>()
     );
 }
+
+/// One JSONL line from `(key, value)` pairs in the order given (keys may
+/// repeat: the later value wins, the first place stays).
+fn raw_line(pairs: &[(&str, Value)]) -> String {
+    let body: Vec<String> = pairs
+        .iter()
+        .map(|(k, v)| format!("{}:{v}", json!(k)))
+        .collect();
+    format!("{{{}}}", body.join(","))
+}
+
+/// `pairs` in a random order.
+fn shuffled<T>(rng: &mut synth::Rng, mut pairs: Vec<T>) -> Vec<T> {
+    for i in (1..pairs.len()).rev() {
+        pairs.swap(i, rng.below(i + 1));
+    }
+    pairs
+}
+
+/// A small random transcript in the shapes SDK 0.3.327 reads differently:
+/// voice-call talk lines (each way `ep` rewrites one or leaves it), queued
+/// commands and absorbed removals sharing a few source and delivery ids,
+/// compactions with queued commands on their anchor, preserved uuids that
+/// aren't strings, denial kinds on tool results, `voice-call` meta origins.
+fn chaos_327(seed: u64) -> Vec<u8> {
+    let mut rng = synth::Rng::new(seed);
+    let n = rng.range(2, 40);
+    let stamps = [
+        "2026-01-01T00:00:01Z",
+        "2026-01-01T00:00:02Z",
+        "2026-01-01T00:00:03Z",
+    ];
+    let voice = json!({"kind": "voice-call", "callId": "c"});
+    let mut seen: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    for i in 0..n {
+        let id = if !seen.is_empty() && rng.chance(0.1) {
+            rng.pick(&seen).clone()
+        } else {
+            format!("e{i}")
+        };
+        let pick_id = |rng: &mut synth::Rng| -> Value {
+            match rng.below(8) {
+                0 => json!(null),
+                1 => json!("missing"),
+                _ if seen.is_empty() => json!(null),
+                _ => json!(rng.pick(&seen)),
+            }
+        };
+        let parent = if rng.chance(0.6) {
+            seen.last().map_or(json!(null), |p| json!(p))
+        } else {
+            pick_id(&mut rng)
+        };
+        let mut head = vec![("uuid", json!(id)), ("timestamp", json!(rng.pick(&stamps)))];
+        if !rng.chance(0.1) {
+            head.insert(1, ("parentUuid", parent));
+        }
+        if rng.chance(0.05) {
+            head.push(("isSidechain", json!(true)));
+        }
+        let src = |rng: &mut synth::Rng| json!(rng.pick(&["s1", "s2", ""]));
+        let line = match rng.below(10) {
+            0..=2 => {
+                // A voice-call talk line.
+                let mut p = head;
+                p.push(("type", json!("system")));
+                let subtype = if rng.chance(0.9) {
+                    "voice_call_talk"
+                } else {
+                    "voice_call"
+                };
+                p.push(("subtype", json!(subtype)));
+                match rng.below(10) {
+                    0 => p.push(("content", json!(["arr"]))),
+                    1 => p.push(("content", json!(3))),
+                    2 => {}
+                    _ => p.push(("content", json!(format!("said {i}")))),
+                }
+                match rng.below(8) {
+                    0 => p.push(("origin", json!({"kind": "human"}))),
+                    1 => p.push(("origin", json!([voice.clone()]))),
+                    2 => {}
+                    _ => p.push(("origin", voice.clone())),
+                }
+                for (k, v) in [
+                    ("level", json!("info")),
+                    ("msgV", json!(1)),
+                    ("isMeta", json!(true)),
+                ] {
+                    if rng.chance(0.3) {
+                        p.push((k, v));
+                    }
+                }
+                match rng.below(4) {
+                    0 => p.push(("blocks", json!([{"type": "text", "text": "b"}]))),
+                    1 => p.push(("blocks", json!({"type": "text"}))),
+                    _ => {}
+                }
+                if rng.chance(0.1) {
+                    p.push(("message", json!({"role": "system", "content": "old"})));
+                }
+                let mut cmd = Vec::new();
+                for (k, v) in [
+                    ("source_uuid", src(&mut rng)),
+                    ("delivery_id", json!(rng.pick(&["d1", "d2", ""]))),
+                    ("isMeta", json!(true)),
+                    ("type", json!("x")),
+                    ("prompt", json!("y")),
+                    ("origin", json!("z")),
+                    ("commandMode", json!("prompt")),
+                    ("forwardedIntent", json!({"lineage": "x"})),
+                ] {
+                    if rng.chance(0.3) {
+                        cmd.push((k, v));
+                    }
+                }
+                let cmd: Value = Value::Object(
+                    shuffled(&mut rng, cmd)
+                        .into_iter()
+                        .map(|(k, v)| (k.to_owned(), v))
+                        .collect(),
+                );
+                match rng.below(9) {
+                    0..=2 => {}
+                    3 => p.push(("fold", json!(null))),
+                    4 => p.push(("fold", json!({}))),
+                    5 => p.push(("fold", json!({"command": []}))),
+                    6 => p.push((
+                        "fold",
+                        json!({"command": cmd, "teamName": "t", "uuid": "from-fold"}),
+                    )),
+                    7 => p.push(("fold", json!([{"command": cmd}]))),
+                    _ => p.push(("fold", json!({"command": cmd}))),
+                }
+                let mut p = shuffled(&mut rng, p);
+                if rng.chance(0.05) {
+                    p.push(("subtype", json!("other")));
+                }
+                raw_line(&p)
+            }
+            3 => {
+                let mut a = vec![
+                    ("type", json!("queued_command")),
+                    ("prompt", json!(format!("said {i}"))),
+                ];
+                if rng.chance(0.6) {
+                    a.push(("source_uuid", src(&mut rng)));
+                }
+                if rng.chance(0.3) {
+                    a.push(("delivery_id", json!(rng.pick(&["d1", "d2"]))));
+                }
+                if rng.chance(0.3) {
+                    a.push(("isMeta", json!(true)));
+                }
+                if rng.chance(0.4) {
+                    a.push(("origin", voice.clone()));
+                }
+                let a = raw_line(&shuffled(&mut rng, a));
+                let mut p = head;
+                p.push(("type", json!("attachment")));
+                p.push(("attachment", serde_json::from_str(&a).unwrap()));
+                raw_line(&shuffled(&mut rng, p))
+            }
+            4 => {
+                let mut p = vec![
+                    ("type", json!("queue-operation")),
+                    ("operation", json!("remove")),
+                    ("reason", json!("absorbed_mid_turn")),
+                ];
+                if rng.chance(0.7) {
+                    p.push(("commandUuid", src(&mut rng)));
+                }
+                if rng.chance(0.4) {
+                    p.push(("deliveryId", json!(rng.pick(&["d1", "d2", ""]))));
+                }
+                raw_line(&p)
+            }
+            5 => {
+                let meta = if rng.chance(0.5) {
+                    json!({"preservedSegment": {"headUuid": pick_id(&mut rng), "anchorUuid": pick_id(&mut rng), "tailUuid": pick_id(&mut rng)}})
+                } else {
+                    let mut uuids: Vec<Value> =
+                        (0..rng.range(1, 3)).map(|_| pick_id(&mut rng)).collect();
+                    if rng.chance(0.3) {
+                        uuids.insert(
+                            rng.below(uuids.len() + 1),
+                            json!(*rng.pick(&[json!(5), json!(null), json!(["x"])])),
+                        );
+                    }
+                    json!({"preservedMessages": {"uuids": uuids, "anchorUuid": pick_id(&mut rng)}})
+                };
+                // Now and then no anchor or tail at all (`undefined`).
+                let mut meta = meta;
+                for k in ["anchorUuid", "tailUuid"] {
+                    if rng.chance(0.25)
+                        && let Some(Value::Object(inner)) =
+                            meta.as_object_mut().and_then(|m| m.values_mut().next())
+                    {
+                        inner.shift_remove(k);
+                    }
+                }
+                let mut p = head;
+                p.push(("type", json!("system")));
+                p.push(("subtype", json!("compact_boundary")));
+                p.push(("compactMetadata", meta));
+                raw_line(&p)
+            }
+            6 => {
+                // A tool result with a denial kind.
+                let tool = json!(rng.pick(&["toolu_1", "toolu_2"]));
+                let result = json!({"type": "tool_result", "tool_use_id": tool, "is_error": true, "content": "no"});
+                let content = match rng.below(6) {
+                    0 => json!([result, result]),
+                    1 => json!([{"type": "tool_result", "tool_use_id": 5}]),
+                    2 => json!("text"),
+                    3 => json!([{"type": "text", "text": "t"}, result, null]),
+                    _ => json!([result]),
+                };
+                let mut p = head;
+                p.push(("type", json!("user")));
+                p.push(("message", json!({"role": "user", "content": content})));
+                let kinds = [
+                    "user-rejected",
+                    "permission-rule",
+                    "automode-blocked",
+                    "automode-unavailable",
+                    "automode-parsing-error",
+                    "interrupted",
+                    "cancelled",
+                    "other",
+                ];
+                p.push(("toolDenialKind", json!(rng.pick(&kinds))));
+                if rng.chance(0.2) {
+                    p.push(("toolDenialUnanswered", json!("stream-closed")));
+                }
+                raw_line(&p)
+            }
+            7 => {
+                let mut p = head;
+                p.push(("type", json!("user")));
+                p.push((
+                    "message",
+                    json!({"role": "user", "content": format!("prompt {i}")}),
+                ));
+                if rng.chance(0.5) {
+                    p.push(("isMeta", json!(true)));
+                    p.push((
+                        "origin",
+                        if rng.chance(0.7) {
+                            voice.clone()
+                        } else {
+                            json!({"kind": "human"})
+                        },
+                    ));
+                }
+                if rng.chance(0.2) {
+                    p.push(("isCompactSummary", json!(true)));
+                }
+                raw_line(&p)
+            }
+            _ => {
+                let content = if rng.chance(0.3) {
+                    json!([{"type": "tool_use", "id": rng.pick(&["toolu_1", "toolu_2"]), "name": "Bash", "input": {}}])
+                } else {
+                    json!([{"type": "text", "text": "ok"}])
+                };
+                let mut p = head;
+                p.push(("type", json!("assistant")));
+                p.push(("message", json!({"id": format!("m{}", rng.below(3)), "role": "assistant", "content": content})));
+                raw_line(&p)
+            }
+        };
+        if line.contains("\"uuid\":") && !seen.contains(&id) {
+            seen.push(id);
+        }
+        lines.push(line);
+    }
+    let mut out = lines.join("\n").into_bytes();
+    out.push(b'\n');
+    out
+}
+
+#[test]
+fn random_327_transcripts_agree() {
+    let (mut nonempty, mut voice, mut queued, mut meta) = (0, 0, 0, 0);
+    for seed in 0..2000u64 {
+        let bytes = chaos_327(seed);
+        same(&bytes).unwrap_or_else(|e| {
+            panic!(
+                "seed {seed}: {e}\n--- transcript ---\n{}",
+                String::from_utf8_lossy(&bytes)
+            )
+        });
+        let text = String::from_utf8_lossy(&bytes);
+        let out = transcript::reference_session_messages(&text, false);
+        nonempty += usize::from(!out.is_empty());
+        voice += usize::from(out.iter().any(|m| m["origin"]["kind"] == "voice-call"));
+        queued += usize::from(out.iter().any(|m| m["isQueuedCommand"] == true));
+        meta += usize::from(out.iter().any(|m| m.get("tool_result_meta").is_some()));
+    }
+    // Most produce messages; many show a rewritten voice-call line, a
+    // delivered queued command and a `tool_result_meta`.
+    assert!(nonempty > 1700, "{nonempty}");
+    assert!(voice > 600, "{voice}");
+    assert!(queued > 400, "{queued}");
+    assert!(meta > 400, "{meta}");
+}

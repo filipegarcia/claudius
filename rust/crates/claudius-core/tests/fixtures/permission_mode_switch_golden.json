@@ -1202,6 +1202,962 @@
     "script:[]"
    ],
    "row": "{}"
+  },
+  {
+   "name": "into auto, the model unchanged: no re-check",
+   "id": "r14s-case-26",
+   "start": "default",
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a model with auto lands while the switch awaits the catalog",
+   "id": "r14s-case-27",
+   "start": "default",
+   "hold": true,
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"initialize\":{\"$before\":[{\"$serve\":\"set_model\"},{\"$wait_file\":\"init-gate\"}]},\"set_permission_mode\":{\"$before\":[{\"$wait_file\":\"mode-gate\"}],\"$response\":{}}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sleep",
+     100
+    ],
+    [
+     "modelStart",
+     "fake-two"
+    ],
+    [
+     "persisted",
+     "fake-two"
+    ],
+    [
+     "gate",
+     "init-gate"
+    ],
+    [
+     "modelAwait"
+    ],
+    [
+     "gate",
+     "mode-gate"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "model_changed",
+     "model": "fake-two",
+     "source": "picker"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a /model to a model without auto lands while the switch awaits the catalog: the re-check leaves auto",
+   "id": "r14s-case-28",
+   "start": "default",
+   "hold": true,
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"initialize\":{\"$before\":[{\"$wait_file\":\"cmd-gate\"},{\"type\":\"system\",\"subtype\":\"local_command_output\",\"content\":\"Set model to no-auto\"},{\"$wait_file\":\"init-gate\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sleep",
+     100
+    ],
+    [
+     "gate",
+     "cmd-gate"
+    ],
+    [
+     "event",
+     "model_changed"
+    ],
+    [
+     "gate",
+     "init-gate"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "model_changed",
+     "model": "no-auto",
+     "source": "chat_command"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "auto",
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a /model to a model without auto lands while the switch awaits the catalog: the engine refuses to leave",
+   "id": "r14s-case-29",
+   "start": "default",
+   "hold": true,
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"initialize\":{\"$before\":[{\"$wait_file\":\"cmd-gate\"},{\"type\":\"system\",\"subtype\":\"local_command_output\",\"content\":\"Set model to no-auto\"},{\"$wait_file\":\"init-gate\"}]},\"set_permission_mode\":{\"$sequence\":[{\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sleep",
+     100
+    ],
+    [
+     "gate",
+     "cmd-gate"
+    ],
+    [
+     "event",
+     "model_changed"
+    ],
+    [
+     "gate",
+     "init-gate"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "model_changed",
+     "model": "no-auto",
+     "source": "chat_command"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto",
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a model with auto lands during the engine round trip",
+   "id": "r14s-case-30",
+   "start": "default",
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$before\":[{\"$serve\":\"set_model\"},{\"$wait_file\":\"mode-gate\"}],\"$response\":{}}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sent",
+     1
+    ],
+    [
+     "model",
+     "fake-two"
+    ],
+    [
+     "gate",
+     "mode-gate"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "model_changed",
+     "model": "fake-two",
+     "source": "picker"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a model without auto lands during the engine round trip: the re-check leaves auto",
+   "id": "r14s-case-31",
+   "start": "default",
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$before\":[{\"$serve\":\"set_model\"},{\"$wait_file\":\"mode-gate\"}],\"$response\":{}},{\"$response\":{}}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sent",
+     1
+    ],
+    [
+     "modelStart",
+     "no-auto"
+    ],
+    [
+     "persisted",
+     "no-auto"
+    ],
+    [
+     "gate",
+     "mode-gate"
+    ],
+    [
+     "await"
+    ],
+    [
+     "modelAwait"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "model_changed",
+     "model": "no-auto",
+     "source": "picker",
+     "autoModeOffFor": "No Auto"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "auto",
+    "default",
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "the engine refuses the re-check's leave, then takes the model switch's",
+   "id": "r14s-case-32",
+   "start": "default",
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$before\":[{\"$serve\":\"set_model\"},{\"$wait_file\":\"mode-gate\"}],\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"},{\"$response\":{}}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sent",
+     1
+    ],
+    [
+     "modelStart",
+     "no-auto"
+    ],
+    [
+     "persisted",
+     "no-auto"
+    ],
+    [
+     "gate",
+     "mode-gate"
+    ],
+    [
+     "await"
+    ],
+    [
+     "modelAwait"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "model_changed",
+     "model": "no-auto",
+     "source": "picker",
+     "autoModeOffFor": "No Auto"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "auto",
+    "default",
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "the engine refuses both leaves: auto kept, no notice",
+   "id": "r14s-case-33",
+   "start": "default",
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$before\":[{\"$serve\":\"set_model\"},{\"$wait_file\":\"mode-gate\"}],\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sent",
+     1
+    ],
+    [
+     "modelStart",
+     "no-auto"
+    ],
+    [
+     "persisted",
+     "no-auto"
+    ],
+    [
+     "gate",
+     "mode-gate"
+    ],
+    [
+     "await"
+    ],
+    [
+     "modelAwait"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "model_changed",
+     "model": "no-auto",
+     "source": "picker"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto",
+    "default",
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "the SDK resolves a model without auto mid-switch: the re-check leaves auto",
+   "id": "r14s-case-34",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$before\":[{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"no-auto\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\"},{\"$delay_ms\":150}],\"$response\":{}},{\"$response\":{}}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "auto",
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "the SDK resolves a model with auto mid-switch: auto kept",
+   "id": "r14s-case-35",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$before\":[{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"fake-two\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\"},{\"$delay_ms\":150}],\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "the SDK resolves a model without auto mid-switch: the engine refuses to leave",
+   "id": "r14s-case-36",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$before\":[{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"no-auto\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\"},{\"$delay_ms\":150}],\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto",
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a switch queued behind it runs after the re-check",
+   "id": "r14s-case-37",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$sequence\":[{\"$before\":[{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"no-auto\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\"},{\"$delay_ms\":150}],\"$response\":{}},{\"$response\":{}}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sent",
+     1
+    ],
+    [
+     "switch",
+     "plan"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    },
+    {
+     "mode": "plan"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "plan"
+    }
+   ],
+   "mode": "plan",
+   "requests": [
+    "auto",
+    "default",
+    "plan"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"plan\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "auto with no explicit model: the model the SDK resolved is checked",
+   "id": "r14s-case-38",
+   "start": "default",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"init\":{\"model\":\"no-auto\"},\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "default"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a reset to the default model is checked against the model the SDK resolved",
+   "id": "r14s-case-39",
+   "start": "auto",
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"init\":{\"model\":\"no-auto\"},\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]}}",
+   "ops": [
+    [
+     "model",
+     null
+    ],
+    [
+     "prompt",
+     "script:[]"
+    ]
+   ],
+   "results": [],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "default"
+    },
+    {
+     "type": "model_changed",
+     "source": "picker",
+     "autoModeOffFor": "No Auto"
+    }
+   ],
+   "mode": "default",
+   "requests": [
+    "default"
+   ],
+   "prompts": [
+    "script:[]"
+   ],
+   "row": "{\"permissionMode\":\"default\",\"permissionModeAt\":\"$NOW\"}"
+  },
+  {
+   "name": "a reset to the default model drops the advisor",
+   "id": "r14s-case-40",
+   "start": "default",
+   "options": {
+    "model": "fake-model"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0,
+    "advisorModel": "opus"
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]}}",
+   "ops": [
+    [
+     "model",
+     null
+    ]
+   ],
+   "results": [],
+   "events": [
+    {
+     "type": "model_changed",
+     "source": "picker"
+    },
+    {
+     "type": "advisor_disabled_on_model_change",
+     "previousAdvisor": "opus"
+    }
+   ],
+   "mode": "default",
+   "requests": [],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "an empty model id has no catalog row",
+   "id": "r14s-case-41",
+   "start": "auto",
+   "options": {},
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"odd\",\"resolvedModel\":\"\",\"displayName\":\"Odd\",\"supportsAutoMode\":false}]},\"control\":{\"set_permission_mode\":{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}}}",
+   "ops": [
+    [
+     "model",
+     ""
+    ],
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto",
+     "refused": {
+      "requested": "auto",
+      "reason": "set_permission_mode:bypassPermissions rejected — disabled by settings"
+     }
+    }
+   ],
+   "events": [
+    {
+     "type": "model_changed",
+     "model": "",
+     "source": "picker"
+    },
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto"
+   ],
+   "prompts": [],
+   "row": "{}"
+  },
+  {
+   "name": "the catalog stalls past 3 s: auto kept, the same model not re-checked",
+   "id": "r14s-case-42",
+   "start": "default",
+   "hold": true,
+   "options": {
+    "model": "no-auto"
+   },
+   "settings": {
+    "feedbackSurveyRate": 0
+   },
+   "priorPlan": null,
+   "script": "{\"initialize\":{\"models\":[{\"value\":\"fake-model\",\"displayName\":\"Fake\"},{\"value\":\"fake-two\",\"displayName\":\"Fake Two\"},{\"value\":\"no-auto\",\"displayName\":\"No Auto\",\"supportsAutoMode\":false}]},\"control\":{\"initialize\":{\"$before\":[{\"$wait_file\":\"init-gate\"}]},\"set_permission_mode\":{\"$sequence\":[{\"$response\":{}},{\"$error\":\"set_permission_mode:bypassPermissions rejected — disabled by settings\"}]}}}",
+   "ops": [
+    [
+     "switch",
+     "auto"
+    ],
+    [
+     "sleep",
+     3500
+    ],
+    [
+     "gate",
+     "init-gate"
+    ],
+    [
+     "await"
+    ]
+   ],
+   "results": [
+    {
+     "mode": "auto"
+    }
+   ],
+   "events": [
+    {
+     "type": "mode_changed",
+     "mode": "auto"
+    }
+   ],
+   "mode": "auto",
+   "requests": [
+    "auto"
+   ],
+   "prompts": [],
+   "row": "{\"permissionMode\":\"auto\",\"permissionModeAt\":\"$NOW\"}"
   }
  ]
 }

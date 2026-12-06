@@ -104,7 +104,15 @@ const PENDING_RERECORD: &[(&str, &str)] = &[
 /// Here each entry must name a fixture under `rust/crates` or
 /// `rust/app/crates`, on this SDK when it's stamped, in neither list twice,
 /// with an open `rust/TODO.md` task, as both lists' entries must.
-const PENDING_TS_RERECORD: &[(&str, &str)] = &[];
+const PENDING_TS_RERECORD: &[(&str, &str)] = &[
+    // TS drift, CC 2.1.316 (01f48498): a certificate failure's hint names
+    // its cause (incomplete chain, untrusted CA, broken local CA).
+    ("account_oauth_golden.json", "R14v"),
+    ("accounts_golden.json", "R14v"),
+    // TS drift, CC 2.1.319 (007eef1d): a rename whose transcript write
+    // failed answers the "may not last" warning.
+    ("cc2309_golden.json", "R14w"),
+];
 
 /// The SDK a fixture was recorded from: its `sdkVersion`, else its
 /// `recordedWith.sdk`.

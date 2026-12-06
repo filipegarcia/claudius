@@ -1,5 +1,5 @@
 {
- "last": 25,
+ "last": 26,
  "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
  "steps": [
   {

@@ -17,7 +17,7 @@
 use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
-use crate::exec_file::{ExecFileOptions, exec_file};
+use crate::exec_file::{ErrorCode, ExecFileError, ExecFileOptions, ExecFileOutput, exec_file};
 use crate::{git, js_string, node_fs, node_path, paths};
 
 /// Why a bare repository's root gets no worktree.
@@ -108,12 +108,13 @@ pub struct ForkWorktreeInfo {
     pub path: String,
     pub branch: String,
     /// The source had uncommitted changes, which the worktree (cut from
-    /// `HEAD`) doesn't carry.
-    pub dirty: bool,
+    /// `HEAD`) doesn't carry; `None` (`null`) when `git status` failed, so
+    /// nobody knows (CC 2.1.321 / 2.1.323).
+    pub dirty: Option<bool>,
 }
 
 impl ForkWorktreeInfo {
-    /// `{path, branch, dirty}`.
+    /// `{path, branch, dirty}` (`dirty: null` when unknown).
     pub fn to_json(&self) -> Value {
         json!({"path": self.path, "branch": self.branch, "dirty": self.dirty})
     }
@@ -155,6 +156,17 @@ async fn git_c(dir: &str, args: &[&str], timeout_ms: u64) -> Result<String, Stri
         .map_err(|e| e.stderr)
 }
 
+/// `dirty` from `git status --porcelain`: any output but whitespace; output
+/// past `execFile`'s 1 MiB `maxBuffer` is proof of a dirty tree; any other
+/// failure (a corrupt index, the 5 s timeout) is `None`, "couldn't check".
+fn dirty_from(status: &Result<ExecFileOutput, ExecFileError>) -> Option<bool> {
+    match status {
+        Ok(out) => Some(!js::trim(&out.stdout).is_empty()),
+        Err(e) => matches!(&e.code, ErrorCode::Name(n) if n == "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+            .then_some(true),
+    }
+}
+
 /// `isBareRepository(cwd)`: `rev-parse --is-bare-repository` says `true`.
 async fn is_bare_repository(cwd: &str) -> bool {
     git_c(cwd, &["rev-parse", "--is-bare-repository"], 5_000)
@@ -194,11 +206,19 @@ pub async fn create_fork_worktree(source_cwd: &str, fork_id: &str) -> Result<For
     {
         return Ok(ForkWorktree::Failed(Some(NO_COMMITS_REASON.into())));
     }
-    // Non-fatal: a failed status (or one past the 1 MiB default
-    // `maxBuffer`) reads as clean.
-    let dirty = git_c(&repo_root, &["status", "--porcelain"], 5_000)
-        .await
-        .is_ok_and(|out| !js::trim(&out).is_empty());
+    // Non-fatal: the fork goes ahead whatever the status says.
+    let status_opts = ExecFileOptions {
+        timeout_ms: 5_000,
+        ..ExecFileOptions::default()
+    };
+    let dirty = dirty_from(
+        &exec_file(
+            "git",
+            &["-C", &repo_root, "status", "--porcelain"],
+            status_opts,
+        )
+        .await,
+    );
     // CC 2.1.323: refuse a checkout whose .git holds links or hard links.
     // When the git dirs can't be resolved, or an entry can't be read, the
     // check is skipped and `worktree add` reports its own error.
@@ -456,6 +476,40 @@ fn js_type(v: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CC 2.1.321 / 2.1.323: a failed status is unknown, not clean; one past
+    /// `maxBuffer` (on either stream) is dirty.
+    #[test]
+    fn dirty_reads_the_status_outcome() {
+        let ok = |stdout: &str| {
+            Ok(ExecFileOutput {
+                stdout: stdout.into(),
+                stderr: String::new(),
+            })
+        };
+        let failed = |code: ErrorCode| {
+            Err(ExecFileError {
+                message: "x".into(),
+                code,
+                stdout: " M a\n".into(),
+                stderr: String::new(),
+            })
+        };
+        assert_eq!(dirty_from(&ok("")), Some(false));
+        assert_eq!(dirty_from(&ok(" \n\u{a0}\n")), Some(false));
+        assert_eq!(dirty_from(&ok("?? a\n")), Some(true));
+        let maxbuffer = ErrorCode::Name("ERR_CHILD_PROCESS_STDIO_MAXBUFFER".into());
+        assert_eq!(dirty_from(&failed(maxbuffer)), Some(true));
+        // The timeout's SIGTERM, a failed exit, a spawn error.
+        for code in [
+            ErrorCode::Null,
+            ErrorCode::Exit(128),
+            ErrorCode::Name("ENOENT".into()),
+            ErrorCode::Undefined,
+        ] {
+            assert_eq!(dirty_from(&failed(code)), None);
+        }
+    }
 
     #[test]
     fn slugs_and_ids() {

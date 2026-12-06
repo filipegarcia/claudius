@@ -8,14 +8,15 @@
 // a temp dir (the TS database lives at `~/.claude/projects/<enc>/`), and
 // registers a resolve hook so the extensionless / `@/` imports in the .ts
 // sources resolve. Records, from the TS sources themselves:
-// - `recordLoopTick` / `attachLoopTickTokens` → the stored `loop_ticks` rows
+// - `recordLoopTick` / `attachLoopTickTokens` -> the stored `loop_ticks` rows
 //   (every column's value and SQLite type, `created_at`'s type only);
 // - `listLoopBreakdown` over hand-written rows, and on a cwd with no DB;
 // - `Session.trackScheduledLoops` (the real prototype method on a bare
 //   session object, `Date.now` stubbed) over scripted SDK messages: after
 //   each step, `getScheduledLoops()`, the pending CronCreate entries, the
-//   applied wake-up stops, the tick ids awaiting their turn's usage, and the
-//   session's `loop_ticks` rows.
+//   applied wake-up stops (`stop: true`, and a CronDelete whose result says
+//   `endedLoopWakeup`, SDK 0.3.321), the tick ids awaiting their turn's
+//   usage, and the session's `loop_ticks` rows.
 //
 // Written to rust/crates/claudius-core/tests/fixtures/loops_golden.json and
 // replayed by crates/claudius-core/tests/loops_golden.rs (the database half)
@@ -43,7 +44,7 @@ if (!process.env.LOOPS_GOLDEN_CHILD) {
   process.exit(r.status ?? 1);
 }
 
-// `./db` → `./db.ts`, `@/lib/…` → `<repo>/lib/…`, bare `next/server` →
+// `./db` -> `./db.ts`, `@/lib/...` -> `<repo>/lib/...`, bare `next/server` ->
 // `next/server.js`, and JSON imports typed.
 const hook = `
 import { existsSync } from "node:fs";
@@ -103,7 +104,7 @@ function storedRows(sessionId) {
     });
 }
 
-// ---- recordLoopTick / attachLoopTickTokens → rows -------------------------
+// ---- recordLoopTick / attachLoopTickTokens -> rows -------------------------
 const dbSid = "golden-db";
 const DB_STEPS = [
   ["record", { sessionId: dbSid, sessionTitle: "Title", toolUseId: "a", prompt: "/loop a", firedAt: 1000, noop: false }],
@@ -115,7 +116,7 @@ const DB_STEPS = [
   ["attach", "a", 99],
   ["attach", "b", -3],
   ["attach", "missing", 5],
-  ["record", { sessionId: dbSid, sessionTitle: "Héllo 🎉", toolUseId: "c", prompt: "p", firedAt: 4000.5, noop: false }],
+  ["record", { sessionId: dbSid, sessionTitle: "H\u00e9llo \ud83c\udf89", toolUseId: "c", prompt: "p", firedAt: 4000.5, noop: false }],
   ["attach", "c", 12.4],
   ["record", { sessionId: dbSid, sessionTitle: null, toolUseId: "d", prompt: "p", firedAt: 5000, noop: false }],
   ["attach", "d", -0.5],
@@ -173,6 +174,7 @@ function bareSession(id, title) {
     scheduledLoops: new Map(),
     pendingScheduledLoops: new Map(),
     appliedWakeupStops: new Set(),
+    pendingCronDeletes: new Set(),
     pendingLoopTickAttribution: [],
   });
   return s;
@@ -283,10 +285,10 @@ const SCENARIOS = [
         message: user(
           [
             tr("r5", "JOB UPPER1 (Every minute) SESSION ONLY"),
-            tr("r6", "job nbsp1 (nbsp)"),
+            tr("r6", "job\u00a0nbsp1 (nbsp)"),
             tr("r7", "job\u0085nel1 (next line) then job ok7 (fallback)"),
-            tr("r8", "job﻿bom1 (bom)"),
-            tr("r9", "job Kelvin (kelvin) ſession-only"),
+            tr("r8", "job\ufeffbom1 (bom)"),
+            tr("r9", "job \u212aelvin (kelvin) \u017fession-only"),
             tr("r10", "job abc ( no close"),
             tr("r11", "job a_b (underscore) job c1(tight)"),
             tr("r12", "jobs abc (plural)"),
@@ -439,6 +441,71 @@ const SCENARIOS = [
       // A cancelled wake-up neither feeds the streak nor gets superseded.
       { clock: 15, at: 700, message: assistant(tu("s_w3", "ScheduleWakeup", { delaySeconds: 30, prompt: "p4", noop: true })) },
       { clock: 16, at: 800, message: assistant(tu("s_stop3", "ScheduleWakeup", { stop: true })) },
+    ],
+  },
+  {
+    // SDK 0.3.321: a CronDelete's result says, through `tool_use_result`'s
+    // `endedLoopWakeup`, that the id it deleted was the self-paced wake-up
+    // (the CLI's loop id, not the ScheduleWakeup tool_use id the loop is
+    // keyed by). Like a `stop: true`: wake-ups armed at or before the
+    // result's message, once per CronDelete tool_use id.
+    name: "cron-delete-ends-wakeup",
+    title: "Ended",
+    steps: [
+      { clock: 1, at: 100, message: assistant(tu("x_w1", "ScheduleWakeup", { delaySeconds: 60, prompt: "p1", noop: true })) },
+      { clock: 2, at: 200, message: assistant(tu("x_d1", "CronDelete", { id: "loop-a" })) },
+      { clock: 3, at: 300, message: user([tr("x_d1", "Deleted")], { id: "loop-a", endedLoopWakeup: true }) },
+      // Replayed after a newer arm: the delete is applied once only.
+      { clock: 4, at: 320, message: assistant(tu("x_w2", "ScheduleWakeup", { delaySeconds: 60, prompt: "p2" })) },
+      { clock: 5, at: 325, message: assistant(tu("x_d1", "CronDelete", { id: "loop-a" })) },
+      { clock: 6, at: 330, message: user([tr("x_d1", "Deleted")], { endedLoopWakeup: true }) },
+      // A failed delete ends nothing, and its result is consumed: a second
+      // one for the same id is no delete result any more.
+      { clock: 7, at: 400, message: assistant(tu("x_d2", "CronDelete", { id: "loop-b" })) },
+      { clock: 8, at: 410, message: user([tr("x_d2", "boom", { is_error: true })], { endedLoopWakeup: true }) },
+      { clock: 9, at: 420, message: user([tr("x_d2", "again")], { endedLoopWakeup: true }) },
+      // Only a literal `true` on an object counts; a delete without an id
+      // never awaits its result.
+      {
+        clock: 10,
+        at: 500,
+        message: assistant(
+          tu("x_d3", "CronDelete", { id: "loop-c" }),
+          tu("x_d4", "CronDelete", { id: "loop-d" }),
+          tu("x_d5", "CronDelete", { id: "" }),
+        ),
+      },
+      { clock: 11, at: 510, message: user([tr("x_d3", "ok"), tr("x_d4", "ok")], { endedLoopWakeup: "true" }) },
+      { clock: 12, at: 515, message: user([tr("x_d5", "ok")], { endedLoopWakeup: true }) },
+      { clock: 13, at: 520, message: assistant(tu("x_d6", "CronDelete", { id: "loop-e" })) },
+      { clock: 14, at: 530, message: user([tr("x_d6", "ok")], "endedLoopWakeup") },
+      // A wake-up armed after the result's message time survives it.
+      { clock: 15, at: 600, message: assistant(tu("x_d7", "CronDelete", { id: "loop-f" })) },
+      { clock: 16, at: 700, message: assistant(tu("x_w3", "ScheduleWakeup", { delaySeconds: 30, prompt: "p3" })) },
+      { clock: 17, at: 650, message: user([tr("x_d7", "Deleted")], { endedLoopWakeup: true }) },
+      // Next to a CronCreate result: one `tool_use_result` serves both.
+      {
+        clock: 18,
+        at: 800,
+        message: assistant(
+          tu("x_c1", "CronCreate", { cron: "* * * * *", prompt: "c" }),
+          tu("x_d8", "CronDelete", { id: "loop-g" }),
+        ),
+      },
+      {
+        clock: 19,
+        at: 810,
+        message: user([tr("x_c1", "job xc1 (Every minute)"), tr("x_d8", "Deleted")], { endedLoopWakeup: true, nextFireAt: 5000 }),
+      },
+      // A delete of a tracked cron id cancels it at once; its result ends nothing.
+      { clock: 20, at: 900, message: assistant(tu("x_d9", "CronDelete", { id: "xc1" })) },
+      { clock: 21, at: 910, message: user([tr("x_d9", "Deleted")], { id: "xc1" }) },
+      // A delete result is matched before a pending CronCreate with the same
+      // tool_use id, which stays pending until a result of its own.
+      { clock: 22, at: 1000, message: assistant(tu("x_same", "CronCreate", { cron: "5 * * * *", prompt: "s" })) },
+      { clock: 23, at: 1010, message: assistant(tu("x_same", "CronDelete", { id: "loop-h" })) },
+      { clock: 24, at: 1020, message: user([tr("x_same", "job xs1 (hourly)")], { endedLoopWakeup: false }) },
+      { clock: 25, at: 1030, message: user([tr("x_same", "job xs1 (hourly)")]) },
     ],
   },
   {

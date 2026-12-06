@@ -212,8 +212,12 @@ pub struct LoopTracker {
     loops: IndexMap<String, SessionLoop>,
     /// CronCreate calls awaiting their result, by tool_use id.
     pending: IndexMap<String, SessionLoop>,
-    /// `ScheduleWakeup { stop: true }` calls already applied.
+    /// `ScheduleWakeup { stop: true }` calls, and `CronDelete` calls whose
+    /// result ended the wake-up, already applied.
     applied_wakeup_stops: IndexSet<String>,
+    /// `CronDelete` calls awaiting their result (SDK 0.3.321
+    /// `endedLoopWakeup`), by tool_use id.
+    pending_cron_deletes: IndexSet<String>,
     /// Ticks armed this turn, awaiting the turn's `result`.
     pending_tick_attribution: Vec<String>,
 }
@@ -240,6 +244,16 @@ impl LoopTracker {
     /// What `end()` drops.
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// Ends the live wake-ups armed at or before `observed_at` (a stop, or
+    /// a CronDelete that ended the loop).
+    fn cancel_wakeups_up_to(&mut self, observed_at: i64) {
+        for v in self.loops.values_mut() {
+            if v.kind == LoopKind::Wakeup && !v.cancelled && v.started_at <= observed_at {
+                v.cancelled = true;
+            }
+        }
     }
 
     /// `trackScheduledLoops(message, at)`, `observed_at` being `at` or now.
@@ -319,27 +333,24 @@ impl LoopTracker {
                             );
                         }
                         Some("CronDelete") => {
-                            if let Some(target) = str_prop("id").filter(|s| !s.is_empty())
-                                && let Some(entry) = self.loops.get_mut(target)
-                            {
+                            let Some(target) = str_prop("id").filter(|s| !s.is_empty()) else {
+                                continue;
+                            };
+                            if let Some(entry) = self.loops.get_mut(target) {
                                 entry.cancelled = true;
                             }
+                            // The id may be the self-paced wake-up's (the
+                            // CLI's id, not the tool_use id it's keyed by
+                            // here): the result's `endedLoopWakeup` says so.
+                            self.pending_cron_deletes.insert(id.to_owned());
                         }
                         Some("ScheduleWakeup") => {
                             if is_schedule_wakeup_stop(input) {
                                 // Once per stop, and only for wake-ups armed
                                 // at or before it, so a replayed stop can't
                                 // end a newer loop.
-                                if !self.applied_wakeup_stops.insert(id.to_owned()) {
-                                    continue;
-                                }
-                                for v in self.loops.values_mut() {
-                                    if v.kind == LoopKind::Wakeup
-                                        && !v.cancelled
-                                        && v.started_at <= observed_at
-                                    {
-                                        v.cancelled = true;
-                                    }
+                                if self.applied_wakeup_stops.insert(id.to_owned()) {
+                                    self.cancel_wakeups_up_to(observed_at);
                                 }
                                 continue;
                             }
@@ -410,6 +421,18 @@ impl LoopTracker {
                         continue;
                     };
                     let is_error = block.get("is_error").is_some_and(js::truthy);
+                    if self.pending_cron_deletes.shift_remove(tid) {
+                        // SDK 0.3.321: the CronDelete ended the wake-up. As
+                        // a stop: once per tool_use id, and only wake-ups
+                        // armed at or before this message.
+                        if !is_error
+                            && read_ended_loop_wakeup(tool_use_result)
+                            && self.applied_wakeup_stops.insert(tid.to_owned())
+                        {
+                            self.cancel_wakeups_up_to(observed_at);
+                        }
+                        continue;
+                    }
                     let Some(pending) = self.pending.shift_remove(tid) else {
                         continue;
                     };
