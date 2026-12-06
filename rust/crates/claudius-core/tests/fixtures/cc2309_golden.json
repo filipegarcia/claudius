@@ -1,6 +1,7 @@
 {
  "node": "v22.23.3",
  "hint": "Denied automatically because this session runs in Bypass permissions mode, so it can keep going without a person to approve. Rewrite the command so it removes only literal paths inside the project, or leave the removal for the user to run.",
+ "warning": "The new name may not last: the session transcript could not be updated",
  "renameWorld": {
   "store": "{\n  \"version\": 1,\n  \"workspaces\": [\n    {\n      \"id\": \"wks_a\",\n      \"name\": \"A\",\n      \"rootPath\": \"$ROOT/w/a\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"lastOpenedAt\": 1,\n      \"defaults\": {\n        \"permissionMode\": \"auto\"\n      }\n    },\n    {\n      \"id\": \"wks_b\",\n      \"name\": \"B\",\n      \"rootPath\": \"$ROOT/w/b\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"lastOpenedAt\": 1,\n      \"defaults\": {\n        \"permissionMode\": \"auto\"\n      }\n    }\n  ]\n}\n",
   "roots": [
@@ -3045,6 +3046,7 @@
     "raw": ""
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "threw": "SyntaxError: Unexpected end of JSON input"
@@ -3095,6 +3097,7 @@
     "raw": "{"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
@@ -3145,6 +3148,7 @@
     "raw": "null"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3196,6 +3200,7 @@
     "raw": "[]"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3247,6 +3252,7 @@
     "raw": "\"x\""
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3298,6 +3304,7 @@
     "body": "{}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3349,6 +3356,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3400,6 +3408,7 @@
     "body": "{\"title\":\"New\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3451,6 +3460,7 @@
     "body": "{\"sessionId\":\"\",\"title\":\"New\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3502,6 +3512,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3553,6 +3564,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"   \"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3604,6 +3616,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"﻿\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3655,6 +3668,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":5}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3706,6 +3720,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":null}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3757,6 +3772,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":{\"t\":\"New\"}}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 400,
@@ -3808,6 +3824,7 @@
     "body": "{\"sessionId\":5,\"title\":\"New\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 500,
@@ -3859,6 +3876,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"  New name  \"}"
    },
    "jsonl": "00000000-0000-4000-8000-000000000001",
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 200,
@@ -3913,6 +3931,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"New name\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 200,
@@ -3964,6 +3983,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"title\":\"New name\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 500,
@@ -4015,6 +4035,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"title\":\"New name\"}"
    },
    "jsonl": "00000000-0000-4000-8000-000000000004",
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 200,
@@ -4069,6 +4090,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"title\":\"New name\",\"dir\":\"$ROOT/w/a\"}"
    },
    "jsonl": "00000000-0000-4000-8000-000000000004",
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 200,
@@ -4123,6 +4145,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"title\":\"New name\",\"dir\":\"$ROOT/w/b\"}"
    },
    "jsonl": "00000000-0000-4000-8000-000000000004",
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 500,
@@ -4176,6 +4199,7 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"title\":\"New name\",\"dir\":5}"
    },
    "jsonl": "00000000-0000-4000-8000-000000000004",
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 500,
@@ -4229,10 +4253,11 @@
     "body": "{\"sessionId\":\"not-a-uuid\",\"title\":\"New name\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": null,
    "got": {
     "status": 200,
-    "body": "{\"ok\":true}"
+    "body": "{\"ok\":true,\"warning\":\"The new name may not last: the session transcript could not be updated\"}"
    },
    "rows": {
     "$ROOT/w/a": {
@@ -4275,11 +4300,120 @@
    "transcript": null
   },
   {
+   "name": "a read-only transcript with a row",
+   "request": {
+    "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"New name\"}"
+   },
+   "jsonl": "00000000-0000-4000-8000-000000000001",
+   "readOnly": true,
+   "live": null,
+   "got": {
+    "status": 200,
+    "body": "{\"ok\":true,\"warning\":\"The new name may not last: the session transcript could not be updated\"}"
+   },
+   "rows": {
+    "$ROOT/w/a": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "text",
+       "New name",
+       "$NOW"
+      ],
+      [
+       "text",
+       "not-a-uuid",
+       "null",
+       null,
+       2000
+      ]
+     ]
+    },
+    "$ROOT/w/b": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "text",
+       "New name",
+       "$NOW"
+      ],
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000002",
+       "text",
+       "Old B",
+       2000
+      ]
+     ]
+    }
+   },
+   "transcript": [
+    "{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"},\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"timestamp\":\"2026-10-01T10:00:00.000Z\",\"cwd\":\"$ROOT/w/a\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\"}"
+   ]
+  },
+  {
+   "name": "a read-only transcript with no row",
+   "request": {
+    "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000004\",\"title\":\"New name\"}"
+   },
+   "jsonl": "00000000-0000-4000-8000-000000000004",
+   "readOnly": true,
+   "live": null,
+   "got": {
+    "status": 500,
+    "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/config/projects/$EROOT-w-a/00000000-0000-4000-8000-000000000004.jsonl'\"}"
+   },
+   "rows": {
+    "$ROOT/w/a": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "text",
+       "Old A",
+       2000
+      ],
+      [
+       "text",
+       "not-a-uuid",
+       "null",
+       null,
+       2000
+      ]
+     ]
+    },
+    "$ROOT/w/b": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "null",
+       null,
+       2000
+      ],
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000002",
+       "text",
+       "Old B",
+       2000
+      ]
+     ]
+    }
+   },
+   "transcript": [
+    "{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"},\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"timestamp\":\"2026-10-01T10:00:00.000Z\",\"cwd\":\"$ROOT/w/a\",\"sessionId\":\"00000000-0000-4000-8000-000000000004\"}"
+   ]
+  },
+  {
    "name": "a live session that renames",
    "request": {
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\" Live \"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": "{\"ok\":true}",
    "got": {
     "status": 200,
@@ -4331,10 +4465,115 @@
     "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"Live\"}"
    },
    "jsonl": null,
+   "readOnly": false,
    "live": "{\"ok\":false,\"error\":\"disk full\"}",
    "got": {
     "status": 500,
     "body": "{\"error\":\"disk full\"}"
+   },
+   "rows": {
+    "$ROOT/w/a": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "text",
+       "Old A",
+       2000
+      ],
+      [
+       "text",
+       "not-a-uuid",
+       "null",
+       null,
+       2000
+      ]
+     ]
+    },
+    "$ROOT/w/b": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "null",
+       null,
+       2000
+      ],
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000002",
+       "text",
+       "Old B",
+       2000
+      ]
+     ]
+    }
+   },
+   "transcript": null
+  },
+  {
+   "name": "a live session that warns",
+   "request": {
+    "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"Live\"}"
+   },
+   "jsonl": null,
+   "readOnly": false,
+   "live": "{\"ok\":true,\"warning\":\"The new name may not last: the session transcript could not be updated\"}",
+   "got": {
+    "status": 200,
+    "body": "{\"ok\":true,\"warning\":\"The new name may not last: the session transcript could not be updated\"}"
+   },
+   "rows": {
+    "$ROOT/w/a": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "text",
+       "Old A",
+       2000
+      ],
+      [
+       "text",
+       "not-a-uuid",
+       "null",
+       null,
+       2000
+      ]
+     ]
+    },
+    "$ROOT/w/b": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000001",
+       "null",
+       null,
+       2000
+      ],
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000002",
+       "text",
+       "Old B",
+       2000
+      ]
+     ]
+    }
+   },
+   "transcript": null
+  },
+  {
+   "name": "a live session with an empty warning",
+   "request": {
+    "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"title\":\"Live\"}"
+   },
+   "jsonl": null,
+   "readOnly": false,
+   "live": "{\"ok\":true,\"warning\":\"\"}",
+   "got": {
+    "status": 200,
+    "body": "{\"ok\":true}"
    },
    "rows": {
     "$ROOT/w/a": {
@@ -4384,6 +4623,7 @@
    "title": "New name",
    "query": "none",
    "jsonl": false,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4412,6 +4652,7 @@
    "title": "New name",
    "query": "ok",
    "jsonl": false,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4442,6 +4683,7 @@
    "title": "New name",
    "query": "throws",
    "jsonl": false,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4472,6 +4714,7 @@
    "title": "New name",
    "query": "no-method",
    "jsonl": false,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4500,6 +4743,7 @@
    "title": "  New name  ",
    "query": "none",
    "jsonl": true,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4531,6 +4775,7 @@
    "title": "New name",
    "query": "ok",
    "jsonl": true,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4564,6 +4809,7 @@
    "title": "   ",
    "query": "ok",
    "jsonl": false,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":false,\"error\":\"title required\"}",
@@ -4584,6 +4830,7 @@
    "title": " 🦀 ",
    "query": "none",
    "jsonl": false,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4612,6 +4859,7 @@
    "title": "New name",
    "query": "hangs",
    "jsonl": false,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "{\"ok\":true}",
@@ -4642,6 +4890,7 @@
    "title": null,
    "query": null,
    "jsonl": true,
+   "readOnly": false,
    "pending": null,
    "racedTo": "$none",
    "result": "null",
@@ -4664,6 +4913,7 @@
    "title": null,
    "query": null,
    "jsonl": false,
+   "readOnly": false,
    "pending": "Pending",
    "racedTo": "$none",
    "result": "null",
@@ -4684,6 +4934,7 @@
    "title": null,
    "query": null,
    "jsonl": true,
+   "readOnly": false,
    "pending": "Pending",
    "racedTo": "$none",
    "result": "null",
@@ -4707,6 +4958,7 @@
    "title": null,
    "query": null,
    "jsonl": true,
+   "readOnly": false,
    "pending": "  Pending  ",
    "racedTo": "$none",
    "result": "null",
@@ -4730,6 +4982,7 @@
    "title": null,
    "query": null,
    "jsonl": true,
+   "readOnly": false,
    "pending": "Pending",
    "racedTo": "\"Newer\"",
    "result": "null",
@@ -4754,6 +5007,7 @@
    "title": null,
    "query": null,
    "jsonl": true,
+   "readOnly": false,
    "pending": "Pending",
    "racedTo": "null",
    "result": "null",
@@ -4777,6 +5031,7 @@
    "title": null,
    "query": null,
    "jsonl": true,
+   "readOnly": false,
    "pending": "Pending",
    "racedTo": "\"Pending\"",
    "result": "null",
@@ -4793,6 +5048,303 @@
      "error": "unable to open database file"
     }
    }
+  },
+  {
+   "name": "a rename with a read-only transcript",
+   "id": "00000000-0000-4000-8000-000000000066",
+   "title": "New name",
+   "query": "none",
+   "jsonl": true,
+   "readOnly": true,
+   "pending": null,
+   "racedTo": "$none",
+   "result": "{\"ok\":true,\"warning\":\"The new name may not last: the session transcript could not be updated\"}",
+   "after": "\"New name\"",
+   "mirror": "\"New name\"",
+   "broadcasts": "[{\"type\":\"session_title\",\"title\":\"New name\"}]",
+   "engine": [],
+   "transcript": [
+    "{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"},\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"timestamp\":\"2026-10-01T10:00:00.000Z\",\"cwd\":\"$ROOT/w/a\",\"sessionId\":\"00000000-0000-4000-8000-000000000066\"}"
+   ],
+   "rows": {
+    "$ROOT/w/a": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000066",
+       "text",
+       "New name",
+       "$NOW"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "a read-only transcript, the engine takes it",
+   "id": "00000000-0000-4000-8000-000000000067",
+   "title": "New name",
+   "query": "ok",
+   "jsonl": true,
+   "readOnly": true,
+   "pending": null,
+   "racedTo": "$none",
+   "result": "{\"ok\":true}",
+   "after": "\"New name\"",
+   "mirror": "null",
+   "broadcasts": "[{\"type\":\"session_title\",\"title\":\"New name\"}]",
+   "engine": [
+    "[\"New name\",\"00000000-0000-4000-8000-000000000067\"]"
+   ],
+   "transcript": [
+    "{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"},\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"timestamp\":\"2026-10-01T10:00:00.000Z\",\"cwd\":\"$ROOT/w/a\",\"sessionId\":\"00000000-0000-4000-8000-000000000067\"}"
+   ],
+   "rows": {
+    "$ROOT/w/a": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000067",
+       "text",
+       "New name",
+       "$NOW"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "a read-only transcript, the engine refuses",
+   "id": "00000000-0000-4000-8000-000000000068",
+   "title": "New name",
+   "query": "throws",
+   "jsonl": true,
+   "readOnly": true,
+   "pending": null,
+   "racedTo": "$none",
+   "result": "{\"ok\":true,\"warning\":\"The new name may not last: the session transcript could not be updated\"}",
+   "after": "\"New name\"",
+   "mirror": "\"New name\"",
+   "broadcasts": "[{\"type\":\"session_title\",\"title\":\"New name\"}]",
+   "engine": [
+    "[\"New name\",\"00000000-0000-4000-8000-000000000068\"]"
+   ],
+   "transcript": [
+    "{\"parentUuid\":null,\"isSidechain\":false,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"},\"uuid\":\"00000000-0000-4000-8000-000000000001\",\"timestamp\":\"2026-10-01T10:00:00.000Z\",\"cwd\":\"$ROOT/w/a\",\"sessionId\":\"00000000-0000-4000-8000-000000000068\"}"
+   ],
+   "rows": {
+    "$ROOT/w/a": {
+     "rows": [
+      [
+       "text",
+       "00000000-0000-4000-8000-000000000068",
+       "text",
+       "New name",
+       "$NOW"
+      ]
+     ]
+    }
+   }
+  }
+ ],
+ "missing": [
+  {
+   "name": "the SDK's dir lookup",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found in project directory for /x",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "no projects dir",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found (no projects directory)",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "every project dir",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found in any project directory",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "EACCES",
+   "message": "EACCES: permission denied, open '/x.jsonl'",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "ENOSPC",
+   "message": "ENOSPC: no space left on device, write",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "an invalid id",
+   "message": "Invalid sessionId: not-a-uuid",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "an empty message",
+   "message": "",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "lower case",
+   "message": "session 00000000-0000-4000-8000-000000000009 not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a word before",
+   "message": "xSession 00000000-0000-4000-8000-000000000009 not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a digit before",
+   "message": "1Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "an underscore before",
+   "message": "_Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a dash before",
+   "message": "-Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "a non-ASCII letter before",
+   "message": "éSession 00000000-0000-4000-8000-000000000009 not found",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "a word after",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not foundx",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "an underscore after",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found_",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a digit after",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found1",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a period after",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found.",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "a non-ASCII letter after",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not foundé",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "a newline after",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found\n",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "no id",
+   "message": "Session  not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "two words as the id",
+   "message": "Session a b not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a tab before not",
+   "message": "Session 00000000-0000-4000-8000-000000000009\tnot found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "two spaces before not",
+   "message": "Session 00000000-0000-4000-8000-000000000009  not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a no-break space before not",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a NEL in the id",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "a BOM in the id",
+   "message": "Session 00000000-0000-4000-8000-000000000009﻿ not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a line separator before not",
+   "message": "Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "a tab after Session",
+   "message": "Session\t00000000-0000-4000-8000-000000000009 not found",
+   "result": false,
+   "asString": false
+  },
+  {
+   "name": "an astral id",
+   "message": "Session 🦀 not found",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "a non-ASCII id",
+   "message": "Session é not found",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "the phrase twice",
+   "message": "Session Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "a glued phrase, then a real one",
+   "message": "xSession 00000000-0000-4000-8000-000000000009 not found; Session 00000000-0000-4000-8000-000000000009 not found",
+   "result": true,
+   "asString": true
+  },
+  {
+   "name": "mid-sentence",
+   "message": "Error: Session 00000000-0000-4000-8000-000000000009 not found, giving up",
+   "result": true,
+   "asString": true
   }
  ]
 }

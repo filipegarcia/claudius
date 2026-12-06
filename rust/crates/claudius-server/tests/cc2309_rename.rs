@@ -6,14 +6,17 @@
 //! Each case gets a fresh world (the recorded `renameWorld`: a
 //! `workspaces.json` written verbatim and per-root SQL through the real
 //! database layer) and a fresh server, plus the case's transcript when it
-//! has one. Checked: the status and body byte for byte, the `sessions` rows
+//! has one (chmod 0444 when `readOnly`: CC 2.1.319's "may not last"
+//! warning). Checked: the status and body byte for byte, the `sessions` rows
 //! of both workspaces (with the stamps the request wrote read as `$NOW`),
 //! and the transcript's lines.
 //!
 //! Cases Rust knowingly answers differently are in [`KNOWN`] with the
-//! reason; a stale entry fails. The two live-session cases drive a stand-in
-//! `Session.rename`, which can't be rebuilt here — the live branch runs on
-//! the fake CLI in `claudius-core/tests/session_fake.rs`.
+//! reason; a stale entry fails. The live-session cases drive a stand-in
+//! `Session.rename`, which can't be rebuilt here: `Session::rename` runs on
+//! the fake CLI in `claudius-core/tests/session_fake.rs`, and
+//! [`a_live_rename_passes_the_warning_through`] checks the route's live
+//! branch against the recorded bodies.
 #![cfg(unix)]
 
 mod common;
@@ -72,8 +75,15 @@ impl Case<'_> {
         s.replace("$ROOT", &self.root)
     }
 
+    /// The recorder's `rel`: the root, then its encoded project-dir name.
+    /// The recorder's root was a realpath; here the config dir the server
+    /// gets is the temp dir as given (`/var/…` for `/private/var/…` on
+    /// macOS), so that spelling reads as `$ROOT` too.
     fn rel(&self, s: &str) -> String {
+        let given = self.world.root.path().display().to_string();
         s.replace(&self.root, "$ROOT")
+            .replace(&given, "$ROOT")
+            .replace(&encode_dir(&self.root), "$EROOT")
     }
 
     fn db_file(&self, root: &str) -> PathBuf {
@@ -130,8 +140,9 @@ impl Case<'_> {
         )
     }
 
-    /// Write the case's transcript, as the recorder did.
-    fn write_transcript(&self, id: &str, spec: &Value) {
+    /// Write the case's transcript, as the recorder did (read-only when
+    /// `read_only`).
+    fn write_transcript(&self, id: &str, spec: &Value, read_only: bool) {
         let root = self.abs(str_of(&spec["roots"][0]["root"]));
         let dir = self
             .world
@@ -143,8 +154,29 @@ impl Case<'_> {
             "message": {"role": "user", "content": "hello"},
             "uuid": format!("{}-0000-4000-8000-000000000001", &id[..8]),
             "timestamp": "2026-10-01T10:00:00.000Z", "cwd": root, "sessionId": id});
-        std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+        let file = dir.join(format!("{id}.jsonl"));
+        std::fs::write(&file, format!("{line}\n")).unwrap();
+        if read_only {
+            let ro = std::os::unix::fs::PermissionsExt::from_mode(0o444);
+            std::fs::set_permissions(&file, ro).unwrap();
+        }
     }
+}
+
+/// The recorder's `encodeDir`: every non-alphanumeric character as `-`.
+fn encode_dir(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+/// A 0444 file is writable for root, so the `readOnly` cases need a
+/// non-root user.
+fn is_root_user() -> bool {
+    std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
 }
 
 /// `{rows}` or `{error}` for one database file, as the recorder dumped it.
@@ -187,10 +219,17 @@ fn rename_route_matches_the_ts() {
     let cases = fx["renameRoute"].as_array().unwrap();
     assert!(cases.len() >= 20);
     let mut ran = 0;
+    let mut read_only_ran = 0;
+    let as_root = is_root_user();
     for c in cases {
         let name = str_of(&c["name"]);
         if c["live"] != Value::Null {
-            continue; // the live branch: `session_fake.rs`
+            continue; // the live branch: `a_live_rename_passes_the_warning_through`
+        }
+        let read_only = c["readOnly"] == true;
+        if read_only && as_root {
+            eprintln!("{name}: skipped (needs a non-root user)");
+            continue;
         }
         let known = KNOWN.iter().find(|(n, _)| *n == name);
         let world = World::new();
@@ -207,7 +246,7 @@ fn rename_route_matches_the_ts() {
         };
         case.build(spec);
         if let Some(id) = c["jsonl"].as_str() {
-            case.write_transcript(id, spec);
+            case.write_transcript(id, spec, read_only);
         }
         let server = Server::spawn(&world, &[]);
         let body = match c["request"]["raw"].as_str() {
@@ -244,7 +283,81 @@ fn rename_route_matches_the_ts() {
         }
         drop(server);
         ran += 1;
+        read_only_ran += usize::from(read_only);
     }
     assert!(ran >= 20, "only {ran} cases replayed");
+    assert!(
+        as_root || read_only_ran >= 2,
+        "{read_only_ran} read-only cases"
+    );
     eprintln!("{ran} rename requests replayed");
+}
+
+/// The route's live branch (CC 2.1.319): `r.warning ? { ok: true, warning }
+/// : { ok: true }` over `Session::rename`, against the bodies the recorder's
+/// stand-ins produced. Without a CLI the session has no query, so the engine
+/// can't take the name: a read-only transcript is "a live session that
+/// warns", a writable one or none at all "a live session that renames".
+/// With the fake CLI the engine takes the name, and the read-only
+/// transcript doesn't warn.
+#[test]
+fn a_live_rename_passes_the_warning_through() {
+    if is_root_user() {
+        eprintln!("skipped (needs a non-root user)");
+        return;
+    }
+    let fx = fixture();
+    let got_of = |name: &str| {
+        let cases = fx["renameRoute"].as_array().unwrap();
+        let c = cases.iter().find(|c| c["name"] == name).unwrap();
+        assert_ne!(c["live"], Value::Null, "{name}");
+        c["got"].clone()
+    };
+    let warns = got_of("a live session that warns");
+    let plain = got_of("a live session that renames");
+    assert_ne!(warns, plain);
+    // (a CLI, the transcript: none / writable / read-only, the answer)
+    let runs = [
+        (false, None, &plain),
+        (false, Some(false), &plain),
+        (false, Some(true), &warns),
+        (true, None, &plain),
+        (true, Some(true), &plain),
+    ];
+    for (cli, transcript, want) in runs {
+        let what = format!("cli {cli}, transcript {transcript:?}");
+        let world = World::new();
+        let server = if cli {
+            Server::spawn(&world, &[])
+        } else {
+            Server::spawn_without_cli(&world)
+        };
+        let id = server.create_session(&world);
+        let project = world.project.display().to_string();
+        let file = world
+            .config
+            .join("projects")
+            .join(claudius_core::paths::sdk_project_dir_name(&project))
+            .join(format!("{id}.jsonl"));
+        let line = json!({"type": "user", "uuid": "u1", "sessionId": id, "cwd": project,
+            "message": {"role": "user", "content": "hello"}});
+        if let Some(read_only) = transcript {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, format!("{line}\n")).unwrap();
+            if read_only {
+                let ro = std::os::unix::fs::PermissionsExt::from_mode(0o444);
+                std::fs::set_permissions(&file, ro).unwrap();
+            }
+        }
+        let body = json!({"sessionId": id, "title": " Live "}).to_string();
+        let (status, text) = http(server.port, "POST", "/api/sessions/rename", &body);
+        assert_eq!(json!({"status": status, "body": text}), *want, "{what}");
+        // The name reached the transcript only when it was writable.
+        let titles = std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .matches(r#""customTitle":"Live""#)
+            .count();
+        assert_eq!(titles, usize::from(transcript == Some(false)), "{what}");
+        drop(server);
+    }
 }

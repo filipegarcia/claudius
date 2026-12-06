@@ -833,6 +833,29 @@ fn fork_title(buf: &[u8], sidecar: Option<String>) -> String {
     .unwrap_or_else(|| first_prompt_as(&head, true))
 }
 
+/// CC 2.1.319 (`lib/shared/rename-warning.ts`): the engine's wording for a
+/// rename the index took but the transcript didn't, verbatim.
+pub const RENAME_MAY_NOT_LAST_WARNING: &str =
+    "The new name may not last: the session transcript could not be updated";
+
+/// `/\bSession \S+ not found\b/`, a fixed pattern: JS `\b` is ASCII, JS `\S`
+/// is everything but `js::is_whitespace`.
+static MISSING_TRANSCRIPT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(?-u:\b)Session [^{JS_SPACE}]+ not found(?-u:\b)"
+    ))
+    .unwrap()
+});
+
+/// `isMissingTranscriptError(err)` on a [`rename`] error's message: the "no
+/// transcript yet" errors (`Session <id> not found …`), which aren't a lost
+/// write (the pending mirror re-sends the name, or nobody else reads one).
+/// Anything else (EACCES, ENOSPC, an invalid id …) is a transcript that
+/// could not be updated.
+pub fn is_missing_transcript_error(message: &str) -> bool {
+    MISSING_TRANSCRIPT_RE.is_match(message)
+}
+
 /// `renameSession(id, title, { dir })` — append a `custom-title` entry to
 /// the existing transcript (never creates one).
 pub fn rename(session_id: &str, title: &str, dir: Option<&str>) -> anyhow::Result<()> {

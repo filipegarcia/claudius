@@ -80,7 +80,48 @@ fn certs() -> &'static Path {
                 "keyUsage=critical,keyCertSign,cRLSign",
             ]);
         }
-        for (name, san) in [("leaf", "IP:127.0.0.1"), ("host", "DNS:localhost")] {
+        // An intermediate CA the first one signed (CC 2.1.316's broken
+        // local CA when it is trusted without its root).
+        std::fs::write(
+            dir.path().join("int.ext"),
+            "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n",
+        )
+        .unwrap();
+        ssl(&[
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            "int.key",
+            "-out",
+            "int.csr",
+            "-subj",
+            "/CN=Voice Golden int",
+        ]);
+        ssl(&[
+            "x509",
+            "-req",
+            "-in",
+            "int.csr",
+            "-CA",
+            "ca.pem",
+            "-CAkey",
+            "ca.key",
+            "-set_serial",
+            "3",
+            "-out",
+            "int.pem",
+            "-days",
+            "30",
+            "-extfile",
+            "int.ext",
+        ]);
+        for (name, san, by) in [
+            ("leaf", "IP:127.0.0.1", "ca"),
+            ("host", "DNS:localhost", "ca"),
+            ("ileaf", "IP:127.0.0.1", "int"),
+        ] {
             std::fs::write(
                 dir.path().join(format!("{name}.ext")),
                 format!(
@@ -106,9 +147,9 @@ fn certs() -> &'static Path {
                 "-in",
                 &format!("{name}.csr"),
                 "-CA",
-                "ca.pem",
+                &format!("{by}.pem"),
                 "-CAkey",
-                "ca.key",
+                &format!("{by}.key"),
                 "-set_serial",
                 "2",
                 "-out",
@@ -138,6 +179,12 @@ fn certs() -> &'static Path {
             "-addext",
             "extendedKeyUsage=serverAuth",
         ]);
+        let pem = |n: &str| std::fs::read(dir.path().join(format!("{n}.pem"))).unwrap();
+        std::fs::write(
+            dir.path().join("intca.pem"),
+            [pem("int"), pem("ca")].concat(),
+        )
+        .unwrap();
         dir
     })
     .path()
@@ -842,6 +889,24 @@ fn tls_env_blank_and_settings() {
     replay("tls-env-blank-and-settings");
 }
 
+/// CC 2.1.316: an intermediate CA trusted without its root is no anchor
+/// for Node (`UNABLE_TO_GET_ISSUER_CERT`, the broken local CA's hint).
+#[test]
+fn tls_settings_intermediate_ca() {
+    replay("tls-settings-intermediate-ca");
+}
+
+#[test]
+fn tls_env_intermediate_ca() {
+    replay("tls-env-intermediate-ca");
+}
+
+/// With its root trusted too, the chain goes through the intermediate.
+#[test]
+fn tls_settings_intermediate_and_root() {
+    replay("tls-settings-intermediate-and-root");
+}
+
 // ------------------------------------------ the process's bundle (I23)
 
 const I19_CA: &[u8] = include_bytes!("../../claudius-core/tests/fixtures/tls/extra_ca_cert.der");
@@ -972,7 +1037,10 @@ fn every_world_is_replayed() {
             "tls-env-ca-then-bad-der",
             "tls-env-bad-der-then-ca",
             "tls-env-and-settings",
-            "tls-env-blank-and-settings"
+            "tls-env-blank-and-settings",
+            "tls-settings-intermediate-ca",
+            "tls-env-intermediate-ca",
+            "tls-settings-intermediate-and-root"
         ]
     );
 }

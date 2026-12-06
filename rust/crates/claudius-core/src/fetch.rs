@@ -40,9 +40,11 @@
 //! default roots are its bundled Mozilla list instead of the OS store, so a
 //! chain only one of those trusts fails on the other.
 //!
-//! A rejection is a [`FetchError`]: the `message` TS sees, plus whether the
-//! handshake failed for want of a trusted root ([`crate::tls_cert_hint`]),
-//! which the account callers turn into their CC 2.1.309 hint.
+//! A rejection is a [`FetchError`]: the `message` TS sees, plus, when the
+//! handshake failed for want of a trusted root, its cause
+//! ([`crate::tls_cert_hint::cert_failure_cause_native`]: an incomplete
+//! chain or an untrusted CA, by the verifier's verdict), which the account
+//! callers turn into their CC 2.1.309 / 2.1.316 hint.
 //!
 //! Secrets: request bodies and header values never reach a log or a `Debug`
 //! print from here.
@@ -57,6 +59,7 @@ use rustls::pki_types::CertificateDer;
 use serde_json::Value;
 
 use crate::account_profile::{FetchResponse, ProfileFetch};
+use crate::tls_cert_hint::CertFailureCause;
 
 /// undici's `TypeError` message for every failed `fetch`.
 pub const FETCH_FAILED: &str = "fetch failed";
@@ -102,14 +105,15 @@ impl std::fmt::Debug for Request {
 }
 
 /// A rejected `fetch`: the `TypeError`'s `message` (`fetch failed` for every
-/// network failure, as undici), and whether it was a certificate-trust
+/// network failure, as undici), and the cause of a certificate-trust
 /// failure, which only the client can tell (`err.cause.code` in Node).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FetchError {
     /// The rejection's `message`.
     pub message: String,
-    /// `isCaTrustFailure(err)` (`lib/shared/tls-cert-hint.ts`).
-    pub ca_trust: bool,
+    /// `certFailureCause(err)` (`lib/shared/tls-cert-hint.ts`): `None` for
+    /// a failure that isn't about certificate trust.
+    pub ca_trust: Option<CertFailureCause>,
 }
 
 impl FetchError {
@@ -117,15 +121,15 @@ impl FetchError {
     pub fn new(message: impl Into<String>) -> FetchError {
         FetchError {
             message: message.into(),
-            ca_trust: false,
+            ca_trust: None,
         }
     }
 
-    /// A chain the verifier refused for want of a trusted root.
-    pub fn ca_trust(message: impl Into<String>) -> FetchError {
+    /// A chain the verifier refused for want of a trusted root, for `cause`.
+    pub fn ca_trust(message: impl Into<String>, cause: CertFailureCause) -> FetchError {
         FetchError {
             message: message.into(),
-            ca_trust: true,
+            ca_trust: Some(cause),
         }
     }
 }
@@ -326,12 +330,12 @@ impl HttpsClient {
             rb = rb.header("content-length", "0");
         }
         let res = rb.send().await.map_err(|e| {
-            // Only the client knows whether the handshake failed for want of
-            // a trusted root; the message stays undici's either way.
-            if crate::tls_cert_hint::is_ca_trust_failure_native(&e) {
-                FetchError::ca_trust(FETCH_FAILED)
-            } else {
-                failed()
+            // Only the client knows whether (and why) the handshake failed
+            // for want of a trusted root; the message stays undici's either
+            // way.
+            match crate::tls_cert_hint::cert_failure_cause_native(&e) {
+                Some(cause) => FetchError::ca_trust(FETCH_FAILED, cause),
+                None => failed(),
             }
         })?;
         let status = res.status();

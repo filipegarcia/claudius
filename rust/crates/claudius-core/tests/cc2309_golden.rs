@@ -17,7 +17,9 @@
 //!   ([`sessions_db::retitle_indexed_session`]);
 //! * `session`: the `flushPendingTitleMirror` cases' appends, through
 //!   [`session_titles::mirror_after_append`] (the rename cases run on the
-//!   fake CLI in `session_fake.rs`).
+//!   fake CLI in `session_fake.rs`);
+//! * `missing`: `lib/shared/rename-warning.ts` `isMissingTranscriptError`
+//!   (CC 2.1.319), [`sessions_store::is_missing_transcript_error`].
 //!
 //! The route's own cases replay on the real binary in
 //! `claudius-server/tests/cc2309_rename.rs`.
@@ -29,7 +31,7 @@ use claudius_core::asset_list::Cell;
 use claudius_core::db::{self, Mode};
 use claudius_core::session_history::{self, HistoryTitle};
 use claudius_core::session_titles::{self, MirrorAfterAppend};
-use claudius_core::{dangerous_rm_deny, paths, sessions_db};
+use claudius_core::{dangerous_rm_deny, paths, sessions_db, sessions_store};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 
@@ -375,4 +377,34 @@ fn the_mirror_flush_appends_what_the_ts_appended() {
         }
         assert_eq!(appended, want, "{name}: {next:?}");
     }
+}
+
+// ─────────────────── CC 2.1.319: the "may not last" warning ───────────────────
+
+/// `lib/shared/rename-warning.ts` (R14w): `isMissingTranscriptError` over
+/// the SDK's messages and the pattern's edges (`\b` is ASCII, `\S` is JS's:
+/// U+0085 counts as text, U+FEFF as a space), and the warning's wording.
+#[test]
+fn missing_transcript_errors_match_the_ts() {
+    let fx = fixture();
+    assert_eq!(
+        fx["warning"],
+        json!(sessions_store::RENAME_MAY_NOT_LAST_WARNING)
+    );
+    let cases = fx["missing"].as_array().unwrap();
+    assert!(cases.len() >= 30);
+    let (mut yes, mut no) = (0, 0);
+    for c in cases {
+        let name = str_of(&c["name"]);
+        // An `Error` and its bare message read the same.
+        assert_eq!(c["result"], c["asString"], "{name}");
+        let got = sessions_store::is_missing_transcript_error(str_of(&c["message"]));
+        assert_eq!(json!(got), c["result"], "{name}");
+        if got {
+            yes += 1;
+        } else {
+            no += 1;
+        }
+    }
+    assert!(yes >= 10 && no >= 10, "{yes} missing, {no} not");
 }

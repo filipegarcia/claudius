@@ -308,12 +308,10 @@ async fn session_bus_calls_match_the_ts_recording() {
                     wait_step(s, step[2].as_str().unwrap(), before, &what).await;
                 }
                 "broadcast" => session.as_ref().unwrap().broadcast(step[1].clone()),
-                "rename" => session
-                    .as_ref()
-                    .unwrap()
-                    .rename(step[1].as_str().unwrap())
-                    .await
-                    .unwrap(),
+                "rename" => {
+                    let s = session.as_ref().unwrap();
+                    s.rename(step[1].as_str().unwrap()).await.unwrap();
+                }
                 "mute" => {
                     let patch = PrefsPatch {
                         blocked: step[1]["blocked"].as_bool(),

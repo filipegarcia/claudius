@@ -409,7 +409,9 @@ async fn rename(State(app): State<AppState>, body: Bytes) -> Response {
     };
     if let Some(live) = app.mgr.get(id) {
         return match live.rename(title).await {
-            Ok(()) => ok(json!({"ok": true})),
+            // `r.warning ? { ok: true, warning } : { ok: true }` (CC 2.1.319).
+            Ok(Some(warning)) => ok(json!({"ok": true, "warning": warning})),
+            Ok(None) => ok(json!({"ok": true})),
             Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e),
         };
     }
@@ -421,7 +423,18 @@ async fn rename(State(app): State<AppState>, body: Bytes) -> Response {
     let indexed = sessions_db::retitle_indexed_session(id, title).unwrap_or(0);
     match sessions_store::rename(id, title, b["dir"].as_str()) {
         Ok(()) => ok(json!({"ok": true})),
-        Err(_) if indexed > 0 => ok(json!({"ok": true})),
+        // CC 2.1.319: the index took the name, but a transcript that exists
+        // and couldn't be written keeps the old one for the CLI and
+        // `--resume`, so the rename succeeds with the engine's "may not
+        // last" warning. With no transcript yet, nothing shows a stale name.
+        Err(e) if indexed > 0 => {
+            if sessions_store::is_missing_transcript_error(&e.to_string()) {
+                ok(json!({"ok": true}))
+            } else {
+                let warning = sessions_store::RENAME_MAY_NOT_LAST_WARNING;
+                ok(json!({"ok": true, "warning": warning}))
+            }
+        }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }

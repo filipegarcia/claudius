@@ -48,6 +48,7 @@ use crate::sessions_db::{self, SdkCumulative, SessionGoal, UsageTotals};
 use crate::settings::{self, Scope};
 use crate::todos;
 use crate::user_prompt::extract_user_prompt_text;
+use crate::user_rejected::{UserRejectedIds, stamp_user_rejected_tool_results};
 use crate::{log, now_ms, paths, sessions_store, transcript};
 
 /// The create route's untyped option reads (S27d).
@@ -277,6 +278,10 @@ struct State {
     queue_dispatch_asap: bool,
 
     pending_permissions: IndexMap<String, PendingPermission>,
+    /// CC 2.1.323 `userRejectedToolUseIds`: tool-use ids the user denied
+    /// from the permission card (or a rejected plan), waiting for their error
+    /// `tool_result` to be re-stamped `user-rejected` ("Not run · rejected").
+    user_rejected_tool_use_ids: UserRejectedIds,
     pending_asks: IndexMap<String, PendingAsk>,
     pending_plans: IndexMap<String, PendingPlan>,
     pending_elicitations: IndexMap<String, PendingElicitation>,
@@ -2897,6 +2902,12 @@ impl Session {
     }
 
     async fn on_message(&self, msg: Value) {
+        // CC 2.1.323 — mark results of calls the user denied as
+        // `user-rejected` (the engine stamps a host deny `permission-rule`).
+        // Everything below, the broadcast and its buffered copy included,
+        // sees the stamped message.
+        let msg = self
+            .with(|st| stamp_user_rejected_tool_results(msg, &mut st.user_rejected_tool_use_ids));
         let mtype = msg
             .get("type")
             .and_then(Value::as_str)
@@ -3809,6 +3820,7 @@ impl Session {
             st.bus.mark_read(request_id);
             st.prompt_settled("permission", request_id);
             if let PermissionDecision::Deny { message } = &decision {
+                st.user_rejected_tool_use_ids.mark(p.meta.get("toolUseId"));
                 let _ = p.tx.send(PermissionResult::deny(message.clone().unwrap_or_else(|| "User denied".into())));
                 return true;
             }
@@ -3876,6 +3888,8 @@ impl Session {
                 // TS broadcasts the status before the SDK writes the reply:
                 // keep them together so the turn can't end in between.
                 self.with(|st| {
+                    // CC 2.1.323: a rejected plan is a rejection, not a failure.
+                    st.user_rejected_tool_use_ids.mark(p.tool_use_id.as_ref());
                     let _ = p.tx.send(deny);
                     st.broadcast_turn_status_if_changed();
                 });
@@ -4387,7 +4401,9 @@ impl Session {
             .await;
     }
 
-    pub async fn rename(&self, title: &str) -> Result<(), String> {
+    /// `rename(title)`: `Ok(Some(warning))` is `{ ok: true, warning }` (CC
+    /// 2.1.319: renamed, but the transcript couldn't be updated).
+    pub async fn rename(&self, title: &str) -> Result<Option<&'static str>, String> {
         let trimmed = js::trim(title).to_owned();
         if trimmed.is_empty() {
             return Err("title required".into());
@@ -4398,20 +4414,31 @@ impl Session {
         // rename). Without it the live process keeps its generated name, and
         // that is what other sessions see.
         let told_engine = self.rename_in_engine(&trimmed).await;
+        let mut warning = None;
         match sessions_store::rename(&self.id, &trimmed, Some(&self.cwd)) {
             Ok(()) => self.with(|st| st.pending_title_mirror = None),
-            // Usually "no JSONL yet" for a session that hasn't completed a
-            // turn. Unless the engine took the name (it then persists it
-            // itself), remember it and re-mirror at the next turn boundary.
-            Err(_) => self.with(|st| {
-                st.pending_title_mirror = (!told_engine).then(|| trimmed.clone());
-            }),
+            Err(e) => {
+                // CC 2.1.319 — a transcript that exists but couldn't be
+                // written (EACCES, ENOSPC …) isn't the "no JSONL yet" case:
+                // unless the engine took the name, the CLI and `--resume`
+                // keep the old one, so say so.
+                if !told_engine && !sessions_store::is_missing_transcript_error(&e.to_string()) {
+                    warning = Some(sessions_store::RENAME_MAY_NOT_LAST_WARNING);
+                }
+                // Usually "no JSONL yet" for a session that hasn't completed
+                // a turn. Unless the engine took the name (it then persists
+                // it itself), remember it and re-mirror at the next turn
+                // boundary.
+                self.with(|st| {
+                    st.pending_title_mirror = (!told_engine).then(|| trimmed.clone());
+                });
+            }
         }
         self.with(|st| {
             st.title = Some(trimmed.clone());
             st.broadcast(json!({"type": "session_title", "title": trimmed}));
         });
-        Ok(())
+        Ok(warning)
     }
 
     /// `renameInEngine(title)`: the SDK's `rename_session` control request,

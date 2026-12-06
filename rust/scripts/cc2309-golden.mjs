@@ -7,6 +7,7 @@
 //   lib/server/sessions-db.ts         retitleIndexedSession
 //   app/api/sessions/rename/route.ts  POST (live and non-live)
 //   lib/server/session.ts             rename / flushPendingTitleMirror
+//   lib/shared/rename-warning.ts      isMissingTranscriptError (CC 2.1.319)
 //
 //   node rust/scripts/cc2309-golden.mjs     (node@22: better-sqlite3)
 //
@@ -32,17 +33,21 @@
 //   files exist.
 // - `renameRoute`: `POST /api/sessions/rename` through the real handler,
 //   with the live session manager seeded by stand-ins, recording the status,
-//   body, the rows and what the transcripts gained.
+//   body, the rows and what the transcripts gained. A `readOnly` case's
+//   transcript is chmod 0444 (CC 2.1.319's "may not last" warning).
 // - `session`: `Session.prototype.rename` and `flushPendingTitleMirror` on a
 //   bare `Object.create(Session.prototype)` with a stand-in `query`:
 //   `pendingTitleMirror` before and after, the broadcasts, the engine's
 //   `rename_session` calls and the transcript lines appended.
+// - `missing`: `isMissingTranscriptError(new Error(message))` over the
+//   SDK's messages and the pattern's edges (`\b`, JS `\s`).
 //
 // Written to rust/crates/claudius-core/tests/fixtures/cc2309_golden.json and
 // replayed by crates/claudius-core/tests/cc2309_golden.rs and
 // crates/claudius-server/tests/cc2309_rename.rs.
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -103,7 +108,7 @@ if (!process.env.CC2309_GOLDEN_ROOT) {
   console.log(
     `wrote ${out.slice(repo.length + 1)}: ${fixture.history.length} history, ${fixture.rm.length} rm, ` +
       `${fixture.retitle.length} retitle, ${fixture.renameRoute.length} rename requests, ` +
-      `${fixture.session.length} session cases (stable)`,
+      `${fixture.session.length} session, ${fixture.missing.length} missing-transcript cases (stable)`,
   );
   process.exit(0);
 }
@@ -154,6 +159,9 @@ const { openDb, closeAll } = await load("lib/server/db.ts");
 const { Session } = await load("lib/server/session.ts");
 const { sessionManager } = await load("lib/server/session-manager.ts");
 const renameModule = await load("app/api/sessions/rename/route.ts");
+const { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } = await load(
+  "lib/shared/rename-warning.ts",
+);
 const Database = (await import("better-sqlite3")).default;
 
 /** Characters by code point, so this file stays ASCII. */
@@ -671,8 +679,16 @@ const RENAME = [
   ["a dir with no transcript", { body: { sessionId: uuid(4), title: "New name", dir: B }, jsonl: uuid(4) }],
   ["a non-string dir", { body: { sessionId: uuid(4), title: "New name", dir: 5 }, jsonl: uuid(4) }],
   ["a non-uuid id with a row", { body: { sessionId: "not-a-uuid", title: "New name" } }],
+  // CC 2.1.319: a transcript that exists but can't be written.
+  ["a read-only transcript with a row", { body: { sessionId: uuid(1), title: "New name" }, jsonl: uuid(1), readOnly: true }],
+  ["a read-only transcript with no row", { body: { sessionId: uuid(4), title: "New name" }, jsonl: uuid(4), readOnly: true }],
   ["a live session that renames", { body: { sessionId: uuid(1), title: " Live " }, live: { ok: true } }],
   ["a live session that fails", { body: { sessionId: uuid(1), title: "Live" }, live: { ok: false, error: "disk full" } }],
+  [
+    "a live session that warns",
+    { body: { sessionId: uuid(1), title: "Live" }, live: { ok: true, warning: RENAME_MAY_NOT_LAST_WARNING } },
+  ],
+  ["a live session with an empty warning", { body: { sessionId: uuid(1), title: "Live" }, live: { ok: true, warning: "" } }],
 ];
 
 const userLine = (id, cwd) =>
@@ -713,6 +729,7 @@ for (const [name, c] of RENAME) {
     const dir = join(CONFIG, "projects", encodeDir(absA));
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${c.jsonl}.jsonl`), `${userLine(c.jsonl, absA)}\n`);
+    if (c.readOnly) chmodSync(join(dir, `${c.jsonl}.jsonl`), 0o444);
   }
   sessionManager.sessions.clear();
   if (c.live) sessionManager.sessions.set(String(c.body.sessionId), standIn(c.body.sessionId, c.live));
@@ -740,6 +757,7 @@ for (const [name, c] of RENAME) {
     name,
     request: c.raw !== undefined ? { raw: c.raw } : { body: J(c.body) },
     jsonl: c.jsonl ?? null,
+    readOnly: !!c.readOnly,
     live: c.live ? J(c.live) : null,
     got,
     rows,
@@ -781,6 +799,11 @@ const SESSION = [
   ["a flush raced by a newer rename", { flush: true, pending: "Pending", racedTo: "Newer", jsonl: true }],
   ["a flush raced with no current title", { flush: true, pending: "Pending", racedTo: null, jsonl: true }],
   ["a flush raced to the same title", { flush: true, pending: "Pending", racedTo: "Pending", jsonl: true }],
+  // CC 2.1.319: a transcript that exists but can't be written warns, unless
+  // the engine took the name.
+  ["a rename with a read-only transcript", { title: "New name", query: "none", jsonl: true, readOnly: true }],
+  ["a read-only transcript, the engine takes it", { title: "New name", query: "ok", jsonl: true, readOnly: true }],
+  ["a read-only transcript, the engine refuses", { title: "New name", query: "throws", jsonl: true, readOnly: true }],
 ];
 
 const session = [];
@@ -792,6 +815,7 @@ for (const [name, c] of SESSION) {
     const dir = join(CONFIG, "projects", encodeDir(absA));
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${id}.jsonl`), `${userLine(id, absA)}\n`);
+    if (c.readOnly) chmodSync(join(dir, `${id}.jsonl`), 0o444);
   }
   const { query, calls } = fakeQuery(c.query ?? "none");
   const bare = Object.create(Session.prototype);
@@ -837,6 +861,7 @@ for (const [name, c] of SESSION) {
     title: c.title ?? null,
     query: c.query ?? null,
     jsonl: !!c.jsonl,
+    readOnly: !!c.readOnly,
     pending: c.pending ?? null,
     racedTo: c.racedTo === undefined ? "$none" : J(c.racedTo),
     ...got,
@@ -849,18 +874,65 @@ for (const [name, c] of SESSION) {
   });
 }
 
+// ---------------------------- missing transcript ----------------------------
+
+const SID = uuid(9);
+const MISSING = [
+  ["the SDK's dir lookup", `Session ${SID} not found in project directory for /x`],
+  ["no projects dir", `Session ${SID} not found (no projects directory)`],
+  ["every project dir", `Session ${SID} not found in any project directory`],
+  ["EACCES", "EACCES: permission denied, open '/x.jsonl'"],
+  ["ENOSPC", "ENOSPC: no space left on device, write"],
+  ["an invalid id", "Invalid sessionId: not-a-uuid"],
+  ["an empty message", ""],
+  ["lower case", `session ${SID} not found`],
+  ["a word before", `xSession ${SID} not found`],
+  ["a digit before", `1Session ${SID} not found`],
+  ["an underscore before", `_Session ${SID} not found`],
+  ["a dash before", `-Session ${SID} not found`],
+  ["a non-ASCII letter before", `${U(0xe9)}Session ${SID} not found`],
+  ["a word after", `Session ${SID} not foundx`],
+  ["an underscore after", `Session ${SID} not found_`],
+  ["a digit after", `Session ${SID} not found1`],
+  ["a period after", `Session ${SID} not found.`],
+  ["a non-ASCII letter after", `Session ${SID} not found${U(0xe9)}`],
+  ["a newline after", `Session ${SID} not found\n`],
+  ["no id", "Session  not found"],
+  ["two words as the id", "Session a b not found"],
+  ["a tab before not", `Session ${SID}\tnot found`],
+  ["two spaces before not", `Session ${SID}  not found`],
+  ["a no-break space before not", `Session ${SID}${U(0xa0)}not found`],
+  ["a NEL in the id", `Session ${SID}${U(0x85)} not found`],
+  ["a BOM in the id", `Session ${SID}${U(0xfeff)} not found`],
+  ["a line separator before not", `Session ${SID}${U(0x2028)}not found`],
+  ["a tab after Session", `Session\t${SID} not found`],
+  ["an astral id", `Session ${CRAB} not found`],
+  ["a non-ASCII id", `Session ${U(0xe9)} not found`],
+  ["the phrase twice", `Session Session ${SID} not found`],
+  ["a glued phrase, then a real one", `xSession ${SID} not found; Session ${SID} not found`],
+  ["mid-sentence", `Error: Session ${SID} not found, giving up`],
+];
+const missing = MISSING.map(([name, message]) => ({
+  name,
+  message,
+  result: isMissingTranscriptError(new Error(message)),
+  asString: isMissingTranscriptError(message),
+}));
+
 closeAll();
 writeFileSync(
   join(ROOT, "out.json"),
   JSON.stringify({
     node: process.version,
     hint: DANGEROUS_RM_REWRITE_HINT,
+    warning: RENAME_MAY_NOT_LAST_WARNING,
     renameWorld: RENAME_WORLD,
     history,
     rm,
     retitle,
     renameRoute,
     session,
+    missing,
   }),
 );
 process.exit(0);

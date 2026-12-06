@@ -12,8 +12,8 @@
 //! tests a scripted one). The body is read the way `Response.json()` reads it.
 //!
 //! A failure whose certificate chain had no trusted root reports the CC
-//! 2.1.309 hint instead of the raw message, and logs one line
-//! ([`crate::tls_cert_hint`]).
+//! 2.1.309 hint for its cause (CC 2.1.316) instead of the raw message, and
+//! logs one line ([`crate::tls_cert_hint`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -184,7 +184,7 @@ impl ProfileInfoResolver {
             Ok(res) => res,
             // CC 2.1.309: a certificate-verification failure (typically a
             // TLS-inspecting proxy) says what to do instead of undici's bare
-            // "fetch failed".
+            // "fetch failed", by its cause (CC 2.1.316).
             Err(e) => {
                 return match own_request_hint_for(e.ca_trust) {
                     Some(hint) => {

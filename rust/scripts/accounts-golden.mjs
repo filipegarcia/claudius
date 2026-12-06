@@ -1256,8 +1256,9 @@ add({
     info(P.oauth.id, { fetch: [{ throws: "fetch failed" }] }),
   ],
 });
-// CC 2.1.309: a certificate-verification failure reports the hint instead
-// of undici's bare "fetch failed", with or without cached metadata.
+// CC 2.1.309: a certificate-verification failure reports the hint for its
+// cause (CC 2.1.316) instead of undici's bare "fetch failed", with or
+// without cached metadata.
 const CERT = { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE", message: "unable to verify the first certificate" };
 add({
   name: "info: the profile endpoint's certificate is not trusted",
@@ -1272,6 +1273,8 @@ add({
     info("cached", { fetch: [{ throwCert: CERT }] }),
     // By message alone (no `code`), and nested one level down.
     info(P.oauth.id, { skipCache: true, fetch: [{ throwCert: { message: "self signed certificate in certificate chain" } }] }),
+    // CC 2.1.316: a CA Claudius trusts is missing its own issuer.
+    info(P.oauth.id, { skipCache: true, fetch: [{ throwCert: { code: "UNABLE_TO_GET_ISSUER_CERT", message: "unable to get issuer certificate" } }] }),
     // A TLS failure a CA bundle can't fix keeps undici's message.
     info(P.oauth.id, { skipCache: true, fetch: [{ throwCert: { code: "CERT_HAS_EXPIRED", message: "certificate has expired" } }] }),
     // A successful lookup after one still caches and backfills.

@@ -32,6 +32,11 @@
 // stream text without its `: ping` heartbeats (`pinged` says whether one
 // came). The upstream's port reads as `:<port>`.
 //
+// The TLS worlds cover each CC 2.1.316 cause of a certificate failure the
+// dictation hint names: an incomplete chain (a CA-signed leaf whose CA is
+// not trusted), an untrusted CA (a self-signed leaf) and a broken local CA
+// (an intermediate CA trusted without its root).
+//
 // Written to rust/crates/claudius-server/tests/fixtures/voice_golden.json;
 // replayed against the real binary by crates/claudius-server/tests/voice.rs,
 // which runs the same fake upstream.
@@ -279,6 +284,32 @@ const WORLDS = [
     settings: { env: { NODE_EXTRA_CA_CERTS: "~/ca.pem" } },
     envRaw: { NODE_EXTRA_CA_CERTS: " " },
     steps: [...readyThenAbort("tlsBlank0001", "en")],
+  },
+  {
+    // CC 2.1.316: a CA that isn't self-signed (an intermediate, without the
+    // root that signed it) is in Node's store but no trust anchor, so Node
+    // wants its issuer too: UNABLE_TO_GET_ISSUER_CERT, a broken local CA.
+    name: "tls-settings-intermediate-ca",
+    upstream: "tls:ileaf",
+    files: { "int.pem": { cert: "int" } },
+    settings: { env: { NODE_EXTRA_CA_CERTS: "~/int.pem" } },
+    steps: [...failedOpen("tlsIntCa0001")],
+  },
+  {
+    // The same in the environment's bundle.
+    name: "tls-env-intermediate-ca",
+    upstream: "tls:ileaf",
+    files: { "int.pem": { cert: "int" } },
+    env: { NODE_EXTRA_CA_CERTS: "int.pem" },
+    steps: [...failedOpen("tlsIntEnv001")],
+  },
+  {
+    // With its root in the bundle as well, the chain goes through.
+    name: "tls-settings-intermediate-and-root",
+    upstream: "tls:ileaf",
+    files: { "bundle.pem": { cert: "intca" } },
+    settings: { env: { NODE_EXTRA_CA_CERTS: "~/bundle.pem" } },
+    steps: [...readyThenAbort("tlsIntRoot01", "en")],
   },
 ];
 
@@ -602,7 +633,10 @@ export async function resolve(spec, ctx, next) {
 const root = realpathSync(mkdtempSync(join(tmpdir(), "voice-golden-")));
 try {
   // The certificates: a CA, a leaf it signed for 127.0.0.1 and one for
-  // `localhost` only, a self-signed leaf for 127.0.0.1, and another CA.
+  // `localhost` only, a self-signed leaf for 127.0.0.1, and another CA; an
+  // intermediate CA the first one signed, a leaf for 127.0.0.1 the
+  // intermediate signed, and a bundle of the intermediate and its root
+  // (`intca`).
   const certs = join(root, "certs");
   mkdirSync(certs);
   const ssl = (...args) => {
@@ -612,15 +646,20 @@ try {
   const ca = (name) =>
     ssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", `${name}.key`, "-out", `${name}.pem`, "-days", "30",
       "-subj", `/CN=Voice Golden ${name}`, "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign");
-  const leaf = (name, san) => {
+  const leaf = (name, san, by = "ca") => {
     writeFileSync(join(certs, `${name}.ext`), `subjectAltName=${san}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n`);
     ssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", `${name}.key`, "-out", `${name}.csr`, "-subj", "/CN=127.0.0.1");
-    ssl("x509", "-req", "-in", `${name}.csr`, "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", "2", "-out", `${name}.pem`, "-days", "30", "-extfile", `${name}.ext`);
+    ssl("x509", "-req", "-in", `${name}.csr`, "-CA", `${by}.pem`, "-CAkey", `${by}.key`, "-set_serial", "2", "-out", `${name}.pem`, "-days", "30", "-extfile", `${name}.ext`);
   };
   ca("ca");
   ca("other");
   leaf("leaf", "IP:127.0.0.1");
   leaf("host", "DNS:localhost");
+  writeFileSync(join(certs, "int.ext"), "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n");
+  ssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "int.key", "-out", "int.csr", "-subj", "/CN=Voice Golden int");
+  ssl("x509", "-req", "-in", "int.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", "3", "-out", "int.pem", "-days", "30", "-extfile", "int.ext");
+  leaf("ileaf", "IP:127.0.0.1", "int");
+  writeFileSync(join(certs, "intca.pem"), Buffer.concat([readFileSync(join(certs, "int.pem")), readFileSync(join(certs, "ca.pem"))]));
   ssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "self.key", "-out", "self.pem", "-days", "30",
     "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-addext", "extendedKeyUsage=serverAuth");
 

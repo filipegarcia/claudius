@@ -11831,9 +11831,9 @@
      ],
      "unused": 0,
      "warns": [
-      "[accounts] profile request failed certificate verification — The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle."
+      "[accounts] profile request failed certificate verification — The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle. Behind a gateway, it must send its full chain, intermediate certificate included."
      ],
-     "out": "{\"provider\":\"firstParty\",\"profileId\":\"acc_oauth\",\"profileLabel\":\"Personal Max\",\"profileKind\":\"oauth-token\",\"errored\":true,\"error\":\"The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle.\"}"
+     "out": "{\"provider\":\"firstParty\",\"profileId\":\"acc_oauth\",\"profileLabel\":\"Personal Max\",\"profileKind\":\"oauth-token\",\"errored\":true,\"error\":\"The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle. Behind a gateway, it must send its full chain, intermediate certificate included.\"}"
     },
     {
      "op": "info",
@@ -11858,9 +11858,9 @@
      ],
      "unused": 0,
      "warns": [
-      "[accounts] profile request failed certificate verification — The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle."
+      "[accounts] profile request failed certificate verification — The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle. Behind a gateway, it must send its full chain, intermediate certificate included."
      ],
-     "out": "{\"provider\":\"firstParty\",\"profileId\":\"cached\",\"profileLabel\":\"Personal Max\",\"profileKind\":\"oauth-token\",\"email\":\"e@example.com\",\"subscriptionType\":\"Claude Pro\",\"errored\":false,\"error\":\"The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle.\"}"
+     "out": "{\"provider\":\"firstParty\",\"profileId\":\"cached\",\"profileLabel\":\"Personal Max\",\"profileKind\":\"oauth-token\",\"email\":\"e@example.com\",\"subscriptionType\":\"Claude Pro\",\"errored\":false,\"error\":\"The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle. Behind a gateway, it must send its full chain, intermediate certificate included.\"}"
     },
     {
      "op": "info",
@@ -11888,6 +11888,34 @@
       "[accounts] profile request failed certificate verification — The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle."
      ],
      "out": "{\"provider\":\"firstParty\",\"profileId\":\"acc_oauth\",\"profileLabel\":\"Personal Max\",\"profileKind\":\"oauth-token\",\"errored\":true,\"error\":\"The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle.\"}"
+    },
+    {
+     "op": "info",
+     "id": "acc_oauth",
+     "skipCache": true,
+     "fetch": [
+      {
+       "throwCert": {
+        "code": "UNABLE_TO_GET_ISSUER_CERT",
+        "message": "unable to get issuer certificate"
+       }
+      }
+     ],
+     "fetches": [
+      {
+       "url": "https://api.anthropic.com/api/oauth/profile",
+       "method": "GET",
+       "headers": {
+        "Authorization": "Bearer sk-ant-oat01-FAKE-0001-alpha",
+        "Content-Type": "application/json"
+       }
+      }
+     ],
+     "unused": 0,
+     "warns": [
+      "[accounts] profile request failed certificate verification — A CA certificate Claudius trusts is missing its own issuer, often a leftover from a renewal. Remove it from the NODE_EXTRA_CA_CERTS file or add its issuer there, then restart Claudius."
+     ],
+     "out": "{\"provider\":\"firstParty\",\"profileId\":\"acc_oauth\",\"profileLabel\":\"Personal Max\",\"profileKind\":\"oauth-token\",\"errored\":true,\"error\":\"A CA certificate Claudius trusts is missing its own issuer, often a leftover from a renewal. Remove it from the NODE_EXTRA_CA_CERTS file or add its issuer there, then restart Claudius.\"}"
     },
     {
      "op": "info",

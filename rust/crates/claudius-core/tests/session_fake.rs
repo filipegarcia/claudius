@@ -673,7 +673,8 @@ async fn rename_matches_the_recorded_ts() {
         let title = c["title"].as_str().unwrap();
         let before = s.title();
         let got = match s.rename(title).await {
-            Ok(()) => json!({"ok": true}),
+            Ok(None) => json!({"ok": true}),
+            Ok(Some(warning)) => json!({"ok": true, "warning": warning}),
             Err(e) => json!({"ok": false, "error": e}),
         };
         let stringify = claudius_agent::js::stringify;
@@ -4294,6 +4295,89 @@ async fn rename_tells_the_engine_and_keeps_the_pending_mirror() {
         sessions_db::get_session_title(&f.cwd(), &idle.id).unwrap(),
         Some("New name".into())
     );
+}
+
+/// R14w (CC 2.1.319): a transcript that exists but can't be written answers
+/// `{ ok: true, warning }`, unless the engine took the name (it persists the
+/// title itself); the name waits in the pending mirror as before. The
+/// read-only cases `cc2309-golden.mjs` recorded (`session`): the result,
+/// the mirror and the untouched transcript.
+#[tokio::test]
+async fn a_rename_the_transcript_cannot_take_warns_unless_the_engine_took_it() {
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root writes a 0444 file
+    }
+    let read_only = |cwd: &str, id: &str| {
+        let file = write_transcript(cwd, id);
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        file
+    };
+    let check = |name: &str, s: &Session, got: Result<Option<&str>, String>, file: &Path| {
+        let case = cc2309_case(name);
+        assert_eq!(case["readOnly"], json!(true), "{name}");
+        let got = match got {
+            Ok(None) => json!({"ok": true}),
+            Ok(Some(warning)) => json!({"ok": true, "warning": warning}),
+            Err(e) => json!({"ok": false, "error": e}),
+        };
+        let stringify = claudius_agent::js::stringify;
+        assert_eq!(stringify(&got), case["result"].as_str().unwrap(), "{name}");
+        assert_eq!(
+            stringify(&json!(s.pending_title_mirror())),
+            case["mirror"].as_str().unwrap(),
+            "{name}: the pending mirror"
+        );
+        assert_eq!(s.title().as_deref(), Some("New name"), "{name}");
+        assert_eq!(custom_titles(file), Vec::<String>::new(), "{name}");
+        assert_eq!(case["transcript"].as_array().map(Vec::len), Some(1));
+    };
+
+    // No query (a session that never started): the engine can't take it.
+    let f = fixture();
+    let idle = Session::new(SessionOptions {
+        cwd: Some(f.cwd()),
+        ..Default::default()
+    })
+    .unwrap();
+    let file = read_only(&f.cwd(), &idle.id);
+    let got = idle.rename("New name").await;
+    check("a rename with a read-only transcript", &idle, got, &file);
+    // With no transcript at all it's the "no JSONL yet" case: plain success.
+    let case = cc2309_case("a rename with no transcript and no query");
+    let fresh = Session::new(SessionOptions {
+        cwd: Some(f.cwd()),
+        ..Default::default()
+    })
+    .unwrap();
+    let got = fresh.rename("New name").await;
+    assert_eq!(got, Ok(None));
+    assert_eq!(case["result"], json!(r#"{"ok":true}"#));
+
+    // The engine takes it: no warning, nothing pending.
+    let f = fixture();
+    let s = f.create(SessionOptions::default()).await;
+    let file = read_only(&f.cwd(), &s.id);
+    let got = s.rename("New name").await;
+    assert_eq!(rename_requests(&f).len(), 1);
+    check(
+        "a read-only transcript, the engine takes it",
+        &s,
+        got,
+        &file,
+    );
+    f.mgr.remove(&s.id).await;
+
+    // The engine refuses: the warning, and the name waits.
+    let script = json!({"control": {"rename_session": {"$error": "rename_session refused"}}});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let file = read_only(&f.cwd(), &s.id);
+    let got = s.rename("New name").await;
+    assert_eq!(rename_requests(&f).len(), 1);
+    check("a read-only transcript, the engine refuses", &s, got, &file);
+    f.mgr.remove(&s.id).await;
 }
 
 /// R05: `start()` seeds the pending mirror from the stored title on the

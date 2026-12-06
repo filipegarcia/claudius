@@ -120,10 +120,12 @@ fn the_env_bundle_is_trusted_by_the_servers_client() {
             bundle.to_str().unwrap(),
             "{\"error\":\"Invalid authorization code. The codes expire fast \u{2014} try signing in again.\"}",
         ),
-        // Untrusted: the CC 2.1.309 hint, which says to set the variable.
+        // Untrusted: the CC 2.1.309 hint, which says to set the variable,
+        // for an incomplete chain (CC 2.1.316): the leaf alone, its CA
+        // nowhere, which node 22 calls `UNABLE_TO_VERIFY_LEAF_SIGNATURE`.
         (
             "",
-            "{\"error\":\"Sign-in couldn't reach Anthropic. The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle.\"}",
+            "{\"error\":\"Sign-in couldn't reach Anthropic. The server's certificate isn't trusted, usually because a TLS-inspecting proxy is in the way. Start Claudius with NODE_EXTRA_CA_CERTS set to the proxy's CA bundle. Behind a gateway, it must send its full chain, intermediate certificate included.\"}",
         ),
     ] {
         let world = World::new();

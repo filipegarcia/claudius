@@ -472,7 +472,7 @@
         },
         {
           "dt": 100,
-          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-2\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_rm\",\"content\":\"The user doesn't want to proceed with this tool use. The tool use was rejected.\",\"is_error\":true}]},\"session_id\":\"00000000-0000-4000-a000-000000000001\"},\"at\":1763300007300}"
+          "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"tr-2\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_rm\",\"content\":\"The user doesn't want to proceed with this tool use. The tool use was rejected.\",\"is_error\":true}]},\"session_id\":\"00000000-0000-4000-a000-000000000001\",\"tool_result_meta\":[{\"id\":\"toolu_rm\",\"non_execution_kind\":\"user-rejected\"}]},\"at\":1763300007300}"
         },
         {
           "dt": 100,

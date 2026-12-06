@@ -44,9 +44,12 @@
 // Besides the cases, two tables recorded from the module's own exports:
 // `refusedCodes` ([status, bodyText, isRefusedAuthCode(...)]: the CC 2.1.311
 // predicate for a refused pasted code) and `certHints` ([errorSpec,
-// isCaTrustFailure, ownRequestCertFailureHint] from
-// lib/shared/tls-cert-hint.ts, the CC 2.1.309 hint; the specs are plain
-// objects, because the TS only reads `code` / `message` / `cause`). A
+// isCaTrustFailure, ownRequestCertFailureHint, certFailureCause,
+// tlsCertFailureHint without and with an extra CA bundle configured,
+// tlsCertFailureLogHint without and with] from lib/shared/tls-cert-hint.ts,
+// the CC 2.1.309 hints by their CC 2.1.316 cause, null for none; the specs
+// are plain objects, because the TS only reads `code` / `message` /
+// `cause`). A
 // response `{throwCert: {code, message}}` makes the wrapped `fetch` reject
 // with undici's shape (`TypeError("fetch failed", {cause})`) instead of
 // sending anything, which is how a TLS-inspecting proxy shows; each step
@@ -794,6 +797,11 @@ add({
   name: "token endpoint: a self-signed chain, by message alone",
   steps: [start, post(complete("fake-code#$STATE0", "SelfSigned"), [{ throwCert: { code: undefined, message: "self signed certificate in certificate chain" } }])],
 });
+// CC 2.1.316: a CA Claudius trusts is missing its own issuer.
+add({
+  name: "token endpoint: a trusted CA is missing its issuer",
+  steps: [start, post(complete("fake-code#$STATE0", "BrokenCa"), [{ throwCert: { code: "UNABLE_TO_GET_ISSUER_CERT", message: "unable to get issuer certificate" } }])],
+});
 add({
   name: "token endpoint: a TLS failure a CA bundle cannot fix",
   steps: [start, post(complete("fake-code#$STATE0", "Expired"), [{ throwCert: { code: "CERT_HAS_EXPIRED", message: "certificate has expired" } }])],
@@ -1067,8 +1075,9 @@ for (const status of [400, 401, 403, 500, 200, 0, -1, 1e3]) {
 }
 
 /**
- * `isCaTrustFailure` / `ownRequestCertFailureHint` over plain objects (the
- * TS reads only `code`, `message` and `cause`).
+ * `isCaTrustFailure`, `ownRequestCertFailureHint`, `certFailureCause` and the
+ * dictation hints over plain objects (the TS reads only `code`, `message`
+ * and `cause`).
  */
 const CERT_SPECS = [
   null,
@@ -1122,11 +1131,34 @@ const CERT_SPECS = [
   { cause: 5 },
   { cause: [{ code: "CERT_UNTRUSTED" }] },
   { message: 5, cause: { code: "CERT_UNTRUSTED" } },
+  // CC 2.1.316: each cause by message, the list's order ("local issuer"
+  // before the bare "issuer" form; the first pattern that matches wins),
+  // a known code before the message, both before the next level, and the
+  // walk's depth.
+  { message: "UNABLE TO GET ISSUER CERTIFICATE" },
+  { message: "unable to get  issuer certificate" },
+  { message: "unable to get issuer certificate; unable to get local issuer certificate" },
+  { message: "self signed certificate; unable to get issuer certificate" },
+  { message: "unable to get issuer certificate; unable to verify the first certificate" },
+  { message: "certificate not trusted: unable to verify leaf signature" },
+  { code: "UNABLE_TO_GET_ISSUER_CERT", message: "self signed certificate" },
+  { code: "SELF_SIGNED_CERT_IN_CHAIN", message: "unable to get local issuer certificate" },
+  { code: "CERT_HAS_EXPIRED", message: "unable to get issuer certificate" },
+  { message: "self signed certificate", cause: { code: "UNABLE_TO_GET_ISSUER_CERT" } },
+  { message: "fetch failed", cause: { message: "unable to get issuer certificate" } },
+  { message: "fetch failed", cause: { code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" } },
+  { cause: { cause: { code: "UNABLE_TO_GET_ISSUER_CERT" } } },
+  { cause: { cause: { message: "unable to verify the first certificate" } } },
+  { cause: { cause: { cause: { code: "UNABLE_TO_GET_ISSUER_CERT" } } } },
+  { cause: { cause: { cause: { message: "self signed certificate" } } } },
 ];
 const certHints = CERT_SPECS.map((spec) => [
   spec === undefined ? null : spec,
   tlsHint.isCaTrustFailure(spec),
   tlsHint.ownRequestCertFailureHint(spec) ?? null,
+  tlsHint.certFailureCause(spec),
+  ...[false, true].map((extraCaConfigured) => tlsHint.tlsCertFailureHint(spec, { extraCaConfigured })),
+  ...[false, true].map((extraCaConfigured) => tlsHint.tlsCertFailureLogHint(spec, { extraCaConfigured })),
 ]);
 
 // ---- run ----------------------------------------------------------------------

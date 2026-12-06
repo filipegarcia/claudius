@@ -26,7 +26,7 @@ use claudius_core::accounts::{
 };
 use claudius_core::claude_global_config::{ClaudeGlobalConfig, config_path_for};
 use claudius_core::fetch::FetchError;
-use claudius_core::tls_cert_hint;
+use claudius_core::tls_cert_hint::{self, CertFailureCause};
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
@@ -261,6 +261,8 @@ fn hex(s: &str) -> Vec<u8> {
 struct Scripted {
     queue: Mutex<VecDeque<Value>>,
     calls: Mutex<Vec<Value>>,
+    /// The cause of each certificate failure it rejected with.
+    causes: Mutex<Vec<CertFailureCause>>,
 }
 
 impl ProfileFetch for Scripted {
@@ -289,10 +291,12 @@ impl ProfileFetch for Scripted {
             // `cause`), which the real client reads as a trust verdict.
             if let Some(cert) = next.get("throwCert") {
                 let err = json!({"message": "fetch failed", "cause": cert.clone()});
-                return Err(if tls_cert_hint::is_ca_trust_failure(&err) {
-                    FetchError::ca_trust("fetch failed")
-                } else {
-                    FetchError::new("fetch failed")
+                return Err(match tls_cert_hint::cert_failure_cause(&err) {
+                    Some(cause) => {
+                        self.causes.lock().unwrap().push(cause);
+                        FetchError::ca_trust("fetch failed", cause)
+                    }
+                    None => FetchError::new("fetch failed"),
                 });
             }
             if let Some(m) = next["throws"].as_str() {
@@ -620,17 +624,24 @@ fn store_cases_match_the_ts() {
                 expected(step)
             };
             assert_eq!(got.out, want, "{name} #{i} {op}");
-            // The CC 2.1.309 log line, pinned as text (no subscriber here).
-            for warn in step["warns"].as_array().into_iter().flatten() {
-                assert_eq!(
-                    warn.as_str().unwrap(),
+            // The CC 2.1.309 log line, one per certificate failure, with its
+            // cause's hint (CC 2.1.316), pinned as text (no subscriber here).
+            let want_warns: Vec<&str> = step["warns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|w| w.as_str().unwrap())
+                .collect();
+            let got_warns: Vec<String> = std::mem::take(&mut *run.fetch.causes.lock().unwrap())
+                .into_iter()
+                .map(|cause| {
                     format!(
                         "[accounts] profile request failed certificate verification \u{2014} {}",
-                        claudius_core::tls_cert_hint::OWN_REQUEST_HINT
-                    ),
-                    "{name} #{i}: the warning"
-                );
-            }
+                        tls_cert_hint::own_request_hint_for(Some(cause)).unwrap()
+                    )
+                })
+                .collect();
+            assert_eq!(got_warns, want_warns, "{name} #{i}: the warnings");
             if let Some((calls, unused)) = got.fetches {
                 assert_eq!(calls, step["fetches"], "{name} #{i}: fetches");
                 assert_eq!(

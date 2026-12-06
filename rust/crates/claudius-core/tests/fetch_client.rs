@@ -4,7 +4,8 @@
 //! plain-text server, a bad method and a server silent before the headers;
 //! `terminated` for a body cut short or gone silent; undici's timeouts),
 //! the dev/test base rewrite, the `ProfileFetch` adapter, the
-//! certificate-trust verdict on a self-signed chain (CC 2.1.309), and a
+//! certificate-trust verdict and its cause on an untrusted chain (CC
+//! 2.1.309, 2.1.316), and a
 //! process-env `NODE_EXTRA_CA_CERTS` bundle replayed against node 22 on a
 //! TLS server whose leaf a test CA signed (I19,
 //! `fixtures/extra_ca_golden.json`). The parity of answers with undici on
@@ -24,6 +25,7 @@ use claudius_core::fetch::{
     CONNECT_TIMEOUT, DEFAULT_HEADERS, FETCH_FAILED, Fetch, HttpsClient, READ_TIMEOUT, Request,
     TERMINATED, env_proxy_enabled,
 };
+use claudius_core::tls_cert_hint::{self, CertFailureCause};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::Value;
 
@@ -206,7 +208,7 @@ async fn failures_read_like_undicis() {
     assert_eq!(tls.message, FETCH_FAILED);
     // Not a missing trust anchor, so no CC 2.1.309 hint (an untrusted chain
     // is `a_self_signed_chain_is_a_trust_failure`).
-    assert!(!tls.ca_trust, "{tls:?}");
+    assert_eq!(tls.ca_trust, None, "{tls:?}");
     // What `new Request` refuses, in undici's words (node 22).
     for (method, url, want) in [
         (
@@ -457,30 +459,47 @@ fn self_signed_server() -> u16 {
     tls_server(SELF_CERT, SELF_KEY)
 }
 
+/// The cause the native verdict gives the chain node 22 refused with
+/// `code` (CC 2.1.316): on macOS the verdict tells a self-signed root
+/// (`errSecNotTrusted`, an untrusted CA) from a missing issuer
+/// (`errSecCreateChainFailed`, an incomplete chain) as node does; webpki's
+/// `UnknownIssuer` is every untrusted chain, an incomplete one by the
+/// mapping (`tls_cert_hint`'s module docs).
+fn native_cause(code: &str) -> Option<CertFailureCause> {
+    let cause = tls_cert_hint::cause_of_code(code)?;
+    Some(if cfg!(target_os = "macos") {
+        cause
+    } else {
+        CertFailureCause::IncompleteChain
+    })
+}
+
 /// CC 2.1.309: a chain without a trusted root (here self-signed; undici's
 /// `cause.code` is `DEPTH_ZERO_SELF_SIGNED_CERT`, which TS's
 /// `isCaTrustFailure` matches) is still `fetch failed`, with the trust
 /// verdict the account callers turn into their hint. On macOS the verdict is
-/// Security.framework's `errSecNotTrusted`, on Linux webpki's
-/// `UnknownIssuer`.
+/// Security.framework's `errSecNotTrusted` (an untrusted CA, as node's
+/// code), on Linux webpki's `UnknownIssuer` (an incomplete chain).
 #[tokio::test]
 async fn a_self_signed_chain_is_a_trust_failure() {
     let port = self_signed_server();
     let client = HttpsClient::new();
+    let want = native_cause("DEPTH_ZERO_SELF_SIGNED_CERT");
+    assert!(want.is_some());
     for host in ["127.0.0.1", "localhost"] {
         let err = client
             .fetch(&req("GET", format!("https://{host}:{port}/"), &[], None))
             .await
             .unwrap_err();
         assert_eq!(err.message, FETCH_FAILED, "{host}");
-        assert!(err.ca_trust, "{host}: {err:?}");
+        assert_eq!(err.ca_trust, want, "{host}: {err:?}");
     }
     // The profile adapter carries the verdict too.
     let err = client
         .get(&format!("https://127.0.0.1:{port}/api/oauth/profile"), &[])
         .await
         .unwrap_err();
-    assert_eq!((err.message.as_str(), err.ca_trust), (FETCH_FAILED, true));
+    assert_eq!((err.message.as_str(), err.ca_trust), (FETCH_FAILED, want));
 }
 
 // ------------------------------------------- NODE_EXTRA_CA_CERTS (I19)
@@ -638,11 +657,22 @@ async fn node_extra_ca_certs_replay_node() {
                             "status": res.status,
                             "body": res.text().unwrap(),
                         }),
-                        Err(e) => serde_json::json!({
-                            "ok": false,
-                            "message": e.message,
-                            "caTrust": e.ca_trust,
-                        }),
+                        Err(e) => {
+                            // The cause node's code names, by the native
+                            // mapping (CC 2.1.316).
+                            let code = want["code"].as_str().unwrap_or_default();
+                            if e.ca_trust != native_cause(code) {
+                                failures.push(format!(
+                                    "{name} step {i} ({step}): cause {:?} for node's {code}",
+                                    e.ca_trust
+                                ));
+                            }
+                            serde_json::json!({
+                                "ok": false,
+                                "message": e.message,
+                                "caTrust": e.ca_trust.is_some(),
+                            })
+                        }
                     };
                     let mut want = want.clone();
                     if let Some(w) = want.as_object_mut() {
@@ -696,12 +726,16 @@ async fn an_untrusted_chain_is_still_a_trust_failure() {
             (200, "ok"),
             "{host}"
         );
-        for (client, port) in [(&with, selfs), (&without, leaf)] {
+        // Node: `DEPTH_ZERO_SELF_SIGNED_CERT`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE`.
+        for (client, port, code) in [
+            (&with, selfs, "DEPTH_ZERO_SELF_SIGNED_CERT"),
+            (&without, leaf, "UNABLE_TO_VERIFY_LEAF_SIGNATURE"),
+        ] {
             let err = client.fetch(&get(port, host)).await.unwrap_err();
             assert_eq!(
                 (err.message.as_str(), err.ca_trust),
-                (FETCH_FAILED, true),
-                "{host}"
+                (FETCH_FAILED, native_cause(code)),
+                "{host} {code}"
             );
         }
     }

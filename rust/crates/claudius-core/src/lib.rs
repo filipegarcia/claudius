@@ -157,6 +157,7 @@ pub mod updater;
 pub mod usage_behaviors;
 pub mod usage_seed;
 pub mod user_prompt;
+pub mod user_rejected;
 pub mod voice_stream;
 pub mod voice_tls;
 pub mod voice_ws;

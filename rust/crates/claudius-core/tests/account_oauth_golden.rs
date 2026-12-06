@@ -28,7 +28,7 @@ use claudius_core::account_oauth::{
 };
 use claudius_core::accounts::{self, AccountsStore, accounts_dir_for};
 use claudius_core::fetch::{Fetch, FetchError, Request, Response};
-use claudius_core::tls_cert_hint;
+use claudius_core::tls_cert_hint::{self, CertFailureCause};
 use common_oauth::{build, fill, fixture, hex, recorded_tree, request_body, sub, tree, unlock};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -63,6 +63,8 @@ impl Counter {
 struct Scripted {
     queue: Mutex<VecDeque<Value>>,
     calls: Mutex<Vec<Value>>,
+    /// The cause of each certificate failure it rejected with.
+    causes: Mutex<Vec<CertFailureCause>>,
 }
 
 impl Fetch for Scripted {
@@ -82,10 +84,12 @@ impl Fetch for Scripted {
                 // reaches from the handshake (the recorder's `cause` is the
                 // Node error undici wrapped).
                 let err = json!({"message": m, "cause": next["cause"].clone()});
-                return Err(if tls_cert_hint::is_ca_trust_failure(&err) {
-                    FetchError::ca_trust(m)
-                } else {
-                    FetchError::new(m)
+                return Err(match tls_cert_hint::cert_failure_cause(&err) {
+                    Some(cause) => {
+                        self.causes.lock().unwrap().push(cause);
+                        FetchError::ca_trust(m, cause)
+                    }
+                    None => FetchError::new(m),
                 });
             }
             Ok(Response {
@@ -212,22 +216,23 @@ async fn replay(case: &Value) {
             "files" => build(&w, &step["files"]),
             op => panic!("unknown op {op}"),
         }
-        // The CC 2.1.309 log line, which the port writes with the same
-        // wording (pinned as text: no tracing subscriber here).
+        // The CC 2.1.309 log line, one per certificate failure, which the
+        // port writes with the same wording and its cause's hint (CC
+        // 2.1.316; pinned as text: no tracing subscriber here).
         let want_warns: Vec<&str> = step["warns"]
             .as_array()
             .map(|a| a.iter().map(|v| v.as_str().unwrap()).collect())
             .unwrap_or_default();
-        for warn in want_warns {
-            assert_eq!(
-                warn,
+        let got_warns: Vec<String> = std::mem::take(&mut *fetch.causes.lock().unwrap())
+            .into_iter()
+            .map(|cause| {
                 format!(
                     "[accounts] token exchange failed certificate verification \u{2014} {}",
-                    tls_cert_hint::OWN_REQUEST_HINT
-                ),
-                "{at}: the warning"
-            );
-        }
+                    tls_cert_hint::own_request_hint_for(Some(cause)).unwrap()
+                )
+            })
+            .collect();
+        assert_eq!(got_warns, want_warns, "{at}: the warnings");
         let calls: Vec<Value> = std::mem::take(&mut *fetch.calls.lock().unwrap());
         let want: Vec<Value> = step["fetches"]
             .as_array()
@@ -345,25 +350,55 @@ fn the_refused_code_predicate_matches_the_ts() {
     );
 }
 
-/// CC 2.1.309: `isCaTrustFailure` / `ownRequestCertFailureHint` on every
+/// CC 2.1.309 / 2.1.316: `isCaTrustFailure`, `ownRequestCertFailureHint`,
+/// `certFailureCause` and the dictation hints (`tlsCertFailureHint`,
+/// `tlsCertFailureLogHint`, without and with an extra CA bundle) on every
 /// recorded error shape.
 #[test]
 fn the_cert_hint_matches_the_ts() {
     let f = fixture();
     let rows = f["certHints"].as_array().unwrap();
-    assert!(rows.len() >= 40, "{} rows", rows.len());
-    let mut hinted = 0;
+    assert!(rows.len() >= 55, "{} rows", rows.len());
+    let mut by_cause = std::collections::HashMap::new();
     for row in rows {
-        let (spec, want_trust, want_hint) = (&row[0], row[1].as_bool().unwrap(), &row[2]);
+        let row = row.as_array().unwrap();
+        assert_eq!(row.len(), 8, "{row:?}");
+        let spec = &row[0];
         let trust = tls_cert_hint::is_ca_trust_failure(spec);
-        assert_eq!(trust, want_trust, "{spec}");
+        assert_eq!(trust, row[1].as_bool().unwrap(), "{spec}");
+        let text = |t: Option<&str>| t.map_or(Value::Null, Value::from);
         let hint = tls_cert_hint::own_request_cert_failure_hint(spec);
-        assert_eq!(hint.map_or(Value::Null, Value::from), *want_hint, "{spec}");
+        assert_eq!(text(hint), row[2], "{spec}");
+        let cause = tls_cert_hint::cert_failure_cause(spec);
+        assert_eq!(text(cause.map(CertFailureCause::as_str)), row[3], "{spec}");
         // The classified form the HTTPS client's verdict goes through.
-        assert_eq!(tls_cert_hint::own_request_hint_for(trust), hint, "{spec}");
-        hinted += u32::from(want_trust);
+        assert_eq!(tls_cert_hint::own_request_hint_for(cause), hint, "{spec}");
+        for (i, configured) in [(4, false), (5, true)] {
+            let got = tls_cert_hint::tls_cert_failure_hint(spec, configured);
+            assert_eq!(text(got), row[i], "{spec} (configured: {configured})");
+        }
+        for (i, configured) in [(6, false), (7, true)] {
+            let got = tls_cert_hint::tls_cert_failure_log_hint(spec, configured);
+            assert_eq!(
+                text(got.as_deref()),
+                row[i],
+                "{spec} (log, configured: {configured})"
+            );
+        }
+        if let Some(c) = cause {
+            *by_cause.entry(c).or_insert(0) += 1;
+        }
     }
-    assert!(hinted >= 15, "{hinted} failures recorded");
+    for c in [
+        CertFailureCause::IncompleteChain,
+        CertFailureCause::UntrustedCa,
+        CertFailureCause::BrokenLocalCa,
+    ] {
+        assert!(
+            by_cause.get(&c).copied().unwrap_or(0) >= 4,
+            "{c:?}: {by_cause:?}"
+        );
+    }
 }
 
 /// The constants the authorize URL and the token request are built from.

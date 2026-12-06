@@ -2054,6 +2054,161 @@
      "keepalive"
     ]
    ]
+  },
+  {
+   "name": "tls-settings-intermediate-ca",
+   "upstream": "tls:ileaf",
+   "files": {
+    "int.pem": {
+     "cert": "int"
+    }
+   },
+   "settings": {
+    "env": {
+     "NODE_EXTRA_CA_CERTS": "~/int.pem"
+    }
+   },
+   "env": {},
+   "steps": [
+    {
+     "op": "open",
+     "s": "tlsIntCa0001",
+     "q": "id=tlsIntCa0001"
+    },
+    {
+     "op": "drain",
+     "s": "tlsIntCa0001"
+    },
+    {
+     "op": "post",
+     "path": "/api/voice/chunk?id=tlsIntCa0001",
+     "hex": "0102",
+     "cl": true
+    }
+   ],
+   "results": [
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    {
+     "text": "retry: 3600000\n\nevent: error\ndata: {\"kind\":\"upstream\",\"message\":\"unable to get issuer certificate\",\"hint\":\"Dictation couldn't connect — a CA in your NODE_EXTRA_CA_CERTS file is missing its issuer. Remove it or add its issuer.\"}\n\n"
+    },
+    {
+     "status": 410,
+     "type": "application/json",
+     "body": "{\"error\":\"session gone\"}"
+    }
+   ]
+  },
+  {
+   "name": "tls-env-intermediate-ca",
+   "upstream": "tls:ileaf",
+   "files": {
+    "int.pem": {
+     "cert": "int"
+    }
+   },
+   "settings": null,
+   "env": {
+    "NODE_EXTRA_CA_CERTS": "int.pem"
+   },
+   "steps": [
+    {
+     "op": "open",
+     "s": "tlsIntEnv001",
+     "q": "id=tlsIntEnv001"
+    },
+    {
+     "op": "drain",
+     "s": "tlsIntEnv001"
+    },
+    {
+     "op": "post",
+     "path": "/api/voice/chunk?id=tlsIntEnv001",
+     "hex": "0102",
+     "cl": true
+    }
+   ],
+   "results": [
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    {
+     "text": "retry: 3600000\n\nevent: error\ndata: {\"kind\":\"upstream\",\"message\":\"unable to get issuer certificate\",\"hint\":\"Dictation couldn't connect — a CA in your NODE_EXTRA_CA_CERTS file is missing its issuer. Remove it or add its issuer.\"}\n\n"
+    },
+    {
+     "status": 410,
+     "type": "application/json",
+     "body": "{\"error\":\"session gone\"}"
+    }
+   ]
+  },
+  {
+   "name": "tls-settings-intermediate-and-root",
+   "upstream": "tls:ileaf",
+   "files": {
+    "bundle.pem": {
+     "cert": "intca"
+    }
+   },
+   "settings": {
+    "env": {
+     "NODE_EXTRA_CA_CERTS": "~/bundle.pem"
+    }
+   },
+   "env": {},
+   "steps": [
+    {
+     "op": "open",
+     "s": "tlsIntRoot01",
+     "q": "id=tlsIntRoot01&lang=en"
+    },
+    {
+     "op": "wait",
+     "s": "tlsIntRoot01",
+     "needle": "event: ready"
+    },
+    {
+     "op": "abort",
+     "s": "tlsIntRoot01"
+    },
+    {
+     "op": "upstream",
+     "lang": "en"
+    }
+   ],
+   "results": [
+    {
+     "status": 200,
+     "type": "text/event-stream",
+     "cache": "no-cache, no-transform",
+     "connection": "keep-alive",
+     "buffering": "no"
+    },
+    null,
+    {
+     "text": "retry: 3600000\n\nevent: ready\ndata: {\"id\":\"tlsIntRoot01\"}\n\n"
+    },
+    [
+     "request GET /api/ws/speech_to_text/voice_stream?encoding=linear16&sample_rate=16000&channels=1&endpointing_ms=300&utterance_end_ms=1000&language=en&use_conversation_engine=true&forward_interims=typed&stt_provider=deepgram-nova3 HTTP/1.1",
+     "header Authorization: Bearer sk-ant-oat-golden",
+     "header Sec-WebSocket-Version: 13",
+     "header Sec-WebSocket-Key: <key>",
+     "header Connection: Upgrade",
+     "header Upgrade: websocket",
+     "header Host: 127.0.0.1:<port>",
+     "close 1000 client-abort",
+     "keepalive"
+    ]
+   ]
   }
  ]
 }

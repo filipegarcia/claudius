@@ -356,7 +356,7 @@ impl OAuthFlows {
         let res = fetch.fetch(&req).await.map_err(|e| {
             // CC 2.1.309: behind a TLS-inspecting proxy the exchange fails
             // certificate verification; say what to do instead of
-            // "fetch failed".
+            // "fetch failed", by its cause (CC 2.1.316).
             match own_request_hint_for(e.ca_trust) {
                 Some(hint) => {
                     tracing::warn!(

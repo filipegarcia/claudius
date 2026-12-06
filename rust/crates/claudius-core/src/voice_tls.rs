@@ -17,18 +17,30 @@
 //!   an untrusted chain; checked here first for the same reason;
 //! - an untrusted chain, by its shape, the way `X509_verify_cert` labels it:
 //!   a self-signed leaf is `self-signed certificate`
-//!   (`DEPTH_ZERO_SELF_SIGNED_CERT`), a chain that carries its own root
-//!   `self-signed certificate in certificate chain`, a lone leaf whose
-//!   issuer is nowhere `unable to verify the first certificate`, and a
-//!   longer chain `unable to get local issuer certificate`;
+//!   (`DEPTH_ZERO_SELF_SIGNED_CERT`); a chain that reaches one of the extra
+//!   CAs that isn't self-signed `unable to get issuer certificate`
+//!   (`UNABLE_TO_GET_ISSUER_CERT`, CC 2.1.316's broken local CA, below); a
+//!   chain that carries its own root `self-signed certificate in
+//!   certificate chain`, a lone leaf whose issuer is nowhere `unable to
+//!   verify the first certificate`, and a longer chain `unable to get local
+//!   issuer certificate`;
 //! - a trusted chain for another name → Node's `checkServerIdentity`
 //!   message, `Hostname/IP does not match certificate's altnames: …`.
+//!
+//! OpenSSL trusts a certificate of its store only when it is self-signed
+//! (Node sets no `X509_V_FLAG_PARTIAL_CHAIN`): an extra CA that isn't is a
+//! link it chains through to that CA's own issuer, and a chain that gets no
+//! further fails. The platform verifier would take any extra root as an
+//! anchor, so only the self-signed ones are; the others go in as
+//! intermediates, which lets a chain through them end at an OS root, and a
+//! chain that reached one and still failed is the broken local CA.
 //!
 //! Recorded against the real `ws` on a local TLS server by
 //! `rust/scripts/voice-golden.mjs` (a self-signed leaf; a CA-signed leaf
 //! with no CA, a missing or wrong settings CA, the CA in the settings or in
 //! the environment, an environment bundle Node reads in part, then garbles
-//! or removes, the environment's bundle winning over the settings'; a
+//! or removes, the environment's bundle winning over the settings'; an
+//! intermediate CA without its root, in the settings or the environment; a
 //! trusted leaf for another name), and against node 22's load of I19's
 //! bundles (`claudius-core/tests/voice_extra_ca.rs`).
 //!
@@ -102,17 +114,22 @@ fn config(
     // Another provider installed first is fine, as in `fetch`.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let inner = match trust {
+    let (inner, store) = match trust {
         Trust::Ca(pem) => {
-            let roots: Vec<CertificateDer<'static>> =
-                CertificateDer::pem_slice_iter(pem.as_bytes())
-                    .filter_map(Result::ok)
-                    .collect();
-            Verifier::new_with_extra_roots(roots, Arc::clone(&provider))?
+            let (roots, store) =
+                split_roots(CertificateDer::pem_slice_iter(pem.as_bytes()).filter_map(Result::ok));
+            (
+                Verifier::new_with_extra_roots(roots, Arc::clone(&provider))?,
+                store,
+            )
         }
         // No extra roots is `Verifier::new`.
         Trust::Default(roots) => {
-            match Verifier::new_with_extra_roots(roots.iter().cloned(), Arc::clone(&provider)) {
+            let (roots, store) = split_roots(roots.iter().cloned());
+            let inner = match Verifier::new_with_extra_roots(
+                roots.iter().cloned(),
+                Arc::clone(&provider),
+            ) {
                 Ok(v) => v,
                 // Roots the platform refuses (each one parsed as a
                 // certificate) cost the extra roots, not the socket, as in
@@ -125,13 +142,15 @@ fn config(
                     Verifier::new(Arc::clone(&provider))?
                 }
                 Err(e) => return Err(e),
-            }
+            };
+            (inner, store)
         }
     };
     let verifier = NodeVerifier {
         inner,
         host: host.to_owned(),
         failure,
+        store,
     };
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
@@ -143,6 +162,30 @@ fn config(
     Ok(config)
 }
 
+/// The extra roots as OpenSSL's store holds them: the self-signed ones (and
+/// any that doesn't parse, for the platform to judge) are trust anchors;
+/// the others ([`StoreCa`]) are not.
+fn split_roots(
+    roots: impl IntoIterator<Item = CertificateDer<'static>>,
+) -> (Vec<CertificateDer<'static>>, Vec<StoreCa>) {
+    let mut anchors = Vec::new();
+    let mut store = Vec::new();
+    for der in roots {
+        match Cert::parse(&der) {
+            Some(cert) if !cert.is_self_signed() => store.push(StoreCa { der, cert }),
+            _ => anchors.push(der),
+        }
+    }
+    (anchors, store)
+}
+
+/// An extra CA that isn't self-signed: in OpenSSL's store, but no anchor.
+#[derive(Debug)]
+struct StoreCa {
+    der: CertificateDer<'static>,
+    cert: Cert,
+}
+
 /// The platform verifier, with its failures reworded as Node's.
 #[derive(Debug)]
 struct NodeVerifier {
@@ -150,6 +193,8 @@ struct NodeVerifier {
     host: String,
     /// The reworded failure, for the handshake error to carry out.
     failure: Arc<Mutex<Option<Value>>>,
+    /// The extra CAs that aren't self-signed, offered as intermediates.
+    store: Vec<StoreCa>,
 }
 
 impl NodeVerifier {
@@ -196,13 +241,16 @@ impl ServerCertVerifier for NodeVerifier {
                 return Err(self.fail("certificate is not yet valid", "CERT_NOT_YET_VALID"));
             }
         }
-        match self.inner.verify_server_cert(
-            end_entity,
-            intermediates,
-            server_name,
-            ocsp_response,
-            now,
-        ) {
+        // OpenSSL chains through a store CA to its issuer.
+        let links: Vec<CertificateDer<'_>> = intermediates
+            .iter()
+            .cloned()
+            .chain(self.store.iter().map(|ca| ca.der.clone()))
+            .collect();
+        match self
+            .inner
+            .verify_server_cert(end_entity, &links, server_name, ocsp_response, now)
+        {
             Ok(v) => Ok(v),
             Err(rustls::Error::InvalidCertificate(
                 rustls::CertificateError::NotValidForName
@@ -216,7 +264,8 @@ impl ServerCertVerifier for NodeVerifier {
                 Err(self.fail(&message, "ERR_TLS_CERT_ALTNAME_INVALID"))
             }
             Err(e) => {
-                let (message, code) = untrusted_chain(&chain);
+                let store: Vec<&Cert> = self.store.iter().map(|ca| &ca.cert).collect();
+                let (message, code) = untrusted_chain(&chain, &store);
                 // Only a trust failure is reworded; anything else (a bad
                 // signature, a revoked certificate) keeps rustls's words.
                 if matches!(
@@ -256,14 +305,19 @@ impl ServerCertVerifier for NodeVerifier {
     }
 }
 
-/// `X509_verify_cert`'s label for a chain that leads to no trusted root.
-fn untrusted_chain(chain: &[Cert]) -> (&'static str, &'static str) {
-    let self_signed = |c: &Cert| !c.issuer.is_empty() && c.issuer == c.subject;
+/// `X509_verify_cert`'s label for a chain (leaf first, as presented) that
+/// leads to no trusted root, `store` being the extra CAs that aren't
+/// self-signed.
+fn untrusted_chain(chain: &[Cert], store: &[&Cert]) -> (&'static str, &'static str) {
     match chain.first() {
-        Some(leaf) if self_signed(leaf) => {
+        Some(leaf) if leaf.is_self_signed() => {
             ("self-signed certificate", "DEPTH_ZERO_SELF_SIGNED_CERT")
         }
-        _ if chain.iter().any(self_signed) => (
+        Some(leaf) if reaches_store(leaf, &chain[1..], store) => (
+            "unable to get issuer certificate",
+            "UNABLE_TO_GET_ISSUER_CERT",
+        ),
+        _ if chain.iter().any(Cert::is_self_signed) => (
             "self-signed certificate in certificate chain",
             "SELF_SIGNED_CERT_IN_CHAIN",
         ),
@@ -276,6 +330,28 @@ fn untrusted_chain(chain: &[Cert]) -> (&'static str, &'static str) {
             "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
         ),
     }
+}
+
+/// Whether OpenSSL's chain from `leaf` takes in a store CA: each issuer is
+/// looked up in the store first (`X509_V_FLAG_TRUSTED_FIRST`), then among
+/// the presented certificates, until a self-signed one or none.
+fn reaches_store(leaf: &Cert, presented: &[Cert], store: &[&Cert]) -> bool {
+    let issued = |c: &Cert, by: &Cert| !c.issuer.is_empty() && c.issuer == by.subject;
+    let mut cur = leaf;
+    // Each presented certificate once at most.
+    for _ in 0..=presented.len() {
+        if cur.is_self_signed() {
+            return false;
+        }
+        if store.iter().any(|ca| issued(cur, ca)) {
+            return true;
+        }
+        match presented.iter().find(|c| issued(cur, c)) {
+            Some(next) => cur = next,
+            None => return false,
+        }
+    }
+    false
 }
 
 // ────────────────────────────── the certificate ───────────────────────────
@@ -298,6 +374,12 @@ struct Cert {
 }
 
 impl Cert {
+    /// Issued by itself (a certificate that didn't parse has empty names,
+    /// which don't count).
+    fn is_self_signed(&self) -> bool {
+        !self.issuer.is_empty() && self.issuer == self.subject
+    }
+
     /// `checkServerIdentity`'s `reason` for a certificate that doesn't
     /// cover `host`.
     fn name_mismatch(&self, host: &str) -> String {
@@ -493,35 +575,109 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_openssl_label_for_a_chain_shape() {
-        let signed = |issuer: &str, subject: &str| Cert {
+    fn signed(issuer: &str, subject: &str) -> Cert {
+        Cert {
             issuer: issuer.as_bytes().to_vec(),
             subject: subject.as_bytes().to_vec(),
             ..Cert::default()
-        };
+        }
+    }
+
+    #[test]
+    fn the_openssl_label_for_a_chain_shape() {
+        let label = |chain: &[Cert]| untrusted_chain(chain, &[]).1;
+        assert_eq!(label(&[signed("a", "a")]), "DEPTH_ZERO_SELF_SIGNED_CERT");
         assert_eq!(
-            untrusted_chain(&[signed("a", "a")]).1,
-            "DEPTH_ZERO_SELF_SIGNED_CERT"
-        );
-        assert_eq!(
-            untrusted_chain(&[signed("ca", "leaf"), signed("ca", "ca")]).1,
+            label(&[signed("ca", "leaf"), signed("ca", "ca")]),
             "SELF_SIGNED_CERT_IN_CHAIN"
         );
         assert_eq!(
-            untrusted_chain(&[signed("ca", "leaf")]).1,
+            label(&[signed("ca", "leaf")]),
             "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
         );
         assert_eq!(
-            untrusted_chain(&[signed("mid", "leaf"), signed("ca", "mid")]).1,
+            label(&[signed("mid", "leaf"), signed("ca", "mid")]),
             "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"
         );
         // A certificate that didn't parse has empty names, which must not
         // read as self-signed.
+        assert_eq!(label(&[Cert::default()]), "UNABLE_TO_VERIFY_LEAF_SIGNATURE");
+    }
+
+    /// CC 2.1.316's broken local CA: the chain reaches an extra CA that
+    /// isn't self-signed, which node 22 calls `UNABLE_TO_GET_ISSUER_CERT`
+    /// whether the server sends just the leaf, the intermediate too, or its
+    /// root as well (the store is searched first, then only the store).
+    #[test]
+    fn a_chain_through_a_store_ca_that_is_not_self_signed() {
+        let mid = signed("root", "mid");
+        let store = [&mid];
+        let label = |chain: &[Cert]| untrusted_chain(chain, &store).1;
+        let broken = "UNABLE_TO_GET_ISSUER_CERT";
+        assert_eq!(label(&[signed("mid", "leaf")]), broken);
+        assert_eq!(label(&[signed("mid", "leaf"), mid.clone()]), broken);
         assert_eq!(
-            untrusted_chain(&[Cert::default()]).1,
+            label(&[signed("mid", "leaf"), mid.clone(), signed("root", "root")]),
+            broken
+        );
+        // Reached through a presented intermediate.
+        assert_eq!(
+            label(&[signed("sub", "leaf"), signed("mid", "sub")]),
+            broken
+        );
+        assert_eq!(
+            untrusted_chain(&[signed("mid", "leaf")], &store).0,
+            "unable to get issuer certificate"
+        );
+        // A self-signed leaf is looked up no further.
+        assert_eq!(
+            label(&[signed("mid", "mid")]),
+            "DEPTH_ZERO_SELF_SIGNED_CERT"
+        );
+        // A chain the store CA didn't issue keeps its label.
+        assert_eq!(
+            label(&[signed("ca", "leaf")]),
             "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
         );
+        assert_eq!(
+            label(&[signed("ca", "leaf"), signed("ca", "ca")]),
+            "SELF_SIGNED_CERT_IN_CHAIN"
+        );
+        assert_eq!(
+            label(&[signed("sub", "leaf"), signed("ca", "sub")]),
+            "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"
+        );
+        // The walk stops at a root, and at a loop.
+        assert_eq!(
+            label(&[signed("ca", "leaf"), signed("ca", "ca"), signed("mid", "x")]),
+            "SELF_SIGNED_CERT_IN_CHAIN"
+        );
+        assert_eq!(
+            label(&[signed("a", "leaf"), signed("b", "a"), signed("a", "b")]),
+            "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"
+        );
+        // Unparsed names issue nothing.
+        assert_eq!(
+            untrusted_chain(&[Cert::default()], &[&Cert::default()]).1,
+            "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+        );
+    }
+
+    /// Only the self-signed extra roots are anchors; one that doesn't parse
+    /// stays one for the platform to judge.
+    #[test]
+    fn the_extra_roots_split_by_self_signature() {
+        let der = |b: &[u8]| CertificateDer::from(b.to_vec());
+        let ca = der(include_bytes!("../tests/fixtures/tls/extra_ca_cert.der"));
+        let leaf = der(include_bytes!(
+            "../tests/fixtures/tls/extra_ca_leaf_cert.der"
+        ));
+        let junk = der(&[1, 2, 3]);
+        let (anchors, store) = split_roots([leaf.clone(), ca.clone(), junk.clone()]);
+        assert_eq!(anchors, vec![ca, junk]);
+        assert_eq!(store.len(), 1);
+        assert_eq!(store[0].der, leaf);
+        assert!(!store[0].cert.is_self_signed());
     }
 
     /// Process roots the platform verifier refuses (the loader only keeps
