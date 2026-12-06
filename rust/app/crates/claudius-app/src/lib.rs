@@ -7,6 +7,7 @@
 //! runs its effects against the data source.
 
 mod agents;
+mod assets;
 mod card_host;
 pub mod chat;
 pub mod chat_banners;

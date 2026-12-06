@@ -27,6 +27,8 @@
 //! claudius-agents-page's demo agents.
 //! The Memory page (U13f) reads the engine's `/api/claudemd` and
 //! `/api/memory/*` routes, or over the fixture claudius-memory's demo files.
+//! The Assets page (U12d) reads the engine's `/api/assets` routes, or over
+//! the fixture claudius-assets' demo files.
 //! The Hooks page (U13e) reads the engine's `/api/hooks` routes, or over
 //! the fixture claudius-hooks' demo hooks.
 //! The Keybindings page (U13h) reads and writes the CLI's
@@ -59,6 +61,8 @@ use claudius_app::sessions::live::TransportSessionsData;
 use claudius_app::shell::{Appearance, open_main_window};
 use claudius_app::status::FixtureShellStatus;
 use claudius_app::store::{self, LocalStore};
+use claudius_assets::fixture::FixtureAssetsData;
+use claudius_assets::{AssetsData, TransportAssetsData};
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::{FixtureTranscripts, ids};
 use claudius_composer::fixture::FixtureComposer;
@@ -264,6 +268,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Assets page (U12d): the engine's `/api/assets` routes, or
+            // the demo files over the fixture.
+            let assets: Arc<dyn AssetsData> = match &backend {
+                Some(b) => Arc::new(TransportAssetsData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureAssetsData::demo()),
+            };
             // The Release notes page (U14e): the engine's
             // `/release-notes.json` (404 in-process: no static UI), or the
             // demo history over the fixture.
@@ -382,6 +395,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_assets_data(assets, cx);
                     s.set_release_notes_data(release_notes, cx);
                     s.set_workspace_page_data(workspace_page, cx);
                     s.set_doctor_data(doctor, cx);

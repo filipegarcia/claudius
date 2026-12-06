@@ -1110,6 +1110,7 @@ dependencies = [
  "chrono",
  "claudius-agent",
  "claudius-agents-page",
+ "claudius-assets",
  "claudius-chat",
  "claudius-client",
  "claudius-composer",
@@ -1150,6 +1151,28 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "claudius-assets"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "chrono",
+ "claudius-agent",
+ "claudius-gpui-theme",
+ "claudius-overlays",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -7,6 +7,7 @@ resolver = "3"
 members = [
     "crates/claudius-agents-page",
     "crates/claudius-app",
+    "crates/claudius-assets",
     "crates/claudius-chat",
     "crates/claudius-composer",
     "crates/claudius-cost",
@@ -55,6 +56,8 @@ claudius-cost = { path = "crates/claudius-cost" }
 claudius-doctor = { path = "crates/claudius-doctor" }
 # The Release notes page (U14e): the bundled release history.
 claudius-release-notes = { path = "crates/claudius-release-notes" }
+# The Assets page (U12d): the /api/assets routes as a model over AssetsData.
+claudius-assets = { path = "crates/claudius-assets" }
 # The Files page (U12c): the tree, the preview / editor, find in file / folder.
 claudius-files = { path = "crates/claudius-files" }
 # The native Git page (U12a).

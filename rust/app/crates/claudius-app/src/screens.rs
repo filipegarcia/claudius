@@ -58,6 +58,10 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             page: WorkspacePage::Cost,
             ..
         } => crate::cost::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Workspace {
+            page: WorkspacePage::Assets,
+            ..
+        } => crate::assets::element(this).unwrap_or_else(|| placeholder(route, c)),
         Route::ReleaseNotes => {
             crate::release_notes::element(this).unwrap_or_else(|| placeholder(route, c))
         }
