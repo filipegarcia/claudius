@@ -1055,7 +1055,8 @@ impl Shell {
 
     /// Adds the Git page over `data` (its route draws a placeholder
     /// without it); its links go through [`Shell::open_url`].
-    /// Adds the Settings page over `data`, reading `cwd`'s settings.
+    /// Adds the Settings page over `data`, reading `cwd`'s settings until
+    /// the workspaces arrive; then it follows the active workspace (U29).
     pub fn set_settings_data(
         &mut self,
         data: Arc<dyn claudius_settings::SettingsData>,
@@ -1199,7 +1200,19 @@ impl Shell {
             Appearance::System => None,
         };
         let overrides = shortcuts::active(cx).clone();
+        // U29: the page reads the active workspace (`useActiveCwd()`):
+        // nothing new until the workspaces arrive, then its root (`""`
+        // without one, which the routes read as the first trusted root).
+        let cwd = self.state.is_listed().then(|| {
+            self.state
+                .active_workspace()
+                .map(|w| w.root_path.clone())
+                .unwrap_or_default()
+        });
         screen.update(cx, |s, cx| {
+            if let Some(cwd) = cwd {
+                s.set_cwd(cwd, cx);
+            }
             s.set_shortcut_overrides(overrides, cx);
             s.set_theme(theme, cx);
             s.set_current_theme(current, cx);

@@ -1521,6 +1521,8 @@ dependencies = [
 name = "claudius-settings"
 version = "0.1.0"
 dependencies = [
+ "claudius-agent",
+ "claudius-core",
  "claudius-transport",
  "futures",
  "serde_json",

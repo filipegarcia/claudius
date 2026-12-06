@@ -8,6 +8,12 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# `js::to_number` / `number_to_string` / `json_parse` (the TS's `Number`,
+# `String` and `JSON.parse`) for the catalog fields and Raw JSON.
+claudius-agent.workspace = true
+# `settings_patch` (U33: saves send what changed), `js_num`, and the
+# pricing multiplier's ceiling.
+claudius-core.workspace = true
 # The live `SettingsData`: the page's requests through a `Transport`.
 claudius-transport.workspace = true
 futures = "0.3"

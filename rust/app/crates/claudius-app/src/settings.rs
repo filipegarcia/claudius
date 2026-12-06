@@ -1,12 +1,20 @@
-//! The Settings page (U13): the user, project and local settings that
+//! The Settings page (U13, U29): the user, project and local settings that
 //! `app/settings/page.tsx` reads and writes, over claudius-settings'
-//! `SettingsData`. Boolean settings toggle in place; string settings edit
-//! in place and save on Enter. Object editors come in later slices.
+//! `SettingsData`, for the active workspace (`useActiveCwd()`, page.tsx:65:
+//! the shell tells the page, and a switch re-reads the scopes). Boolean
+//! settings toggle in place; string settings edit in place and apply on
+//! Enter; Save sends only the keys that changed (U33, CC 2.1.323). The
+//! "Search settings" box filters the sections (`search_view`), the SDK
+//! catalog sections follow "Chat" (`catalog_view`), and "Backup & restore"
+//! imports through the import's dialog (`backup_view`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
+use claudius_settings::catalog;
+use claudius_settings::save::{Baselines, SavePlan};
+use claudius_settings::search::{MemoryRows, ModelUiRows, Visibility};
 use claudius_settings::{Scope, SettingsData};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::input::{Textarea, TextareaState};
@@ -20,6 +28,9 @@ use serde_json::Value;
 
 use crate::ui::Colors;
 
+mod backup_view;
+mod catalog_view;
+mod search_view;
 mod shortcuts_card;
 
 /// What the page asks of the shell.
@@ -201,9 +212,6 @@ const SDK_THEMES: [&str; 6] = [
 ];
 const OUTPUT_STYLES: [&str; 4] = ["default", "explanatory", "concise", "developer"];
 
-/// The keys "Model & UI" edits; the rest show under "Other".
-const MODEL_UI_KEYS: [&str; 4] = ["model", "theme", "outputStyle", "statusLine"];
-
 /// The switches that are on unless the file says `false` (Chat and Plugins).
 const DEFAULT_ON_KEYS: [&str; 7] = [
     "promptSuggestionEnabled",
@@ -215,34 +223,9 @@ const DEFAULT_ON_KEYS: [&str; 7] = [
     "syncClaudeAiSkills",
 ];
 
-/// The keys "Plugins" shows.
-const PLUGIN_KEYS: [&str; 3] = [
-    "enabledPlugins",
-    "syncClaudeAiPlugins",
-    "syncClaudeAiSkills",
-];
-
 /// The add row's editors (the React `EnvEditor`'s KEY and value inputs).
 const ENV_NEW_KEY: &str = "env.__new_key";
 const ENV_NEW_VALUE: &str = "env.__new_value";
-
-/// The keys "Chat" edits.
-const CHAT_KEYS: [&str; 6] = [
-    "promptSuggestionEnabled",
-    "emojiCompletionEnabled",
-    "spellcheckEnabled",
-    "showMessageTimestamps",
-    "sessionRecapEnabled",
-    "queueDispatchMode",
-];
-
-/// The keys "Memory" edits.
-const MEMORY_KEYS: [&str; 4] = [
-    "autoMemoryEnabled",
-    "autoDreamEnabled",
-    "autoMemoryDirectory",
-    "claudeMdExcludes",
-];
 
 /// The React page's `THEMES` previews: (background, accent), `THEMES` order.
 const THEME_PREVIEWS: [(&str, &str); 7] = [
@@ -260,13 +243,13 @@ type Loaded = (Scope, Result<Value, String>);
 
 /// What an editor's text becomes on Enter: a string as typed, or JSON.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EditKind {
+pub(crate) enum EditKind {
     Text,
     Json,
 }
 
 /// A setting's editor, and the subscription that keeps it alive.
-struct TextEditor {
+pub(crate) struct TextEditor {
     input: Entity<InputState>,
     _subscription: Subscription,
 }
@@ -317,6 +300,20 @@ pub struct SettingsScreen {
     context_text_stale: bool,
     /// "App shortcuts": the overrides shown and the press-to-record widget.
     keymap: shortcuts_card::Recorder,
+    /// Each scope's file as read when its draft was seeded, refreshed after
+    /// each successful save: what Save diffs against (U33).
+    baselines: Baselines,
+    /// "Search settings": its box, and the query it holds.
+    search: Option<(Entity<InputState>, Subscription)>,
+    query: String,
+    /// The Raw JSON editor's refusal, under that scope's editor.
+    raw_error: Option<(Scope, String)>,
+    /// "Backup & restore": the import's state and its dialog.
+    import: backup_view::ImportState,
+    /// "Backup & restore": the export's outcome.
+    backup_notice: Option<String>,
+    /// The advisor field's `/api/models` probe: `(authoritative, fableAccess)`.
+    advisor_access: (bool, bool),
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -349,9 +346,134 @@ impl SettingsScreen {
             import_editor: None,
             context_text_stale: false,
             keymap: shortcuts_card::Recorder::new(cx),
+            baselines: Baselines::default(),
+            search: None,
+            query: String::new(),
+            raw_error: None,
+            import: backup_view::ImportState::default(),
+            backup_notice: None,
+            advisor_access: (false, false),
         };
         screen.reload(cx);
+        screen.probe_advisor(cx);
         screen
+    }
+
+    /// The workspace the page reads (`useActiveCwd()`).
+    pub fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
+    /// The active workspace changed (`useActiveCwd()` re-renders the page
+    /// and `useSettings` refetches): the project and local files are
+    /// another workspace's, so their drafts, baselines and editors go and
+    /// every scope is read again. The user file is the same one, so an
+    /// edit in progress there stays.
+    pub fn set_cwd(&mut self, cwd: String, cx: &mut Context<Self>) {
+        if self.cwd == cwd {
+            return;
+        }
+        self.cwd = cwd;
+        for scope in [Scope::Project, Scope::Local] {
+            self.drafts.remove(&scope);
+            self.baselines.forget(scope);
+            self.raw.remove(&scope);
+            self.drop_editors(scope, "");
+            self.loaded.retain(|(s, _)| *s != scope);
+        }
+        if self
+            .raw_error
+            .as_ref()
+            .is_some_and(|(s, _)| *s != Scope::User)
+        {
+            self.raw_error = None;
+        }
+        self.reload(cx);
+        cx.notify();
+    }
+
+    /// The query in the search box (`""` when cleared).
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// What the page shows for its query (desktop: the link-target and
+    /// file-permissions sections are in).
+    pub fn visibility(&self) -> Visibility {
+        claudius_settings::search::visibility(&self.query, false, true)
+    }
+
+    /// The import's progress, while its dialog is open.
+    pub fn import_progress(&self) -> Option<&claudius_settings::import::ImportProgress> {
+        self.import.progress.as_ref()
+    }
+
+    /// `scope`'s baseline: what its next save diffs against.
+    pub fn baseline(&self, scope: Scope) -> Option<&Value> {
+        self.baselines.get(scope)
+    }
+
+    /// `scope`'s unsaved draft, when it has one.
+    pub fn draft(&self, scope: Scope) -> Option<&Value> {
+        self.drafts.get(&scope)
+    }
+
+    /// The scope tab showing.
+    pub fn active_scope(&self) -> Scope {
+        self.active
+    }
+
+    /// `scope`'s Raw JSON editor, once the page has read that scope.
+    pub fn raw_editor(&self, scope: Scope) -> Option<Entity<TextareaState>> {
+        self.raw.get(&scope).cloned()
+    }
+
+    /// The Raw JSON editor's refusal for `scope`, while it shows.
+    pub fn raw_error(&self, scope: Scope) -> Option<&str> {
+        self.raw_error
+            .as_ref()
+            .filter(|(s, _)| *s == scope)
+            .map(|(_, e)| e.as_str())
+    }
+
+    /// The last save's failure, while it shows.
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
+    /// Shows `scope`'s tab.
+    pub fn show_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        self.active = scope;
+        cx.notify();
+    }
+
+    /// The advisor field's probe, once.
+    fn probe_advisor(&mut self, cx: &mut Context<Self>) {
+        let fut = self.data.advisor_access();
+        cx.spawn(async move |this, cx| {
+            // A failed probe offers no Fable row (page.tsx:2625).
+            let access = fut.await.unwrap_or((false, false));
+            this.update(cx, |this, cx| {
+                if this.advisor_access != access {
+                    this.advisor_access = access;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Drops `scope`'s editors whose key starts with `prefix` (made again,
+    /// from the draft, on the next frame).
+    pub(crate) fn drop_editors(&mut self, scope: Scope, prefix: &str) {
+        self.editors
+            .retain(|(s, k), _| !(*s == scope && k.starts_with(prefix)));
+    }
+
+    /// Drops one editor.
+    pub(crate) fn drop_editor(&mut self, scope: Scope, key: &str) {
+        self.editors.remove(&(scope, key.to_owned()));
     }
 
     /// The palette the app is on (`None` when it follows the system).
@@ -443,11 +565,15 @@ impl SettingsScreen {
     }
 
     fn read_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        let fut = self.data.settings(scope, &self.cwd);
+        let cwd = self.cwd.clone();
+        let fut = self.data.settings(scope, &cwd);
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
-                this.apply(scope, reply);
+                // A read for a workspace the page has left is stale.
+                if this.cwd == cwd {
+                    this.read_landed(scope, reply);
+                }
                 cx.notify();
             })
             .ok();
@@ -455,47 +581,30 @@ impl SettingsScreen {
         .detach();
     }
 
-    /// "Import pasted JSON": posts the pasted bundle to the engine's import.
-    fn import_pasted(&mut self, cx: &mut Context<Self>) {
-        let Some(input) = self.import_editor.clone() else {
-            return;
-        };
-        let text = input.read(cx).value().trim().to_owned();
-        if text.is_empty() {
-            return;
+    /// A read of `scope` landed: the page shows it, and it seeds the
+    /// baseline unless an edit is in progress (page.tsx:117). A changed
+    /// file re-seeds the scope's editors and its raw text.
+    fn read_landed(&mut self, scope: Scope, reply: Result<Value, String>) {
+        let before = self.settings_of(scope);
+        if let Ok(value) = &reply {
+            let dirty = self.drafts.contains_key(&scope);
+            self.baselines.read(scope, value, dirty);
+            if !dirty && before.as_ref().is_some_and(|b| b != value) {
+                self.drop_editors(scope, "");
+                self.raw.remove(&scope);
+            }
         }
-        self.notice = None;
-        let fut = self.data.import_bundle(text);
-        cx.spawn(async move |this, cx| {
-            let reply = fut.await;
-            this.update(cx, |this, cx| {
-                this.notice = Some(match reply {
-                    Ok(progress) => match progress.get("state").and_then(Value::as_str) {
-                        Some("paused") => "The import needs your input for a conflict; the conflict dialog is not ported yet.".to_owned(),
-                        Some("error") => format!(
-                            "Import failed: {}",
-                            progress.get("message").and_then(Value::as_str).unwrap_or("unknown error")
-                        ),
-                        _ => "Import finished.".to_owned(),
-                    },
-                    Err(message) => format!("Could not import: {message}"),
-                });
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+        self.apply(scope, reply);
     }
 
     /// "Download bundle": fetches the backup and saves it under `~/Downloads`.
     fn export_backup(&mut self, cx: &mut Context<Self>) {
-        self.notice = None;
+        self.backup_notice = None;
         let fut = self.data.export_bundle();
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
-                this.notice = Some(match reply {
+                this.backup_notice = Some(match reply {
                     Ok(bytes) => match save_backup(&bytes) {
                         Ok(name) => format!("Saved {name} to Downloads."),
                         Err(message) => format!("Could not save the backup: {message}"),
@@ -510,20 +619,42 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    /// Saves `next` as `scope`'s whole file. The page shows it at once; a
-    /// failed save reads the file back and says why.
+    /// Saves `next` as `scope`'s file, sending only the keys that differ
+    /// from its baseline (U33): nothing at all when none do (that counts as
+    /// saved). The page shows it at once; a successful save makes `next`
+    /// the baseline and reads the file back (`useSettings`' refetch); a
+    /// failed one keeps the edit as the draft, reads the file back and says
+    /// why.
     fn save(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         self.notice = None;
+        if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
+            self.raw_error = None;
+        }
+        let plan = self.baselines.plan(scope, &next);
         self.drafts.remove(&scope);
         self.apply(scope, Ok(next.clone()));
-        let fut = self.data.save(scope, &self.cwd, next);
+        let SavePlan::Patch(patch) = plan else {
+            cx.notify();
+            return;
+        };
+        let fut = self.data.save_patch(scope, &self.cwd, patch);
+        let cwd = self.cwd.clone();
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
-                if let Err(message) = reply {
-                    this.notice = Some(format!("Could not save {}: {message}", scope_title(scope)));
-                    this.read_scope(scope, cx);
+                if this.cwd != cwd {
+                    // The page moved to another workspace meanwhile.
+                    return;
                 }
+                match reply {
+                    Ok(()) => this.baselines.saved(scope, &next),
+                    Err(message) => {
+                        this.notice =
+                            Some(format!("Could not save {}: {message}", scope_title(scope)));
+                        this.drafts.entry(scope).or_insert(next);
+                    }
+                }
+                this.read_scope(scope, cx);
                 cx.notify();
             })
             .ok();
@@ -563,6 +694,9 @@ impl SettingsScreen {
 
     /// Sets the string `key` of `scope`'s draft to `text`.
     fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
+        if self.commit_catalog_text(scope, key, text, cx) {
+            return;
+        }
         if key == "rateLimitWarning.custom" {
             if let Ok(n) = text.trim().parse::<i64>() {
                 cx.emit(SettingsEvent::RateLimitPct(clamp_context_pct(n)));
@@ -660,24 +794,19 @@ impl SettingsScreen {
         }
     }
 
-    /// Saves the whole file from its raw editor. The text must be a JSON
-    /// object; anything else is refused with a notice and nothing is saved.
-    fn save_raw(&mut self, scope: Scope, cx: &mut Context<Self>) {
+    /// Saves the file from its raw editor (page.tsx:135): the text must be
+    /// JSON (`JSON.parse`'s message otherwise) and an object ("Settings must
+    /// be a JSON object"), else nothing is saved and the refusal shows under
+    /// the editor.
+    pub fn save_raw(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let Some(input) = self.raw.get(&scope).cloned() else {
             return;
         };
         let text = input.read(cx).value().to_string();
-        match parse_json_edit(&text) {
-            Ok(value) if value.is_object() => self.save(scope, value, cx),
-            Ok(_) => {
-                self.notice = Some(format!(
-                    "{}: the file must be a JSON object",
-                    scope_title(scope)
-                ));
-                cx.notify();
-            }
+        match claudius_settings::save::parse_raw(&text) {
+            Ok(value) => self.save(scope, value, cx),
             Err(message) => {
-                self.notice = Some(format!("{}: {message}", scope_title(scope)));
+                self.raw_error = Some((scope, message));
                 cx.notify();
             }
         }
@@ -741,22 +870,47 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
+        self.editor_with(scope, key, kind, text, None, window, cx)
+    }
+
+    /// [`Self::editor_for`] with a placeholder. The auto-compact inputs
+    /// redraw the page as they're typed in, for their notes.
+    #[allow(clippy::too_many_arguments)]
+    fn editor_with(
+        &mut self,
+        scope: Scope,
+        key: &str,
+        kind: EditKind,
+        text: &str,
+        placeholder: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
         if let Some(editor) = self.editors.get(&(scope, key.to_owned())) {
             return editor.input.clone();
         }
-        let input = cx.new(|cx| InputState::new(window, cx));
+        let placeholder = placeholder.map(str::to_owned);
+        let input = cx.new(|cx| {
+            let state = InputState::new(window, cx);
+            match placeholder {
+                Some(p) => state.placeholder(p),
+                None => state,
+            }
+        });
         input.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
         let owned_key = key.to_owned();
         let subscription = cx.subscribe(
             &input,
-            move |this: &mut Self, input, ev: &InputEvent, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
+            move |this: &mut Self, input, ev: &InputEvent, cx| match ev {
+                InputEvent::PressEnter { .. } => {
                     let text = input.read(cx).value().to_string();
                     match kind {
                         EditKind::Text => this.commit_text(scope, &owned_key, &text, cx),
                         EditKind::Json => this.commit_json(scope, &owned_key, &text, cx),
                     }
                 }
+                InputEvent::Change if owned_key.starts_with("acw:") => cx.notify(),
+                _ => {}
             },
         );
         self.editors.insert(
@@ -1090,6 +1244,8 @@ impl Render for SettingsScreen {
                 slot.insert(input);
             }
         }
+        self.ensure_search(window, cx);
+        let vis = self.visibility();
 
         let c = Colors::of(self.theme);
         let mut page = div()
@@ -1099,12 +1255,7 @@ impl Render for SettingsScreen {
             .gap(px(16.))
             .p(px(24.))
             .text_color(c.foreground)
-            .child(
-                div()
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Settings"),
-            );
+            .child(self.header(&c, cx));
         if let Some(notice) = self.notice.clone() {
             page = page.child(
                 div()
@@ -1119,6 +1270,7 @@ impl Render for SettingsScreen {
             page = page.child(
                 div()
                     .id("save-draft")
+                    .debug_selector(|| "save-draft".into())
                     .self_start()
                     .px(px(12.))
                     .py(px(5.))
@@ -1132,6 +1284,12 @@ impl Render for SettingsScreen {
                         this.save_draft(scope, cx);
                     })),
             );
+        }
+        if vis.filtered() {
+            page = page.child(self.filter_banner(&c, cx));
+        }
+        if let Some(dialog) = self.import_dialog(&c, window, cx) {
+            page = page.child(dialog);
         }
         let Some(draft) = self.draft_of(scope) else {
             page = page.child(card_plain(&c).child("Loading…"));
@@ -1229,77 +1387,141 @@ impl Render for SettingsScreen {
         ] {
             self.editor_for(scope, key, EditKind::Text, &text, window, cx);
         }
-
-        page = page.child(self.editor_section(&c, cx));
-        page = page.child(self.theme_section(&c, cx));
-        page = page.child(self.previews_section(&c, cx));
-        page = page.child(self.chat_size_section(&c, window, cx));
-        page = page.child(self.link_target_section(&c, cx));
-        page = page.child(self.updater_section(&c));
-        page = page.child(self.shortcuts_section(&c, cx));
-        page = page.child(self.rate_limit_section(&c, cx));
-        page = page.child(self.context_section(&c, cx));
-        page = page.child(self.resume_summary_section(&c, cx));
-        page = page.child(self.goal_banner_section(&c, cx));
-        if self.import_editor.is_none() {
-            self.import_editor = Some(cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 12)));
-        }
-        page = page.child(self.backup_section(&c, cx));
-        page = page.child(self.file_permissions_section(&c));
-        page = page.child(self.model_ui_section(scope, &draft, &c, cx));
-        page = page.child(self.memory_section(scope, &draft, &c, cx));
-        page = page.child(self.worktree_section(scope, &c));
-        page = page.child(self.chat_section(scope, &draft, &c, cx));
-        page = page.child(self.environment_section(scope, &env_values, &c, cx));
-        page = page.child(self.plugins_section(scope, &draft, &c, cx));
-
-        // "Other": the keys no section above owns yet.
-        let rows: Vec<(String, Value)> = entries(&draft)
-            .into_iter()
-            .filter(|(k, _)| !MODEL_UI_KEYS.contains(&k.as_str()))
-            .filter(|(k, _)| !MEMORY_KEYS.contains(&k.as_str()))
-            .filter(|(k, _)| k != "worktree")
-            .filter(|(k, _)| !CHAT_KEYS.contains(&k.as_str()))
-            .filter(|(k, _)| k != "env")
-            .filter(|(k, _)| !PLUGIN_KEYS.contains(&k.as_str()))
+        let catalog_metas: Vec<&'static catalog::SettingMeta> = vis
+            .catalog
+            .iter()
+            .flat_map(|(_, metas)| metas.iter().copied())
             .collect();
-        let body = if rows.is_empty() {
-            div()
-                .text_color(c.muted)
-                .text_size(px(12.))
-                .child("No other settings in this file.")
-                .into_any_element()
-        } else {
-            let editors: Vec<Option<Entity<InputState>>> = rows
-                .iter()
-                .map(|(k, _)| {
-                    self.editors
-                        .get(&(scope, k.clone()))
-                        .map(|e| e.input.clone())
-                })
-                .collect();
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .children(
-                    rows.into_iter()
-                        .zip(editors)
-                        .enumerate()
-                        .map(|(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx)),
-                )
-                .into_any_element()
-        };
-        page = page.child(
-            card_plain(&c)
-                .child(section_title(
-                    "Other",
-                    Some("Every other key in this file, editable. Booleans become toggles, scalars become inputs, and objects/arrays get a JSON editor."),
-                    &c,
-                ))
-                .child(body),
-        );
-        page = page.child(self.raw_section(&c, cx));
+        self.catalog_editors(scope, &draft, &catalog_metas, window, cx);
+
+        // The sections, in the React page's order, as the search keeps them.
+        if vis.editor {
+            page = page.child(self.editor_section(&c, cx));
+        }
+        if vis.theme {
+            page = page.child(self.theme_section(&c, cx));
+        }
+        if vis.previews {
+            page = page.child(self.previews_section(&c, cx));
+        }
+        if vis.chat_size {
+            page = page.child(self.chat_size_section(&c, window, cx));
+        }
+        if vis.link_target {
+            page = page.child(self.link_target_section(&c, cx));
+        }
+        if vis.updater {
+            page = page.child(self.updater_section(&c));
+        }
+        if vis.shortcuts {
+            page = page.child(self.shortcuts_section(&c, cx));
+        }
+        if vis.rate_limit {
+            page = page.child(self.rate_limit_section(&c, cx));
+        }
+        if vis.context {
+            page = page.child(self.context_section(&c, cx));
+        }
+        if vis.resume_summary {
+            page = page.child(self.resume_summary_section(&c, cx));
+        }
+        if vis.goal_banner {
+            page = page.child(self.goal_banner_section(&c, cx));
+        }
+        if self.import_editor.is_none() {
+            self.import_editor = Some(cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(6, 12)
+                    .placeholder(backup_view::PASTE_HINT)
+            }));
+        }
+        if vis.backup {
+            page = page.child(self.backup_section(&c, cx));
+        }
+        if vis.file_permissions {
+            page = page.child(self.file_permissions_section(&c));
+        }
+        if vis.model_ui.any() {
+            page = page.child(self.model_ui_section(scope, &draft, vis.model_ui, &c, cx));
+        }
+        if vis.memory.any() {
+            page = page.child(self.memory_section(scope, &draft, vis.memory, &c, cx));
+        }
+        if vis.worktree {
+            page = page.child(self.worktree_section(scope, &c));
+        }
+        if vis.chat {
+            page = page.child(self.chat_section(scope, &draft, &c, cx));
+        }
+        page = page.children(self.catalog_sections(scope, &draft, &vis.catalog, &c, cx));
+        if vis.env {
+            page = page.child(self.environment_section(scope, &env_values, &c, cx));
+        }
+        if vis.plugins {
+            page = page.child(self.plugins_section(scope, &draft, &c, cx));
+        }
+
+        // "Other": the keys neither a section nor the catalog owns.
+        if vis.other {
+            let rows = catalog::other_entries(&draft);
+            let body =
+                if rows.is_empty() {
+                    div()
+                        .text_color(c.muted)
+                        .text_size(px(11.))
+                        .child("No other keys.")
+                        .into_any_element()
+                } else {
+                    let editors: Vec<Option<Entity<InputState>>> = rows
+                        .iter()
+                        .map(|(k, _)| {
+                            self.editors
+                                .get(&(scope, k.clone()))
+                                .map(|e| e.input.clone())
+                        })
+                        .collect();
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .children(rows.into_iter().zip(editors).enumerate().map(
+                            |(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx),
+                        ))
+                        .into_any_element()
+                };
+            page = page.child(
+                card_plain(&c)
+                    .debug_selector(|| "settings-other".into())
+                    .child(section_title(
+                        "Other",
+                        Some("Every other key in this file, editable. Booleans become toggles, scalars become inputs, and objects/arrays get a JSON editor."),
+                        &c,
+                    ))
+                    .child(body),
+            );
+        }
+        if vis.no_matches() {
+            page = page.child(
+                div()
+                    .debug_selector(|| "settings-no-matches".into())
+                    .w(px(640.))
+                    .max_w_full()
+                    .py(px(40.))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(12.))
+                    .text_color(c.muted)
+                    .child(SharedString::from(format!(
+                        "No settings match “{}”.",
+                        self.query
+                    ))),
+            );
+        }
+        // Raw JSON is its own mode in the React page, where the search box
+        // is hidden; here it sits under the form, out of a filtered page.
+        if vis.q.is_empty() {
+            page = page.child(self.raw_section(&c, cx));
+        }
         page
     }
 }
@@ -1624,131 +1846,6 @@ impl SettingsScreen {
             .child(section_title("Environment", None, c))
             .child(list)
             .child(add_row)
-    }
-
-    /// The React page's "Backup & restore": export the whole configuration,
-    /// and import it back. Import waits on the conflict dialog (not yet ported).
-    fn backup_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let notice = self.notice.clone();
-        let mut section = card_plain(c)
-            .child(section_title(
-                "Backup & restore",
-                Some("Export every Claudius setting — install-wide stores under ~/.claude plus each workspace’s .claude/ dir — as a single JSON file. Import on another machine to restore."),
-                c,
-            ))
-            .child(
-                div()
-                    .p(px(8.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(c.border)
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child("settings.local.json often contains machine-specific absolute paths. Review per-workspace after import."),
-            );
-        let export = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .p(px(12.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(c.border)
-            .bg(c.panel_2)
-            .flex_1()
-            .min_w_0()
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child("Export"),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child("Downloads claudius-backup-YYYY-MM-DD.json."),
-            )
-            .child(
-                div()
-                    .id("backup-export")
-                    .self_start()
-                    .px(px(12.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .bg(c.accent)
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .child("Download bundle")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.export_backup(cx);
-                    })),
-            );
-        let import = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .p(px(12.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(c.border)
-            .bg(c.panel_2)
-            .flex_1()
-            .min_w_0()
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child("Import"),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child("Picks up where the export left off. Missing workspace paths and collisions pause for your input."),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child("Choose file… is not ported yet (its file chooser comes next)."),
-            )
-            .child(match &self.import_editor {
-                Some(input) => Textarea::new(input).text_size(px(12.)).into_any_element(),
-                None => div().child("").into_any_element(),
-            })
-            .child(
-                div()
-                    .id("backup-import-paste")
-                    .self_start()
-                    .px(px(12.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .bg(c.accent)
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .child("Import pasted JSON")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.import_pasted(cx);
-                    })),
-            );
-        section = section.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(12.))
-                .child(export)
-                .child(import),
-        );
-        if let Some(notice) = notice {
-            section = section.child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child(SharedString::from(notice)),
-            );
-        }
-        section
     }
 
     /// The React page's "Self-update" (the desktop variant): the install-wide
@@ -2517,6 +2614,7 @@ impl SettingsScreen {
         &self,
         scope: Scope,
         draft: &Value,
+        rows: MemoryRows,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -2528,9 +2626,9 @@ impl SettingsScreen {
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
-        card_plain(c)
-            .child(section_title("Memory", None, c))
-            .child(flag_row(
+        let mut card = card_plain(c).child(section_title("Memory", None, c));
+        if rows.auto_memory {
+            card = card.child(flag_row(
                 scope,
                 "autoMemoryEnabled",
                 "autoMemoryEnabled",
@@ -2538,8 +2636,10 @@ impl SettingsScreen {
                 flag("autoMemoryEnabled"),
                 c,
                 cx,
-            ))
-            .child(flag_row(
+            ));
+        }
+        if rows.auto_dream {
+            card = card.child(flag_row(
                 scope,
                 "autoDreamEnabled",
                 "autoDreamEnabled",
@@ -2547,13 +2647,23 @@ impl SettingsScreen {
                 flag("autoDreamEnabled"),
                 c,
                 cx,
-            ))
-            .child(field("autoMemoryDirectory", text_of("autoMemoryDirectory"), c))
-            .child(field(
+            ));
+        }
+        if rows.auto_memory_directory {
+            card = card.child(field(
+                "autoMemoryDirectory",
+                text_of("autoMemoryDirectory"),
+                c,
+            ));
+        }
+        if rows.claude_md_excludes {
+            card = card.child(field(
                 "claudeMdExcludes (comma-separated globs)",
                 text_of("claudeMdExcludes"),
                 c,
-            ))
+            ));
+        }
+        card
     }
 
     /// The React page's "Model & UI": the defaults Claude Code reads on
@@ -2562,6 +2672,7 @@ impl SettingsScreen {
         &self,
         scope: Scope,
         draft: &Value,
+        rows: ModelUiRows,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -2580,33 +2691,42 @@ impl SettingsScreen {
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
-        card_plain(c)
-            .child(section_title(
-                "Model & UI",
-                Some("Defaults Claude Code reads on startup."),
-                c,
-            ))
-            .child(field("Model", text_of("model"), c))
-            .child(field(
+        let mut card = card_plain(c).child(section_title(
+            "Model & UI",
+            Some("Defaults Claude Code reads on startup."),
+            c,
+        ));
+        if rows.model {
+            card = card.child(field("Model", text_of("model"), c));
+        }
+        if rows.cli_theme {
+            card = card.child(field(
                 "Theme (CLI rendering)",
                 self.choice_row(scope, "theme", &SDK_THEMES, theme, c, cx),
                 c,
-            ))
-            .child(field(
+            ));
+        }
+        if rows.output_style {
+            card = card.child(field(
                 "Output style",
                 self.choice_row(scope, "outputStyle", &OUTPUT_STYLES, style, c, cx),
                 c,
-            ))
-            .child(field(
-                "Status line script",
-                text_of("statusLine.command"),
-                c,
-            ))
-            .child(field(
-                "Refresh interval (s)",
-                text_of("statusLine.refreshInterval"),
-                c,
-            ))
+            ));
+        }
+        if rows.status_line {
+            card = card
+                .child(field(
+                    "Status line script",
+                    text_of("statusLine.command"),
+                    c,
+                ))
+                .child(field(
+                    "Refresh interval (s)",
+                    text_of("statusLine.refreshInterval"),
+                    c,
+                ));
+        }
+        card
     }
 
     /// A row of option chips: "(unset)" first, then each option; the chosen
@@ -2662,6 +2782,7 @@ impl SettingsScreen {
             tabs = tabs.child(
                 div()
                     .id(("scope-tab", index))
+                    .debug_selector(move || format!("scope-tab-{}", scope.as_str()))
                     .px(px(12.))
                     .py(px(4.))
                     .rounded(px(6.))
@@ -2770,6 +2891,11 @@ impl SettingsScreen {
             let Some(input) = self.raw.get(&scope).cloned() else {
                 continue;
             };
+            let error = self
+                .raw_error
+                .as_ref()
+                .filter(|(s, _)| *s == scope)
+                .map(|(_, e)| e.clone());
             section = section.child(
                 div()
                     .flex()
@@ -2782,9 +2908,23 @@ impl SettingsScreen {
                             .child(scope_title(scope)),
                     )
                     .child(Textarea::new(&input).text_size(px(12.)))
+                    .children(error.map(|e| {
+                        div()
+                            .debug_selector(|| "settings-raw-error".into())
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(catalog_view::tint("red-500", 0.3))
+                            .bg(catalog_view::tint("red-500", 0.1))
+                            .px(px(8.))
+                            .py(px(4.))
+                            .text_size(px(11.))
+                            .text_color(Colors::step("red-300"))
+                            .child(SharedString::from(e))
+                    }))
                     .child(
                         div()
                             .id(("save-raw", scope as usize))
+                            .debug_selector(move || format!("save-raw-{}", scope.as_str()))
                             .self_start()
                             .px(px(10.))
                             .py(px(4.))

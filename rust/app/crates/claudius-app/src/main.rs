@@ -209,8 +209,9 @@ fn main() -> anyhow::Result<()> {
             }
             // The Git page (U12a): the engine's git routes, or the demo
             // repository over the fixture.
-            // The Settings page (U13): the engine's settings routes for the
-            // launch directory, or the demo settings over the fixture.
+            // The Settings page (U13): the engine's settings routes, or the
+            // demo settings over the fixture. It reads the launch directory
+            // until the workspaces arrive, then the active workspace (U29).
             let settings: Arc<dyn SettingsData> = match &backend {
                 Some(b) => Arc::new(TransportSettingsData::new(
                     b.transport(Arc::new(CookieJar::new())),

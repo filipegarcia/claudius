@@ -1,0 +1,1002 @@
+//! The Settings page's U29 / U33 parts in the shell's headless window
+//! (`TestAppContext`, CoreText) over in-memory settings: the search box,
+//! the SDK catalog fields, saves that send only what changed, the Raw JSON
+//! refusal, following the active workspace, "Choose file…" and the
+//! import's dialog. macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::route::Route;
+use claudius_app::settings::SettingsScreen;
+use claudius_app::shell::{Appearance, Shell};
+use claudius_core::settings_patch::{SettingsPatch, apply_settings_patch};
+use claudius_gpui_theme::ThemeName;
+use claudius_settings::fixture::FixtureSettingsData;
+use claudius_settings::import::ImportProgress;
+use claudius_settings::{Scope, SettingsData, SettingsFuture};
+use futures::FutureExt as _;
+use gpui::{
+    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::{Value, json};
+
+const W1_ROOT: &str = "/Users/demo/src/claudius";
+const W2: &str = "wks_7b41e05c92aa";
+const W2_ROOT: &str = "/Users/demo/src/claudius-rust";
+
+struct Ui {
+    shell: Entity<Shell>,
+    screen: Entity<SettingsScreen>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    )
+}
+
+fn open(app: &mut TestAppContext, data: Arc<dyn SettingsData>) -> Ui {
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let shell_data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let (handle, shell) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Shell::new(shell_data, Appearance::Fixed(ThemeName::Dark), window, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_settings_data(data, "/launch/dir".into(), cx);
+        })
+    });
+    let screen = cx
+        .update(|_, cx| shell.read(cx).settings_screen().cloned())
+        .expect("the shell has the settings screen");
+    let mut ui = Ui { shell, screen, cx };
+    // The workspaces land first (they route to the active chat).
+    ui.settle();
+    let shell = ui.shell.clone();
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &'static str) -> bool {
+        self.cx.debug_bounds(selector).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let name: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn read<R>(&mut self, f: impl FnOnce(&SettingsScreen) -> R) -> R {
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| f(screen.read(cx)))
+    }
+
+    fn query(&mut self, q: &str) {
+        let screen = self.screen.clone();
+        self.cx
+            .update(|window, cx| screen.update(cx, |s, cx| s.set_query(q, window, cx)));
+        self.settle();
+    }
+
+    fn show(&mut self, scope: Scope) {
+        let screen = self.screen.clone();
+        self.cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.show_scope(scope, cx)));
+        self.settle();
+    }
+
+    fn type_in(&mut self, selector: &str, text: &str) {
+        self.click(selector);
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+}
+
+fn user_file() -> Value {
+    json!({ "model": "opus", "effortLevel": "low", "theme": "dark" })
+}
+
+fn fixture(user: Value) -> Arc<FixtureSettingsData> {
+    Arc::new(FixtureSettingsData::new(HashMap::from([
+        (Scope::User, user),
+        (Scope::Project, json!({ "outputStyle": "Explanatory" })),
+        (Scope::Local, json!({})),
+    ])))
+}
+
+fn patch(set: Value, unset: &[&str]) -> SettingsPatch {
+    SettingsPatch {
+        set: set.as_object().cloned().unwrap_or_default(),
+        unset: unset.iter().map(|k| (*k).to_owned()).collect(),
+    }
+}
+
+/// Settings per `(scope, cwd)`, logging each read; saves merge their patch
+/// (or fail with "disk full" while `fail` is set).
+#[derive(Default)]
+struct PerCwd {
+    files: Mutex<HashMap<(Scope, String), Value>>,
+    reads: Mutex<Vec<(Scope, String)>>,
+    patches: Mutex<Vec<(Scope, String, SettingsPatch)>>,
+    fail: AtomicBool,
+    /// While set, reads wait until [`PerCwd::release`].
+    hold: AtomicBool,
+    held: Mutex<Vec<futures::channel::oneshot::Sender<()>>>,
+}
+
+impl PerCwd {
+    /// Lets the held reads answer, the newest first.
+    fn release(&self) {
+        self.hold.store(false, Ordering::SeqCst);
+        let mut held = self.held.lock().unwrap();
+        while let Some(tx) = held.pop() {
+            tx.send(()).ok();
+        }
+    }
+
+    /// Sets `scope`'s file at `cwd`, as a hand edit would.
+    fn write(&self, scope: Scope, cwd: &str, value: Value) {
+        self.files
+            .lock()
+            .unwrap()
+            .insert((scope, cwd.to_owned()), value);
+    }
+
+    fn with(files: &[(Scope, &str, Value)]) -> Arc<Self> {
+        let data = PerCwd::default();
+        for (scope, cwd, value) in files {
+            data.files
+                .lock()
+                .unwrap()
+                .insert((*scope, (*cwd).to_owned()), value.clone());
+        }
+        Arc::new(data)
+    }
+
+    fn reads(&self) -> Vec<(Scope, String)> {
+        self.reads.lock().unwrap().clone()
+    }
+
+    fn patches(&self) -> Vec<(Scope, String, SettingsPatch)> {
+        self.patches.lock().unwrap().clone()
+    }
+}
+
+impl SettingsData for PerCwd {
+    fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
+        self.reads.lock().unwrap().push((scope, cwd.to_owned()));
+        let value = self
+            .files
+            .lock()
+            .unwrap()
+            .get(&(scope, cwd.to_owned()))
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        if self.hold.load(Ordering::SeqCst) {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            self.held.lock().unwrap().push(tx);
+            return async move {
+                rx.await.ok();
+                Ok(value)
+            }
+            .boxed();
+        }
+        async move { Ok(value) }.boxed()
+    }
+
+    fn save(&self, _: Scope, _: &str, _: Value) -> SettingsFuture<()> {
+        async { Err("a whole-file save".to_owned()) }.boxed()
+    }
+
+    fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+
+    fn import_bundle(&self, _: String) -> SettingsFuture<Value> {
+        async { Err("no import here".to_owned()) }.boxed()
+    }
+
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+        if self.fail.load(Ordering::SeqCst) {
+            return async { Err("disk full".to_owned()) }.boxed();
+        }
+        let mut files = self.files.lock().unwrap();
+        let key = (scope, cwd.to_owned());
+        let current = files.get(&key).cloned().unwrap_or_else(|| json!({}));
+        files.insert(key, Value::Object(apply_settings_patch(&current, &patch)));
+        self.patches
+            .lock()
+            .unwrap()
+            .push((scope, cwd.to_owned(), patch));
+        async { Ok(()) }.boxed()
+    }
+
+    fn resolve_import(&self, _: &str, _: i64, _: Value) -> SettingsFuture<Value> {
+        async { Err("no import here".to_owned()) }.boxed()
+    }
+
+    fn cancel_import(&self, _: &str) -> SettingsFuture<()> {
+        async { Ok(()) }.boxed()
+    }
+
+    fn advisor_access(&self) -> SettingsFuture<(bool, bool)> {
+        async { Ok((false, false)) }.boxed()
+    }
+}
+
+// ---- search -----------------------------------------------------------------
+
+#[test]
+fn the_search_box_filters_the_page_and_clears() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    assert!(ui.drawn("settings-search"));
+    assert!(!ui.drawn("settings-filter-banner"));
+
+    ui.type_in("settings-search", "backup");
+    assert_eq!(ui.read(|s| s.query().to_owned()), "backup");
+    assert!(ui.drawn("settings-filter-banner"));
+    assert!(ui.drawn("backup-section"));
+    assert!(!ui.drawn("settings-other"));
+    assert!(!ui.drawn("catalog-field-effortLevel"));
+
+    ui.click("settings-clear-filter");
+    assert_eq!(ui.read(|s| s.query().to_owned()), "");
+    assert!(!ui.drawn("settings-filter-banner"));
+
+    ui.query("zzzz");
+    assert!(ui.drawn("settings-no-matches"));
+    assert!(!ui.drawn("backup-section"));
+    assert!(!ui.drawn("settings-filter-banner"));
+    ui.click("settings-search-clear");
+    assert_eq!(ui.read(|s| s.query().to_owned()), "");
+    assert!(!ui.drawn("settings-no-matches"));
+    assert!(!ui.drawn("settings-search-clear"));
+}
+
+#[test]
+fn a_catalog_query_shows_only_its_fields() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("effortlevel");
+    assert!(ui.drawn("catalog-field-effortLevel"));
+    assert!(!ui.drawn("catalog-field-alwaysThinkingEnabled"));
+    assert!(!ui.drawn("backup-section"));
+    ui.query("thinking & effort");
+    assert!(ui.drawn("catalog-field-effortLevel"));
+    assert!(ui.drawn("catalog-field-alwaysThinkingEnabled"));
+}
+
+// ---- saves send what changed ---------------------------------------------
+
+#[test]
+fn a_catalog_pick_saves_only_that_key() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::User).cloned()),
+        Some(user_file())
+    );
+    ui.query("effortlevel");
+
+    // "high" is the fourth chip: Default, low, medium, high.
+    ui.click("catalog-effortLevel-3");
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(json!({ "model": "opus", "effortLevel": "high", "theme": "dark" }))
+    );
+    assert!(data.patches().is_empty(), "nothing is written before Save");
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "effortLevel": "high" }), &[])
+        )]
+    );
+    let saved = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
+    assert_eq!(data.value(Scope::User), saved);
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(ui.read(|s| s.baseline(Scope::User).cloned()), Some(saved));
+    assert!(!ui.drawn("save-draft"));
+
+    // "Default" removes the key: the patch unsets it.
+    ui.click("catalog-effortLevel-0");
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches()[1],
+        (
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({}), &["effortLevel"])
+        )
+    );
+    assert_eq!(
+        data.value(Scope::User),
+        json!({ "model": "opus", "theme": "dark" })
+    );
+}
+
+#[test]
+fn an_unchanged_draft_sends_nothing() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.query("effortlevel");
+    // "low" is what the file holds already.
+    ui.click("catalog-effortLevel-1");
+    assert!(ui.drawn("save-draft"));
+    ui.click("save-draft");
+    assert!(data.patches().is_empty());
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(ui.read(|s| s.notice().map(str::to_owned)), None);
+}
+
+#[test]
+fn a_hand_edit_after_the_page_loaded_survives_a_save() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    // Someone edits the file behind the page's back.
+    let mut edited = user_file();
+    edited["handEdited"] = json!(true);
+    futures::executor::block_on(data.save(Scope::User, W1_ROOT, edited)).unwrap();
+
+    ui.query("effortlevel");
+    ui.click("catalog-effortLevel-2");
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches().last().map(|p| p.2.clone()),
+        Some(patch(json!({ "effortLevel": "medium" }), &[]))
+    );
+    assert_eq!(
+        data.value(Scope::User),
+        json!({ "model": "opus", "effortLevel": "medium", "theme": "dark", "handEdited": true })
+    );
+    // The read after the save brings the hand edit onto the page.
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(data.value(Scope::User))
+    );
+}
+
+#[test]
+fn a_boolean_field_writes_true_false_or_nothing() {
+    let mut app = app();
+    let data = fixture(json!({ "alwaysThinkingEnabled": true }));
+    let mut ui = open(&mut app, data.clone());
+    ui.query("alwaysthinking");
+    ui.click("catalog-alwaysThinkingEnabled-2");
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches()[0].2,
+        patch(json!({ "alwaysThinkingEnabled": false }), &[])
+    );
+    ui.click("catalog-alwaysThinkingEnabled-0");
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches()[1].2,
+        patch(json!({}), &["alwaysThinkingEnabled"])
+    );
+}
+
+#[test]
+fn raw_json_must_be_an_object() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    let raw = ui
+        .read(|s| s.raw_editor(Scope::User))
+        .expect("the user scope's raw editor");
+    let save_raw = |ui: &mut Ui, text: &str| {
+        let screen = ui.screen.clone();
+        let raw = raw.clone();
+        let text = text.to_owned();
+        ui.cx.update(|window, cx| {
+            raw.update(cx, |s, cx| s.set_value(text, window, cx));
+            screen.update(cx, |s, cx| s.save_raw(Scope::User, cx));
+        });
+        ui.settle();
+    };
+
+    for text in ["[1, 2]", "null", "42"] {
+        save_raw(&mut ui, text);
+        assert_eq!(
+            ui.read(|s| s.raw_error(Scope::User).map(str::to_owned))
+                .as_deref(),
+            Some("Settings must be a JSON object"),
+            "{text}"
+        );
+    }
+    save_raw(&mut ui, "{");
+    let message = ui
+        .read(|s| s.raw_error(Scope::User).map(str::to_owned))
+        .expect("the parse error");
+    assert_ne!(message, "Settings must be a JSON object");
+    assert!(data.patches().is_empty(), "a refused text writes nothing");
+    assert_eq!(data.value(Scope::User), user_file());
+
+    save_raw(&mut ui, r#"{ "model": "sonnet", "effortLevel": "low" }"#);
+    assert_eq!(
+        ui.read(|s| s.raw_error(Scope::User).map(str::to_owned)),
+        None
+    );
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "model": "sonnet" }), &["theme"])
+        )]
+    );
+}
+
+impl Ui {
+    fn enter(&mut self) {
+        self.cx.simulate_keystrokes("enter");
+        self.settle();
+    }
+
+    fn draft_key(&mut self, scope: Scope, key: &str) -> Option<Value> {
+        self.read(|s| s.draft(scope).and_then(|d| d.get(key).cloned()))
+    }
+}
+
+#[test]
+fn a_number_field_commits_on_enter_and_ignores_junk() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.query("cleanupperiod");
+    ui.type_in("catalog-input-catalog:cleanupPeriodDays", "abc");
+    ui.enter();
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+
+    ui.click("catalog-input-catalog:cleanupPeriodDays");
+    ui.cx.simulate_keystrokes("backspace backspace backspace");
+    ui.cx.simulate_input("45");
+    ui.settle();
+    ui.enter();
+    assert_eq!(
+        ui.draft_key(Scope::User, "cleanupPeriodDays"),
+        Some(json!(45))
+    );
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "cleanupPeriodDays": 45 }), &[])
+        )]
+    );
+}
+
+#[test]
+fn the_auto_compact_window_reads_suffixes_warns_and_edits_per_model() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.query("autocompact");
+
+    // Typed text that isn't a window is flagged before it's committed.
+    ui.type_in("catalog-input-acw:top", "auto");
+    assert!(ui.drawn("auto-compact-window-top-warning"));
+    ui.enter();
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    ui.cx
+        .simulate_keystrokes("backspace backspace backspace backspace");
+    ui.cx.simulate_input("50k");
+    ui.settle();
+    assert!(!ui.drawn("auto-compact-window-top-warning"));
+    // Committed: 50,000 is below the floor, so the note is back.
+    ui.enter();
+    assert_eq!(
+        ui.draft_key(Scope::User, "autoCompactWindow"),
+        Some(json!(50000))
+    );
+    assert!(ui.drawn("auto-compact-window-top-warning"));
+
+    // A per-model window through the add row; its note follows the text.
+    ui.type_in("catalog-input-acw:new-model", "claude-opus-4-8");
+    ui.type_in("catalog-input-acw:new-window", "abc");
+    assert!(ui.drawn("auto-compact-window-new-warning"));
+    ui.cx.simulate_keystrokes("backspace backspace backspace");
+    ui.cx.simulate_input("1.5M");
+    ui.settle();
+    assert!(!ui.drawn("auto-compact-window-new-warning"));
+    ui.click("auto-compact-window-add");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelSettings"),
+        Some(json!({ "claude-opus-4-8": { "autoCompactWindow": 1500000 } }))
+    );
+    assert!(ui.drawn("catalog-input-acw:model:claude-opus-4-8"));
+    ui.click("acw-remove-0");
+    assert_eq!(ui.draft_key(Scope::User, "modelSettings"), None);
+
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "autoCompactWindow": 50000 }), &[])
+        )]
+    );
+}
+
+#[test]
+fn the_model_picker_adds_names_and_removes_entries() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.query("modelpicker");
+    ui.click("model-picker-add-entry");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPicker"),
+        Some(json!({ "entries": [{ "id": "" }] }))
+    );
+    ui.type_in("catalog-input-mp:id:0", "claude-opus-4-8");
+    ui.enter();
+    ui.type_in("catalog-input-mp:label:0", "Opus");
+    ui.enter();
+    ui.click("model-picker-mode-1");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPicker"),
+        Some(json!({
+            "entries": [{ "id": "claude-opus-4-8", "label": "Opus" }],
+            "mode": "replace",
+        }))
+    );
+    // With no entries, "replace" alone keeps the key; "append" drops it.
+    ui.click("model-picker-entry-remove-0");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPicker"),
+        Some(json!({ "entries": [], "mode": "replace" }))
+    );
+    ui.click("model-picker-mode-0");
+    assert_eq!(ui.draft_key(Scope::User, "modelPicker"), None);
+}
+
+#[test]
+fn the_pricing_multiplier_warns_above_its_ceiling() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.query("pricing");
+    ui.type_in("catalog-input-pr:discount", "12");
+    ui.enter();
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPricing"),
+        Some(json!({ "discountMultiplier": 12 }))
+    );
+    assert!(ui.drawn("model-pricing-discount-warning"));
+    ui.click("model-pricing-add-rate");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPricing"),
+        Some(json!({ "discountMultiplier": 12, "rates": { "": {} } }))
+    );
+    ui.click("model-pricing-rate-remove-0");
+    assert_eq!(
+        ui.draft_key(Scope::User, "modelPricing"),
+        Some(json!({ "discountMultiplier": 12, "rates": {} }))
+    );
+}
+
+#[test]
+fn the_attribution_and_advisor_fields_write_their_values() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.query("attribution");
+    ui.click("catalog-attribution-1");
+    assert_eq!(ui.draft_key(Scope::User, "attribution"), Some(json!(false)));
+    ui.click("catalog-attribution-0");
+    assert_eq!(ui.draft_key(Scope::User, "attribution"), None);
+
+    ui.query("advisor");
+    // Opus 4.8 is the second row; "No advisor" (the last) removes the key.
+    ui.click("advisor-setting-option-1");
+    assert_eq!(
+        ui.draft_key(Scope::User, "advisorModel"),
+        Some(json!("claude-opus-4-8"))
+    );
+    assert!(!ui.drawn("advisor-setting-option-4"), "no Fable row");
+    ui.click("advisor-setting-option-3");
+    assert_eq!(ui.draft_key(Scope::User, "advisorModel"), None);
+}
+
+#[test]
+fn a_failed_save_keeps_the_draft_and_says_why() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    data.fail.store(true, Ordering::SeqCst);
+    ui.query("effortlevel");
+    ui.click("catalog-effortLevel-3");
+    ui.click("save-draft");
+    assert_eq!(
+        ui.read(|s| s.notice().map(str::to_owned)).as_deref(),
+        Some("Could not save User settings: disk full")
+    );
+    let draft = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), Some(draft));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::User).cloned()),
+        Some(user_file())
+    );
+
+    // A hand edit lands, then a read while the edit is unsaved: the
+    // baseline isn't re-seeded under the draft (page.tsx:117).
+    let hand = json!({ "model": "haiku", "effortLevel": "low", "theme": "dark" });
+    data.write(Scope::User, W1_ROOT, hand.clone());
+    ui.click("save-draft");
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(hand));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::User).cloned()),
+        Some(user_file())
+    );
+
+    // The retry sends the same patch, so the hand edit stays.
+    data.fail.store(false, Ordering::SeqCst);
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "effortLevel": "high" }), &[])
+        )]
+    );
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(json!({ "model": "haiku", "effortLevel": "high", "theme": "dark" }))
+    );
+}
+
+#[test]
+fn a_save_is_the_next_baseline_while_its_read_back_is_pending() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.query("thinking & effort");
+    ui.click("catalog-effortLevel-3");
+    data.hold.store(true, Ordering::SeqCst);
+    ui.click("save-draft");
+    // The read-back hasn't landed; a new edit starts from the saved file.
+    ui.click("catalog-alwaysThinkingEnabled-1");
+    data.release();
+    ui.settle();
+    ui.click("save-draft");
+    let sent: Vec<SettingsPatch> = data.patches().into_iter().map(|p| p.2).collect();
+    assert_eq!(
+        sent,
+        vec![
+            patch(json!({ "effortLevel": "high" }), &[]),
+            patch(json!({ "alwaysThinkingEnabled": true }), &[]),
+        ]
+    );
+}
+
+#[test]
+fn a_read_for_a_workspace_the_page_left_is_dropped() {
+    const W1: &str = "wks_3f2a9c81d0e4";
+    let mut app = app();
+    let data = PerCwd::with(&[
+        (Scope::Project, W1_ROOT, json!({ "effortLevel": "low" })),
+        (Scope::Project, W2_ROOT, json!({ "effortLevel": "max" })),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    let shell = ui.shell.clone();
+    data.hold.store(true, Ordering::SeqCst);
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(W2))));
+    ui.settle();
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(W1))));
+    ui.settle();
+    assert_eq!(ui.read(|s| s.cwd().to_owned()), W1_ROOT);
+    // W1's reads answer first, then W2's late ones: those are dropped.
+    data.release();
+    ui.settle();
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::Project).cloned()),
+        Some(json!({ "effortLevel": "low" }))
+    );
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::Project).cloned()),
+        Some(json!({ "effortLevel": "low" }))
+    );
+}
+
+// ---- following the active workspace -----------------------------------------
+
+#[test]
+fn project_and_local_follow_the_active_workspace() {
+    let mut app = app();
+    let data = PerCwd::with(&[
+        (Scope::User, W1_ROOT, json!({ "model": "opus" })),
+        (Scope::User, W2_ROOT, json!({ "model": "opus" })),
+        (Scope::Project, W1_ROOT, json!({ "effortLevel": "low" })),
+        (Scope::Project, W2_ROOT, json!({ "effortLevel": "max" })),
+    ]);
+    let mut ui = open(&mut app, data.clone());
+    // The launch dir isn't a workspace: the page reads it only until the
+    // workspaces arrive (never `""`), then the active one.
+    let reads = data.reads();
+    assert_eq!(reads[0], (Scope::User, "/launch/dir".to_owned()));
+    assert!(reads.iter().all(|(_, cwd)| !cwd.is_empty()), "{reads:?}");
+    assert_eq!(ui.read(|s| s.cwd().to_owned()), W1_ROOT);
+    assert!(data.reads().contains(&(Scope::Project, W1_ROOT.to_owned())));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::Project).cloned()),
+        Some(json!({ "effortLevel": "low" }))
+    );
+
+    // An unsaved edit in each of the user and project scopes.
+    ui.query("effortlevel");
+    ui.click("catalog-effortLevel-2");
+    ui.show(Scope::Project);
+    ui.click("catalog-effortLevel-3");
+    assert!(ui.read(|s| s.draft(Scope::Project).is_some()));
+
+    let shell = ui.shell.clone();
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(W2))));
+    ui.settle();
+    assert_eq!(ui.read(|s| s.cwd().to_owned()), W2_ROOT);
+    assert!(data.reads().contains(&(Scope::Project, W2_ROOT.to_owned())));
+    assert!(data.reads().contains(&(Scope::Local, W2_ROOT.to_owned())));
+    // The other workspace's project edit is gone; the user one stays.
+    assert_eq!(ui.read(|s| s.draft(Scope::Project).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::Project).cloned()),
+        Some(json!({ "effortLevel": "max" }))
+    );
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(json!({ "model": "opus", "effortLevel": "medium" }))
+    );
+
+    // A project save now lands in the new workspace's file.
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+    ui.settle();
+    ui.show(Scope::Project);
+    ui.click("catalog-effortLevel-1");
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::Project,
+            W2_ROOT.to_owned(),
+            patch(json!({ "effortLevel": "low" }), &[])
+        )]
+    );
+}
+
+// ---- backup & restore -------------------------------------------------------
+
+fn ws(id: &str, name: &str, root: &str) -> Value {
+    json!({ "id": id, "name": name, "rootPath": root })
+}
+
+fn paused_missing_root() -> Value {
+    json!({
+        "state": "paused", "importId": "imp-1", "processed": 1, "total": 3,
+        "pause": { "kind": "missing_root", "wsIndex": 1,
+                   "workspace": ws("wks_a1", "claudius", "/Users/old/claudius") },
+        "log": [{ "workspaceId": "wks_z9", "action": "created" }],
+    })
+}
+
+fn paused_collision() -> Value {
+    json!({
+        "state": "paused", "importId": "imp-1", "processed": 2, "total": 3,
+        "pause": { "kind": "path_collision", "wsIndex": 2,
+                   "incoming": ws("wks_new", "Laptop", "/Users/me/x"),
+                   "existing": ws("wks_old", "x", "/Users/me/x") },
+        "log": [],
+    })
+}
+
+fn done() -> Value {
+    json!({
+        "state": "done", "importId": "imp-1", "processed": 3, "total": 3,
+        "log": [
+            { "workspaceId": "wks_z9", "action": "created" },
+            { "workspaceId": "wks_a1", "action": "healed", "note": "rootPath rewritten to /new" },
+            { "workspaceId": "wks_new", "action": "renamed" },
+        ],
+    })
+}
+
+#[test]
+fn choose_file_posts_the_file_and_the_dialog_walks_the_pauses() {
+    let mut app = app();
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = dir.path().join("claudius-backup.json");
+    std::fs::write(&bundle, "{\"version\":1}").unwrap();
+    let data = Arc::new(FixtureSettingsData::new(HashMap::new()).with_import(vec![
+        paused_missing_root(),
+        paused_collision(),
+        done(),
+    ]));
+    let mut ui = open(&mut app, data.clone());
+    ui.query("backup");
+
+    ui.click("backup-import-pick");
+    assert!(ui.cx.did_prompt_for_paths());
+    let picked = bundle.clone();
+    ui.cx.simulate_path_prompt_response(move |opts| {
+        assert!(opts.files && !opts.directories && !opts.multiple);
+        Some(vec![picked])
+    });
+    ui.settle();
+    assert_eq!(data.imported(), vec!["{\"version\":1}".to_owned()]);
+    assert!(ui.drawn("import-dialog"));
+    assert!(ui.drawn("import-heal-pick"));
+    assert!(matches!(
+        ui.read(|s| s.import_progress().cloned()),
+        Some(ImportProgress::Paused { .. })
+    ));
+
+    // "Pick new folder…" heals with the folder picked.
+    ui.click("import-heal-pick");
+    ui.cx.simulate_path_prompt_response(|opts| {
+        assert!(!opts.files && opts.directories && !opts.multiple);
+        Some(vec!["/Users/me/claudius".into()])
+    });
+    ui.settle();
+    assert_eq!(
+        data.resolved(),
+        vec![(
+            "imp-1".to_owned(),
+            1,
+            json!({ "kind": "heal", "newRootPath": "/Users/me/claudius" })
+        )]
+    );
+    assert!(ui.drawn("import-collision-overwrite"));
+
+    // Rename: the box's text as typed.
+    ui.type_in("import-collision-rename-input", "  Laptop copy ");
+    ui.click("import-collision-rename");
+    assert_eq!(
+        data.resolved()[1],
+        (
+            "imp-1".to_owned(),
+            2,
+            json!({ "kind": "rename", "newName": "Laptop copy" })
+        )
+    );
+    assert!(ui.drawn("import-counts"));
+    assert!(ui.drawn("import-log"));
+    ui.click("import-close");
+    assert!(!ui.drawn("import-dialog"));
+    assert_eq!(ui.read(|s| s.import_progress().cloned()), None);
+    assert!(data.cancelled().is_empty());
+}
+
+#[test]
+fn a_cancelled_pick_posts_nothing() {
+    let mut app = app();
+    let data = Arc::new(FixtureSettingsData::new(HashMap::new()));
+    let mut ui = open(&mut app, data.clone());
+    ui.query("backup");
+    ui.click("backup-import-pick");
+    ui.cx.simulate_path_prompt_response(|_| None);
+    ui.settle();
+    assert!(data.imported().is_empty());
+    assert!(!ui.drawn("import-dialog"));
+}
+
+#[test]
+fn skip_overwrite_and_cancel_resolve_the_pause() {
+    let mut app = app();
+    let data = Arc::new(FixtureSettingsData::new(HashMap::new()).with_import(vec![
+        paused_missing_root(),
+        paused_collision(),
+        paused_collision(),
+    ]));
+    let mut ui = open(&mut app, data.clone());
+    ui.query("backup");
+    ui.click("backup-import-paste-toggle");
+    ui.type_in("backup-import-paste-textarea", "  {\"version\":1}  ");
+    ui.click("backup-import-paste-submit");
+    assert_eq!(data.imported(), vec!["{\"version\":1}".to_owned()]);
+
+    ui.click("import-heal-skip");
+    ui.click("import-collision-overwrite");
+    assert_eq!(
+        data.resolved()
+            .into_iter()
+            .map(|(_, i, d)| (i, d))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, json!({ "kind": "skip" })),
+            (2, json!({ "kind": "overwrite" })),
+        ]
+    );
+    // Still paused: Cancel deletes the import and closes the dialog.
+    assert!(ui.drawn("import-cancel"));
+    ui.click("import-cancel");
+    assert_eq!(data.cancelled(), vec!["imp-1".to_owned()]);
+    assert!(!ui.drawn("import-dialog"));
+}
+
+#[test]
+fn a_failed_import_shows_its_error() {
+    let mut app = app();
+    let data = Arc::new(
+        FixtureSettingsData::new(HashMap::new()).with_import(vec![json!({
+            "state": "error", "importId": "imp-2", "error": "bundle version 9 is newer",
+            "log": [{ "workspaceId": "wks_z9", "action": "created" }],
+        })]),
+    );
+    let mut ui = open(&mut app, data.clone());
+    ui.query("backup");
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
+    ui.settle();
+    assert!(ui.drawn("import-error-text"));
+    assert!(ui.drawn("import-log"));
+    assert!(!ui.drawn("import-dialog-subtitle"));
+    ui.click("import-dialog-close");
+    assert!(!ui.drawn("import-dialog"));
+}
+
+#[test]
+fn an_unknown_answer_shows_the_red_box() {
+    let mut app = app();
+    let data = Arc::new(
+        FixtureSettingsData::new(HashMap::new()).with_import(vec![json!({ "state": "weird" })]),
+    );
+    let mut ui = open(&mut app, data.clone());
+    ui.query("backup");
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
+    ui.settle();
+    assert!(ui.drawn("backup-import-error"));
+    assert!(!ui.drawn("import-dialog"));
+}

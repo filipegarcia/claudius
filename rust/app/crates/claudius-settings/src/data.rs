@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use claudius_core::settings_patch::SettingsPatch;
 use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
@@ -43,6 +44,23 @@ pub trait SettingsData: Send + Sync + 'static {
     /// Starts an import of the pasted bundle text (`POST /api/settings/import`);
     /// the answer is the import's progress object (its `state`).
     fn import_bundle(&self, text: String) -> SettingsFuture<Value>;
+    /// Merges `patch` into a fresh read of `scope`'s file (`PUT
+    /// /api/settings/full` with `{scope, cwd, patch}`, CC 2.1.323).
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()>;
+    /// Answers the import paused on workspace `ws_index` (`POST
+    /// /api/settings/import/<id>/resolve`); the answer is the next progress.
+    fn resolve_import(
+        &self,
+        import_id: &str,
+        ws_index: i64,
+        decision: Value,
+    ) -> SettingsFuture<Value>;
+    /// Drops the import (`DELETE /api/settings/import/<id>`); the steps
+    /// already taken stay.
+    fn cancel_import(&self, import_id: &str) -> SettingsFuture<()>;
+    /// The advisor field's `/api/models` probe: `(authoritative,
+    /// fableAccess)` (`advisor::read_models_probe`).
+    fn advisor_access(&self) -> SettingsFuture<(bool, bool)>;
 }
 
 /// `GET /api/settings?scope=<scope>&cwd=<cwd>`, read through a `Transport`.
@@ -93,6 +111,44 @@ pub fn save_request(scope: Scope, cwd: &str, settings: &Value) -> Request {
     Request::new("PUT", "/api/settings/full").json(body.to_string())
 }
 
+/// `PUT /api/settings/full` with `{ scope, cwd, patch }` (useSettings.ts:61).
+pub fn patch_request(scope: Scope, cwd: &str, patch: &SettingsPatch) -> Request {
+    let body = json!({ "scope": scope.as_str(), "cwd": cwd, "patch": patch.to_json() });
+    Request::new("PUT", "/api/settings/full").json(body.to_string())
+}
+
+/// `POST /api/settings/import/<id>/resolve` with `{ wsIndex, decision }`
+/// (BackupSection.tsx `handleResolve`; the id as the TS interpolates it).
+pub fn resolve_request(import_id: &str, ws_index: i64, decision: &Value) -> Request {
+    let body = json!({ "wsIndex": ws_index, "decision": decision });
+    Request::post(format!("/api/settings/import/{import_id}/resolve"))
+        .header("content-type", "application/json")
+        .body(body.to_string())
+}
+
+/// `DELETE /api/settings/import/<id>` (BackupSection.tsx `handleCancelImport`).
+pub fn cancel_request(import_id: &str) -> Request {
+    Request::new("DELETE", format!("/api/settings/import/{import_id}"))
+}
+
+/// `GET /api/models` (the advisor field's probe, page.tsx:2610).
+pub fn models_request() -> Request {
+    Request::get("/api/models")
+}
+
+/// An import route's answer: its progress, or its `error` (`HTTP <status>`
+/// without one, as BackupSection.tsx reads it).
+pub fn read_progress(res: &Response) -> Result<Value, String> {
+    let body: Value = serde_json::from_str(&res.text()).unwrap_or(Value::Null);
+    if !res.ok() {
+        return Err(body
+            .get("error")
+            .and_then(Value::as_str)
+            .map_or_else(|| format!("HTTP {}", res.status), str::to_owned));
+    }
+    Ok(body)
+}
+
 /// The save's answer: `Ok` when the route said `ok`, else its `error`.
 pub fn read_save(res: &Response) -> Result<(), String> {
     if res.ok() {
@@ -121,16 +177,43 @@ pub fn read_settings(res: &Response) -> Result<Value, String> {
 impl SettingsData for TransportSettingsData {
     fn import_bundle(&self, text: String) -> SettingsFuture<Value> {
         let res = self.send(import_request(&text));
+        async move { read_progress(&res.await?) }.boxed()
+    }
+
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+        let res = self.send(patch_request(scope, cwd, &patch));
+        async move { read_save(&res.await?) }.boxed()
+    }
+
+    fn resolve_import(
+        &self,
+        import_id: &str,
+        ws_index: i64,
+        decision: Value,
+    ) -> SettingsFuture<Value> {
+        let res = self.send(resolve_request(import_id, ws_index, &decision));
+        async move { read_progress(&res.await?) }.boxed()
+    }
+
+    fn cancel_import(&self, import_id: &str) -> SettingsFuture<()> {
+        // `.catch(() => {})`: the dialog closes whatever the route says.
+        let res = self.send(cancel_request(import_id));
+        async move {
+            let _ = res.await;
+            Ok(())
+        }
+        .boxed()
+    }
+
+    fn advisor_access(&self) -> SettingsFuture<(bool, bool)> {
+        let res = self.send(models_request());
         async move {
             let res = res.await?;
-            let body: Value = serde_json::from_str(&res.text()).unwrap_or(Value::Null);
             if !res.ok() {
-                return Err(body.get("error").and_then(Value::as_str).map_or_else(
-                    || format!("the import route answered {}", res.status),
-                    str::to_owned,
-                ));
+                return Ok((false, false));
             }
-            Ok(body)
+            let body: Value = serde_json::from_str(&res.text()).unwrap_or(Value::Null);
+            Ok(crate::advisor::read_models_probe(&body))
         }
         .boxed()
     }
@@ -215,6 +298,37 @@ mod tests {
         assert_eq!(req.method, "POST");
         assert_eq!(req.url, "/api/settings/import");
         assert_eq!(req.body.as_deref(), Some("{\"version\":1}".as_bytes()));
+    }
+
+    #[test]
+    fn a_patch_save_puts_the_scope_the_cwd_and_the_patch() {
+        let mut set = serde_json::Map::new();
+        set.insert("theme".into(), json!("light"));
+        let patch = SettingsPatch {
+            set,
+            unset: vec!["model".into()],
+        };
+        let req = patch_request(Scope::Project, "/w", &patch);
+        assert_eq!(req.method, "PUT");
+        assert_eq!(req.url, "/api/settings/full");
+        let text = String::from_utf8(req.body.clone().unwrap().to_vec()).unwrap();
+        assert_eq!(
+            text,
+            r#"{"scope":"project","cwd":"/w","patch":{"set":{"theme":"light"},"unset":["model"]}}"#
+        );
+    }
+
+    #[test]
+    fn resolve_posts_the_index_and_the_decision() {
+        let req = resolve_request("imp-1", 2, &json!({ "kind": "skip" }));
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.url, "/api/settings/import/imp-1/resolve");
+        let text = String::from_utf8(req.body.clone().unwrap().to_vec()).unwrap();
+        assert_eq!(text, r#"{"wsIndex":2,"decision":{"kind":"skip"}}"#);
+        let cancel = cancel_request("imp-1");
+        assert_eq!(cancel.method, "DELETE");
+        assert_eq!(cancel.url, "/api/settings/import/imp-1");
+        assert_eq!(models_request().url, "/api/models");
     }
 
     #[test]

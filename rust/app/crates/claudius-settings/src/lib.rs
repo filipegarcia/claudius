@@ -1,10 +1,19 @@
-//! The Settings page (U13), slice 1: the settings the React page reads from
+//! The Settings page (U13, U29): the settings the React page reads from
 //! `GET /api/settings?scope=<scope>&cwd=<cwd>` (`app/api/settings/route.ts`,
 //! served by the engine's `claudius-server` settings routes), as a model over
-//! the [`SettingsData`] trait. The page's view and the editing come in later
-//! slices; this crate is the data they read.
+//! the [`SettingsData`] trait, and the page's pure rules: the SDK settings
+//! catalog ([`catalog`]), the search box ([`search`]), saves that send what
+//! changed ([`save`]), the import's progress ([`import`]) and the advisor and
+//! auto-compact fields ([`advisor`], [`auto_compact`]). The view is
+//! `claudius-app`'s `settings` module.
 
+pub mod advisor;
+pub mod auto_compact;
+pub mod catalog;
 pub mod data;
 pub mod fixture;
+pub mod import;
+pub mod save;
+pub mod search;
 
 pub use data::{Scope, SettingsData, SettingsFuture, TransportSettingsData};
