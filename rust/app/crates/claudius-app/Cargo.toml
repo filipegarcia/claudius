@@ -28,6 +28,8 @@ claudius-cost.workspace = true
 claudius-files.workspace = true
 # The Git page (U12a).
 claudius-git.workspace = true
+# The Hooks page (U13e).
+claudius-hooks.workspace = true
 claudius-settings.workspace = true
 # The MCP page (U13a).
 claudius-mcp.workspace = true

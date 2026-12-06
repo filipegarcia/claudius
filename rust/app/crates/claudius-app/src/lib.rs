@@ -18,6 +18,7 @@ pub mod download;
 pub mod engine;
 mod files;
 pub mod fixture;
+mod hooks;
 pub mod limits;
 pub mod live;
 mod mcp;

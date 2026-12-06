@@ -27,6 +27,8 @@
 //! claudius-agents-page's demo agents.
 //! The Memory page (U13f) reads the engine's `/api/claudemd` and
 //! `/api/memory/*` routes, or over the fixture claudius-memory's demo files.
+//! The Hooks page (U13e) reads the engine's `/api/hooks` routes, or over
+//! the fixture claudius-hooks' demo hooks.
 //! Over the fixture the status line reads the shown tab's fixture row
 //! (`status::FixtureShellStatus`, U09e).
 //! `CLAUDIUS_APP_PROMPTS` puts sample prompt cards on the fixture's demo
@@ -65,6 +67,8 @@ use claudius_files::live::LiveFilesData;
 use claudius_git::data::{GitData, TransportGitData};
 use claudius_git::fixture::FixtureGitData;
 use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+use claudius_hooks::fixture::FixtureHooksData;
+use claudius_hooks::{HooksData, TransportHooksData};
 use claudius_mcp::fixture::FixtureMcpData;
 use claudius_mcp::{McpData, TransportMcpData};
 use claudius_memory::fixture::FixtureMemoryData;
@@ -240,6 +244,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Hooks page (U13e): the engine's `/api/hooks` routes, or the
+            // demo hooks over the fixture.
+            let hooks: Arc<dyn HooksData> = match &backend {
+                Some(b) => Arc::new(TransportHooksData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureHooksData::demo()),
+            };
             // The Memory page (U13f): the engine's CLAUDE.md, auto-memory
             // and rules routes, or the demo files over the fixture.
             let memory: Arc<dyn MemoryData> = match &backend {
@@ -274,6 +287,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_hooks_data(hooks, cx);
                     s.set_memory_data(memory, cx);
                     s.set_agents_data(agents, cx);
                     s.set_settings_data(settings.clone(), settings_cwd.clone(), cx);

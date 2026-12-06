@@ -1,0 +1,557 @@
+//! The Hooks page in a headless window (`TestAppContext`, CoreText) over
+//! the fixture: the read on mount, the header count, the rows (closed at
+//! mount, opened by a click) and their groups and badges, the matcher
+//! hint, the scope buttons and the Workspace / Account toggle, the search
+//! and its empty result, `disableAllHooks`, remove with its confirm, the add
+//! form (its checks, the Event and Handler type selects, the hints, the
+//! POST, "Saving…"), loading, the error, the Chat link and the unmount.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_gpui_theme::ThemeName;
+use claudius_hooks::HooksData;
+use claudius_hooks::data::Reply;
+use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate};
+use claudius_hooks::form::Select;
+use claudius_hooks::page::HooksPage;
+use claudius_hooks::types::{HandlerType, SettingsScope};
+use claudius_hooks::view::{Field, HooksEvent, HooksScreen};
+use gpui::{
+    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::json;
+
+struct Ui {
+    screen: Entity<HooksScreen>,
+    data: FixtureHooksData,
+    events: Arc<Mutex<Vec<HooksEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixtureHooksData) -> Ui {
+    let hooks: Arc<dyn HooksData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| HooksScreen::new(hooks, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(2400.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &HooksEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
+        });
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx.debug_bounds(s).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&HooksPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn screen(
+        &mut self,
+        f: impl FnOnce(&mut HooksScreen, &mut gpui::Window, &mut gpui::Context<HooksScreen>),
+    ) {
+        let screen = self.screen.clone();
+        self.cx.update(|window, cx| {
+            screen.update(cx, |s, cx| f(s, window, cx));
+        });
+        self.settle();
+    }
+
+    fn fill(&mut self, field: Field, text: &str) {
+        let text = text.to_owned();
+        self.screen(move |s, w, cx| s.fill(field, &text, w, cx));
+    }
+
+    fn lists(&self) -> usize {
+        self.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::List { .. }))
+            .count()
+    }
+}
+
+#[test]
+fn mounting_reads_the_workspace_and_counts_every_scope() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    assert_eq!(
+        ui.data.calls(),
+        [Call::List {
+            cwd: DEMO_CWD.into()
+        }]
+    );
+    ui.page(|p| {
+        assert!(!p.loading);
+        assert_eq!(p.error, None);
+        assert_eq!(p.total_configured(), 10);
+        assert_eq!(p.scope, SettingsScope::Project);
+    });
+    for k in [
+        "hooks-header",
+        "hooks-count",
+        "hooks-scope-toggle",
+        "hooks-tab-project",
+        "hooks-tab-local",
+        "hooks-tab-count-project",
+        "hooks-path",
+        "hooks-disable-all",
+        "hooks-category-tool",
+        "hooks-category-other",
+        "hook-row-PreToolUse",
+        "hook-row-Notification",
+        "hook-can-block-PreToolUse",
+        "hook-count-PreToolUse",
+    ] {
+        assert!(ui.drawn(k), "{k}");
+    }
+    assert!(!ui.drawn("hooks-tab-user"));
+    assert!(!ui.drawn("hook-can-block-PostToolUse"));
+    assert!(!ui.drawn("hooks-loading"));
+    assert!(!ui.drawn("hooks-error"));
+    assert!(!ui.drawn("hook-form"));
+    // The rows mounted before the data: all closed.
+    assert!(!ui.drawn("hook-matcher-PreToolUse-0"));
+}
+
+#[test]
+fn a_row_opens_on_a_click_with_its_groups_and_badges() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hook-event-PreToolUse");
+    assert!(ui.page(|p| p.is_open("PreToolUse")));
+    for k in [
+        "hook-matcher-PreToolUse-0",
+        "hook-matcher-PreToolUse-1",
+        "hook-handler-PreToolUse-0-0",
+        "hook-onfailure-badge-PreToolUse-0-0",
+        "hook-handler-PreToolUse-1-0",
+        "hook-remove-PreToolUse-0",
+        "hook-remove-PreToolUse-1",
+        "hook-groups-PreToolUse",
+    ] {
+        assert!(ui.drawn(k), "{k}");
+    }
+    ui.click("hook-event-PreToolUse");
+    assert!(!ui.drawn("hook-matcher-PreToolUse-0"));
+    assert!(!ui.drawn("hook-groups-PreToolUse"));
+    for e in ["PostToolUse", "PermissionRequest", "Stop", "SubagentStop"] {
+        ui.click(&format!("hook-event-{e}"));
+    }
+    for k in [
+        "hook-model-badge-PostToolUse-0-0",
+        "hook-model-badge-PermissionRequest-0-0",
+        "hook-onfailure-ignored-Stop-0-0",
+        "hook-agent-legacy-SubagentStop-0-0",
+    ] {
+        assert!(ui.drawn(k), "{k}");
+    }
+    // An open row without groups shows its matcher hint, if it has one.
+    ui.click("hook-event-SessionStart");
+    assert!(ui.drawn("hook-hint-SessionStart"));
+    ui.click("hook-event-SessionEnd");
+    assert!(ui.page(|p| p.is_open("SessionEnd")));
+    assert!(!ui.drawn("hook-hint-SessionEnd"));
+    // ...and no (empty) group list (page.tsx:269).
+    assert!(!ui.drawn("hook-groups-SessionStart"));
+    assert!(!ui.drawn("hook-groups-SessionEnd"));
+}
+
+#[test]
+fn the_scope_buttons_and_the_toggle_switch_the_shown_scope() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hook-event-UserPromptSubmit");
+    assert!(!ui.drawn("hook-matcher-UserPromptSubmit-0"));
+    ui.click("hooks-tab-local");
+    assert_eq!(ui.page(|p| p.scope), SettingsScope::Local);
+    // The row stayed open across the switch: the local group shows.
+    assert!(ui.drawn("hook-matcher-UserPromptSubmit-0"));
+    ui.click("hooks-scope-account");
+    assert_eq!(ui.page(|p| p.scope), SettingsScope::User);
+    assert!(ui.drawn("hooks-tab-user"));
+    assert!(!ui.drawn("hooks-tab-project"));
+    ui.click("hooks-scope-workspace");
+    assert_eq!(ui.page(|p| p.scope), SettingsScope::Project);
+    // No re-read: the scopes all came in one.
+    assert_eq!(ui.lists(), 1);
+}
+
+#[test]
+fn the_search_filters_events_and_says_when_nothing_matches() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.screen(|s, w, cx| s.search("compact", w, cx));
+    assert!(ui.drawn("hooks-category-compaction"));
+    assert!(ui.drawn("hook-row-PreCompact"));
+    assert!(!ui.drawn("hooks-category-tool"));
+    assert!(ui.drawn("hooks-search-clear"));
+    ui.screen(|s, w, cx| s.search("kubernetes", w, cx));
+    assert!(ui.drawn("hooks-no-match"));
+    ui.click("hooks-search-clear");
+    assert_eq!(ui.page(|p| p.query.clone()), "");
+    assert!(!ui.drawn("hooks-no-match"));
+    // The rows the search hid mount again, open when they have groups.
+    assert!(ui.drawn("hook-matcher-PreToolUse-0"));
+    assert!(!ui.drawn("hooks-search-clear"));
+}
+
+#[test]
+fn the_disable_box_posts_and_re_reads() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-disable-all");
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::SetDisabled {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            disabled: true
+        }
+    );
+    assert_eq!(ui.lists(), 2);
+    assert!(ui.page(|p| p.active().unwrap().disable_all_hooks));
+    // A refused post re-reads nothing.
+    ui.data.set_disabled_reply(Some(Reply::Failed(400)));
+    ui.click("hooks-disable-all");
+    assert_eq!(ui.lists(), 2);
+}
+
+#[test]
+fn remove_asks_then_deletes_the_group() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hook-event-PreToolUse");
+    ui.click("hook-remove-PreToolUse-1");
+    assert!(ui.drawn("hooks-confirm"));
+    ui.click("hooks-confirm-cancel");
+    assert!(!ui.drawn("hooks-confirm"));
+    assert_eq!(ui.data.calls().len(), 1);
+    ui.click("hook-remove-PreToolUse-1");
+    ui.click("hooks-confirm-ok");
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Remove {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            event: "PreToolUse".into(),
+            index: 1
+        }
+    );
+    assert_eq!(ui.lists(), 2);
+    assert_eq!(ui.page(|p| p.count("PreToolUse")), 1);
+    assert!(!ui.drawn("hook-matcher-PreToolUse-1"));
+    assert_eq!(ui.page(|p| p.total_configured()), 9);
+}
+
+#[test]
+fn the_add_form_checks_then_posts_the_group() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    assert!(ui.drawn("hook-form"));
+    assert!(ui.drawn("hook-form-title"));
+    ui.click("hook-form-save");
+    assert!(ui.drawn("hook-form-error"));
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().error.clone()),
+        Some("command required".into())
+    );
+    // The Event select: its list, a pick.
+    ui.click("hook-form-event");
+    assert!(ui.drawn("hook-form-event-list"));
+    ui.click("hook-form-event-option-Stop");
+    assert!(!ui.drawn("hook-form-event-list"));
+    assert_eq!(ui.page(|p| p.form.as_ref().unwrap().event), "Stop");
+    ui.click("hook-form-toggle-onfailure-block");
+    assert!(ui.drawn("hook-onfailure-event-hint"));
+    ui.click("hook-form-toggle-async");
+    assert!(ui.drawn("hook-onfailure-async-hint"));
+    assert!(!ui.drawn("hook-onfailure-event-hint"));
+    ui.fill(Field::Command, " ./notify.sh ");
+    ui.fill(Field::Timeout, "15");
+    ui.fill(Field::If, "Bash(git *)");
+    ui.click("hook-form-save");
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Add {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            event: "Stop".into(),
+            group: json!({"hooks": [{"type": "command", "command": "./notify.sh", "timeout": 15,
+                "async": true, "onFailure": "block", "if": "Bash(git *)"}]}),
+        }
+    );
+    // Ok: the form closes and the list is read again.
+    assert!(!ui.drawn("hook-form"));
+    assert_eq!(ui.lists(), 2);
+    assert_eq!(ui.page(|p| p.count("Stop")), 2);
+}
+
+#[test]
+fn the_handler_type_select_follows_the_event() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    ui.click("hook-form-type");
+    assert!(ui.drawn("hook-form-type-option-agent"));
+    ui.click("hook-form-type-option-agent");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().handler),
+        HandlerType::Agent
+    );
+    assert!(ui.drawn("hook-form-prompt"));
+    assert!(ui.drawn("hook-form-model"));
+    assert!(!ui.drawn("hook-form-command"));
+    assert!(!ui.drawn("hook-form-toggle-async"));
+    ui.click("hook-form-event");
+    ui.click("hook-form-event-option-PermissionRequest");
+    // The agent handler falls back to command, the hint shows, and the
+    // type list doesn't offer agent.
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().handler),
+        HandlerType::Command
+    );
+    assert!(ui.drawn("hook-form-agent-hint"));
+    ui.click("hook-form-type");
+    assert!(!ui.drawn("hook-form-type-option-agent"));
+    ui.click("hook-form-type-option-http");
+    assert!(ui.drawn("hook-form-url"));
+    assert!(ui.drawn("hook-form-method"));
+    assert!(ui.drawn("hook-form-headers"));
+    ui.click("hook-form-method");
+    ui.click("hook-form-method-option-GET");
+    ui.fill(Field::Url, "https://h");
+    ui.fill(Field::Headers, "{\"X-A\": 1}");
+    ui.fill(Field::Matcher, "Bash");
+    ui.click("hook-form-save");
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Add {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            event: "PermissionRequest".into(),
+            group: json!({"matcher": "Bash", "hooks": [{"type": "http", "url": "https://h", "method": "GET", "headers": {"X-A": "1"}}]}),
+        }
+    );
+}
+
+#[test]
+fn a_select_closes_on_a_press_outside_or_on_its_button() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    ui.click("hook-form-event");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().open_select),
+        Some(Select::Event)
+    );
+    // Its button again: closed, not reopened by the same press.
+    ui.click("hook-form-event");
+    assert_eq!(ui.page(|p| p.form.as_ref().unwrap().open_select), None);
+    ui.click("hook-form-event");
+    assert!(ui.drawn("hook-form-event-list"));
+    ui.click("hook-form-title");
+    assert!(!ui.drawn("hook-form-event-list"));
+    // And the next press on the button opens it.
+    ui.click("hook-form-event");
+    assert!(ui.drawn("hook-form-event-list"));
+}
+
+#[test]
+fn mcp_tool_and_prompt_fields() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    ui.click("hook-form-type");
+    ui.click("hook-form-type-option-mcp_tool");
+    assert!(ui.drawn("hook-form-tool"));
+    assert!(ui.drawn("hook-form-args"));
+    assert!(!ui.drawn("hook-form-timeout"));
+    assert!(ui.drawn("hook-form-toggle-once"));
+    ui.click("hook-form-save");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().error.clone()),
+        Some("tool required".into())
+    );
+    ui.click("hook-form-type");
+    ui.click("hook-form-type-option-prompt");
+    assert!(ui.drawn("hook-form-timeout"));
+    assert!(ui.drawn("hook-form-toggle-continue-on-block"));
+    ui.fill(Field::Prompt, "Be brief");
+    ui.fill(Field::Timeout, "-3");
+    ui.click("hook-form-save");
+    assert!(ui.drawn("hook-form-validity"));
+    assert_eq!(ui.data.calls().len(), 1);
+    ui.fill(Field::Timeout, "");
+    ui.fill(Field::Model, "sonnet");
+    ui.click("hook-form-toggle-continue-on-block");
+    ui.click("hook-form-save");
+    assert!(!ui.drawn("hook-form-validity"));
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Add {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            event: "PostToolUse".into(),
+            group: json!({"hooks": [{"type": "prompt", "prompt": "Be brief", "model": "sonnet", "continueOnBlock": true}]}),
+        }
+    );
+}
+
+#[test]
+fn saving_shows_until_the_post_answers_and_a_refusal_keeps_the_form() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    data.hold(Gate::Add);
+    data.set_add_reply(Some(Reply::Failed(400)));
+    let mut ui = open(&mut app, data.clone());
+    ui.click("hooks-add");
+    ui.fill(Field::Command, "x");
+    ui.click("hook-form-save");
+    assert!(ui.page(|p| p.form.as_ref().unwrap().submitting));
+    // Disabled while saving.
+    ui.click("hook-form-save");
+    assert_eq!(ui.data.calls().len(), 2);
+    data.release(Gate::Add);
+    ui.settle();
+    assert!(ui.drawn("hook-form"));
+    assert!(!ui.page(|p| p.form.as_ref().unwrap().submitting));
+    assert!(!ui.drawn("hook-form-error"));
+    assert_eq!(ui.lists(), 1);
+    ui.click("hook-form-cancel");
+    assert!(!ui.drawn("hook-form"));
+    // The header's Add toggles it.
+    ui.click("hooks-add");
+    assert!(ui.drawn("hook-form"));
+    ui.click("hooks-add");
+    assert!(!ui.drawn("hook-form"));
+}
+
+#[test]
+fn loading_shows_until_the_read_answers() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data.clone());
+    assert!(ui.drawn("hooks-loading"));
+    assert_eq!(ui.page(|p| p.total_configured()), 0);
+    data.release(Gate::List);
+    ui.settle();
+    assert!(!ui.drawn("hooks-loading"));
+    assert_eq!(ui.page(|p| p.total_configured()), 10);
+}
+
+#[test]
+fn a_failed_read_shows_its_error_until_one_lands() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    data.fail_list(Some("HTTP 400"));
+    let mut ui = open(&mut app, data.clone());
+    assert!(ui.drawn("hooks-error"));
+    // The rows still list, with no groups.
+    assert!(ui.drawn("hook-row-PreToolUse"));
+    data.hold(Gate::List);
+    data.fail_list(None);
+    ui.click("hooks-refresh");
+    assert!(ui.drawn("hooks-error"));
+    assert!(ui.drawn("hooks-loading"));
+    data.release(Gate::List);
+    ui.settle();
+    assert!(!ui.drawn("hooks-error"));
+    assert_eq!(ui.page(|p| p.total_configured()), 10);
+}
+
+#[test]
+fn an_empty_workspace_lists_every_event_with_no_groups() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::empty());
+    assert_eq!(ui.page(|p| p.total_configured()), 0);
+    assert!(ui.drawn("hook-row-PreToolUse"));
+    assert_eq!(ui.page(|p| p.categories().len()), 11);
+    assert!(ui.page(|p| p.dim("PreToolUse")));
+}
+
+#[test]
+fn the_chat_link_navigates_and_leaving_unmounts() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-chat-link");
+    assert_eq!(
+        *ui.events.lock().unwrap(),
+        [HooksEvent::Navigate("/".into())]
+    );
+    ui.screen(|s, _, cx| s.sync(None, ThemeName::Dark, cx));
+    assert!(ui.cx.read(|cx| ui.screen.read(cx).page().is_none()));
+    assert!(!ui.drawn("hooks-header"));
+    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx));
+    assert_eq!(ui.lists(), 2);
+    // The same cwd again doesn't re-read.
+    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx));
+    assert_eq!(ui.lists(), 2);
+}

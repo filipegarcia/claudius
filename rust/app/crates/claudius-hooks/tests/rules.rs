@@ -1,0 +1,1293 @@
+//! The Hooks page's rules without GPUI: the event table (the TS's
+//! `tests/unit/hook-events.test.ts`), the `onFailure` helpers
+//! (`tests/unit/hooks-onfailure-block.test.ts`), a saved handler's line,
+//! the counts, the add form's checks and the group it builds, the page
+//! model (`useHooks` and page.tsx), and the requests and answer readers.
+
+use claudius_hooks::data::{self, Reply, read_list, read_reply, request};
+use claudius_hooks::form::{
+    AddForm, Method, Select, Stop, Texts, Toggle, is_valid_float, parse_args, parse_record,
+    timeout_value,
+};
+use claudius_hooks::page::{Confirm, HooksPage, Out};
+use claudius_hooks::types::{
+    self, HOOK_EVENTS, HandlerType, HookCategory, IaScope, ON_FAILURE_IGNORED_EVENTS,
+    OnFailureIgnored, PieceKind, ScopedHooks, SettingsScope, entry_len, handler_blocks_on_failure,
+    handler_pieces, handler_supports_on_failure, matcher_text, on_failure_block_ignored_reason,
+    react_text, scopes_from_json, slice16,
+};
+use claudius_transport::Response;
+use serde_json::{Value, json};
+
+const CWD: &str = "/w";
+
+// ---- the event table (hook-events.test.ts) ------------------------------------
+
+#[test]
+fn hook_events_and_the_engine_names_stay_in_sync() {
+    let mut a: Vec<&str> = HOOK_EVENTS.iter().map(|s| s.name).collect();
+    let mut b: Vec<&str> = claudius_core::hooks::HOOK_EVENT_NAMES.to_vec();
+    a.sort_unstable();
+    b.sort_unstable();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn every_category_is_ordered_and_labelled() {
+    for s in HOOK_EVENTS {
+        assert!(HookCategory::ORDER.contains(&s.category), "{}", s.name);
+        assert!(!s.category.label().is_empty());
+    }
+    let labels: Vec<&str> = HookCategory::ORDER.iter().map(|c| c.label()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Tool lifecycle",
+            "Permissions",
+            "Session lifecycle",
+            "User input",
+            "Subagents & tasks",
+            "Compaction",
+            "Model switching",
+            "Context & config",
+            "Elicitation",
+            "Worktrees & files",
+            "Other",
+        ]
+    );
+}
+
+#[test]
+fn the_sdk_additions_have_their_rows() {
+    let spec = |n: &str| types::event_spec(n).unwrap();
+    assert_eq!(spec("DirectoryAdded").category, HookCategory::Fs);
+    assert!(!spec("DirectoryAdded").description.is_empty());
+    assert!(
+        spec("PostToolUse")
+            .description
+            .to_lowercase()
+            .contains("classifiercontext")
+    );
+    assert_eq!(spec("PreModelSwitch").category, HookCategory::Model);
+    assert_eq!(spec("PostModelSwitch").category, HookCategory::Model);
+    assert!(spec("PreModelSwitch").can_block);
+    let blocking: Vec<&str> = HOOK_EVENTS
+        .iter()
+        .filter(|s| s.can_block)
+        .map(|s| s.name)
+        .collect();
+    assert_eq!(
+        blocking,
+        [
+            "PreToolUse",
+            "PermissionRequest",
+            "Stop",
+            "UserPromptSubmit",
+            "PreCompact",
+            "PreModelSwitch"
+        ]
+    );
+    assert_eq!(
+        spec("SessionStart").matcher_hint,
+        Some("startup | resume | clear | compact | fork")
+    );
+    assert_eq!(spec("Notification").matcher_hint, None);
+    assert_eq!(HOOK_EVENTS[0].name, "PreToolUse");
+    assert_eq!(HOOK_EVENTS[32].name, "Notification");
+}
+
+#[test]
+fn agent_handlers_are_refused_on_permission_request_only() {
+    assert!(!types::agent_handler_allowed("PermissionRequest"));
+    for e in ["PreToolUse", "SessionStart", "Stop"] {
+        assert!(types::agent_handler_allowed(e));
+    }
+    let names = |e: &str| -> Vec<&str> {
+        HandlerType::options(e)
+            .into_iter()
+            .map(HandlerType::as_str)
+            .collect()
+    };
+    assert_eq!(
+        names("PreToolUse"),
+        ["command", "http", "prompt", "agent", "mcp_tool"]
+    );
+    assert_eq!(
+        names("PermissionRequest"),
+        ["command", "http", "prompt", "mcp_tool"]
+    );
+    for t in ["command", "http", "prompt", "agent", "mcp_tool"] {
+        assert_eq!(HandlerType::parse(t).unwrap().as_str(), t);
+    }
+    assert_eq!(HandlerType::parse("x"), None);
+}
+
+#[test]
+fn legacy_agent_hooks_are_flagged() {
+    let legacy = json!({"type": "agent", "agent": "test-verifier"});
+    assert!(types::is_legacy_agent_hook(&legacy));
+    assert_eq!(
+        types::legacy_agent_hook_name(&legacy),
+        Some("test-verifier")
+    );
+    assert!(types::is_legacy_agent_hook(&json!({"type": "agent"})));
+    assert_eq!(
+        types::legacy_agent_hook_name(&json!({"type": "agent"})),
+        None
+    );
+    assert!(!types::is_legacy_agent_hook(
+        &json!({"type": "agent", "prompt": ""})
+    ));
+    assert!(!types::is_legacy_agent_hook(
+        &json!({"type": "agent", "prompt": "Verify", "model": "haiku"})
+    ));
+    assert!(!types::is_legacy_agent_hook(
+        &json!({"type": "prompt", "prompt": ""})
+    ));
+    assert!(!types::is_legacy_agent_hook(&Value::Null));
+}
+
+// ---- onFailure (hooks-onfailure-block.test.ts) ---------------------------------
+
+#[test]
+fn only_command_and_http_support_on_failure() {
+    assert!(handler_supports_on_failure("command"));
+    assert!(handler_supports_on_failure("http"));
+    for t in ["prompt", "agent", "mcp_tool"] {
+        assert!(!handler_supports_on_failure(t));
+    }
+}
+
+#[test]
+fn handler_blocks_on_failure_reads_the_flag_on_command_and_http() {
+    assert!(handler_blocks_on_failure(
+        &json!({"type": "command", "command": "x", "onFailure": "block"})
+    ));
+    assert!(handler_blocks_on_failure(
+        &json!({"type": "http", "url": "https://h", "onFailure": "block"})
+    ));
+    assert!(!handler_blocks_on_failure(
+        &json!({"type": "command", "command": "x"})
+    ));
+    assert!(!handler_blocks_on_failure(
+        &json!({"type": "command", "command": "x", "onFailure": "allow"})
+    ));
+    // A stray flag on another type isn't honoured by the engine.
+    assert!(!handler_blocks_on_failure(
+        &json!({"type": "prompt", "prompt": "p", "onFailure": "block"})
+    ));
+}
+
+#[test]
+fn the_ignored_reason_follows_the_engine() {
+    let r = on_failure_block_ignored_reason;
+    assert_eq!(
+        r("command", None, true, true, false),
+        Some(OnFailureIgnored::Async)
+    );
+    assert_eq!(
+        r("command", None, true, false, true),
+        Some(OnFailureIgnored::AsyncRewake)
+    );
+    assert_eq!(r("command", None, true, false, false), None);
+    assert_eq!(r("command", None, false, true, false), None);
+    // An http hook's block holds even when async.
+    assert_eq!(r("http", None, true, true, false), None);
+    assert_eq!(r("http", None, true, false, true), None);
+    assert_eq!(
+        ON_FAILURE_IGNORED_EVENTS,
+        ["Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"]
+    );
+    for e in ON_FAILURE_IGNORED_EVENTS {
+        assert_eq!(
+            r("command", Some(e), true, false, false),
+            Some(OnFailureIgnored::Event)
+        );
+        assert_eq!(
+            r("http", Some(e), true, false, false),
+            Some(OnFailureIgnored::Event)
+        );
+        assert_eq!(r("command", Some(e), false, false, false), None);
+    }
+    assert_eq!(r("command", Some("PreToolUse"), true, false, false), None);
+    // A background command hook reports its async reason first.
+    assert_eq!(
+        r("command", Some("Stop"), true, true, false),
+        Some(OnFailureIgnored::Async)
+    );
+    assert_eq!(r("prompt", Some("Stop"), true, false, false), None);
+    assert_eq!(OnFailureIgnored::AsyncRewake.as_str(), "asyncRewake");
+}
+
+// ---- a handler's line -------------------------------------------------------
+
+fn texts(pieces: &[types::Piece]) -> Vec<(PieceKind, &str)> {
+    pieces.iter().map(|p| (p.kind, p.text.as_str())).collect()
+}
+
+#[test]
+fn a_command_line_lists_its_flags_in_the_ts_order() {
+    let h = json!({"type": "command", "command": "./guard.sh", "timeout": 10, "async": true,
+        "asyncRewake": true, "once": true, "onFailure": "block", "continueOnBlock": true, "if": "Bash(git *)"});
+    let p = handler_pieces("PreToolUse", &h);
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[command]"),
+            (PieceKind::Text, "./guard.sh"),
+            (PieceKind::Muted, "timeout=10s"),
+            (PieceKind::Muted, "async"),
+            (PieceKind::Muted, "once"),
+            (PieceKind::Warn, "onFailure ignored (async)"),
+            (PieceKind::Muted, "continueOnBlock"),
+            (PieceKind::Muted, "if=Bash(git *)"),
+        ]
+    );
+    assert_eq!(p[5].test_id, Some("hook-onfailure-ignored"));
+    assert_eq!(p[5].title.as_deref(), Some(types::ON_FAILURE_ASYNC_TITLE));
+}
+
+#[test]
+fn on_failure_reads_as_a_flag_or_an_ignored_badge() {
+    let block = |extra: Value| {
+        let mut h = json!({"type": "command", "command": "x", "onFailure": "block"});
+        for (k, v) in extra.as_object().unwrap() {
+            h[k] = v.clone();
+        }
+        h
+    };
+    let p = handler_pieces("PreToolUse", &block(json!({})));
+    let last = p.last().unwrap();
+    assert_eq!(
+        (last.kind, last.text.as_str()),
+        (PieceKind::Muted, "onFailure=block")
+    );
+    assert_eq!(last.test_id, Some("hook-onfailure-badge"));
+    assert_eq!(last.title.as_deref(), Some(types::ON_FAILURE_TITLE));
+    let p = handler_pieces("Stop", &block(json!({})));
+    let last = p.last().unwrap();
+    assert_eq!(last.text, "onFailure ignored on Stop");
+    assert_eq!(
+        last.title.as_deref(),
+        Some(
+            "Claude Code ignores onFailure: \"block\" on Stop \u{2014} a failure here never blocks"
+        )
+    );
+    let p = handler_pieces("PreToolUse", &block(json!({"asyncRewake": 1})));
+    assert_eq!(p.last().unwrap().text, "onFailure ignored (asyncRewake)");
+    // `async: 0` is falsy: no `async` flag, and the block holds.
+    let p = handler_pieces("PreToolUse", &block(json!({"async": 0})));
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[command]"),
+            (PieceKind::Text, "x"),
+            (PieceKind::Muted, "onFailure=block")
+        ]
+    );
+    // An http hook's block holds when async.
+    let h = json!({"type": "http", "url": "u", "async": true, "onFailure": "block"});
+    assert_eq!(
+        handler_pieces("PreToolUse", &h).last().unwrap().text,
+        "onFailure=block"
+    );
+}
+
+#[test]
+fn http_prompt_agent_and_mcp_tool_lines() {
+    let p = handler_pieces("PreToolUse", &json!({"type": "http", "url": "https://h"}));
+    assert_eq!(p[1].text, "POST https://h");
+    let p = handler_pieces(
+        "PreToolUse",
+        &json!({"type": "http", "url": "https://h", "method": "GET"}),
+    );
+    assert_eq!(p[1].text, "GET https://h");
+    let p = handler_pieces(
+        "PreToolUse",
+        &json!({"type": "http", "url": "https://h", "method": null}),
+    );
+    assert_eq!(p[1].text, "POST https://h");
+
+    let long = "x".repeat(100);
+    let p = handler_pieces(
+        "PostToolUse",
+        &json!({"type": "prompt", "prompt": long, "model": "haiku", "timeout": 30, "continueOnBlock": true}),
+    );
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[prompt]"),
+            (PieceKind::Text, "x".repeat(80).as_str()),
+            (PieceKind::Muted, "model=haiku"),
+            (PieceKind::Muted, "timeout=30s"),
+            (PieceKind::Muted, "continueOnBlock"),
+        ]
+    );
+    assert_eq!(p[2].test_id, Some("hook-model-badge"));
+    // An empty or non-string model shows nothing.
+    for m in [json!(""), json!(3)] {
+        let p = handler_pieces("Stop", &json!({"type": "agent", "prompt": "v", "model": m}));
+        assert_eq!(
+            texts(&p),
+            [(PieceKind::Type, "[agent]"), (PieceKind::Text, "v")]
+        );
+    }
+    // A command never shows a model.
+    let p = handler_pieces(
+        "Stop",
+        &json!({"type": "command", "command": "c", "model": "haiku"}),
+    );
+    assert_eq!(p.len(), 2);
+
+    let p = handler_pieces(
+        "PermissionRequest",
+        &json!({"type": "agent", "prompt": "Check", "model": "haiku"}),
+    );
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[agent]"),
+            (PieceKind::Text, "Check"),
+            (PieceKind::Muted, "model=haiku"),
+            (PieceKind::Warn, "won't run on PermissionRequest"),
+        ]
+    );
+    assert_eq!(p[3].title.as_deref(), Some(types::AGENT_DISALLOWED_TITLE));
+    assert!(handler_pieces("Stop", &json!({"type": "agent", "prompt": "Check"})).len() == 2);
+
+    let p = handler_pieces(
+        "Notification",
+        &json!({"type": "mcp_tool", "tool": "mcp__s__t", "once": true}),
+    );
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[mcp_tool]"),
+            (PieceKind::Text, "mcp__s__t"),
+            (PieceKind::Muted, "once"),
+        ]
+    );
+}
+
+#[test]
+fn a_legacy_agent_hook_shows_its_name_and_the_badge() {
+    let p = handler_pieces(
+        "PermissionRequest",
+        &json!({"type": "agent", "agent": "test-verifier", "model": "haiku"}),
+    );
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[agent]"),
+            (PieceKind::Text, "test-verifier"),
+            (PieceKind::Warn, "won't run \u{2014} no prompt"),
+            (PieceKind::Muted, "model=haiku"),
+        ]
+    );
+    assert_eq!(p[2].test_id, Some("hook-agent-legacy"));
+    assert_eq!(p[2].title.as_deref(), Some(types::LEGACY_AGENT_TITLE));
+    let p = handler_pieces("Stop", &json!({"type": "agent", "agent": "  "}));
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[agent]"),
+            (PieceKind::Warn, "won't run \u{2014} no prompt"),
+        ]
+    );
+}
+
+#[test]
+fn odd_values_print_as_react_prints_them() {
+    // `timeout != null`: null hides it, `false` prints an empty value.
+    let p = handler_pieces(
+        "Stop",
+        &json!({"type": "command", "command": "c", "timeout": null}),
+    );
+    assert_eq!(p.len(), 2);
+    let p = handler_pieces(
+        "Stop",
+        &json!({"type": "command", "command": "c", "timeout": false}),
+    );
+    assert_eq!(p[2].text, "timeout=s");
+    let p = handler_pieces(
+        "Stop",
+        &json!({"type": "command", "command": "c", "timeout": 1.5}),
+    );
+    assert_eq!(p[2].text, "timeout=1.5s");
+    let p = handler_pieces("Stop", &json!({"type": "command", "command": 7}));
+    assert_eq!(p[1].text, "7");
+    let p = handler_pieces("Stop", &json!({"type": 5}));
+    assert_eq!(texts(&p), [(PieceKind::Type, "[5]")]);
+    assert_eq!(
+        texts(&handler_pieces("Stop", &json!("x"))),
+        [(PieceKind::Type, "[]")]
+    );
+    // `if` and `once` are truthiness checks.
+    let p = handler_pieces(
+        "Stop",
+        &json!({"type": "command", "command": "c", "if": "", "once": 0}),
+    );
+    assert_eq!(p.len(), 2);
+    assert_eq!(react_text(Some(&json!(["a", 1, null, true]))), "a1");
+    assert_eq!(react_text(Some(&json!({"a": 1}))), "");
+    assert_eq!(react_text(None), "");
+    assert_eq!(react_text(Some(&json!(1e21))), "1e+21");
+    // JS's `String(n)`, not serde's float text.
+    assert_eq!(react_text(Some(&json!(1.0))), "1");
+    assert_eq!(react_text(Some(&json!(-0.0))), "0");
+}
+
+#[test]
+fn slice16_cuts_at_utf16_units() {
+    assert_eq!(slice16("abc", 2), "ab");
+    assert_eq!(slice16("abc", 3), "abc");
+    assert_eq!(slice16("abc", 80), "abc");
+    // 😀 is two units: cutting it in half leaves a replacement character.
+    assert_eq!(slice16("a\u{1F600}b", 2), "a\u{FFFD}");
+    assert_eq!(slice16("a\u{1F600}b", 3), "a\u{1F600}");
+    assert_eq!(slice16("\u{e9}\u{e9}", 1), "\u{e9}");
+    assert_eq!(slice16("", 0), "");
+}
+
+#[test]
+fn a_matcher_reads_as_the_row_shows_it() {
+    assert_eq!(matcher_text(&json!({"matcher": "Bash"})), "Bash");
+    assert_eq!(matcher_text(&json!({"matcher": ""})), "\"\"");
+    assert_eq!(matcher_text(&json!({})), "*");
+    assert_eq!(matcher_text(&json!({"matcher": null})), "*");
+    assert_eq!(matcher_text(&json!({"matcher": 3})), "3");
+    assert_eq!(
+        types::group_handlers(&json!({"hooks": "x"})),
+        &[] as &[Value]
+    );
+    assert_eq!(types::group_handlers(&json!({"hooks": [1]})).len(), 1);
+}
+
+// ---- the listing and its counts ------------------------------------------------
+
+#[test]
+fn scopes_read_from_the_reply() {
+    let d = json!({"cwd": "/w", "scopes": [
+        {"scope": "user", "path": "/h/.claude/settings.json", "disableAllHooks": true, "hooks": {"Stop": [{"hooks": []}]}},
+        {"scope": "nope", "path": "x", "disableAllHooks": false, "hooks": {}},
+        {"scope": "local", "path": null, "disableAllHooks": 0, "hooks": {}}
+    ]});
+    let s = scopes_from_json(&d).unwrap();
+    assert_eq!(s.len(), 2);
+    assert_eq!(s[0].scope, SettingsScope::User);
+    assert_eq!(s[0].path.as_deref(), Some("/h/.claude/settings.json"));
+    assert!(s[0].disable_all_hooks);
+    assert_eq!(s[1].scope, SettingsScope::Local);
+    assert_eq!(s[1].path, None);
+    assert!(!s[1].disable_all_hooks);
+    assert_eq!(
+        scopes_from_json(&Value::Null),
+        Err("Cannot read properties of null (reading 'scopes')".into())
+    );
+    assert_eq!(
+        scopes_from_json(&json!({})),
+        Err("Cannot read properties of undefined (reading 'find')".into())
+    );
+    assert_eq!(
+        scopes_from_json(&json!({"scopes": 3})),
+        Err("hooks.scopes.find is not a function".into())
+    );
+    for s in SettingsScope::ALL {
+        assert_eq!(SettingsScope::parse(s.as_str()), Some(s));
+    }
+    assert_eq!(
+        SettingsScope::ALL.map(SettingsScope::label),
+        ["User", "Project", "Local"]
+    );
+}
+
+#[test]
+fn counts_take_every_key_and_mirror_js_length() {
+    let s = ScopedHooks {
+        scope: SettingsScope::Project,
+        path: None,
+        disable_all_hooks: false,
+        hooks: json!({"PreToolUse": [{}, {}], "NotAnEvent": [{}], "Stop": "ab\u{1F600}", "X": {"length": 4}, "Y": null}),
+    };
+    assert_eq!(s.count("PreToolUse"), 2);
+    assert_eq!(s.count("Stop"), 4);
+    assert_eq!(s.groups("Stop"), &[] as &[Value]);
+    assert_eq!(s.count("Missing"), 0);
+    assert_eq!(s.total(), 2 + 1 + 4);
+    let arr = ScopedHooks {
+        hooks: json!([[1, 2], "abc", 5]),
+        ..s.clone()
+    };
+    assert_eq!(arr.total(), 5);
+    assert_eq!(arr.count("PreToolUse"), 0);
+    let none = ScopedHooks {
+        hooks: Value::Null,
+        ..s
+    };
+    assert_eq!(none.total(), 0);
+    assert_eq!(entry_len(Some(&json!(true))), 0);
+}
+
+// ---- the add form -----------------------------------------------------------------
+
+fn t(f: impl FnOnce(&mut Texts)) -> Texts {
+    let mut t = Texts::default();
+    f(&mut t);
+    t
+}
+
+fn ok(form: &AddForm, texts: &Texts) -> (&'static str, String) {
+    let (e, g) = form.validate(texts).unwrap();
+    (e, claudius_agent::js::stringify(&g))
+}
+
+#[test]
+fn the_form_starts_as_the_ts_does() {
+    let f = AddForm::new(1);
+    assert_eq!(f.event, "PostToolUse");
+    assert_eq!(f.handler, HandlerType::Command);
+    assert_eq!(f.method, Method::Post);
+    assert!(!f.async_ && !f.async_rewake && !f.once && !f.block_on_failure);
+    assert!(!f.continue_on_block && !f.submitting);
+    assert_eq!(f.matcher_placeholder(), "tool name or regex");
+    assert_eq!(f.timeout_placeholder(), "(default)");
+    assert!(f.shows_on_failure_row());
+    assert!(f.shows_timeout());
+}
+
+#[test]
+fn a_command_hook_builds_in_the_ts_key_order() {
+    let mut f = AddForm::new(1);
+    assert_eq!(
+        f.validate(&Texts::default()),
+        Err(Stop::Error("command required".into()))
+    );
+    assert_eq!(
+        f.validate(&t(|t| t.command = " \n ".into())),
+        Err(Stop::Error("command required".into()))
+    );
+    for x in [
+        Toggle::Async,
+        Toggle::AsyncRewake,
+        Toggle::Once,
+        Toggle::BlockOnFailure,
+        Toggle::ContinueOnBlock,
+    ] {
+        f.toggle(x);
+    }
+    let (e, g) = ok(
+        &f,
+        &t(|t| {
+            t.command = "  ./guard.sh ".into();
+            t.timeout = "1e1".into();
+            t.if_rule = " Bash(rm *) ".into();
+            t.matcher = " Bash ".into();
+            t.prompt = "ignored".into();
+        }),
+    );
+    assert_eq!(e, "PostToolUse");
+    assert_eq!(
+        g,
+        r#"{"matcher":" Bash ","hooks":[{"type":"command","command":"./guard.sh","timeout":10,"async":true,"asyncRewake":true,"once":true,"onFailure":"block","if":"Bash(rm *)"}]}"#
+    );
+    // No matcher key for an empty matcher; no flags when off.
+    let f = AddForm::new(1);
+    assert_eq!(
+        ok(&f, &t(|t| t.command = "x".into())).1,
+        r#"{"hooks":[{"type":"command","command":"x"}]}"#
+    );
+}
+
+#[test]
+fn an_http_hook_needs_a_url_and_object_headers() {
+    let mut f = AddForm::new(1);
+    f.set_handler(HandlerType::Http);
+    assert_eq!(
+        f.validate(&Texts::default()),
+        Err(Stop::Error("url required".into()))
+    );
+    assert_eq!(
+        f.validate(&t(|t| {
+            t.url = "u".into();
+            t.headers = "[1]".into();
+        })),
+        Err(Stop::Error("headers: must be a JSON object".into()))
+    );
+    assert_eq!(
+        f.validate(&t(|t| {
+            t.url = "u".into();
+            t.headers = "{".into();
+        })),
+        Err(Stop::Error(
+            "headers: Expected property name or '}' in JSON at position 1 (line 1 column 2)".into()
+        ))
+    );
+    f.set_method(Method::Get);
+    f.toggle(Toggle::Async);
+    f.toggle(Toggle::ContinueOnBlock);
+    assert_eq!(
+        ok(
+            &f,
+            &t(|t| {
+                t.url = " https://h ".into();
+                t.headers = r#"{"b": 1, "2": true, "a": null, "__proto__": "x"}"#.into();
+                t.timeout = "5".into();
+            })
+        )
+        .1,
+        r#"{"hooks":[{"type":"http","url":"https://h","method":"GET","headers":{"2":"true","b":"1","a":"null"},"timeout":5,"async":true}]}"#
+    );
+    assert_eq!(
+        ok(&f, &t(|t| t.url = "u".into())).1,
+        r#"{"hooks":[{"type":"http","url":"u","method":"GET","async":true}]}"#
+    );
+}
+
+#[test]
+fn prompt_and_agent_hooks_keep_the_prompt_as_typed() {
+    let mut f = AddForm::new(1);
+    f.set_handler(HandlerType::Prompt);
+    assert!(!f.shows_on_failure_row());
+    assert_eq!(
+        f.validate(&t(|t| t.prompt = "  ".into())),
+        Err(Stop::Error("prompt required".into()))
+    );
+    for x in [
+        Toggle::ContinueOnBlock,
+        Toggle::Once,
+        Toggle::Async,
+        Toggle::BlockOnFailure,
+    ] {
+        f.toggle(x);
+    }
+    assert_eq!(
+        ok(
+            &f,
+            &t(|t| {
+                t.prompt = " Be brief ".into();
+                t.model = " haiku ".into();
+                t.timeout = "30".into();
+                t.if_rule = "Edit(*)".into();
+            })
+        )
+        .1,
+        r#"{"hooks":[{"type":"prompt","prompt":" Be brief ","model":"haiku","timeout":30,"continueOnBlock":true,"once":true,"if":"Edit(*)"}]}"#
+    );
+    f.set_handler(HandlerType::Agent);
+    assert_eq!(f.timeout_placeholder(), "60 (default)");
+    assert_eq!(
+        ok(&f, &t(|t| t.prompt = "Verify".into())).1,
+        r#"{"hooks":[{"type":"agent","prompt":"Verify","once":true}]}"#
+    );
+    // The event change falls back to command; forced back to agent, the
+    // submit refuses it.
+    f.set_event("PermissionRequest");
+    assert_eq!(f.handler, HandlerType::Command);
+    f.handler = HandlerType::Agent;
+    assert_eq!(
+        f.validate(&t(|t| t.prompt = "Verify".into())),
+        Err(Stop::Error(
+            "agent hooks don't run on PermissionRequest \u{2014} use command or http".into()
+        ))
+    );
+    // The prompt check comes first.
+    assert_eq!(
+        f.validate(&Texts::default()),
+        Err(Stop::Error("prompt required".into()))
+    );
+    // Other handler types survive the event change.
+    let mut f = AddForm::new(1);
+    f.set_handler(HandlerType::Prompt);
+    f.set_event("PermissionRequest");
+    assert_eq!(f.handler, HandlerType::Prompt);
+    let mut f = AddForm::new(1);
+    f.set_handler(HandlerType::Agent);
+    f.set_event("Stop");
+    assert_eq!(f.handler, HandlerType::Agent);
+    assert_eq!(f.event, "Stop");
+}
+
+#[test]
+fn an_mcp_tool_hook_takes_object_arguments_as_parsed() {
+    let mut f = AddForm::new(1);
+    f.set_handler(HandlerType::McpTool);
+    assert!(!f.shows_timeout());
+    assert_eq!(
+        f.validate(&Texts::default()),
+        Err(Stop::Error("tool required".into()))
+    );
+    assert_eq!(
+        f.validate(&t(|t| {
+            t.tool = "x".into();
+            t.args = "null".into();
+        })),
+        Err(Stop::Error("arguments: must be a JSON object".into()))
+    );
+    f.toggle(Toggle::Once);
+    f.toggle(Toggle::Async);
+    // The timeout field isn't on the form: its text isn't checked or sent.
+    assert_eq!(
+        ok(
+            &f,
+            &t(|t| {
+                t.tool = " mcp__s__t ".into();
+                t.args = r#"{"b": {"z": 1, "1": 2.0}, "__proto__": 1}"#.into();
+                t.timeout = "-1".into();
+            })
+        )
+        .1,
+        r#"{"hooks":[{"type":"mcp_tool","tool":"mcp__s__t","arguments":{"b":{"1":2,"z":1},"__proto__":1},"once":true}]}"#
+    );
+    assert_eq!(
+        ok(
+            &f,
+            &t(|t| {
+                t.tool = "x".into();
+                t.args = " {} ".into();
+            })
+        )
+        .1,
+        r#"{"hooks":[{"type":"mcp_tool","tool":"x","once":true}]}"#
+    );
+}
+
+#[test]
+fn the_timeout_field_is_checked_as_the_browser_does() {
+    assert_eq!(timeout_value(""), Ok(None));
+    assert_eq!(timeout_value("0"), Ok(Some(0.0)));
+    assert_eq!(timeout_value("007"), Ok(Some(7.0)));
+    assert_eq!(timeout_value("1e3"), Ok(Some(1000.0)));
+    assert_eq!(timeout_value("2.0"), Ok(Some(2.0)));
+    assert_eq!(timeout_value("-0"), Ok(Some(-0.0)));
+    for bad in ["abc", "1e", "5.", "+5", " 5", "1e400", "-", "."] {
+        assert_eq!(
+            timeout_value(bad),
+            Err("Please enter a number.".into()),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        timeout_value("-1"),
+        Err("Value must be greater than or equal to 0.".into())
+    );
+    assert_eq!(
+        timeout_value("-0.5"),
+        Err("Value must be greater than or equal to 0.".into())
+    );
+    assert_eq!(
+        timeout_value("1.5"),
+        Err("Please enter a valid value. The two nearest valid values are 1 and 2.".into())
+    );
+    assert_eq!(
+        timeout_value(".25"),
+        Err("Please enter a valid value. The two nearest valid values are 0 and 1.".into())
+    );
+    for good in ["5", "-5", ".5", "5.5", "1e3", "1E+3", "1e-3", "-.5"] {
+        assert!(is_valid_float(good), "{good}");
+    }
+    for bad in ["", "5.", "e3", "1e", "1e+", "--5", "5 ", "0x10", "1.2.3"] {
+        assert!(!is_valid_float(bad), "{bad}");
+    }
+    // The bubble stops the submit before `submit()`'s own checks.
+    let f = AddForm::new(1);
+    assert_eq!(
+        f.validate(&t(|t| t.timeout = "x".into())),
+        Err(Stop::Validity("Please enter a number.".into()))
+    );
+}
+
+#[test]
+fn records_and_arguments_parse_as_the_ts() {
+    assert_eq!(parse_record("  ").unwrap().len(), 0);
+    assert_eq!(parse_args("").unwrap().len(), 0);
+    assert_eq!(parse_args(" \n ").unwrap().len(), 0);
+    assert_eq!(parse_record("\"s\""), Err("must be a JSON object".into()));
+    assert_eq!(parse_args("[]"), Err("must be a JSON object".into()));
+    let r = parse_record(r#"{"a": [1, null], "b": {"c": 1}}"#).unwrap();
+    assert_eq!(r["a"], "1,");
+    assert_eq!(r["b"], "[object Object]");
+}
+
+#[test]
+fn toggles_and_selects() {
+    let mut f = AddForm::new(1);
+    for x in [
+        Toggle::Async,
+        Toggle::AsyncRewake,
+        Toggle::Once,
+        Toggle::BlockOnFailure,
+        Toggle::ContinueOnBlock,
+    ] {
+        assert!(!f.is_on(x));
+        f.toggle(x);
+        assert!(f.is_on(x));
+    }
+    f.toggle(Toggle::Once);
+    assert!(!f.is_on(Toggle::Once));
+    assert!(f.is_on(Toggle::Async));
+    assert_eq!(f.on_failure_ignored(), Some(OnFailureIgnored::Async));
+    f.toggle_select(Select::Event);
+    assert_eq!(f.open_select, Some(Select::Event));
+    f.toggle_select(Select::Type);
+    assert_eq!(f.open_select, Some(Select::Type));
+    f.toggle_select(Select::Type);
+    assert_eq!(f.open_select, None);
+    f.toggle_select(Select::Method);
+    f.set_method(Method::Get);
+    assert_eq!((f.method, f.open_select), (Method::Get, None));
+    f.toggle_select(Select::Type);
+    f.set_handler(HandlerType::Http);
+    assert_eq!(f.open_select, None);
+    assert_eq!(f.on_failure_ignored(), None);
+    f.toggle_select(Select::Event);
+    f.set_event("Stop");
+    assert_eq!(f.open_select, None);
+    assert_eq!(f.on_failure_ignored(), Some(OnFailureIgnored::Event));
+    assert_eq!(f.matcher_placeholder(), "(any)");
+}
+
+// ---- the page model ----------------------------------------------------------------
+
+fn listing() -> Vec<ScopedHooks> {
+    let s = |scope, hooks: Value, disabled| ScopedHooks {
+        scope,
+        path: Some(format!("/{}.json", SettingsScope::as_str(scope))),
+        disable_all_hooks: disabled,
+        hooks,
+    };
+    vec![
+        s(SettingsScope::User, json!({"Stop": [{"hooks": []}]}), true),
+        s(
+            SettingsScope::Project,
+            json!({"PreToolUse": [{"matcher": "Bash", "hooks": []}, {"hooks": []}], "PreCompact": [{"hooks": []}], "Custom": [{}]}),
+            false,
+        ),
+        s(SettingsScope::Local, json!({}), false),
+    ]
+}
+
+fn mounted() -> HooksPage {
+    let (mut p, outs) = HooksPage::mount(CWD);
+    assert_eq!(
+        outs,
+        [Out::List {
+            cwd: CWD.into(),
+            read: 1
+        }]
+    );
+    p.list_settled(1, Ok(listing()));
+    p
+}
+
+#[test]
+fn mounting_reads_and_starts_on_the_project_scope() {
+    let (p, _) = HooksPage::mount(CWD);
+    assert!(p.loading);
+    assert_eq!(p.scope, SettingsScope::Project);
+    assert_eq!(p.ia_scope, IaScope::Workspace);
+    assert!(p.form.is_none());
+    assert_eq!(p.total_configured(), 0);
+    assert!(p.active().is_none());
+    let p = mounted();
+    assert!(!p.loading);
+    assert_eq!(p.cwd(), CWD);
+    assert_eq!(p.total_configured(), 5);
+    assert_eq!(p.scope_total(SettingsScope::Project), 4);
+    assert_eq!(p.scope_total(SettingsScope::User), 1);
+    assert_eq!(p.count("PreToolUse"), 2);
+    assert_eq!(p.groups("PreToolUse").len(), 2);
+    assert_eq!(p.active().unwrap().path.as_deref(), Some("/project.json"));
+    assert!(p.dim("Stop"));
+    assert!(!p.dim("PreToolUse"));
+    assert!(!p.dim("PreCompact"));
+}
+
+#[test]
+fn rows_mount_closed_before_the_data_and_keep_their_state() {
+    let p = mounted();
+    // Mounted with the page, before the read landed.
+    assert!(!p.is_open("PreToolUse"));
+    let mut p = p;
+    p.toggle_row("PreToolUse");
+    assert!(p.is_open("PreToolUse"));
+    p.toggle_row("PreToolUse");
+    assert!(!p.is_open("PreToolUse"));
+    p.toggle_row("Setup");
+    assert!(p.is_open("Setup"));
+    // A scope switch keeps them.
+    p.set_scope(SettingsScope::Local);
+    assert!(p.is_open("Setup"));
+    p.set_scope(SettingsScope::Project);
+    // A search hides PreToolUse and Setup; they mount again on clearing,
+    // open when they have groups then.
+    p.set_query("compact");
+    assert!(!p.is_open("Setup"));
+    assert!(!p.is_open("PreCompact"));
+    p.set_query("");
+    assert!(p.is_open("PreToolUse"));
+    assert!(!p.is_open("Setup"));
+    // PreCompact stayed mounted (closed).
+    assert!(!p.is_open("PreCompact"));
+    // An unmounted row can't be toggled.
+    p.set_query("compact");
+    p.toggle_row("Stop");
+    assert!(!p.is_open("Stop"));
+}
+
+#[test]
+fn the_search_keeps_label_matches_whole_and_drops_empty_categories() {
+    let mut p = mounted();
+    let shown = |p: &HooksPage| -> Vec<(HookCategory, Vec<&str>)> {
+        p.categories()
+            .into_iter()
+            .map(|c| (c.category, c.visible.iter().map(|s| s.name).collect()))
+            .collect()
+    };
+    assert_eq!(p.categories().len(), 11);
+    assert_eq!(
+        p.categories()
+            .iter()
+            .map(|c| c.visible.len())
+            .sum::<usize>(),
+        33
+    );
+    p.set_query("  COMPACT ");
+    assert_eq!(p.q(), "compact");
+    assert_eq!(
+        shown(&p),
+        [(HookCategory::Compaction, vec!["PreCompact", "PostCompact"])]
+    );
+    // "subagents" matches the "Subagents & tasks" label: all five.
+    p.set_query("subagents");
+    let s = shown(&p);
+    assert_eq!(s[0].0, HookCategory::Agent);
+    assert_eq!(s[0].1.len(), 5);
+    // A description match.
+    p.set_query("worktree is removed");
+    assert_eq!(shown(&p), [(HookCategory::Fs, vec!["WorktreeRemove"])]);
+    assert!(!p.no_matches());
+    p.set_query("kubernetes");
+    assert!(p.categories().is_empty());
+    assert!(p.no_matches());
+    assert_eq!(
+        types::no_match_message(&p.query),
+        "No hooks match \u{201c}kubernetes\u{201d}."
+    );
+    p.set_query("   ");
+    assert!(!p.no_matches());
+    assert_eq!(p.categories().len(), 11);
+}
+
+#[test]
+fn the_toggle_snaps_the_scope_into_its_side() {
+    let mut p = mounted();
+    p.set_scope(SettingsScope::Local);
+    p.set_ia_scope(IaScope::Workspace);
+    assert_eq!(p.scope, SettingsScope::Local);
+    p.set_ia_scope(IaScope::Account);
+    assert_eq!(p.scope, SettingsScope::User);
+    assert_eq!(p.ia_scope.tabs(), [SettingsScope::User]);
+    p.set_ia_scope(IaScope::Workspace);
+    assert_eq!(p.scope, SettingsScope::Project);
+    assert_eq!(
+        p.ia_scope.tabs(),
+        [SettingsScope::Project, SettingsScope::Local]
+    );
+    assert_eq!(IaScope::Account.label(), "Account");
+}
+
+#[test]
+fn reads_keep_the_error_until_one_lands_and_drop_aborted_replies() {
+    let mut p = mounted();
+    assert_eq!(
+        p.refresh(),
+        [Out::List {
+            cwd: CWD.into(),
+            read: 2
+        }]
+    );
+    assert!(p.loading);
+    p.list_settled(2, Err("HTTP 500".into()));
+    assert_eq!(p.error.as_deref(), Some("HTTP 500"));
+    assert!(!p.loading);
+    // The old scopes stay.
+    assert_eq!(p.total_configured(), 5);
+    // Refresh doesn't clear the error.
+    p.refresh();
+    assert_eq!(p.error.as_deref(), Some("HTTP 500"));
+    p.refresh();
+    // The aborted read's reply is dropped.
+    p.list_settled(3, Ok(Vec::new()));
+    assert!(p.loading);
+    assert_eq!(p.total_configured(), 5);
+    p.list_settled(4, Ok(Vec::new()));
+    assert!(!p.loading);
+    assert_eq!(p.error, None);
+    assert_eq!(p.total_configured(), 0);
+}
+
+#[test]
+fn add_posts_for_the_shown_scope_and_closes_on_ok() {
+    let mut p = mounted();
+    p.toggle_add();
+    assert!(p.form.is_some());
+    p.toggle_add();
+    assert!(p.form.is_none());
+    p.toggle_add();
+    let g1 = p.form.as_ref().unwrap().generation;
+    // A refused submit shows the error.
+    assert!(p.submit(&Texts::default()).is_empty());
+    assert_eq!(
+        p.form.as_ref().unwrap().error.as_deref(),
+        Some("command required")
+    );
+    // The bubble leaves the error as it was.
+    assert!(
+        p.submit(&t(|t| {
+            t.command = "x".into();
+            t.timeout = "-2".into();
+        }))
+        .is_empty()
+    );
+    let f = p.form.as_ref().unwrap();
+    assert_eq!(f.error.as_deref(), Some("command required"));
+    assert_eq!(
+        f.validity.as_deref(),
+        Some("Value must be greater than or equal to 0.")
+    );
+    // A refusal after the bubble: the bubble is gone, the error shows.
+    assert!(p.submit(&Texts::default()).is_empty());
+    let f = p.form.as_ref().unwrap();
+    assert_eq!(
+        (f.error.as_deref(), f.validity.as_deref()),
+        (Some("command required"), None)
+    );
+    p.set_scope(SettingsScope::Local);
+    let outs = p.submit(&t(|t| t.command = "x".into()));
+    assert_eq!(
+        outs,
+        [Out::Add {
+            form: g1,
+            scope: SettingsScope::Local,
+            cwd: CWD.into(),
+            event: "PostToolUse",
+            group: json!({"hooks": [{"type": "command", "command": "x"}]}),
+        }]
+    );
+    let f = p.form.as_ref().unwrap();
+    assert!(f.submitting);
+    assert_eq!((f.error.clone(), f.validity.clone()), (None, None));
+    // Saving: another submit does nothing.
+    assert!(p.submit(&t(|t| t.command = "x".into())).is_empty());
+    // Not ok: enabled again, still open, nothing re-read.
+    assert!(p.add_settled(g1, Reply::Failed(400)).is_empty());
+    assert!(!p.form.as_ref().unwrap().submitting);
+    p.submit(&t(|t| t.command = "x".into()));
+    assert!(p.add_settled(g1, Reply::Rejected("x".into())).is_empty());
+    assert!(!p.form.as_ref().unwrap().submitting);
+    // Ok: closed, re-read with "loading…".
+    p.submit(&t(|t| t.command = "x".into()));
+    assert_eq!(
+        p.add_settled(g1, Reply::Ok),
+        [Out::List {
+            cwd: CWD.into(),
+            read: 2
+        }]
+    );
+    assert!(p.form.is_none());
+    assert!(p.loading);
+}
+
+#[test]
+fn a_late_add_reply_closes_a_reopened_form_but_leaves_its_state() {
+    let mut p = mounted();
+    p.toggle_add();
+    let g1 = p.form.as_ref().unwrap().generation;
+    p.submit(&t(|t| t.command = "x".into()));
+    // The header's Add hides the form and opens a new one.
+    p.toggle_add();
+    p.toggle_add();
+    let g2 = p.form.as_ref().unwrap().generation;
+    assert_ne!(g1, g2);
+    assert!(!p.form.as_ref().unwrap().submitting);
+    p.submit(&t(|t| t.command = "y".into()));
+    // The first form's failure doesn't enable the second.
+    p.add_settled(g1, Reply::Failed(500));
+    assert!(p.form.as_ref().unwrap().submitting);
+    // The first form's ok closes whatever is open.
+    p.add_settled(g1, Reply::Ok);
+    assert!(p.form.is_none());
+    p.toggle_add();
+    p.cancel_add();
+    assert!(p.form.is_none());
+    // No form: submit and with_form do nothing.
+    assert!(p.submit(&t(|t| t.command = "y".into())).is_empty());
+    p.with_form(|f| f.once = true);
+}
+
+#[test]
+fn remove_asks_first_and_re_reads_on_ok() {
+    let mut p = mounted();
+    p.ask_remove("PreToolUse", 1);
+    assert_eq!(
+        p.confirm,
+        Some(Confirm {
+            message: "Remove this hook for PreToolUse?".into(),
+            scope: SettingsScope::Project,
+            event: "PreToolUse",
+            index: 1,
+        })
+    );
+    assert!(p.answer_remove(false).is_empty());
+    assert!(p.confirm.is_none());
+    assert!(p.answer_remove(true).is_empty());
+    p.ask_remove("PreToolUse", 0);
+    assert_eq!(
+        p.answer_remove(true),
+        [Out::Remove {
+            scope: SettingsScope::Project,
+            cwd: CWD.into(),
+            event: "PreToolUse",
+            index: 0
+        }]
+    );
+    assert!(p.write_settled(Reply::Failed(404)).is_empty());
+    assert!(p.write_settled(Reply::Rejected("x".into())).is_empty());
+    assert!(!p.loading);
+    assert_eq!(p.write_settled(Reply::Ok).len(), 1);
+    assert!(p.loading);
+    // The shown scope's group.
+    p.set_scope(SettingsScope::Local);
+    p.ask_remove("Stop", 0);
+    assert_eq!(
+        p.answer_remove(true),
+        [Out::Remove {
+            scope: SettingsScope::Local,
+            cwd: CWD.into(),
+            event: "Stop",
+            index: 0
+        }]
+    );
+}
+
+#[test]
+fn the_disable_box_posts_the_opposite_of_the_shown_scope() {
+    let mut p = mounted();
+    assert_eq!(
+        p.toggle_disabled(),
+        [Out::SetDisabled {
+            scope: SettingsScope::Project,
+            cwd: CWD.into(),
+            disabled: true
+        }]
+    );
+    p.set_ia_scope(IaScope::Account);
+    assert_eq!(
+        p.toggle_disabled(),
+        [Out::SetDisabled {
+            scope: SettingsScope::User,
+            cwd: CWD.into(),
+            disabled: false
+        }]
+    );
+    // Before any data: unchecked, so it posts true.
+    let (mut p, _) = HooksPage::mount(CWD);
+    assert_eq!(
+        p.toggle_disabled(),
+        [Out::SetDisabled {
+            scope: SettingsScope::Project,
+            cwd: CWD.into(),
+            disabled: true
+        }]
+    );
+    assert_eq!(p.chat_link(), [Out::Navigate("/".into())]);
+}
+
+// ---- the requests and the answers -----------------------------------------------
+
+fn res(status: u16, body: &str) -> Response {
+    Response {
+        status,
+        headers: http::HeaderMap::new(),
+        body: bytes::Bytes::from(body.to_owned()),
+    }
+}
+
+fn body(r: &claudius_transport::Request) -> String {
+    String::from_utf8(r.body.clone().unwrap().to_vec()).unwrap()
+}
+
+#[test]
+fn the_requests_are_the_ts_ones() {
+    let r = request::list("/Users/me/my repo&x");
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str()),
+        ("GET", "/api/hooks?cwd=%2FUsers%2Fme%2Fmy%20repo%26x")
+    );
+    assert_eq!(request::list("").url, "/api/hooks");
+    let r = request::add(
+        SettingsScope::Local,
+        "/w",
+        "Stop",
+        &json!({"matcher": "", "hooks": [{"type": "command", "command": "c", "timeout": 5.0}]}),
+    );
+    assert_eq!((r.method.as_str(), r.url.as_str()), ("POST", "/api/hooks"));
+    assert_eq!(
+        r.headers,
+        [("Content-Type".to_owned(), "application/json".to_owned())]
+    );
+    assert_eq!(
+        body(&r),
+        r#"{"scope":"local","cwd":"/w","event":"Stop","group":{"matcher":"","hooks":[{"type":"command","command":"c","timeout":5}]}}"#
+    );
+    let r = request::remove(SettingsScope::User, "/w", "PreToolUse", 2);
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str()),
+        ("DELETE", "/api/hooks")
+    );
+    assert_eq!(
+        body(&r),
+        r#"{"scope":"user","cwd":"/w","event":"PreToolUse","index":2}"#
+    );
+    let r = request::set_disabled(SettingsScope::Project, "", false);
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str()),
+        ("POST", "/api/hooks/disabled")
+    );
+    assert_eq!(body(&r), r#"{"scope":"project","cwd":"","disabled":false}"#);
+    assert_eq!(
+        data::encode_uri_component("a-_.!~*'()b c/é"),
+        "a-_.!~*'()b%20c%2F%C3%A9"
+    );
+}
+
+#[test]
+fn the_answers_read_as_use_hooks_reads_them() {
+    assert_eq!(read_list(&res(400, "{}")), Err("HTTP 400".into()));
+    assert_eq!(
+        read_list(&res(200, "nope")),
+        Err("Unexpected token 'o', \"nope\" is not valid JSON".into())
+    );
+    assert_eq!(
+        read_list(&res(200, "null")),
+        Err("Cannot read properties of null (reading 'scopes')".into())
+    );
+    let l = read_list(&res(
+        200,
+        "\u{feff}{\"cwd\":\"/w\",\"scopes\":[{\"scope\":\"project\",\"path\":\"/p\",\"disableAllHooks\":false,\"hooks\":{}}]}",
+    ))
+    .unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!(read_reply(&res(200, "")), Reply::Ok);
+    assert_eq!(read_reply(&res(204, "")), Reply::Ok);
+    assert_eq!(
+        read_reply(&res(404, "{\"error\":\"not found\"}")),
+        Reply::Failed(404)
+    );
+    assert_eq!(read_reply(&res(300, "")), Reply::Failed(300));
+    assert_eq!(
+        data::rejection_message("TypeError: Failed to fetch"),
+        "Failed to fetch"
+    );
+    assert_eq!(data::rejection_message("boom"), "boom");
+}

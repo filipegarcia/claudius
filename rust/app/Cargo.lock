@@ -1118,6 +1118,7 @@ dependencies = [
  "claudius-files",
  "claudius-git",
  "claudius-gpui-theme",
+ "claudius-hooks",
  "claudius-mcp",
  "claudius-memory",
  "claudius-overlays",
@@ -1313,6 +1314,27 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "serde_json",
+]
+
+[[package]]
+name = "claudius-hooks"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "claudius-agent",
+ "claudius-core",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

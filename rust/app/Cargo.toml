@@ -13,6 +13,7 @@ members = [
     "crates/claudius-files",
     "crates/claudius-git",
     "crates/claudius-gpui-theme",
+    "crates/claudius-hooks",
     "crates/claudius-mcp",
     "crates/claudius-memory",
     "crates/claudius-overlays",
@@ -48,6 +49,8 @@ claudius-files = { path = "crates/claudius-files" }
 claudius-git = { path = "crates/claudius-git" }
 # The Settings page (U13): the settings routes as a model over SettingsData.
 claudius-settings = { path = "crates/claudius-settings" }
+# The Hooks page (U13e): the /api/hooks routes as a model over HooksData.
+claudius-hooks = { path = "crates/claudius-hooks" }
 # The MCP page (U13a): the /api/mcp routes as a model over McpData.
 claudius-mcp = { path = "crates/claudius-mcp" }
 # The Memory page (U13f): CLAUDE.md, auto-memory and rules as a model over

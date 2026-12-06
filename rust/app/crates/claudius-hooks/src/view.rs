@@ -1,0 +1,1760 @@
+//! [`HooksScreen`]: the Hooks page on screen over a [`HooksData`]. The host
+//! keeps one and tells it the workspace whenever the route shows the page
+//! ([`HooksScreen::sync`]: `None` unmounts it, as leaving the route does, so
+//! coming back reads everything again); the page's rules are
+//! [`HooksPage`]'s, and this carries out its [`Out`]s and draws its state.
+//!
+//! Where GPUI draws differently from the browser:
+//! - the form's three `<select>`s are a button with a list under it (the
+//!   Event list scrolls), closed by a pick or a click outside;
+//! - `confirm()` is a dialog over the page, as the Skills and MCP pages';
+//! - the browser's validation bubble on the timeout field is a line under
+//!   the form's fields;
+//! - the form's `sm:` grids are rows of equal columns (the window is
+//!   always wider than `sm`).
+
+use std::sync::Arc;
+
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window,
+    deferred, div, px,
+};
+
+use crate::data::HooksData;
+use crate::form::{self, AddForm, Method, Select, Texts, Toggle};
+use crate::page::{HooksPage, Out};
+use crate::types::{
+    self, HOOK_EVENTS, HandlerType, HookEventSpec, IaScope, OnFailureIgnored, PieceKind,
+};
+
+/// A select option's pick.
+type Pick = Box<dyn Fn(&mut AddForm)>;
+/// A select option: its label, whether it is the value, its pick.
+type Choice = (String, bool, Pick);
+
+/// What the screen asks its host for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HooksEvent {
+    /// `<Link href>` (the header's "Chat").
+    Navigate(String),
+}
+
+/// The form's text fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Matcher,
+    Command,
+    Url,
+    Headers,
+    Prompt,
+    Model,
+    Tool,
+    Args,
+    Timeout,
+    If,
+}
+
+struct Mounted {
+    page: HooksPage,
+    /// Bumped on each mount: a reply of an earlier mount is dropped
+    /// (React's unmount).
+    generation: u64,
+}
+
+/// The add form's fields, made for one form mount.
+struct FormInputs {
+    form: u64,
+    matcher: Entity<InputState>,
+    command: Entity<InputState>,
+    url: Entity<InputState>,
+    headers: Entity<TextareaState>,
+    prompt: Entity<TextareaState>,
+    model: Entity<InputState>,
+    tool: Entity<InputState>,
+    args: Entity<TextareaState>,
+    timeout: Entity<InputState>,
+    if_rule: Entity<InputState>,
+    /// The placeholders that follow the form's choices, as last set.
+    placeholders: (&'static str, &'static str, &'static str, &'static str),
+    _subscriptions: Vec<Subscription>,
+}
+
+/// The search field and the form's fields.
+struct Inputs {
+    search: Entity<InputState>,
+    form: Option<FormInputs>,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// See the module docs.
+pub struct HooksScreen {
+    data: Arc<dyn HooksData>,
+    theme: ThemeName,
+    mounted: Option<Mounted>,
+    generation: u64,
+    inputs: Option<Inputs>,
+    /// The select whose list a mouse-down outside it just closed (the same
+    /// press on its button must not open it again); cleared each frame.
+    downed_out: Option<Select>,
+}
+
+impl EventEmitter<HooksEvent> for HooksScreen {}
+
+impl HooksScreen {
+    pub fn new(data: Arc<dyn HooksData>, _cx: &mut Context<Self>) -> Self {
+        HooksScreen {
+            data,
+            theme: ThemeName::DEFAULT,
+            mounted: None,
+            generation: 0,
+            inputs: None,
+            downed_out: None,
+        }
+    }
+
+    /// The route's workspace root (`None` off the page): mounts the page
+    /// over a new cwd, unmounts it off the route; the same cwd again
+    /// changes nothing.
+    pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+        match cwd {
+            None => {
+                if self.mounted.take().is_some() {
+                    self.inputs = None;
+                    cx.notify();
+                }
+            }
+            Some(cwd) => {
+                if self.mounted.as_ref().is_some_and(|m| m.page.cwd() == cwd) {
+                    return;
+                }
+                self.generation += 1;
+                let (page, outs) = HooksPage::mount(&cwd);
+                self.mounted = Some(Mounted {
+                    page,
+                    generation: self.generation,
+                });
+                self.inputs = None;
+                self.run(outs, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// The mounted page.
+    pub fn page(&self) -> Option<&HooksPage> {
+        self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// Runs `f` on the page and carries out what it asks for.
+    pub fn act(&mut self, f: impl FnOnce(&mut HooksPage) -> Vec<Out>, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let outs = f(&mut m.page);
+        self.run(outs, cx);
+        cx.notify();
+    }
+
+    /// Runs `f` on the open form.
+    fn form_act(&mut self, f: impl FnOnce(&mut AddForm), cx: &mut Context<Self>) {
+        self.act(
+            |p| {
+                p.with_form(f);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+        let Some(generation) = self.mounted.as_ref().map(|m| m.generation) else {
+            return;
+        };
+        // Applies `f` to the page when the reply belongs to this mount.
+        fn back(
+            this: &mut HooksScreen,
+            generation: u64,
+            cx: &mut Context<HooksScreen>,
+            f: impl FnOnce(&mut HooksPage) -> Vec<Out>,
+        ) {
+            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                this.act(f, cx);
+            }
+        }
+        for out in outs {
+            let data = self.data.clone();
+            match out {
+                Out::List { cwd, read } => {
+                    let fut = data.list(&cwd);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.list_settled(read, reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Add {
+                    form,
+                    scope,
+                    cwd,
+                    event,
+                    group,
+                } => {
+                    let fut = data.add(scope, &cwd, event, &group);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.add_settled(form, reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Remove {
+                    scope,
+                    cwd,
+                    event,
+                    index,
+                } => {
+                    let fut = data.remove(scope, &cwd, event, index);
+                    self.settle_write(fut, generation, cx);
+                }
+                Out::SetDisabled {
+                    scope,
+                    cwd,
+                    disabled,
+                } => {
+                    let fut = data.set_disabled(scope, &cwd, disabled);
+                    self.settle_write(fut, generation, cx);
+                }
+                Out::Navigate(url) => cx.emit(HooksEvent::Navigate(url)),
+            }
+        }
+    }
+
+    fn settle_write(
+        &mut self,
+        fut: futures::future::BoxFuture<'static, crate::data::Reply>,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let reply = fut.await;
+            this.update(cx, |this, cx| {
+                if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                    this.act(|p| p.write_settled(reply), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Types into the search field.
+    pub fn search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        if let Some(i) = &self.inputs {
+            let text = text.to_owned();
+            i.search
+                .update(cx, |s, cx| s.set_value(text.clone(), window, cx));
+        }
+        let text = text.to_owned();
+        self.act(
+            |p| {
+                p.set_query(&text);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// Types into one of the form's fields (as the user would).
+    pub fn fill(&mut self, field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        let Some(f) = self.inputs.as_ref().and_then(|i| i.form.as_ref()) else {
+            return;
+        };
+        let text = text.to_owned();
+        match field {
+            Field::Headers | Field::Prompt | Field::Args => {
+                let e = match field {
+                    Field::Headers => &f.headers,
+                    Field::Prompt => &f.prompt,
+                    _ => &f.args,
+                };
+                e.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+            _ => {
+                let e = match field {
+                    Field::Matcher => &f.matcher,
+                    Field::Command => &f.command,
+                    Field::Url => &f.url,
+                    Field::Model => &f.model,
+                    Field::Tool => &f.tool,
+                    Field::Timeout => &f.timeout,
+                    _ => &f.if_rule,
+                };
+                e.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    /// The form's fields as typed.
+    pub fn texts(&self, cx: &App) -> Texts {
+        let Some(f) = self.inputs.as_ref().and_then(|i| i.form.as_ref()) else {
+            return Texts::default();
+        };
+        let line = |e: &Entity<InputState>| e.read(cx).value().to_string();
+        let area = |e: &Entity<TextareaState>| e.read(cx).value().to_string();
+        Texts {
+            matcher: line(&f.matcher),
+            command: line(&f.command),
+            url: line(&f.url),
+            headers: area(&f.headers),
+            prompt: area(&f.prompt),
+            model: line(&f.model),
+            tool: line(&f.tool),
+            args: area(&f.args),
+            timeout: line(&f.timeout),
+            if_rule: line(&f.if_rule),
+        }
+    }
+
+    /// The form's Save (or Enter in a one-line field).
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
+        let texts = self.texts(cx);
+        self.act(|p| p.submit(&texts), cx);
+    }
+
+    /// A select's button: opens or closes its list, unless the same press
+    /// just closed it from outside.
+    fn press_select(&mut self, s: Select, cx: &mut Context<Self>) {
+        if self.downed_out.take() == Some(s) {
+            return;
+        }
+        self.form_act(|f| f.toggle_select(s), cx);
+    }
+
+    /// A mouse-down outside the open list closes it.
+    fn down_out(&mut self, s: Select, cx: &mut Context<Self>) {
+        let open = self
+            .page()
+            .and_then(|p| p.form.as_ref())
+            .and_then(|f| f.open_select);
+        if open == Some(s) {
+            self.downed_out = Some(s);
+            self.form_act(|f| f.open_select = None, cx);
+        }
+    }
+
+    /// The text fields: the search on the first frame, the form's for each
+    /// form mount; the placeholders follow the form's choices.
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mounted.is_none() {
+            self.inputs = None;
+            return;
+        }
+        if self.inputs.is_none() {
+            let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search hooks"));
+            let sub = cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    let text = input.read(cx).value().to_string();
+                    this.act(
+                        |p| {
+                            p.set_query(&text);
+                            Vec::new()
+                        },
+                        cx,
+                    );
+                }
+            });
+            self.inputs = Some(Inputs {
+                search,
+                form: None,
+                _subscriptions: vec![sub],
+            });
+        }
+        let form = self.page().and_then(|p| p.form.clone());
+        let Some(inputs) = self.inputs.as_mut() else {
+            return;
+        };
+        let Some(form) = form else {
+            inputs.form = None;
+            return;
+        };
+        let placeholders = placeholders(&form);
+        if inputs
+            .form
+            .as_ref()
+            .is_none_or(|f| f.form != form.generation)
+        {
+            let line = |placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
+                cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+            };
+            let area = |rows: usize,
+                        placeholder: &'static str,
+                        window: &mut Window,
+                        cx: &mut Context<Self>| {
+                cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .rows(rows)
+                        .placeholder(placeholder)
+                })
+            };
+            let matcher = line(placeholders.0, window, cx);
+            let command = line("/path/to/script.sh", window, cx);
+            let url = line("https://hooks.example.com/claude", window, cx);
+            let headers = area(2, "{\"Authorization\":\"Bearer \u{2026}\"}", window, cx);
+            let prompt = area(3, placeholders.1, window, cx);
+            let model = line(placeholders.2, window, cx);
+            let tool = line("mcp__myserver__notify", window, cx);
+            let args = area(2, "{\"channel\":\"alerts\"}", window, cx);
+            let timeout = line(placeholders.3, window, cx);
+            let if_rule = line("(always)", window, cx);
+            // Enter in a one-line field submits the form.
+            let subscriptions = [&matcher, &command, &url, &model, &tool, &timeout, &if_rule]
+                .into_iter()
+                .map(|input| {
+                    cx.subscribe(input, |this: &mut Self, _, ev: &InputEvent, cx| {
+                        if let InputEvent::PressEnter { .. } = ev {
+                            this.submit(cx);
+                        }
+                    })
+                })
+                .collect();
+            inputs.form = Some(FormInputs {
+                form: form.generation,
+                matcher,
+                command,
+                url,
+                headers,
+                prompt,
+                model,
+                tool,
+                args,
+                timeout,
+                if_rule,
+                placeholders,
+                _subscriptions: subscriptions,
+            });
+            return;
+        }
+        let Some(f) = inputs.form.as_mut() else {
+            return;
+        };
+        if f.placeholders != placeholders {
+            let (m, p, md, t) = placeholders;
+            f.matcher
+                .update(cx, |s, cx| s.set_placeholder(m, window, cx));
+            f.prompt
+                .update(cx, |s, cx| s.set_placeholder(p, window, cx));
+            f.model
+                .update(cx, |s, cx| s.set_placeholder(md, window, cx));
+            f.timeout
+                .update(cx, |s, cx| s.set_placeholder(t, window, cx));
+            f.placeholders = placeholders;
+        }
+    }
+}
+
+/// The placeholders that follow the form's choices: the matcher's (the
+/// event's hint), the prompt's and the model's (agent or prompt), the
+/// timeout's.
+fn placeholders(f: &AddForm) -> (&'static str, &'static str, &'static str, &'static str) {
+    let agent = f.handler == HandlerType::Agent;
+    (
+        f.matcher_placeholder(),
+        if agent {
+            "Verify that unit tests ran and passed. $ARGUMENTS is the hook input JSON."
+        } else {
+            "System-style instruction injected when this event fires"
+        },
+        if agent {
+            "haiku (default)"
+        } else {
+            "small fast model (default)"
+        },
+        f.timeout_placeholder(),
+    )
+}
+
+// ---- colors and small pieces ------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Colors {
+    background: Rgba,
+    foreground: Rgba,
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            background: p.background,
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+/// Tailwind's `/N`.
+fn a(c: Rgba, pct: f64) -> Hsla {
+    hsla(color::with_opacity(c, pct))
+}
+
+fn step(name: &str) -> Rgba {
+    tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A clickable element with a test selector.
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+/// A test selector on a plain element.
+fn tag(d: Div, selector: String) -> Div {
+    d.debug_selector(move || selector.clone())
+}
+
+/// `uppercase`.
+fn upper(s: &str) -> SharedString {
+    s.to_uppercase().into()
+}
+
+/// A checkbox (`h-3 w-3`, the accent when checked).
+fn checkbox(checked: bool, c: &Colors) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(12.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if checked { h(c.accent) } else { h(c.muted) })
+        .when(checked, |d| {
+            d.bg(h(c.accent)).child(icon("Check", 9., h(step("white"))))
+        })
+}
+
+/// The form's `Field`: an uppercase label over its control.
+fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .mb(px(4.))
+                .text_size(px(10.))
+                .text_color(h(c.muted))
+                .child(upper(label)),
+        )
+        .child(control)
+}
+
+/// An input's frame (`rounded-md border bg-[var(--panel-2)] text-xs`).
+fn input_frame(selector: String, mono: bool, c: &Colors) -> Div {
+    div()
+        .debug_selector(move || selector.clone())
+        .w_full()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(h(c.panel_2))
+        .when(mono, |d| d.font_family(fonts::MONO))
+        .text_size(px(12.))
+}
+
+/// An amber warning badge (`rounded border border-amber-500/40
+/// bg-amber-500/10 px-1 py-0.5 text-[10px] text-amber-300`).
+fn warn_badge(text: String) -> Div {
+    div()
+        .flex_none()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(a(step("amber-500"), 40.))
+        .bg(a(step("amber-500"), 10.))
+        .px(px(4.))
+        .py(px(2.))
+        .text_size(px(10.))
+        .text_color(h(step("amber-300")))
+        .child(text)
+}
+
+// ---- the page -----------------------------------------------------------------
+
+impl Render for HooksScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.downed_out = None;
+        self.ensure_inputs(window, cx);
+        let c = Colors::of(self.theme);
+        let root = div()
+            .id("hooks-screen")
+            .debug_selector(|| "hooks-screen".into())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS);
+        let Some(m) = &self.mounted else {
+            return root;
+        };
+        let p = &m.page;
+        let header = self.header(p, &c, cx);
+        let bar = self.scope_bar(p, &c, cx);
+        let mut inner = div()
+            .mx_auto()
+            .w_full()
+            .max_w(px(896.))
+            .px(px(24.))
+            .py(px(24.))
+            .flex()
+            .flex_col();
+        if let Some(f) = &p.form {
+            inner = inner.child(self.form(p, f, &c, cx));
+        }
+        for cat in p.categories() {
+            let mut list = div().flex().flex_col().gap(px(6.));
+            for s in &cat.visible {
+                list = list.child(self.event_row(p, s, &c, cx));
+            }
+            inner = inner.child(
+                tag(div(), format!("hooks-category-{}", cat.category.id()))
+                    .mb(px(20.))
+                    .child(
+                        div()
+                            .mb(px(8.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(h(c.muted))
+                            .child(upper(cat.category.label())),
+                    )
+                    .child(list),
+            );
+        }
+        if p.no_matches() {
+            inner = inner.child(
+                div()
+                    .debug_selector(|| "hooks-no-match".into())
+                    .py(px(40.))
+                    .text_center()
+                    .text_size(px(14.))
+                    .text_color(h(c.muted))
+                    .child(types::no_match_message(&p.query)),
+            );
+        }
+        let body = div()
+            .id("hooks-body")
+            .debug_selector(|| "hooks-body".into())
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(inner);
+        let confirm = self.confirm(p, &c, cx);
+        root.child(header).child(bar).child(body).children(confirm)
+    }
+}
+
+impl HooksScreen {
+    fn header(&self, p: &HooksPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let toggle_side = |side: IaScope, cx: &mut Context<Self>| {
+            let on = p.ia_scope == side;
+            hit(format!("hooks-scope-{}", side.label().to_lowercase()))
+                .rounded(px(4.))
+                .px(px(8.))
+                .py(px(2.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
+                .when(!on, |d| {
+                    d.text_color(muted).hover(move |d| d.text_color(fg))
+                })
+                .child(side.label())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.act(
+                        |p| {
+                            p.set_ia_scope(side);
+                            Vec::new()
+                        },
+                        cx,
+                    )
+                }))
+        };
+        let toggle = div()
+            .debug_selector(|| "hooks-scope-toggle".into())
+            .ml(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(panel_2)
+            .p(px(2.))
+            .text_size(px(10.))
+            .child(toggle_side(IaScope::Workspace, cx))
+            .child(toggle_side(IaScope::Account, cx));
+        let search = self.inputs.as_ref().map(|i| i.search.clone());
+        let query_set = !p.query.is_empty();
+        let search_box = div().flex_1().min_w_0().px(px(12.)).child(
+            div()
+                .debug_selector(|| "hooks-search".into())
+                .relative()
+                .mx_auto()
+                .max_w(px(448.))
+                .w_full()
+                .flex()
+                .items_center()
+                .h(px(26.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(panel_2)
+                .pl(px(32.))
+                .pr(px(28.))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(10.))
+                        .top(px(5.))
+                        .child(icon("Search", 14., muted)),
+                )
+                .when_some(search, |d, s| {
+                    d.child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&s)
+                                .appearance(false)
+                                .h(px(20.))
+                                .text_size(px(12.)),
+                        ),
+                    )
+                })
+                .when(query_set, |d| {
+                    d.child(
+                        hit("hooks-search-clear")
+                            .absolute()
+                            .right(px(6.))
+                            .top(px(2.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(20.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .tooltip(tooltip("Clear search".into()))
+                            .child(icon("X", 12., muted))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.search("", window, cx)),
+                            ),
+                    )
+                }),
+        );
+        let white = h(step("white"));
+        div()
+            .debug_selector(|| "hooks-header".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .h(px(36.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(panel)
+            .px(px(16.))
+            .text_size(px(12.))
+            .child(
+                hit("hooks-chat-link")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_color(muted)
+                    .cursor_pointer()
+                    .hover(move |d| d.text_color(fg))
+                    .child(icon("ArrowLeft", 14., muted))
+                    .child("Chat")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+            )
+            .child(div().opacity(0.5).child("\u{b7}"))
+            .child(icon("Webhook", 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Hooks"))
+            .child(toggle)
+            .child(
+                div()
+                    .debug_selector(|| "hooks-count".into())
+                    .flex_none()
+                    .text_color(muted)
+                    .child(format!("({} configured)", p.total_configured())),
+            )
+            .when(p.loading, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "hooks-loading".into())
+                        .flex_none()
+                        .text_color(muted)
+                        .child("loading\u{2026}"),
+                )
+            })
+            .when_some(p.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "hooks-error".into())
+                        .flex_none()
+                        .text_color(h(step("red-400")))
+                        .child(e),
+                )
+            })
+            .child(search_box)
+            .child(
+                hit("hooks-refresh")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(panel_2)
+                    .px(px(8.))
+                    .py(px(2.))
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(panel))
+                    .child(icon("RefreshCw", 12., fg))
+                    .child("Refresh")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(HooksPage::refresh, cx))),
+            )
+            .child(
+                hit("hooks-add")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .bg(h(c.accent))
+                    .px(px(8.))
+                    .py(px(2.))
+                    .text_color(white)
+                    .cursor_pointer()
+                    .hover(|d| d.opacity(0.9))
+                    .child(icon("Plus", 12., white))
+                    .child("Add")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(
+                            |p| {
+                                p.toggle_add();
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    })),
+            )
+    }
+
+    /// The scope buttons, the shown scope's file and its `disableAllHooks`
+    /// box (page.tsx:147).
+    fn scope_bar(&self, p: &HooksPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let mut bar = div()
+            .debug_selector(|| "hooks-scope-bar".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 40.))
+            .px(px(16.))
+            .py(px(8.));
+        for &s in p.ia_scope.tabs() {
+            let on = p.scope == s;
+            let path = p.scoped(s).and_then(|sc| sc.path.clone());
+            bar = bar.child(
+                hit(format!("hooks-tab-{}", s.as_str()))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .px(px(12.))
+                    .py(px(4.))
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(h(c.panel_2)))
+                    .when(!on, |d| {
+                        d.bg(h(c.panel))
+                            .text_color(muted)
+                            .hover(move |d| d.text_color(fg))
+                    })
+                    .when_some(path, |d, path| d.tooltip(tooltip(path)))
+                    .child(s.label())
+                    .child(
+                        tag(div(), format!("hooks-tab-count-{}", s.as_str()))
+                            .ml(px(4.))
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(p.scope_total(s).to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.act(
+                            |p| {
+                                p.set_scope(s);
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    })),
+            );
+        }
+        let active = p.active();
+        let path = active
+            .and_then(|s| s.path.clone())
+            .unwrap_or_else(|| "\u{2014}".into());
+        let checked = active.is_some_and(|s| s.disable_all_hooks);
+        bar.child(
+            div()
+                .debug_selector(|| "hooks-path".into())
+                .ml(px(8.))
+                .min_w_0()
+                .truncate()
+                .font_family(fonts::MONO)
+                .text_size(px(10.))
+                .text_color(muted)
+                .child(path),
+        )
+        .child(
+            hit("hooks-disable-all")
+                .ml_auto()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(11.))
+                .text_color(muted)
+                .cursor_pointer()
+                .child(checkbox(checked, c))
+                .child(icon("PowerOff", 12., muted))
+                .child("disableAllHooks")
+                .on_click(cx.listener(|this, _, _, cx| this.act(HooksPage::toggle_disabled, cx))),
+        )
+    }
+
+    /// `EventRow` (page.tsx:226).
+    fn event_row(
+        &self,
+        p: &HooksPage,
+        s: &'static HookEventSpec,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let name = s.name;
+        let count = p.count(name);
+        let open = p.is_open(name);
+        let groups = p.groups(name);
+        let head = hit(format!("hook-event-{name}"))
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .cursor_pointer()
+            .child(icon(
+                if open { "ChevronDown" } else { "ChevronRight" },
+                14.,
+                h(c.foreground),
+            ))
+            .child(div().flex_none().font_family(fonts::MONO).child(name))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(muted)
+                    .child(format!("\u{2014} {}", s.description)),
+            )
+            .when(s.can_block, |d| {
+                d.child(
+                    tag(div(), format!("hook-can-block-{name}"))
+                        .ml_auto()
+                        .flex_none()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(a(step("amber-500"), 30.))
+                        .bg(a(step("amber-500"), 10.))
+                        .px(px(6.))
+                        .py(px(2.))
+                        .text_size(px(10.))
+                        .text_color(h(step("amber-200")))
+                        .child("can block"),
+                )
+            })
+            .child(
+                tag(div(), format!("hook-count-{name}"))
+                    .ml(px(8.))
+                    .flex_none()
+                    .rounded(px(6.))
+                    .border_1()
+                    .px(px(6.))
+                    .py(px(2.))
+                    .text_size(px(10.))
+                    .map(|d| {
+                        if count > 0 {
+                            d.border_color(a(step("emerald-500"), 30.))
+                                .bg(a(step("emerald-500"), 10.))
+                                .text_color(h(step("emerald-300")))
+                        } else {
+                            d.border_color(h(c.border)).text_color(muted)
+                        }
+                    })
+                    .child(count.to_string()),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.act(
+                    |p| {
+                        p.toggle_row(name);
+                        Vec::new()
+                    },
+                    cx,
+                )
+            }));
+        let mut row = tag(div(), format!("hook-row-{name}"))
+            .flex()
+            .flex_col()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 40.))
+            .when(p.dim(name), |d| d.opacity(0.6))
+            .child(head);
+        if open && count > 0 {
+            let mut list = tag(div(), format!("hook-groups-{name}"))
+                .flex()
+                .flex_col()
+                .border_t_1()
+                .border_color(h(c.border));
+            let last = groups.len().saturating_sub(1);
+            for (i, g) in groups.iter().enumerate() {
+                list = list.child(self.group(name, i, g, i == last, c, cx));
+            }
+            row = row.child(list);
+        }
+        if open
+            && count == 0
+            && let Some(hint) = s.matcher_hint
+        {
+            row = row.child(
+                tag(div(), format!("hook-hint-{name}"))
+                    .flex()
+                    .flex_wrap()
+                    .border_t_1()
+                    .border_color(h(c.border))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child("matcher hint:\u{a0}")
+                    .child(div().font_family(fonts::MONO).child(hint)),
+            );
+        }
+        row
+    }
+
+    /// One matcher group of an open row (page.tsx:272).
+    fn group(
+        &self,
+        event: &'static str,
+        index: usize,
+        g: &serde_json::Value,
+        last: bool,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let red = h(step("red-400"));
+        let panel_2 = h(c.panel_2);
+        let mut handlers = div().flex().flex_col().gap(px(4.));
+        for (j, handler) in types::group_handlers(g).iter().enumerate() {
+            let mut line = tag(div(), format!("hook-handler-{event}-{index}-{j}"))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .rounded(px(6.))
+                .bg(a(c.panel_2, 40.))
+                .px(px(8.))
+                .py(px(4.))
+                .font_family(fonts::MONO)
+                .text_size(px(11.));
+            for (k, piece) in types::handler_pieces(event, handler)
+                .into_iter()
+                .enumerate()
+            {
+                let el = match piece.kind {
+                    PieceKind::Type => div()
+                        .flex_none()
+                        .text_color(h(c.accent))
+                        .child(format!("{}\u{a0}", piece.text)),
+                    PieceKind::Text => div().min_w_0().child(piece.text),
+                    PieceKind::Muted => div()
+                        .flex_none()
+                        .ml(px(8.))
+                        .text_color(muted)
+                        .child(piece.text),
+                    PieceKind::Warn => warn_badge(piece.text).ml(px(8.)),
+                };
+                let el = match piece.test_id {
+                    Some(id) => el.debug_selector(move || format!("{id}-{event}-{index}-{j}")),
+                    None => el,
+                };
+                line = line.child(match piece.title {
+                    Some(t) => div()
+                        .id(ElementId::Name(
+                            format!("hook-piece-{event}-{index}-{j}-{k}").into(),
+                        ))
+                        .flex_none()
+                        .tooltip(tooltip(t))
+                        .child(el)
+                        .into_any_element(),
+                    None => el.into_any_element(),
+                });
+            }
+            handlers = handlers.child(line);
+        }
+        div()
+            .px(px(12.))
+            .py(px(8.))
+            .when(!last, |d| d.border_b_1().border_color(h(c.border)))
+            .child(
+                div()
+                    .mb(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(11.))
+                    .child(div().text_color(muted).child("matcher:"))
+                    .child(
+                        tag(div(), format!("hook-matcher-{event}-{index}"))
+                            .font_family(fonts::MONO)
+                            .child(types::matcher_text(g)),
+                    )
+                    .child(
+                        hit(format!("hook-remove-{event}-{index}"))
+                            .ml_auto()
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(panel_2).text_color(red))
+                            .tooltip(tooltip("Remove".into()))
+                            .child(icon("Trash2", 12., muted))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.act(
+                                    |p| {
+                                        p.ask_remove(event, index);
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            })),
+                    ),
+            )
+            .child(handlers)
+    }
+
+    /// A `<select>`: its button and, when open, its list.
+    #[allow(clippy::too_many_arguments)]
+    fn select(
+        &self,
+        which: Select,
+        current: &str,
+        options: Vec<Choice>,
+        open: bool,
+        mono: bool,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let muted = h(c.muted);
+        let id = which.id();
+        let button = hit(format!("hook-form-{id}"))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(4.))
+            .w_full()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(panel_2)
+            .px(px(8.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .when(mono, |d| d.font_family(fonts::MONO))
+            .cursor_pointer()
+            .child(div().min_w_0().truncate().child(current.to_owned()))
+            .child(icon("ChevronDown", 12., muted))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.press_select(which, cx)),
+            );
+        let mut d = div().relative().w_full().child(button);
+        if open {
+            let mut list = div()
+                .id(ElementId::Name(format!("hook-form-{id}-list").into()))
+                .debug_selector(move || format!("hook-form-{id}-list"))
+                .occlude()
+                .absolute()
+                .left_0()
+                .top_full()
+                .mt(px(4.))
+                .w_full()
+                .min_w(px(160.))
+                .max_h(px(280.))
+                .overflow_y_scroll()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(panel)
+                .shadow_2xl()
+                .py(px(4.))
+                .text_size(px(12.))
+                .when(mono, |d| d.font_family(fonts::MONO));
+            for (label, selected, pick) in options {
+                let sel = format!("hook-form-{id}-option-{label}");
+                list = list.child(
+                    hit(sel)
+                        .px(px(8.))
+                        .py(px(4.))
+                        .cursor_pointer()
+                        .when(selected, |d| d.bg(panel_2).text_color(h(c.accent)))
+                        .hover(move |d| d.bg(panel_2))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| this.form_act(&pick, cx))),
+                );
+            }
+            d = d.child(
+                deferred(list.on_mouse_down_out(
+                    cx.listener(move |this, _, _, cx| this.down_out(which, cx)),
+                ))
+                .with_priority(1),
+            );
+        }
+        d
+    }
+
+    /// A `ToggleField` (page.tsx:806).
+    fn toggle_field(&self, f: &AddForm, t: Toggle, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let on = f.is_on(t);
+        let el = hit(format!("hook-form-toggle-{}", t.id()))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel_2))
+            .px(px(8.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .cursor_pointer()
+            .child(checkbox(on, c))
+            .child(div().min_w_0().truncate().child(t.label()))
+            .when(t == Toggle::BlockOnFailure, |d| {
+                d.tooltip(tooltip(form::BLOCK_ON_FAILURE_TITLE.into()))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.form_act(|f| f.toggle(t), cx)));
+        // A padless cell, so the grid's columns come out equal; the box
+        // stretches to the row's height (the grid's `stretch`).
+        div().flex_1().min_w_0().flex().child(el)
+    }
+
+    /// `AddHookForm` (page.tsx:528).
+    fn form(&self, p: &HooksPage, f: &AddForm, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let amber = h(step("amber-300"));
+        let Some(i) = self.inputs.as_ref().and_then(|i| i.form.as_ref()) else {
+            return div();
+        };
+        let line = |sel: &str, input: &Entity<InputState>, mono: bool| {
+            input_frame(format!("hook-form-{sel}"), mono, c)
+                .child(Input::new(input).h(px(28.)).text_size(px(12.)))
+        };
+        let area = |sel: &str, input: &Entity<TextareaState>, mono: bool| {
+            input_frame(format!("hook-form-{sel}"), mono, c)
+                .child(Textarea::new(input).text_size(px(12.)))
+        };
+        let code = |s: &str| div().font_family(fonts::MONO).child(s.to_owned());
+        // The Event select (page.tsx:542).
+        let events: Vec<Choice> = HOOK_EVENTS
+            .iter()
+            .map(|s| {
+                let name = s.name;
+                (
+                    name.to_owned(),
+                    f.event == name,
+                    Box::new(move |f: &mut AddForm| f.set_event(name)) as Pick,
+                )
+            })
+            .collect();
+        let types_: Vec<Choice> = HandlerType::options(f.event)
+            .into_iter()
+            .map(|t| {
+                (
+                    t.as_str().to_owned(),
+                    f.handler == t,
+                    Box::new(move |f: &mut AddForm| f.set_handler(t)) as Pick,
+                )
+            })
+            .collect();
+        let open = f.open_select;
+        let type_field = {
+            let mut d = div().flex().flex_col().child(self.select(
+                Select::Type,
+                f.handler.as_str(),
+                types_,
+                open == Some(Select::Type),
+                false,
+                c,
+                cx,
+            ));
+            if !types::agent_handler_allowed(f.event) {
+                d = d.child(
+                    div()
+                        .debug_selector(|| "hook-form-agent-hint".into())
+                        .mt(px(4.))
+                        .flex()
+                        .flex_wrap()
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .child(code("agent"))
+                        .child("\u{a0}handlers can't run on\u{a0}")
+                        .child(code(f.event))
+                        .child("\u{a0}\u{2014} use\u{a0}")
+                        .child(code("command"))
+                        .child("\u{a0}or\u{a0}")
+                        .child(code("http"))
+                        .child("."),
+                );
+            }
+            d
+        };
+        let top = div()
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .child(field(
+                "Event",
+                self.select(
+                    Select::Event,
+                    f.event,
+                    events,
+                    open == Some(Select::Event),
+                    false,
+                    c,
+                    cx,
+                ),
+                c,
+            ))
+            .child(field(
+                "Matcher (string, pipe-list, or regex)",
+                line("matcher", &i.matcher, true),
+                c,
+            ))
+            .child(field("Handler type", type_field, c));
+        let specific = match f.handler {
+            HandlerType::Command => {
+                div()
+                    .mt(px(8.))
+                    .child(field("Command", line("command", &i.command, true), c))
+            }
+            HandlerType::Http => {
+                let methods: Vec<Choice> = Method::ALL
+                    .into_iter()
+                    .map(|m| {
+                        (
+                            m.as_str().to_owned(),
+                            f.method == m,
+                            Box::new(move |f: &mut AddForm| f.set_method(m)) as Pick,
+                        )
+                    })
+                    .collect();
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(8.))
+                            .child(field("URL", line("url", &i.url, true), c))
+                            .child(div().flex_none().w(px(96.)).child(field(
+                                "Method",
+                                self.select(
+                                    Select::Method,
+                                    f.method.as_str(),
+                                    methods,
+                                    open == Some(Select::Method),
+                                    false,
+                                    c,
+                                    cx,
+                                ),
+                                c,
+                            ))),
+                    )
+                    .child(field(
+                        "Headers (JSON)",
+                        area("headers", &i.headers, true),
+                        c,
+                    ))
+            }
+            HandlerType::Prompt | HandlerType::Agent => {
+                let agent = f.handler == HandlerType::Agent;
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .child(field(
+                        if agent { "What to verify" } else { "Prompt" },
+                        area("prompt", &i.prompt, false),
+                        c,
+                    ))
+                    .child(
+                        div().flex_none().w(px(224.)).child(field(
+                            "Model (optional)",
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(line("model", &i.model, true))
+                                .child(
+                                    div()
+                                        .mt(px(4.))
+                                        .flex()
+                                        .flex_wrap()
+                                        .text_size(px(11.))
+                                        .text_color(muted)
+                                        .child("An alias like\u{a0}")
+                                        .child(code("haiku"))
+                                        .child("\u{a0}or a full model id."),
+                                ),
+                            c,
+                        )),
+                    )
+            }
+            HandlerType::McpTool => div()
+                .mt(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(field(
+                    "MCP tool (mcp__server__tool)",
+                    line("tool", &i.tool, true),
+                    c,
+                ))
+                .child(field("Arguments (JSON)", area("args", &i.args, true), c)),
+        };
+        let timeout =
+            |c: &Colors| field("Timeout (seconds)", line("timeout", &i.timeout, false), c);
+        let options = if f.shows_on_failure_row() {
+            let ignored = f.on_failure_ignored();
+            let mut d = div().mt(px(12.)).flex().flex_col().gap(px(8.)).child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(timeout(c))
+                    .child(self.toggle_field(f, Toggle::Async, c, cx))
+                    .child(self.toggle_field(f, Toggle::AsyncRewake, c, cx))
+                    .child(self.toggle_field(f, Toggle::Once, c, cx))
+                    .child(self.toggle_field(f, Toggle::BlockOnFailure, c, cx)),
+            );
+            match ignored {
+                Some(OnFailureIgnored::Async | OnFailureIgnored::AsyncRewake) => {
+                    d = d.child(
+                        div()
+                            .debug_selector(|| "hook-onfailure-async-hint".into())
+                            .flex()
+                            .flex_wrap()
+                            .text_size(px(11.))
+                            .text_color(amber)
+                            .child("A background (")
+                            .child(code("async"))
+                            .child("\u{a0}/\u{a0}")
+                            .child(code("asyncRewake"))
+                            .child(") hook can't block the action \u{2014} it has already proceeded by the time the hook fails."),
+                    );
+                }
+                Some(OnFailureIgnored::Event) => {
+                    d = d.child(
+                        div()
+                            .debug_selector(|| "hook-onfailure-event-hint".into())
+                            .flex()
+                            .flex_wrap()
+                            .text_size(px(11.))
+                            .text_color(amber)
+                            .child("Claude Code ignores\u{a0}")
+                            .child(code("onFailure: block"))
+                            .child("\u{a0}on\u{a0}")
+                            .child(code(f.event))
+                            .child("\u{a0}\u{2014} a failure here is reported but never blocks."),
+                    );
+                }
+                None => {}
+            }
+            Some(d)
+        } else {
+            let prompt_like = matches!(f.handler, HandlerType::Prompt | HandlerType::Agent);
+            let mut row = div().mt(px(12.)).flex().gap(px(8.));
+            if prompt_like {
+                row = row.child(timeout(c));
+            }
+            row = row.child(self.toggle_field(f, Toggle::Once, c, cx));
+            if f.handler == HandlerType::Prompt {
+                row = row.child(self.toggle_field(f, Toggle::ContinueOnBlock, c, cx));
+            }
+            // The grid's empty third column.
+            if f.handler != HandlerType::Prompt {
+                row = row.child(div().flex_1());
+            }
+            if !prompt_like {
+                row = row.child(div().flex_1());
+            }
+            Some(row)
+        };
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let red = step("red-300");
+        div()
+            .debug_selector(|| "hook-form".into())
+            .mb(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 60.))
+            .p(px(16.))
+            .child(
+                div()
+                    .mb(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(12.))
+                    .child(icon("Webhook", 14., h(c.accent)))
+                    .child(
+                        div()
+                            .debug_selector(|| "hook-form-title".into())
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(format!("Add hook to {} scope", p.scope.label())),
+                    ),
+            )
+            .child(top)
+            .child(specific)
+            .children(options)
+            .child(div().mt(px(12.)).child(field(
+                "If (rule filter \u{2014} runs only when tool call matches, e.g. Bash(git *))",
+                line("if", &i.if_rule, true),
+                c,
+            )))
+            .when_some(f.validity.clone(), |d, v| {
+                d.child(
+                    div()
+                        .debug_selector(|| "hook-form-validity".into())
+                        .mt(px(8.))
+                        .text_size(px(11.))
+                        .text_color(amber)
+                        .child(format!("Timeout (seconds): {v}")),
+                )
+            })
+            .when_some(f.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "hook-form-error".into())
+                        .mt(px(8.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(a(step("red-500"), 30.))
+                        .bg(a(step("red-500"), 10.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(11.))
+                        .text_color(h(red))
+                        .child(e),
+                )
+            })
+            .child(
+                div()
+                    .mt(px(12.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        hit("hook-form-cancel")
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .bg(panel_2)
+                            .px(px(12.))
+                            .py(px(6.))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(panel))
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(
+                                    |p| {
+                                        p.cancel_add();
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        hit("hook-form-save")
+                            .rounded(px(6.))
+                            .bg(h(c.accent))
+                            .px(px(12.))
+                            .py(px(6.))
+                            .text_size(px(12.))
+                            .text_color(h(step("white")))
+                            .map(|d| {
+                                if f.submitting {
+                                    d.opacity(0.4)
+                                } else {
+                                    d.cursor_pointer().hover(|d| d.opacity(0.9))
+                                }
+                            })
+                            .child(if f.submitting {
+                                "Saving\u{2026}"
+                            } else {
+                                "Save"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                    ),
+            )
+    }
+
+    /// The remove `confirm()`.
+    fn confirm(&self, p: &HooksPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let q = p.confirm.as_ref()?;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            hit(id)
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .when(primary, |d| {
+                    d.bg(h(c.accent))
+                        .text_color(h(step("white")))
+                        .border_color(h(c.accent))
+                })
+                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
+                .child(label)
+        };
+        let card = div()
+            .debug_selector(|| "hooks-confirm".into())
+            .w(px(420.))
+            .p(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .text_color(h(c.foreground))
+            .shadow_2xl()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(div().text_size(px(13.)).child(q.message.clone()))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(button("hooks-confirm-cancel", "Cancel", false).on_click(
+                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(false), cx)),
+                    ))
+                    .child(button("hooks-confirm-ok", "OK", true).on_click(
+                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(true), cx)),
+                    )),
+            );
+        Some(
+            deferred(
+                div()
+                    .id("hooks-dialog")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(a(step("black"), 40.))
+                    .occlude()
+                    .child(card),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+}
