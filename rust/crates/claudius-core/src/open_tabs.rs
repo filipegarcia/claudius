@@ -202,6 +202,71 @@ pub fn set_tab_label_max_width(cwd: &str, width: f64) -> anyhow::Result<()> {
     upsert(cwd, TAB_LABEL_MAX_WIDTH_KEY, &js::number_to_string(v))
 }
 
+/// `removeSessionFromSavedTabs(id)` (CC 2.1.314): a deleted session left in a
+/// saved strip was resumed (as the active tab) on the next chat boot, which
+/// indexed it again as a live, almost empty entry. Drops `id` from every
+/// known workspace's open, pinned and active tabs.
+///
+/// The workspaces Claudius knows ([`crate::workspaces::list_raw`]), a falsy,
+/// non-string or seen root skipped (the getters read nothing for a
+/// non-string one); the reads never create a database. A strip holding `id`
+/// is written back without it ([`set_open_tabs`] / [`set_pinned_tabs`],
+/// which dedupe and cap), an active `id` is cleared; one workspace's write
+/// failing stops only that workspace. Returns how many workspaces changed.
+/// `Err` is the TS throw on a `null` store entry (the route ignores it).
+pub fn remove_session_from_saved_tabs(id: &str) -> Result<u64, String> {
+    if id.is_empty() {
+        return Ok(0);
+    }
+    let workspaces = crate::workspaces::list_raw().unwrap_or_default();
+    let mut changed = 0u64;
+    let mut seen: Vec<&str> = Vec::new();
+    for ws in &workspaces {
+        let root = match ws {
+            Value::Null => {
+                return Err("Cannot read properties of null (reading 'rootPath')".into());
+            }
+            Value::Object(m) => m.get("rootPath"),
+            _ => None,
+        };
+        let Some(root) = root.filter(|v| js::truthy(v)).and_then(Value::as_str) else {
+            continue;
+        };
+        if seen.contains(&root) {
+            continue;
+        }
+        seen.push(root);
+        let (open, pinned, active) = (
+            get_open_tabs(root),
+            get_pinned_tabs(root),
+            get_active_tab(root),
+        );
+        let without =
+            |ids: &[String]| -> Vec<String> { ids.iter().filter(|t| *t != id).cloned().collect() };
+        // `try { … } catch {}` around the three writes, in order.
+        let step = || -> anyhow::Result<bool> {
+            let mut hit = false;
+            if open.iter().any(|t| t == id) {
+                set_open_tabs(root, &without(&open))?;
+                hit = true;
+            }
+            if pinned.iter().any(|t| t == id) {
+                set_pinned_tabs(root, &without(&pinned))?;
+                hit = true;
+            }
+            if active.as_deref() == Some(id) {
+                set_active_tab(root, None)?;
+                hit = true;
+            }
+            Ok(hit)
+        };
+        if step().unwrap_or(false) {
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

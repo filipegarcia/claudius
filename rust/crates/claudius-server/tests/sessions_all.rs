@@ -1,6 +1,8 @@
-//! `GET /api/sessions/all`, `GET /api/sessions/{info,export,transcript}/:id`
-//! and `DELETE /api/sessions/file/:id` (D19) on the real binary, against
-//! the TS handlers recorded by `rust/scripts/sessions-all-golden.mjs`.
+//! `GET /api/sessions/all`, `GET /api/sessions/{info,export,transcript}/:id`,
+//! `DELETE /api/sessions/file/:id` (D19; CC 2.1.314's deleted-stays-deleted
+//! and the viewer's history across compactions, R14p) and the failures of
+//! `POST /api/sessions/rename` on the real binary, against the TS handlers
+//! recorded by `rust/scripts/sessions-all-golden.mjs`.
 //!
 //! Each recorded group is rebuilt under a root of the recorded length (so
 //! encoded names and file sizes match): the transcripts under
@@ -8,9 +10,9 @@
 //! databases under `$ROOT/home` (`CLAUDIUS_STATE_HOME`). Its steps then run
 //! in order against a fresh server: every request's status, content type,
 //! content disposition and body, every `tree` (kind, size, link target of
-//! each entry) and every `rows` dump of a `sessions` table must be the
-//! recorded ones, with the root written back as `$ROOT` / `$EROOT` /
-//! `$QC{…}`. Groups marked `perms` need a non-root user; `os: "darwin"`
+//! each entry), every `rows` dump of a `sessions` table, every `ui` dump of
+//! a `ui_state` table and every `read` of a file must be the recorded ones,
+//! with the root written back as `$ROOT` / `$EROOT` / `$QC{…}`. Groups marked `perms` need a non-root user; `os: "darwin"`
 //! groups and steps need a case-insensitive disk and run on macOS only.
 
 mod common;
@@ -377,17 +379,72 @@ impl Root {
             .unwrap();
         Value::Array(rows.map(Result::unwrap).collect())
     }
+
+    /// The recorder's `uiOf`: the `ui_state` rows (key, value type, value),
+    /// or the open / query error.
+    fn ui(&self, cwd: &str) -> Value {
+        use rusqlite::types::ValueRef;
+        let path = self.db_file(cwd);
+        let db = match rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ) {
+            Ok(db) => db,
+            Err(e) => return json!({"error": claudius_core::db::sqlite_message(&e)}),
+        };
+        let mut st = match db.prepare("SELECT key, typeof(value), value FROM ui_state ORDER BY key")
+        {
+            Ok(st) => st,
+            Err(e) => return json!({"error": claudius_core::db::sqlite_message(&e)}),
+        };
+        let rows = st
+            .query_map([], |r| {
+                let v = match r.get_ref(2)? {
+                    ValueRef::Null => Value::Null,
+                    ValueRef::Integer(n) => json!(n),
+                    ValueRef::Real(f) => json!(f),
+                    ValueRef::Text(t) => json!(self.unroot(&String::from_utf8_lossy(t))),
+                    ValueRef::Blob(b) => json!(String::from_utf8_lossy(b)),
+                };
+                Ok(json!([r.get::<_, String>(0)?, r.get::<_, String>(1)?, v]))
+            })
+            .unwrap();
+        Value::Array(rows.map(Result::unwrap).collect())
+    }
+
+    /// The recorder's `readOf`: a file's text (`$ROOT` written back), or
+    /// `null`.
+    fn read(&self, spec: &Value) -> Value {
+        std::fs::read(self.path(spec))
+            .map(|b| json!(self.unroot(&String::from_utf8_lossy(&b))))
+            .unwrap_or(Value::Null)
+    }
 }
 
 /// A raw HTTP/1.1 exchange: status, headers (values as latin1) and body.
 fn exchange(port: u16, method: &str, target: &str) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    exchange_with(port, method, target, None)
+}
+
+/// [`exchange`] with a JSON request body.
+fn exchange_with(
+    port: u16,
+    method: &str,
+    target: &str,
+    body: Option<&str>,
+) -> (u16, Vec<(String, String)>, Vec<u8>) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let head = if method == "GET" {
-        format!("{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-    } else {
-        format!(
+    let head = match body {
+        None if method == "GET" => {
+            format!("{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        }
+        None => format!(
             "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        )
+        ),
+        Some(b) => format!(
+            "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+            b.len()
+        ),
     };
     s.write_all(head.as_bytes()).unwrap();
     let mut out = Vec::new();
@@ -441,7 +498,7 @@ fn dechunk(mut b: &[u8]) -> Vec<u8> {
 fn call(r: &Root, port: u16, step: &Value) -> Value {
     let route = step["route"].as_str().unwrap();
     let seg = match route {
-        "all" => "all".to_owned(),
+        "all" | "rename" => route.to_owned(),
         _ => format!(
             "{route}/{}",
             encode_uri_component(step["id"].as_str().unwrap())
@@ -451,10 +508,12 @@ fn call(r: &Root, port: u16, step: &Value) -> Value {
         .as_str()
         .map(|q| format!("?{}", r.sub(q)))
         .unwrap_or_default();
-    let (status, headers, body) = exchange(
+    let payload = step["body"].as_str().map(|b| r.sub(b));
+    let (status, headers, body) = exchange_with(
         port,
         step["method"].as_str().unwrap(),
         &format!("/api/sessions/{seg}{query}"),
+        payload.as_deref(),
     );
     let header = |name: &str| {
         headers
@@ -497,6 +556,8 @@ fn replay(name: &str) {
             "call" => call(&r, server.port, step),
             "tree" => r.tree(&step["path"]),
             "rows" => r.rows(step["cwd"].as_str().unwrap()),
+            "ui" => r.ui(step["cwd"].as_str().unwrap()),
+            "read" => r.read(&step["path"]),
             _ => {
                 r.run_ops(std::slice::from_ref(step));
                 continue;
@@ -554,7 +615,11 @@ fn fixture_groups_are_all_replayed() {
             "stat_denied",
             "worktrees",
             "long_paths",
-            "transcripts"
+            "transcripts",
+            "stays_deleted",
+            "stays_deleted_null",
+            "compactions",
+            "compaction_perms"
         ]
     );
 }
@@ -639,9 +704,41 @@ fn transcript_shapes() {
     replay("transcripts");
 }
 
+/// CC 2.1.314: a deleted session's row, legacy title and saved tabs go with
+/// its transcript, so it doesn't come back in the listing or the tab
+/// strips; what can't be deleted (a stale `dir`, a transcript elsewhere)
+/// answers its error; and the rename route's failures.
+#[test]
+fn deleted_sessions_stay_deleted() {
+    replay("stays_deleted");
+}
+
+/// A `null` workspace entry stops the saved-tab cleanup there, as the TS
+/// `ws.rootPath` throws, and the delete still answers `{ok:true}`.
+#[test]
+fn deleted_with_a_null_workspace_entry() {
+    replay("stays_deleted_null");
+}
+
+/// The viewer's history across compactions: root boundaries re-linked,
+/// `compactBoundary` annotations, the export over the whole history, and
+/// `historyError` with the plain chain when the stitch fails.
+#[test]
+fn history_across_compactions() {
+    replay("compactions");
+}
+
+/// An unreadable transcript: `historyError` with the read's error, and the
+/// rename and delete failures it causes.
+#[test]
+fn compaction_read_denied() {
+    replay("compaction_perms");
+}
+
 /// The routes sit beside `/api/sessions/:id/*`: a live session's routes
 /// still answer, the ported paths only take their TS methods, and what
-/// isn't ported goes on as before.
+/// isn't ported goes on as before. Deleting an idle live session with no
+/// transcript yet ends it and answers `{ok:true}` (CC 2.1.314).
 #[test]
 fn sits_beside_the_session_routes() {
     let world = World::new();
@@ -664,20 +761,15 @@ fn sits_beside_the_session_routes() {
         (
             "GET",
             format!("/api/sessions/transcript/{id}"),
-            (200, r#"{"messages":[]}"#.to_owned()),
+            (
+                200,
+                format!(r#"{{"messages":[],"historyError":"Session {id} not found"}}"#),
+            ),
         ),
         (
             "GET",
             format!("/api/sessions/export/{id}"),
             (200, String::new()),
-        ),
-        (
-            "DELETE",
-            format!("/api/sessions/file/{id}"),
-            (
-                500,
-                format!(r#"{{"error":"Session {id} not found in any project directory"}}"#),
-            ),
         ),
         (
             "GET",
@@ -725,6 +817,77 @@ fn sits_beside_the_session_routes() {
     let (st, _) = http(server.port, "POST", "/api/sessions/fork", "{}");
     assert_ne!(st, 405);
     assert_ne!(st, 501);
+    // Deleting it: nothing on disk to remove is not a failure, and the live
+    // session is gone with it.
+    let (st, _, body) = exchange(server.port, "DELETE", &format!("/api/sessions/file/{id}"));
+    assert_eq!(
+        (st, String::from_utf8(body).unwrap().as_str()),
+        (200, r#"{"ok":true}"#)
+    );
+    let (st, body) = http(server.port, "GET", "/api/sessions", "");
+    assert_eq!(st, 200, "{body}");
+    assert!(!body.contains(&id), "{body}");
+}
+
+/// CC 2.1.314: a live session in the middle of a turn is not deleted (409,
+/// the TS text, the session left alone); once the turn is over the delete
+/// goes through and ends it.
+#[test]
+fn a_working_session_is_not_deleted() {
+    let world = World::new();
+    let script = json!({"turns": [{"match": "hold", "steps": [
+        {"$wait_file": "gate"},
+        {"$text": "done"},
+    ]}]})
+    .to_string();
+    let server = Server::spawn(&world, &[("FAKE_CLAUDE_SCRIPT", &script)]);
+    let id = server.create_session(&world);
+    let status = || -> String {
+        let (st, body) = http(server.port, "GET", "/api/sessions", "");
+        assert_eq!(st, 200, "{body}");
+        let v: Value = serde_json::from_str(&body).unwrap();
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == id.as_str())
+            .map_or_else(String::new, |s| s["status"].as_str().unwrap().to_owned())
+    };
+    // `sendInput` shows the session running before the POST answers.
+    let (st, body) = http(
+        server.port,
+        "POST",
+        &format!("/api/sessions/{id}/input"),
+        r#"{"text":"hold"}"#,
+    );
+    assert_eq!(st, 200, "{body}");
+    assert_eq!(status(), "running");
+    let delete = || exchange(server.port, "DELETE", &format!("/api/sessions/file/{id}"));
+    let (st, headers, body) = delete();
+    assert_eq!(
+        (st, String::from_utf8(body).unwrap().as_str()),
+        (
+            409,
+            r#"{"error":"This chat is still working. Wait for it to finish (or stop it), then delete again."}"#
+        )
+    );
+    assert!(
+        headers
+            .iter()
+            .any(|(k, v)| k == "content-type" && v == "application/json"),
+        "{headers:?}"
+    );
+    assert_eq!(status(), "running");
+    std::fs::write(world.project.join("gate"), "").unwrap();
+    wait_until("the turn's end", Duration::from_secs(20), || {
+        status() == "idle"
+    });
+    let (st, _, body) = delete();
+    assert_eq!(
+        (st, String::from_utf8(body).unwrap().as_str()),
+        (200, r#"{"ok":true}"#)
+    );
+    assert_eq!(status(), "");
+    server.stop(Duration::from_secs(20));
 }
 
 /// CC 2.1.309 (R05): history keeps an untitled DB-only row only while its

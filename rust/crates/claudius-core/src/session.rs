@@ -1961,7 +1961,9 @@ impl Session {
         let advisor_cleared = self.with(|st| if fable { st.advisor_model.take() } else { None });
         if advisor_cleared.is_some() {
             user_settings.shift_remove("advisorModel");
-            if let Err(e) = settings::write_settings(Scope::User, &self.cwd, &user_settings) {
+            // CC 2.1.323: the disk clear re-reads the file rather than
+            // writing back the copy read above.
+            if let Err(e) = settings::drop_user_advisor_model(&self.cwd) {
                 tracing::error!(target: log::SESSION, "[session.start] advisor-fable-incompatible clear failed: {e}");
             }
         }

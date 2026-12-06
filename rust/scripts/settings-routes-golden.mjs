@@ -35,9 +35,21 @@
 // missing and unparsable targets, a symlink loop, a folder or a file in
 // the way, a `null` file.
 //
+// The `rule-delta` and `full-patch` groups (CC 2.1.323, main's `02331e68`)
+// drive the saves that merge into a fresh read: `POST
+// /api/settings/permissions` with a `ruleDelta` (`{kind, add?, remove?}`)
+// and `PUT /api/settings/full` with a `patch` (`{set?, unset?}`): bad
+// shapes, the order of the checks, the file's list or value as it is,
+// prototype keys, a concurrent outside edit between the page's read and its
+// save (a `setup` between a GET and the save), a file deleted meanwhile,
+// and failing reads and writes.
+//
 // Also records `module`: `errnoHint` (lib/shared/errno-hint.ts) and
 // `settingsSaveFailedMessage` (lib/shared/settings-load-error.ts) on their
-// own, over hand-written codes, paths and details.
+// own, over hand-written codes, paths and details; and `settingsPatch`, the
+// helpers of lib/shared/settings-patch.ts (`applySettingsPatch`,
+// `parseSettingsPatch`, `applyRuleDelta`, `diffSettings`, `isEmptyPatch`)
+// over JSON texts (a `current` left out is `undefined`).
 //
 // Written to rust/crates/claudius-server/tests/fixtures/settings_routes_golden.json
 // and replayed by crates/claudius-server/tests/settings_routes.rs against
@@ -105,7 +117,10 @@ if (!process.env.SETTINGS_ROUTES_GOLDEN_ROOT) {
   const fixture = JSON.parse(runs[0]);
   writeFileSync(out, `${JSON.stringify(fixture, null, 1)}\n`);
   const steps = fixture.groups.reduce((n, g) => n + g.steps.filter((s) => s.request).length, 0);
-  const cases = fixture.module.errnoHint.length + fixture.module.saveFailedMessage.length;
+  const cases =
+    fixture.module.errnoHint.length +
+    fixture.module.saveFailedMessage.length +
+    Object.values(fixture.module.settingsPatch).reduce((n, list) => n + list.length, 0);
   console.log(`wrote ${out.slice(repo.length + 1)}: ${fixture.groups.length} groups (${steps} requests), ${cases} module cases, node ${fixture.node}`);
   process.exit(0);
 }
@@ -156,6 +171,9 @@ const ROUTES = {
 const { __resetTrustedCwdCache } = await import(join(repo, "lib/server/trusted-cwd.ts"));
 const { errnoHint } = await import(join(repo, "lib/shared/errno-hint.ts"));
 const { settingsSaveFailedMessage } = await import(join(repo, "lib/shared/settings-load-error.ts"));
+const { applyRuleDelta, applySettingsPatch, diffSettings, isEmptyPatch, parseSettingsPatch } = await import(
+  join(repo, "lib/shared/settings-patch.ts")
+);
 
 /** Characters by code point, so this file stays ASCII. */
 const U = (...cps) => String.fromCodePoint(...cps);
@@ -933,6 +951,385 @@ const SAVE_STEPS = [
   S(W(WORKSPACES, WORLD.files[0][1])),
 ];
 
+// ---- ruleDelta (CC 2.1.323): one rule list changed against a fresh read ----
+
+const DELTA = (scope, ruleDelta, extra = {}) => POST_PERM({ scope, ...extra, ruleDelta });
+const BAD_DELTAS = [
+  null,
+  false,
+  0,
+  "",
+  "allow",
+  5,
+  true,
+  [],
+  ["allow"],
+  [{ kind: "allow" }],
+  {},
+  { kind: null },
+  { kind: "nope" },
+  { kind: "ALLOW" },
+  { kind: " allow" },
+  { kind: "allow " },
+  { kind: "" },
+  { kind: ["allow"] },
+  { kind: { allow: true } },
+  { kind: 1 },
+  { kind: true },
+  { kind: "additionalDirectories" },
+  { kind: "defaultMode" },
+  { kind: "__proto__" },
+  { kind: "toString" },
+  { kind: "constructor" },
+  { add: ["a"] },
+  { remove: ["a"] },
+  { kind: "allow", add: null },
+  { kind: "allow", add: "x" },
+  { kind: "allow", add: "" },
+  { kind: "allow", add: 5 },
+  { kind: "allow", add: true },
+  { kind: "allow", add: {} },
+  { kind: "allow", add: { 0: "a" } },
+  { kind: "allow", add: [1] },
+  { kind: "allow", add: [null] },
+  { kind: "allow", add: [["a"]] },
+  { kind: "allow", add: [{}] },
+  { kind: "allow", add: ["a", 1] },
+  { kind: "allow", add: [true] },
+  { kind: "deny", remove: null },
+  { kind: "deny", remove: "x" },
+  { kind: "deny", remove: 0 },
+  { kind: "deny", remove: [1] },
+  { kind: "deny", remove: [false] },
+  { kind: "ask", add: ["a"], remove: [null] },
+  { kind: "ask", add: [5], remove: ["a"] },
+];
+/** Values a file's rule list (or its `permissions`) can hold that aren't arrays (objects). */
+const NOT_LISTS = ['"Bash"', '""', "{}", '{"0":"a"}', "5", "0", "false", "true", "1e400"];
+
+const DELTA_STEPS = [
+  SL("invalid", W(USER, '{"permissions":{"allow":["keep"]}}\n')),
+  ...BAD_DELTAS.map((d) => DELTA("user", d)),
+  POST_PERM('{"scope":"user","ruleDelta":1e400}'),
+  POST_PERM('{"scope":"user","ruleDelta":-1e400}'),
+  POST_PERM('{"scope":"user","ruleDelta":{"kind":1e400}}'),
+  POST_PERM('{"scope":"user","ruleDelta":{"kind":"allow","add":1e400}}'),
+  POST_PERM('{"scope":"user","ruleDelta":{"kind":"allow","add":[1e400]}}'),
+  POST_PERM('{"scope":"user","ruleDelta":{"kind":"allow","remove":["a",-1e400]}}'),
+  POST_PERM('{"scope":"user","ruleDelta":{"__proto__":{"kind":"allow"}}}'),
+  // What is answered first.
+  SL("checked first"),
+  DELTA("bogus", { kind: "nope" }),
+  POST_PERM({ ruleDelta: { kind: "allow", add: ["x"] } }),
+  DELTA("user", { kind: "nope" }, { patch: { allow: ["p"] } }),
+  DELTA("user", null, { patch: { allow: ["p"] } }),
+  DELTA("user", { kind: "nope" }, { cwd: "$ROOT/untrusted" }),
+  DELTA("user", { kind: "allow", add: ["x"] }, { cwd: "$ROOT/untrusted" }),
+  DELTA("user", { kind: "allow", add: ["x"] }, { cwd: "$ROOT/nowhere" }),
+  DELTA("user", { kind: "allow", add: ["from delta"] }, { patch: 5 }),
+  DELTA("user", { kind: "allow", add: ["from delta 2"] }, { patch: { deny: ["from patch"] } }),
+  POST_PERM({ scope: "user" }),
+  POST_PERM({ scope: "user", patch: null }),
+  POST_PERM('{"scope":"user","ruleDelta":{"kind":"deny","add":["first"]},"ruleDelta":{"kind":"ask","add":["second"]}}'),
+  POST_PERM('{"scope":"user","ruleDelta":{"kind":"allow","add":["a1"],"add":["a2"]}}'),
+  POST_PERM('{"scope":"user","ruleDelta":{"kind":"allow","__proto__":{"add":["hidden"]}}}'),
+  GET_PERM(),
+  // Adds and removes on a missing file.
+  SL("adds and removes", ...CLEAN.setup),
+  DELTA("user", { kind: "allow", add: ["Bash(ls)"] }),
+  DELTA("user", { kind: "allow", add: ["Bash(ls)", "Read", "Read"] }),
+  DELTA("user", { kind: "allow" }),
+  DELTA("user", { kind: "ask", add: [], remove: [] }),
+  DELTA("user", { kind: "deny", remove: ["missing"] }),
+  DELTA("user", { kind: "allow", remove: ["Bash(ls)", "nope"] }),
+  DELTA("user", { kind: "allow", add: ["Bash(ls)"], remove: ["Bash(ls)"] }),
+  DELTA("user", { kind: "allow", add: ["Read"], remove: ["Read"] }),
+  DELTA("user", { kind: "deny", add: ["Bash(rm *)", `Read(${U(0x1f600)})`, `Bash(echo "${BS}n")`, "", " ", "__proto__", "constructor"] }),
+  DELTA("user", { kind: "deny", remove: ["", "__proto__"] }),
+  GET_PERM(),
+  // The list keeps its place; a new list, or a new `permissions`, goes last.
+  SL("key order", W(USER, '{"z":1,"permissions":{"deny":["d"],"allow":["a"],"9":"n","1":"o"},"a":2}\n')),
+  DELTA("user", { kind: "allow", add: ["b"] }),
+  DELTA("user", { kind: "ask", add: ["c"] }),
+  S(W(USER, '{"z":1,"a":2}\n')),
+  DELTA("user", { kind: "deny", add: ["d"] }),
+  // The file's list as it is: duplicates and non-strings kept, only strings removed.
+  SL("odd lists", W(USER, '{"permissions":{"allow":["A","A",1,null,{"x":1},["A"],true,1e400,"B","A"]}}')),
+  DELTA("user", { kind: "allow", remove: ["A", "1", "null", "true"], add: ["B", "C", "1"] }),
+  S(W(USER, '{"permissions":{"allow":null,"deny":["d"]}}')),
+  DELTA("user", { kind: "allow", add: ["x"] }),
+  S(W(USER, '{"permissions":{"allow":[]}}')),
+  DELTA("user", { kind: "allow", remove: ["x"] }),
+  // A list that isn't an array: V8's TypeError, the save's 500 (another list still saves).
+  SL("not a list"),
+  ...NOT_LISTS.flatMap((v) => [
+    S(W(USER, `{"permissions":{"allow":${v},"deny":["d"]}}`)),
+    DELTA("user", { kind: "allow", add: ["x"] }),
+    DELTA("user", { kind: "allow" }),
+    DELTA("user", { kind: "deny", add: ["y"] }),
+  ]),
+  // A `permissions` that isn't an object has no list; the save spreads it.
+  SL("permissions not an object"),
+  ...["null", "[]", '["x",["y"]]', ...NOT_LISTS].flatMap((v) => [
+    S(W(USER, `{"a":1,"permissions":${v},"b":2}`)),
+    DELTA("user", { kind: "ask", add: ["q"] }),
+  ]),
+  // The file's shape: a `null` file is the save's TypeError; the rest spread.
+  SL("file shapes"),
+  ...["null", " null ", '[1,{"a":2}]', "[]", '"ab"', "5", "true", "1e400", "-1e400", "{}"].flatMap((v) => [
+    S(W(USER, v)),
+    DELTA("user", { kind: "allow", add: ["s"] }),
+  ]),
+  // A concurrent outside edit between the page's read and its save.
+  SL("outside edit", W(USER, '{"permissions":{"allow":["Read"]},"model":"opus"}\n')),
+  GET_PERM(),
+  S(W(USER, '{"permissions":{"allow":["Read","Bash(make)"],"deny":["WebFetch"]},"model":"sonnet","verbose":true}\n')),
+  DELTA("user", { kind: "allow", add: ["Bash(ls)"] }),
+  GET_PERM(),
+  S(W(USER, '{"permissions":{"allow":["Bash(make)","Bash(ls)"]}}\n')),
+  DELTA("user", { kind: "allow", remove: ["Read"] }),
+  // The cached list (`patch`) drops a rule added by hand.
+  S(W(USER, '{"permissions":{"allow":["Read","Bash(make)"]}}\n')),
+  POST_PERM({ scope: "user", patch: { allow: ["Read", "Bash(ls)"] } }),
+  // A file deleted meanwhile comes back with the one list only.
+  SL("deleted meanwhile", W(USER, '{"permissions":{"allow":["Read"]},"model":"opus"}\n')),
+  GET_PERM(),
+  S(RM(USER)),
+  DELTA("user", { kind: "allow", remove: ["Read"] }),
+  S(RM(USER)),
+  DELTA("user", { kind: "deny", add: ["Bash(rm *)"] }),
+  // Every scope, and other workspaces.
+  SL("scopes", ...CLEAN.setup),
+  DELTA("project", { kind: "allow", add: ["p"] }),
+  DELTA("local", { kind: "ask", add: ["l"] }),
+  DELTA("local", { kind: "ask", add: ["w"] }, { cwd: "$ROOT/ws" }),
+  DELTA("project", { kind: "deny", add: ["w"] }, { cwd: "$ROOT/ws" }),
+  DELTA("local", { kind: "deny", add: ["x"] }, { cwd: "$ROOT/ws-extra" }),
+  GET_PERM(),
+  GET_PERM("cwd=$ROOT/ws"),
+  // A save that fails goes through settingsSaveFailure, as a `patch` does.
+  SL("failures", MK("project/.claude"), W(LOCAL, '{"permissions":{"allow":["a"]},}\n')),
+  DELTA("local", { kind: "allow", add: ["x"] }),
+  DELTA("local", { kind: "deny", remove: ["a"] }),
+  DELTA("local", { kind: "nope" }),
+  S(W(LOCAL, '{"permissions":{"allow":["a"]}}\n'), CH(LOCAL, 0o000)),
+  DELTA("local", { kind: "allow", add: ["x"] }),
+  S(CH(LOCAL, 0o644), CH("project/.claude", 0o555)),
+  DELTA("local", { kind: "allow", add: ["x"] }),
+  S(CH("project/.claude", 0o755), CH(LOCAL, 0o444)),
+  DELTA("local", { kind: "allow", add: ["read-only file"] }),
+  S(CH(LOCAL, 0o644), W(PROJ, "null")),
+  DELTA("project", { kind: "allow", add: ["x"] }),
+  S(W(PROJ, '{"permissions":{"deny":"Bash"}}')),
+  DELTA("project", { kind: "deny", remove: ["Bash"] }),
+  S(RM(PROJ), MK(PROJ)),
+  DELTA("project", { kind: "allow", add: ["x"] }),
+  S(RM(PROJ), RM(LOCAL), LN(LOCAL, "settings.local.json")),
+  DELTA("local", { kind: "allow", add: ["x"] }),
+  S(RM(LOCAL), RM("project/.claude"), W("project/.claude", "a file")),
+  DELTA("local", { kind: "allow", add: ["x"] }),
+  S(RM("project/.claude")),
+  SL("a workspace at the root", W(WORKSPACES, ROOT_WORKSPACES)),
+  DELTA("project", { kind: "allow", add: ["x"] }, { cwd: "/" }),
+  DELTA("local", { kind: "nope" }, { cwd: "/" }),
+  DELTA("user", { kind: "allow", add: ["root user"] }, { cwd: "/" }),
+  S(W(WORKSPACES, WORLD.files[0][1])),
+];
+
+// ---- PUT /api/settings/full with a patch (CC 2.1.323): merged into a fresh read ----
+
+const PATCH_PUT = (scope, patch, extra = {}) => PUT_FULL({ scope, ...extra, patch });
+const BAD_SETTINGS_PATCHES = [
+  null,
+  false,
+  0,
+  "",
+  "x",
+  5,
+  true,
+  [],
+  [{}],
+  ["set"],
+  [{ set: {} }],
+  { set: [] },
+  { set: [{ a: 1 }] },
+  { set: "x" },
+  { set: "" },
+  { set: 0 },
+  { set: 5 },
+  { set: false },
+  { set: true },
+  { unset: "a" },
+  { unset: "" },
+  { unset: 5 },
+  { unset: 0 },
+  { unset: true },
+  { unset: false },
+  { unset: {} },
+  { unset: { 0: "a" } },
+  { unset: [1] },
+  { unset: [null] },
+  { unset: [["a"]] },
+  { unset: [{}] },
+  { unset: ["a", 1] },
+  { unset: [true] },
+  { set: { a: 1 }, unset: [false] },
+  { set: [], unset: [] },
+];
+const ODD_OK_PATCHES = [{}, { set: null }, { unset: null }, { set: null, unset: null }, { other: 1 }, { set: {}, unset: [] }];
+/** Fresh reads of every shape, each spread like `{ ...current }`. */
+const READ_SHAPES = [
+  ["null", "null"],
+  ["null padded", " null "],
+  ["array", '[1,{"a":2}]'],
+  ["empty array", "[]"],
+  ["string", '"ab"'],
+  ["empty string", '""'],
+  ["number", "5"],
+  ["zero", "0"],
+  ["true", "true"],
+  ["false", "false"],
+  ["infinity", "1e400"],
+  ["minus infinity", "-1e400"],
+  ["nested infinity", '{"a":1e400,"b":[1e400],"c":{"d":-1e400}}'],
+  ["empty object", "{}"],
+];
+
+const PATCH_STEPS = [
+  SL("invalid", W(USER, '{"keep":true}\n')),
+  ...BAD_SETTINGS_PATCHES.map((p) => PATCH_PUT("user", p)),
+  PUT_FULL('{"scope":"user","patch":1e400}'),
+  PUT_FULL('{"scope":"user","patch":-1e400}'),
+  PUT_FULL('{"scope":"user","patch":{"set":1e400}}'),
+  PUT_FULL('{"scope":"user","patch":{"unset":1e400}}'),
+  PUT_FULL('{"scope":"user","patch":{"unset":["a",-1e400]}}'),
+  // What is answered first.
+  SL("checked first"),
+  PATCH_PUT("bogus", null),
+  PUT_FULL({ patch: { set: { a: 1 } } }),
+  PATCH_PUT("user", { set: [] }, { settings: { whole: true } }),
+  PATCH_PUT("user", null, { settings: { whole: true } }),
+  PATCH_PUT("user", "x", { cwd: "$ROOT/untrusted" }),
+  PATCH_PUT("user", { set: { a: 1 } }, { cwd: "$ROOT/untrusted" }),
+  PATCH_PUT("user", { set: { a: 1 } }, { cwd: "$ROOT/nowhere" }),
+  PATCH_PUT("user", { set: { fromPatch: 1 } }, { settings: 5 }),
+  PATCH_PUT("user", { set: { fromPatch: 2 } }, { settings: { whole: true } }),
+  PUT_FULL({ scope: "user" }),
+  PUT_FULL({ scope: "user", settings: null }),
+  PUT_FULL('{"scope":"user","patch":{"set":{"first":1}},"patch":{"set":{"second":2}}}'),
+  PUT_FULL('{"scope":"user","patch":{"set":{"a":1},"set":{"b":2},"unset":["keep"],"unset":[]}}'),
+  PUT_FULL('{"scope":"user","patch":{"__proto__":{"set":{"hidden":1}}}}'),
+  GET_S("scope=user"),
+  // Shapes that parse: a missing `set` or `unset` (or a `null` one) is empty;
+  // an empty patch still rewrites the file (or creates `{}`).
+  SL("accepted shapes", ...CLEAN.setup),
+  ...ODD_OK_PATCHES.map((p) => PATCH_PUT("user", p)),
+  // Sets and unsets.
+  SL("set and unset", W(USER, '{"model":"opus","permissions":{"allow":["a"],"deny":["d"]},"env":{"A":"1"},"z":0}\n')),
+  PATCH_PUT("user", { set: { theme: "light", model: "sonnet" } }),
+  PATCH_PUT("user", { set: { permissions: { allow: ["b"] } } }),
+  PATCH_PUT("user", { set: { env: null, n: [], o: {}, f: false, s: "" } }),
+  PATCH_PUT("user", { unset: ["z", "missing", "z"] }),
+  PATCH_PUT("user", { set: { both: 1, model: "haiku" }, unset: ["both", "theme"] }),
+  PUT_FULL('{"scope":"user","patch":{"set":{"a":1.0,"b":1e2,"c":-0.0,"d":1e400,"e":[1e400,-1e400],"f":{"g":12345678901234567890},"h":5e-324}}}'),
+  PUT_FULL('{"scope":"user","patch":{"set":{"dup":1,"x":2,"dup":3}}}'),
+  PATCH_PUT("user", { set: { [U(0xe9)]: U(0x1f600), k: `${U(0x2028)}${U(0x2029)}${U(0)}${U(0x1f)}${U(0x7f)}"${BS}/` } }),
+  GET_S("scope=user"),
+  // Array-index keys sort first, wherever they are set.
+  SL("integer keys", W(USER, '{"b":1,"10":2,"a":3}\n')),
+  PATCH_PUT("user", { set: { 2: "two", "01": "zero-one", 4294967295: "max", 4294967294: "index", c: 4 }, unset: ["10"] }),
+  // Prototype keys: never set, but `unset` removes the file's own.
+  SL("prototype keys", W(USER, '{"__proto__":{"x":1},"constructor":"c","prototype":"p","k":1}')),
+  PUT_FULL('{"scope":"user","patch":{"set":{"__proto__":{"polluted":true},"constructor":"C","prototype":"P","toString":"t","valueOf":1,"hasOwnProperty":2,"ok":true}}}'),
+  PUT_FULL('{"scope":"user","patch":{"set":{"__proto__":null}}}'),
+  PATCH_PUT("user", { unset: ["__proto__"] }),
+  PATCH_PUT("user", { unset: ["constructor", "prototype", "toString"] }),
+  PUT_FULL('{"scope":"local","patch":{"set":{"__proto__":{"a":1},"b":2}}}'),
+  GET_FULL(),
+  // The fresh read's shape.
+  ...READ_SHAPES.flatMap(([name, text]) => [SL(`read / ${name}`, W(USER, text)), PATCH_PUT("user", { set: { k: 1 }, unset: ["0"] })]),
+  // What the fresh read throws: Next's empty 500 (this route has no
+  // settingsSaveFailure); the whole-document form doesn't read.
+  SL("read fails", W(USER, '{"a":')),
+  PATCH_PUT("user", { set: { k: 1 } }),
+  PUT_FULL({ scope: "user", settings: { whole: "over unparsable" } }),
+  S(W(USER, "")),
+  PATCH_PUT("user", { set: { k: 1 } }),
+  S(W(USER, `${U(0xfeff)}{}`)),
+  PATCH_PUT("user", { set: { k: 1 } }),
+  S(WB(USER, [0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d])),
+  PATCH_PUT("user", { set: { k: 1 } }),
+  S(W(USER, '{"locked":true}\n'), CH(USER, 0o000)),
+  PATCH_PUT("user", { set: { k: 1 } }),
+  PUT_FULL({ scope: "user", settings: { whole: "over unreadable" } }),
+  S(CH(USER, 0o644), RM(USER), MK(USER)),
+  PATCH_PUT("user", { set: { k: 1 } }),
+  S(RM(USER), LN(USER, "settings.json")),
+  PATCH_PUT("user", { set: { k: 1 } }),
+  S(RM(USER)),
+  // What the write throws.
+  SL("write fails", MK("project/.claude"), W(PROJ, '{"p":1}\n'), CH("project/.claude", 0o555)),
+  PATCH_PUT("project", { set: { k: 1 } }),
+  S(CH("project/.claude", 0o755), RM("project/.claude"), W("project/.claude", "a file")),
+  PATCH_PUT("project", { set: { k: 1 } }),
+  S(RM("project/.claude"), CH("project", 0o555)),
+  PATCH_PUT("project", { set: { k: 1 } }),
+  S(CH("project", 0o755)),
+  // Symlinks: read and written through in place.
+  SL("symlinks", MK("project/.claude"), MK("shared"), W("shared/target.json", '{"linked":true,"z":1}\n'), RM(LOCAL), LN(LOCAL, "../../shared/target.json")),
+  PATCH_PUT("local", { set: { through: "link" }, unset: ["z"] }),
+  S(RM(LOCAL), LN(LOCAL, "../../shared/dangling.json")),
+  PATCH_PUT("local", { set: { dangling: "created" } }),
+  S(RM(LOCAL), CH("shared/target.json", 0o444), LN(LOCAL, "../../shared/target.json")),
+  PATCH_PUT("local", { set: { ro: "target" } }),
+  S(CH("shared/target.json", 0o644), RM(LOCAL), RM("shared")),
+  // The file's mode is kept.
+  SL("mode kept", W(USER, '{"m":1}\n'), CH(USER, 0o600)),
+  PATCH_PUT("user", { set: { n: 2 } }),
+  S(CH(USER, 0o644)),
+  // A concurrent outside edit between the page's read and its save.
+  SL("outside edit", W(USER, '{"model":"opus","theme":"dark"}\n')),
+  GET_FULL(),
+  S(W(USER, '{"model":"sonnet","theme":"dark","verbose":true}\n')),
+  PATCH_PUT("user", { set: { theme: "light" }, unset: [] }),
+  GET_FULL(),
+  // The whole-document form undoes it.
+  S(W(USER, '{"model":"sonnet","theme":"dark","verbose":true}\n')),
+  PUT_FULL({ scope: "user", settings: { model: "opus", theme: "light" } }),
+  // A key the user removed, already gone from the file.
+  S(W(USER, '{"theme":"dark"}\n')),
+  PATCH_PUT("user", { unset: ["outputStyle"] }),
+  // Top-level granularity: a hand edit inside an object the user edited is lost.
+  S(W(USER, '{"env":{"A":"1","B":"by hand"},"x":1}\n')),
+  PATCH_PUT("user", { set: { env: { A: "2" } } }),
+  // The usage-limit panel's Cancel (MessageList.tsx).
+  S(W(USER, '{"autoContinueAtUsageLimit":true,"model":"opus"}\n')),
+  PATCH_PUT("user", { set: { autoContinueAtUsageLimit: false }, unset: [] }),
+  // A file deleted meanwhile comes back with the keys sent only.
+  SL("deleted meanwhile", W(USER, '{"model":"opus","theme":"dark"}\n')),
+  GET_FULL(),
+  S(RM(USER)),
+  PATCH_PUT("user", { set: { theme: "light" } }),
+  S(RM(USER)),
+  PATCH_PUT("user", { unset: ["model"] }),
+  // Every scope, and other workspaces.
+  SL("scopes", ...CLEAN.setup),
+  PATCH_PUT("project", { set: { p: 1 } }),
+  PATCH_PUT("local", { set: { l: 1 } }),
+  PATCH_PUT("local", { set: { w: 1 } }, { cwd: "$ROOT/ws" }),
+  PATCH_PUT("project", { set: { w: 2 }, unset: ["where"] }, { cwd: "$ROOT/ws" }),
+  PATCH_PUT("local", { set: { x: 1 } }, { cwd: "$ROOT/ws-extra" }),
+  GET_FULL(),
+  GET_FULL("cwd=$ROOT/ws"),
+  // A workspace registered at `/`: `pathFor` refuses its project files.
+  SL("a workspace at the root", W(WORKSPACES, ROOT_WORKSPACES)),
+  PATCH_PUT("project", { set: { k: 1 } }, { cwd: "/" }),
+  PATCH_PUT("local", { unset: ["k"] }, { cwd: "/" }),
+  PATCH_PUT("project", "x", { cwd: "/" }),
+  PATCH_PUT("user", { set: { root: "user" } }, { cwd: "/" }),
+  S(W(WORKSPACES, WORLD.files[0][1])),
+];
+
 const GROUPS = [
   { name: "cwd", steps: CWD_STEPS },
   { name: "shapes", steps: SHAPE_STEPS },
@@ -943,6 +1340,8 @@ const GROUPS = [
   { name: "additional-dirs", steps: DIRS_STEPS },
   { name: "skill-overrides", steps: SKILL_STEPS },
   { name: "save-failures", steps: SAVE_STEPS },
+  { name: "rule-delta", steps: DELTA_STEPS },
+  { name: "full-patch", steps: PATCH_STEPS },
 ];
 
 // ---- module: errnoHint, settingsSaveFailedMessage ----
@@ -960,9 +1359,118 @@ const DETAILS = [
   { code: "" },
   ...CODES.filter((c) => c !== "").map((code) => ({ code })),
 ];
+// settings-patch.ts, over JSON texts.
+const SP_APPLY = [
+  ["{}", '{"set":{"a":1},"unset":[]}'],
+  ['{"a":0,"b":1}', '{"set":{"c":2,"a":3},"unset":["b"]}'],
+  ['{"x":1,"10":2,"a":3}', '{"set":{"2":"two","b":4,"01":5},"unset":["10","missing"]}'],
+  ['{"__proto__":{"y":1},"constructor":"c","k":1}', '{"set":{"__proto__":{"x":1},"constructor":2,"prototype":3,"toString":4,"ok":5},"unset":[]}'],
+  ['{"__proto__":{"y":1},"constructor":"c","k":1}', '{"set":{},"unset":["__proto__","constructor","prototype"]}'],
+  ['{"a":1}', '{"set":{"a":2},"unset":["a"]}'],
+  ['{"a":1,"b":2}', '{"set":{},"unset":["a","a"]}'],
+  ["null", '{"set":{"a":1},"unset":[]}'],
+  ['[1,{"a":2}]', '{"set":{"k":1},"unset":["0"]}'],
+  ['"ab"', '{"set":{"k":1},"unset":["1"]}'],
+  ["5", '{"set":{"k":1},"unset":[]}'],
+  ["true", '{"set":{},"unset":["k"]}'],
+  ["1e400", '{"set":{"k":1},"unset":[]}'],
+  ['{"a":1e400,"b":[-1e400]}', '{"set":{"c":1e400},"unset":[]}'],
+  ['{"env":{"A":"1","B":"2"}}', '{"set":{"env":{"A":"3"}},"unset":[]}'],
+];
+const SP_PARSE = [
+  "null",
+  "[]",
+  '[{"set":{}}]',
+  '"x"',
+  "5",
+  "true",
+  "false",
+  "0",
+  '""',
+  "1e400",
+  "{}",
+  '{"set":null,"unset":null}',
+  '{"set":{"a":1},"unset":["b"]}',
+  '{"set":{"a":1}}',
+  '{"unset":["b"]}',
+  '{"set":[]}',
+  '{"set":false}',
+  '{"set":0}',
+  '{"set":""}',
+  '{"set":"x"}',
+  '{"set":1e400}',
+  '{"set":true}',
+  '{"unset":"a"}',
+  '{"unset":[1]}',
+  '{"unset":[null]}',
+  '{"unset":{}}',
+  '{"unset":[1e400]}',
+  '{"unset":true}',
+  '{"x":1}',
+  '{"set":{"__proto__":{"a":1},"b":2},"unset":["__proto__"]}',
+  '{"__proto__":{"set":{"a":1}}}',
+  '{"set":{"a":1},"set":{"b":2}}',
+];
+const SP_DELTA = [
+  [undefined, '{"add":["A"]}'],
+  [undefined, '{"add":["A","A"]}'],
+  [undefined, "{}"],
+  ["null", '{"add":["A"]}'],
+  ['["Bash(ls)","Read(**)"]', '{"add":["Bash(git status)"]}'],
+  ['["Bash(ls)","Read(**)"]', '{"remove":["Bash(ls)"]}'],
+  ['["A"]', '{"add":["A"]}'],
+  ['["A","B","B",1,null,"A"]', '{"add":["A","1"],"remove":["A","x"]}'],
+  ['[1e400,"a",{"a":1},["a"],true]', '{"add":["a","b"],"remove":["a"]}'],
+  ["[]", "{}"],
+  ['"Bash"', '{"add":["A"]}'],
+  ['""', "{}"],
+  ["{}", "{}"],
+  ["5", "{}"],
+  ["0", "{}"],
+  ["false", "{}"],
+  ["true", "{}"],
+  ["1e400", "{}"],
+];
+const SP_DIFF = [
+  ['{"model":"opus","theme":"dark","env":{"A":"1"}}', '{"model":"opus","theme":"light","env":{"A":"1"}}'],
+  ['{"model":"opus","outputStyle":"Explanatory"}', '{"model":"opus"}'],
+  ['{"env":{"A":"1"}}', '{"env":{"A":"1"}}'],
+  ['{"env":{"A":"1"}}', '{"env":{"A":"2"}}'],
+  ['{"e":{"a":1,"b":2}}', '{"e":{"b":2,"a":1}}'],
+  ['{"e":{"b":2,"1":1}}', '{"e":{"1":1,"b":2}}'],
+  ['{"b":1,"10":2,"2":3,"a":4}', "{}"],
+  ["{}", '{"b":1,"10":2,"2":3}'],
+  ['{"a":1e400}', '{"a":null}'],
+  ['{"a":[1.0]}', '{"a":[1]}'],
+  ['{"a":null}', "{}"],
+  ["{}", '{"a":null}'],
+  ['{"__proto__":1}', '{"__proto__":2}'],
+  ["{}", '{"__proto__":{"x":1},"b":1}'],
+  ['{"__proto__":1,"k":1}', '{"k":1}'],
+];
+const SP_EMPTY = ['{"set":{},"unset":[]}', '{"set":{"a":1},"unset":[]}', '{"set":{},"unset":["a"]}'];
+const outcome = (f) => {
+  try {
+    return { out: JSON.stringify(f()) };
+  } catch (e) {
+    return { threw: `${e.name}: ${e.message}` };
+  }
+};
+
 const moduleCases = {
   errnoHint: CODES.map((c) => [c, errnoHint(c) ?? null]),
   saveFailedMessage: MSG_PATHS.flatMap((p) => DETAILS.map((d) => [p, d, settingsSaveFailedMessage(p, d)])),
+  settingsPatch: {
+    apply: SP_APPLY.map(([current, patch]) => ({ current, patch, out: JSON.stringify(applySettingsPatch(JSON.parse(current), JSON.parse(patch))) })),
+    parse: SP_PARSE.map((raw) => ({ raw, out: JSON.stringify(parseSettingsPatch(JSON.parse(raw))) })),
+    ruleDelta: SP_DELTA.map(([current, delta]) => ({
+      current,
+      delta,
+      ...outcome(() => applyRuleDelta(current === undefined ? undefined : JSON.parse(current), JSON.parse(delta))),
+    })),
+    diff: SP_DIFF.map(([baseline, next]) => ({ baseline, next, out: JSON.stringify(diffSettings(JSON.parse(baseline), JSON.parse(next))) })),
+    isEmpty: SP_EMPTY.map((patch) => ({ patch, out: isEmptyPatch(JSON.parse(patch)) })),
+  },
 };
 
 const groups = [];

@@ -10,12 +10,19 @@
 //!   `scope` that isn't `user` / `project` / `local` is a 400, checked after
 //!   the cwd.
 //! * `GET /api/settings/full?cwd=`: `{cwd, scopes: [{scope, path,
-//!   settings}]}`. `PUT {scope, cwd?, settings}` writes `settings` (any
-//!   object or array) over the scope's file as it is.
+//!   settings}]}`. `PUT {scope, cwd?, patch}` (CC 2.1.323) applies `patch`
+//!   (`{set?, unset?}`, else the 400 `invalid patch`) to a fresh read of the
+//!   scope's file ([`settings_patch::apply_settings_patch`]: the top-level
+//!   keys set, except `__proto__` / `constructor` / `prototype`, then the
+//!   `unset` ones deleted), so a hand edit made since the page loaded is
+//!   kept. Without a `patch`, `PUT {scope, cwd?, settings}` writes
+//!   `settings` (any object or array) over the file as it is.
 //! * `GET /api/settings/permissions?cwd=`: each scope's `permissions ?? {}`.
+//!   `POST {scope, cwd?, ruleDelta}` (CC 2.1.323; `{kind, add?, remove?}`,
+//!   else the 400 `invalid ruleDelta`) changes one rule list against a
+//!   fresh read ([`settings::update_permission_rule_list`]); without one,
 //!   `POST {scope, cwd?, patch}` spreads `patch` over the scope's
-//!   `permissions` and answers the whole new value. (CC 2.1.323's
-//!   `ruleDelta` body is not ported.)
+//!   `permissions`. Either answers the whole new value.
 //! * `/api/settings/auto-mode`: the user scope's `autoMode` (GET), `patch`
 //!   spread over it (POST), or the key dropped (DELETE, `cwd` in the query).
 //! * `POST /api/settings/additional-dirs {scope, cwd?, add?, remove?}`:
@@ -35,8 +42,9 @@
 //! files. A throw is the empty 500, logged as `[api/settings/…] <name>:
 //! <message>`: a file that doesn't load, an fs error, or V8's `TypeError`
 //! (reading a key off a `null` file, a non-string in `add`). The exception
-//! is a permissions or `/add-dir` save (CC 2.1.326): from the file's read
-//! to its write, a failure is `{error}` naming the settings file
+//! is a permissions save (a `patch` or a `ruleDelta`) or an `/add-dir`
+//! save (CC 2.1.326): from the file's read to its write, a failure is
+//! `{error}` naming the settings file
 //! ([`settings::settings_save_failure`]), 422 when the file doesn't load and
 //! 500 otherwise (with the errno's hint, or `couldn't update` for a
 //! `TypeError`, a non-iterable `remove` included), and nothing is logged.
@@ -50,7 +58,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
 use claudius_core::settings::{self, Scope, UpdateError};
-use claudius_core::{db_agents, log, trusted_cwd};
+use claudius_core::{db_agents, log, settings_patch, trusted_cwd};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
@@ -211,13 +219,30 @@ async fn put_full(bytes: Bytes) -> Response {
     let Some(scope) = scope_of(&b) else {
         return bad_request("invalid scope");
     };
-    if !is_object(b.get("settings")) {
+    // `body.patch !== undefined ? parseSettingsPatch(body.patch) : null`
+    let patch = match b.get("patch") {
+        None => None,
+        Some(raw) => match settings_patch::parse_settings_patch(raw) {
+            Some(p) => Some(p),
+            None => return bad_request("invalid patch"),
+        },
+    };
+    if patch.is_none() && !is_object(b.get("settings")) {
         return bad_request("settings required");
     }
     let Some(cwd) = trusted(text(&b, "cwd")) else {
         return unknown_cwd();
     };
-    match settings::write_settings_value(scope, &cwd, &settings::plain(&b["settings"])) {
+    let written = match patch {
+        // CC 2.1.323: merged into a fresh read. A failed read or write is
+        // thrown (no `settingsSaveFailure` here yet).
+        Some(patch) => settings::read_settings_twin(scope, &cwd).and_then(|current| {
+            let next = settings_patch::apply_settings_patch(&current, &patch);
+            settings::write_settings_value(scope, &cwd, &settings::plain(&Value::Object(next)))
+        }),
+        None => settings::write_settings_value(scope, &cwd, &settings::plain(&b["settings"])),
+    };
+    match written {
         Ok(()) => ok(&json!({ "ok": true })),
         Err(e) => failed(ROUTE, e.name(), &e),
     }
@@ -253,7 +278,14 @@ async fn post_permissions(bytes: Bytes) -> Response {
     let Some(scope) = scope_of(&b) else {
         return bad_request("invalid scope");
     };
-    if !is_object(b.get("patch")) {
+    let delta = match b.get("ruleDelta") {
+        None => None,
+        Some(raw) => match rule_delta(raw) {
+            Some(d) => Some(d),
+            None => return bad_request("invalid ruleDelta"),
+        },
+    };
+    if delta.is_none() && !is_object(b.get("patch")) {
         return bad_request("patch required");
     }
     let Some(cwd) = trusted(text(&b, "cwd")) else {
@@ -261,10 +293,53 @@ async fn post_permissions(bytes: Bytes) -> Response {
     };
     // CC 2.1.326: a rule must never look saved when the file wasn't
     // written.
-    match settings::update_permissions(scope, &cwd, &b["patch"]) {
+    let saved = match &delta {
+        Some(d) => settings::update_permission_rule_list(scope, &cwd, d.kind, &d.add, &d.remove),
+        None => settings::update_permissions(scope, &cwd, &b["patch"]),
+    };
+    match saved {
         Ok(next) => ok(&json!({ "ok": true, "settings": settings::plain(&next) })),
         Err(e) => save_failed(ROUTE, scope, &cwd, &e),
     }
+}
+
+/// The rule lists a `ruleDelta` may name.
+const RULE_KINDS: [&str; 3] = ["allow", "ask", "deny"];
+
+/// A `ruleDelta` (CC 2.1.323): rules added to and removed from one list.
+struct RuleDelta {
+    kind: &'static str,
+    add: Vec<String>,
+    remove: Vec<String>,
+}
+
+/// `isStringList(v)`: absent, or an array of strings (`undefined` is no
+/// rule; `null` is refused).
+fn string_list(v: Option<&Value>) -> Option<Vec<String>> {
+    match v {
+        None => Some(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|x| db_agents::as_str(x).map(str::to_owned))
+            .collect(),
+        Some(_) => None,
+    }
+}
+
+/// `body.ruleDelta` when the route's check passes: an object (an array has
+/// no `kind`) whose `kind` is one of [`RULE_KINDS`] and whose `add` and
+/// `remove` are string lists.
+fn rule_delta(v: &Value) -> Option<RuleDelta> {
+    let Value::Object(d) = v else {
+        return None;
+    };
+    let kind = d.get("kind").and_then(db_agents::as_str)?;
+    let kind = RULE_KINDS.into_iter().find(|k| *k == kind)?;
+    Some(RuleDelta {
+        kind,
+        add: string_list(d.get("add"))?,
+        remove: string_list(d.get("remove"))?,
+    })
 }
 
 /// The user scope's `autoMode ?? {}`, for GET.

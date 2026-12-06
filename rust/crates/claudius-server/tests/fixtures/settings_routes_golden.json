@@ -1144,7 +1144,396 @@
     },
     "Not saved: couldn't write q\"\\t — UNKNOWN."
    ]
-  ]
+  ],
+  "settingsPatch": {
+   "apply": [
+    {
+     "current": "{}",
+     "patch": "{\"set\":{\"a\":1},\"unset\":[]}",
+     "out": "{\"a\":1}"
+    },
+    {
+     "current": "{\"a\":0,\"b\":1}",
+     "patch": "{\"set\":{\"c\":2,\"a\":3},\"unset\":[\"b\"]}",
+     "out": "{\"a\":3,\"c\":2}"
+    },
+    {
+     "current": "{\"x\":1,\"10\":2,\"a\":3}",
+     "patch": "{\"set\":{\"2\":\"two\",\"b\":4,\"01\":5},\"unset\":[\"10\",\"missing\"]}",
+     "out": "{\"2\":\"two\",\"x\":1,\"a\":3,\"b\":4,\"01\":5}"
+    },
+    {
+     "current": "{\"__proto__\":{\"y\":1},\"constructor\":\"c\",\"k\":1}",
+     "patch": "{\"set\":{\"__proto__\":{\"x\":1},\"constructor\":2,\"prototype\":3,\"toString\":4,\"ok\":5},\"unset\":[]}",
+     "out": "{\"__proto__\":{\"y\":1},\"constructor\":\"c\",\"k\":1,\"toString\":4,\"ok\":5}"
+    },
+    {
+     "current": "{\"__proto__\":{\"y\":1},\"constructor\":\"c\",\"k\":1}",
+     "patch": "{\"set\":{},\"unset\":[\"__proto__\",\"constructor\",\"prototype\"]}",
+     "out": "{\"k\":1}"
+    },
+    {
+     "current": "{\"a\":1}",
+     "patch": "{\"set\":{\"a\":2},\"unset\":[\"a\"]}",
+     "out": "{}"
+    },
+    {
+     "current": "{\"a\":1,\"b\":2}",
+     "patch": "{\"set\":{},\"unset\":[\"a\",\"a\"]}",
+     "out": "{\"b\":2}"
+    },
+    {
+     "current": "null",
+     "patch": "{\"set\":{\"a\":1},\"unset\":[]}",
+     "out": "{\"a\":1}"
+    },
+    {
+     "current": "[1,{\"a\":2}]",
+     "patch": "{\"set\":{\"k\":1},\"unset\":[\"0\"]}",
+     "out": "{\"1\":{\"a\":2},\"k\":1}"
+    },
+    {
+     "current": "\"ab\"",
+     "patch": "{\"set\":{\"k\":1},\"unset\":[\"1\"]}",
+     "out": "{\"0\":\"a\",\"k\":1}"
+    },
+    {
+     "current": "5",
+     "patch": "{\"set\":{\"k\":1},\"unset\":[]}",
+     "out": "{\"k\":1}"
+    },
+    {
+     "current": "true",
+     "patch": "{\"set\":{},\"unset\":[\"k\"]}",
+     "out": "{}"
+    },
+    {
+     "current": "1e400",
+     "patch": "{\"set\":{\"k\":1},\"unset\":[]}",
+     "out": "{\"k\":1}"
+    },
+    {
+     "current": "{\"a\":1e400,\"b\":[-1e400]}",
+     "patch": "{\"set\":{\"c\":1e400},\"unset\":[]}",
+     "out": "{\"a\":null,\"b\":[null],\"c\":null}"
+    },
+    {
+     "current": "{\"env\":{\"A\":\"1\",\"B\":\"2\"}}",
+     "patch": "{\"set\":{\"env\":{\"A\":\"3\"}},\"unset\":[]}",
+     "out": "{\"env\":{\"A\":\"3\"}}"
+    }
+   ],
+   "parse": [
+    {
+     "raw": "null",
+     "out": "null"
+    },
+    {
+     "raw": "[]",
+     "out": "null"
+    },
+    {
+     "raw": "[{\"set\":{}}]",
+     "out": "null"
+    },
+    {
+     "raw": "\"x\"",
+     "out": "null"
+    },
+    {
+     "raw": "5",
+     "out": "null"
+    },
+    {
+     "raw": "true",
+     "out": "null"
+    },
+    {
+     "raw": "false",
+     "out": "null"
+    },
+    {
+     "raw": "0",
+     "out": "null"
+    },
+    {
+     "raw": "\"\"",
+     "out": "null"
+    },
+    {
+     "raw": "1e400",
+     "out": "null"
+    },
+    {
+     "raw": "{}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "raw": "{\"set\":null,\"unset\":null}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "raw": "{\"set\":{\"a\":1},\"unset\":[\"b\"]}",
+     "out": "{\"set\":{\"a\":1},\"unset\":[\"b\"]}"
+    },
+    {
+     "raw": "{\"set\":{\"a\":1}}",
+     "out": "{\"set\":{\"a\":1},\"unset\":[]}"
+    },
+    {
+     "raw": "{\"unset\":[\"b\"]}",
+     "out": "{\"set\":{},\"unset\":[\"b\"]}"
+    },
+    {
+     "raw": "{\"set\":[]}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"set\":false}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"set\":0}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"set\":\"\"}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"set\":\"x\"}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"set\":1e400}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"set\":true}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"unset\":\"a\"}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"unset\":[1]}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"unset\":[null]}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"unset\":{}}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"unset\":[1e400]}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"unset\":true}",
+     "out": "null"
+    },
+    {
+     "raw": "{\"x\":1}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "raw": "{\"set\":{\"__proto__\":{\"a\":1},\"b\":2},\"unset\":[\"__proto__\"]}",
+     "out": "{\"set\":{\"__proto__\":{\"a\":1},\"b\":2},\"unset\":[\"__proto__\"]}"
+    },
+    {
+     "raw": "{\"__proto__\":{\"set\":{\"a\":1}}}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "raw": "{\"set\":{\"a\":1},\"set\":{\"b\":2}}",
+     "out": "{\"set\":{\"b\":2},\"unset\":[]}"
+    }
+   ],
+   "ruleDelta": [
+    {
+     "delta": "{\"add\":[\"A\"]}",
+     "out": "[\"A\"]"
+    },
+    {
+     "delta": "{\"add\":[\"A\",\"A\"]}",
+     "out": "[\"A\"]"
+    },
+    {
+     "delta": "{}",
+     "out": "[]"
+    },
+    {
+     "current": "null",
+     "delta": "{\"add\":[\"A\"]}",
+     "out": "[\"A\"]"
+    },
+    {
+     "current": "[\"Bash(ls)\",\"Read(**)\"]",
+     "delta": "{\"add\":[\"Bash(git status)\"]}",
+     "out": "[\"Bash(ls)\",\"Read(**)\",\"Bash(git status)\"]"
+    },
+    {
+     "current": "[\"Bash(ls)\",\"Read(**)\"]",
+     "delta": "{\"remove\":[\"Bash(ls)\"]}",
+     "out": "[\"Read(**)\"]"
+    },
+    {
+     "current": "[\"A\"]",
+     "delta": "{\"add\":[\"A\"]}",
+     "out": "[\"A\"]"
+    },
+    {
+     "current": "[\"A\",\"B\",\"B\",1,null,\"A\"]",
+     "delta": "{\"add\":[\"A\",\"1\"],\"remove\":[\"A\",\"x\"]}",
+     "out": "[\"B\",\"B\",1,null,\"A\",\"1\"]"
+    },
+    {
+     "current": "[1e400,\"a\",{\"a\":1},[\"a\"],true]",
+     "delta": "{\"add\":[\"a\",\"b\"],\"remove\":[\"a\"]}",
+     "out": "[null,{\"a\":1},[\"a\"],true,\"a\",\"b\"]"
+    },
+    {
+     "current": "[]",
+     "delta": "{}",
+     "out": "[]"
+    },
+    {
+     "current": "\"Bash\"",
+     "delta": "{\"add\":[\"A\"]}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    },
+    {
+     "current": "\"\"",
+     "delta": "{}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    },
+    {
+     "current": "{}",
+     "delta": "{}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    },
+    {
+     "current": "5",
+     "delta": "{}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    },
+    {
+     "current": "0",
+     "delta": "{}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    },
+    {
+     "current": "false",
+     "delta": "{}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    },
+    {
+     "current": "true",
+     "delta": "{}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    },
+    {
+     "current": "1e400",
+     "delta": "{}",
+     "threw": "TypeError: (current ?? []).filter is not a function"
+    }
+   ],
+   "diff": [
+    {
+     "baseline": "{\"model\":\"opus\",\"theme\":\"dark\",\"env\":{\"A\":\"1\"}}",
+     "next": "{\"model\":\"opus\",\"theme\":\"light\",\"env\":{\"A\":\"1\"}}",
+     "out": "{\"set\":{\"theme\":\"light\"},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"model\":\"opus\",\"outputStyle\":\"Explanatory\"}",
+     "next": "{\"model\":\"opus\"}",
+     "out": "{\"set\":{},\"unset\":[\"outputStyle\"]}"
+    },
+    {
+     "baseline": "{\"env\":{\"A\":\"1\"}}",
+     "next": "{\"env\":{\"A\":\"1\"}}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"env\":{\"A\":\"1\"}}",
+     "next": "{\"env\":{\"A\":\"2\"}}",
+     "out": "{\"set\":{\"env\":{\"A\":\"2\"}},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"e\":{\"a\":1,\"b\":2}}",
+     "next": "{\"e\":{\"b\":2,\"a\":1}}",
+     "out": "{\"set\":{\"e\":{\"b\":2,\"a\":1}},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"e\":{\"b\":2,\"1\":1}}",
+     "next": "{\"e\":{\"1\":1,\"b\":2}}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"b\":1,\"10\":2,\"2\":3,\"a\":4}",
+     "next": "{}",
+     "out": "{\"set\":{},\"unset\":[\"2\",\"10\",\"b\",\"a\"]}"
+    },
+    {
+     "baseline": "{}",
+     "next": "{\"b\":1,\"10\":2,\"2\":3}",
+     "out": "{\"set\":{\"2\":3,\"10\":2,\"b\":1},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"a\":1e400}",
+     "next": "{\"a\":null}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"a\":[1.0]}",
+     "next": "{\"a\":[1]}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"a\":null}",
+     "next": "{}",
+     "out": "{\"set\":{},\"unset\":[\"a\"]}"
+    },
+    {
+     "baseline": "{}",
+     "next": "{\"a\":null}",
+     "out": "{\"set\":{\"a\":null},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"__proto__\":1}",
+     "next": "{\"__proto__\":2}",
+     "out": "{\"set\":{},\"unset\":[]}"
+    },
+    {
+     "baseline": "{}",
+     "next": "{\"__proto__\":{\"x\":1},\"b\":1}",
+     "out": "{\"set\":{\"b\":1},\"unset\":[]}"
+    },
+    {
+     "baseline": "{\"__proto__\":1,\"k\":1}",
+     "next": "{\"k\":1}",
+     "out": "{\"set\":{},\"unset\":[\"__proto__\"]}"
+    }
+   ],
+   "isEmpty": [
+    {
+     "patch": "{\"set\":{},\"unset\":[]}",
+     "out": true
+    },
+    {
+     "patch": "{\"set\":{\"a\":1},\"unset\":[]}",
+     "out": false
+    },
+    {
+     "patch": "{\"set\":{},\"unset\":[\"a\"]}",
+     "out": false
+    }
+   ]
+  }
  },
  "groups": [
   {
@@ -50562,6 +50951,6161 @@
      "kind": "file",
      "mode": 420,
      "text": "{\"where\":\"ws-extra local\"}\n"
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":\"untrusted\"}\n"
+    },
+    "config": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":\"config dir\"}\n"
+    }
+   }
+  },
+  {
+   "name": "rule-delta",
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"keep\"]}}\n"
+      }
+     ],
+     "label": "invalid"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":null}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":false}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":0}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":\"\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":\"allow\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":5}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":true}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":[]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":[\"allow\"]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":[{\"kind\":\"allow\"}]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":null}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"nope\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ALLOW\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\" allow\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow \"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":[\"allow\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":{\"allow\":true}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":1}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":true}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"additionalDirectories\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"defaultMode\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"__proto__\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"toString\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"constructor\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"add\":[\"a\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"remove\":[\"a\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":null}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":\"x\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":\"\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":5}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":true}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":{}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":{\"0\":\"a\"}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[1]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[null]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[[\"a\"]]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[{}]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"a\",1]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[true]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":null}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":\"x\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":0}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":[1]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":[false]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"a\"],\"remove\":[null]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[5],\"remove\":[\"a\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":1e400}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":-1e400}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":1e400}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":1e400}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[1e400]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"remove\":[\"a\",-1e400]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"__proto__\":{\"kind\":\"allow\"}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [],
+     "label": "checked first"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"bogus\",\"ruleDelta\":{\"kind\":\"nope\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid scope\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid scope\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"p\"]},\"ruleDelta\":{\"kind\":\"nope\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"p\"]},\"ruleDelta\":null}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"cwd\":\"$ROOT/untrusted\",\"ruleDelta\":{\"kind\":\"nope\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"cwd\":\"$ROOT/untrusted\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"unknown cwd\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"cwd\":\"$ROOT/nowhere\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"unknown cwd\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":5,\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"from delta\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"deny\":[\"from patch\"]},\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"from delta 2\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\",\n      \"from delta 2\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"patch required\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":null}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"patch required\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"first\"]},\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"second\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\"],\"ask\":[\"second\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\",\n      \"from delta 2\"\n    ],\n    \"ask\": [\n      \"second\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"a1\"],\"add\":[\"a2\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\",\"a2\"],\"ask\":[\"second\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\",\n      \"from delta 2\",\n      \"a2\"\n    ],\n    \"ask\": [\n      \"second\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"__proto__\":{\"add\":[\"hidden\"]}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\",\"a2\"],\"ask\":[\"second\"]}}}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\",\"a2\"],\"ask\":[\"second\"]},\"project\":{},\"local\":{}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "rm",
+       "path": "ws/.claude/settings.local.json"
+      }
+     ],
+     "label": "adds and removes"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"Bash(ls)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"Bash(ls)\",\"Read\",\"Read\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"]}}}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[],\"remove\":[]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ],\n    \"ask\": []\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":[\"missing\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ],\n    \"ask\": [],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"remove\":[\"Bash(ls)\",\"nope\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Read\"],\"ask\":[],\"deny\":[]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\"\n    ],\n    \"ask\": [],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"Bash(ls)\"],\"remove\":[\"Bash(ls)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Read\",\"Bash(ls)\"],\"ask\":[],\"deny\":[]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\",\n      \"Bash(ls)\"\n    ],\n    \"ask\": [],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"Read\"],\"remove\":[\"Read\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ],\n    \"ask\": [],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\"\",\" \",\"__proto__\",\"constructor\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\"\",\" \",\"__proto__\",\"constructor\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ],\n    \"ask\": [],\n    \"deny\": [\n      \"Bash(rm *)\",\n      \"Read(😀)\",\n      \"Bash(echo \\\"\\\\n\\\")\",\n      \"\",\n      \" \",\n      \"__proto__\",\n      \"constructor\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":[\"\",\"__proto__\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\" \",\"constructor\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ],\n    \"ask\": [],\n    \"deny\": [\n      \"Bash(rm *)\",\n      \"Read(😀)\",\n      \"Bash(echo \\\"\\\\n\\\")\",\n      \" \",\n      \"constructor\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\" \",\"constructor\"]},\"project\":{},\"local\":{}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"z\":1,\"permissions\":{\"deny\":[\"d\"],\"allow\":[\"a\"],\"9\":\"n\",\"1\":\"o\"},\"a\":2}\n"
+      }
+     ],
+     "label": "key order"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"b\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"1\":\"o\",\"9\":\"n\",\"deny\":[\"d\"],\"allow\":[\"a\",\"b\"]},\"a\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"1\": \"o\",\n    \"9\": \"n\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"a\",\n      \"b\"\n    ]\n  },\n  \"a\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"c\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"1\":\"o\",\"9\":\"n\",\"deny\":[\"d\"],\"allow\":[\"a\",\"b\"],\"ask\":[\"c\"]},\"a\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"1\": \"o\",\n    \"9\": \"n\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"a\",\n      \"b\"\n    ],\n    \"ask\": [\n      \"c\"\n    ]\n  },\n  \"a\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"z\":1,\"a\":2}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"d\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"a\":2,\"permissions\":{\"deny\":[\"d\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"z\": 1,\n  \"a\": 2,\n  \"permissions\": {\n    \"deny\": [\n      \"d\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"A\",\"A\",1,null,{\"x\":1},[\"A\"],true,1e400,\"B\",\"A\"]}}"
+      }
+     ],
+     "label": "odd lists"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"remove\":[\"A\",\"1\",\"null\",\"true\"],\"add\":[\"B\",\"C\",\"1\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[1,null,{\"x\":1},[\"A\"],true,null,\"B\",\"C\",\"1\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      1,\n      null,\n      {\n        \"x\": 1\n      },\n      [\n        \"A\"\n      ],\n      true,\n      null,\n      \"B\",\n      \"C\",\n      \"1\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":null,\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"x\"],\"deny\":[\"d\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"x\"\n    ],\n    \"deny\": [\n      \"d\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"remove\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": []\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [],
+     "label": "not a list"
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":\"Bash\",\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":\"Bash\",\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": \"Bash\",\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":\"\",\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":\"\",\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": \"\",\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":{},\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":{},\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": {},\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":{\"0\":\"a\"},\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":{\"0\":\"a\"},\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": {\n      \"0\": \"a\"\n    },\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":5,\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":5,\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": 5,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":0,\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":0,\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": 0,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":false,\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":false,\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": false,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":true,\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":true,\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": true,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":1e400,\"deny\":[\"d\"]}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\"}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":null,\"deny\":[\"d\",\"y\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": null,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [],
+     "label": "permissions not an object"
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":null,\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":[],\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":[\"x\",[\"y\"]],\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"0\":\"x\",\"1\":[\"y\"],\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"0\": \"x\",\n    \"1\": [\n      \"y\"\n    ],\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":\"Bash\",\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"0\":\"B\",\"1\":\"a\",\"2\":\"s\",\"3\":\"h\",\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"0\": \"B\",\n    \"1\": \"a\",\n    \"2\": \"s\",\n    \"3\": \"h\",\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":\"\",\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":{},\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":{\"0\":\"a\"},\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"0\":\"a\",\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"0\": \"a\",\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":5,\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":0,\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":false,\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":true,\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1,\"permissions\":1e400,\"b\":2}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [],
+     "label": "file shapes"
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "null"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": " null "
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "[1,{\"a\":2}]"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"0\":1,\"1\":{\"a\":2},\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"0\": 1,\n  \"1\": {\n    \"a\": 2\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "[]"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "\"ab\""
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"0\":\"a\",\"1\":\"b\",\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"0\": \"a\",\n  \"1\": \"b\",\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "5"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "true"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "1e400"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "-1e400"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"Read\"]},\"model\":\"opus\"}\n"
+      }
+     ],
+     "label": "outside edit"
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{\"allow\":[\"Read\"]},\"project\":{},\"local\":{}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"Read\",\"Bash(make)\"],\"deny\":[\"WebFetch\"]},\"model\":\"sonnet\",\"verbose\":true}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"Bash(ls)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Read\",\"Bash(make)\",\"Bash(ls)\"],\"deny\":[\"WebFetch\"]},\"model\":\"sonnet\",\"verbose\":true}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\",\n      \"Bash(make)\",\n      \"Bash(ls)\"\n    ],\n    \"deny\": [\n      \"WebFetch\"\n    ]\n  },\n  \"model\": \"sonnet\",\n  \"verbose\": true\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{\"allow\":[\"Read\",\"Bash(make)\",\"Bash(ls)\"],\"deny\":[\"WebFetch\"]},\"project\":{},\"local\":{}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"Bash(make)\",\"Bash(ls)\"]}}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"remove\":[\"Read\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(make)\",\"Bash(ls)\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(make)\",\n      \"Bash(ls)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"Read\",\"Bash(make)\"]}}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Read\",\"Bash(ls)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Read\",\"Bash(ls)\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read\",\n      \"Bash(ls)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"permissions\":{\"allow\":[\"Read\"]},\"model\":\"opus\"}\n"
+      }
+     ],
+     "label": "deleted meanwhile"
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{\"allow\":[\"Read\"]},\"project\":{},\"local\":{}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"remove\":[\"Read\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": []\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"Bash(rm *)\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"deny\":[\"Bash(rm *)\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"deny\": [\n      \"Bash(rm *)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "rm",
+       "path": "ws/.claude/settings.local.json"
+      }
+     ],
+     "label": "scopes"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"p\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"p\"]}}}"
+     },
+     "changes": [
+      [
+       "project/.claude",
+       {
+        "kind": "dir",
+        "mode": 493
+       }
+      ],
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"l\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"ask\":[\"l\"]}}}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"ask\": [\n      \"l\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"w\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"ask\":[\"w\"]}}}"
+     },
+     "changes": [
+      [
+       "ws/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"ask\": [\n      \"w\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"cwd\":\"$ROOT/ws\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"w\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"where\":\"ws project\",\"permissions\":{\"deny\":[\"w\"]}}}"
+     },
+     "changes": [
+      [
+       "ws/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"deny\": [\n      \"w\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws-extra\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"where\":\"ws-extra local\",\"permissions\":{\"deny\":[\"x\"]}}}"
+     },
+     "changes": [
+      [
+       "ws-extra/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"where\": \"ws-extra local\",\n  \"permissions\": {\n    \"deny\": [\n      \"x\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{\"allow\":[\"p\"]},\"local\":{\"ask\":[\"l\"]}}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/permissions?cwd=$ROOT/ws"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{\"deny\":[\"w\"]},\"local\":{\"ask\":[\"w\"]}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"permissions\":{\"allow\":[\"a\"]},}\n"
+      }
+     ],
+     "label": "failures"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":[\"a\"]}}"
+     },
+     "got": {
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"nope\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.local.json",
+       "text": "{\"permissions\":{\"allow\":[\"a\"]}}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 0
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 420
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 493
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 292
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"read-only file\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"a\",\"read-only file\"]}}}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 292,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"a\",\n      \"read-only file\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude/settings.local.json",
+       "mode": 420
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": "null"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": "{\"permissions\":{\"deny\":\"Bash\"}}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"ruleDelta\":{\"kind\":\"deny\",\"remove\":[\"Bash\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "mkdir",
+       "path": "project/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — is a directory (EISDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude/settings.local.json",
+       "target": "settings.local.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — ELOOP.\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude",
+       "text": "a file"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — not a directory (ENOTDIR).\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/.claudius/workspaces.json",
+       "text": "{\n  \"version\": 1,\n  \"workspaces\": [\n    {\n      \"id\": \"wks_golden00001\",\n      \"name\": \"ws\",\n      \"rootPath\": \"$ROOT/ws\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {\n        \"additionalDirectories\": [\n          \"$ROOT/ws-extra\"\n        ]\n      }\n    },\n    {\n      \"id\": \"wks_golden00002\",\n      \"name\": \"root\",\n      \"rootPath\": \"/\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {}\n    }\n  ]\n}\n"
+      }
+     ],
+     "label": "a workspace at the root"
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"project\",\"cwd\":\"/\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"local\",\"cwd\":\"/\",\"ruleDelta\":{\"kind\":\"nope\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid ruleDelta\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "/api/settings/permissions",
+      "body": "{\"scope\":\"user\",\"cwd\":\"/\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"root user\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"root user\"]}}}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"root user\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/.claudius/workspaces.json",
+       "text": "{\n  \"version\": 1,\n  \"workspaces\": [\n    {\n      \"id\": \"wks_golden00001\",\n      \"name\": \"ws\",\n      \"rootPath\": \"$ROOT/ws\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {\n        \"additionalDirectories\": [\n          \"$ROOT/ws-extra\"\n        ]\n      }\n    }\n  ]\n}\n"
+      }
+     ]
+    }
+   ],
+   "final": {
+    "home": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"root user\"\n    ]\n  }\n}\n"
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"deny\": [\n      \"w\"\n    ]\n  }\n}\n"
+    },
+    "ws/.claude/settings.local.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"permissions\": {\n    \"ask\": [\n      \"w\"\n    ]\n  }\n}\n"
+    },
+    "ws-extra": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws-extra/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws-extra/.claude/settings.local.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"where\": \"ws-extra local\",\n  \"permissions\": {\n    \"deny\": [\n      \"x\"\n    ]\n  }\n}\n"
+    },
+    "untrusted": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "untrusted/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":\"untrusted\"}\n"
+    },
+    "config": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "config/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\"decoy\":\"config dir\"}\n"
+    }
+   }
+  },
+  {
+   "name": "full-patch",
+   "steps": [
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"keep\":true}\n"
+      }
+     ],
+     "label": "invalid"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":null}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":false}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":0}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":\"\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":\"x\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":5}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":true}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":[]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":[{}]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":[\"set\"]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":[{\"set\":{}}]}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":[]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":[{\"a\":1}]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":\"x\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":\"\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":0}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":5}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":false}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":true}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":\"a\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":\"\"}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":5}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":0}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":true}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":false}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":{}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":{\"0\":\"a\"}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[1]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[null]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[[\"a\"]]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[{}]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[\"a\",1]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[true]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"a\":1},\"unset\":[false]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":[],\"unset\":[]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":1e400}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":-1e400}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":1e400}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":1e400}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[\"a\",-1e400]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [],
+     "label": "checked first"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"bogus\",\"patch\":null}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid scope\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"patch\":{\"set\":{\"a\":1}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid scope\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":{\"whole\":true},\"patch\":{\"set\":[]}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":{\"whole\":true},\"patch\":null}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"cwd\":\"$ROOT/untrusted\",\"patch\":\"x\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"cwd\":\"$ROOT/untrusted\",\"patch\":{\"set\":{\"a\":1}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"unknown cwd\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"cwd\":\"$ROOT/nowhere\",\"patch\":{\"set\":{\"a\":1}}}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"unknown cwd\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":5,\"patch\":{\"set\":{\"fromPatch\":1}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"keep\": true,\n  \"fromPatch\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":{\"whole\":true},\"patch\":{\"set\":{\"fromPatch\":2}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"keep\": true,\n  \"fromPatch\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"settings required\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":null}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"settings required\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"first\":1}},\"patch\":{\"set\":{\"second\":2}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"keep\": true,\n  \"fromPatch\": 2,\n  \"second\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"a\":1},\"set\":{\"b\":2},\"unset\":[\"keep\"],\"unset\":[]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"keep\": true,\n  \"fromPatch\": 2,\n  \"second\": 2,\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"__proto__\":{\"set\":{\"hidden\":1}}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings?scope=user"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"user\",\"settings\":{\"keep\":true,\"fromPatch\":2,\"second\":2,\"b\":2}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "rm",
+       "path": "ws/.claude/settings.local.json"
+      }
+     ],
+     "label": "accepted shapes"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":null}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":null}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":null,\"unset\":null}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"other\":1}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{},\"unset\":[]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"model\":\"opus\",\"permissions\":{\"allow\":[\"a\"],\"deny\":[\"d\"]},\"env\":{\"A\":\"1\"},\"z\":0}\n"
+      }
+     ],
+     "label": "set and unset"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"theme\":\"light\",\"model\":\"sonnet\"}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"sonnet\",\n  \"permissions\": {\n    \"allow\": [\n      \"a\"\n    ],\n    \"deny\": [\n      \"d\"\n    ]\n  },\n  \"env\": {\n    \"A\": \"1\"\n  },\n  \"z\": 0,\n  \"theme\": \"light\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"permissions\":{\"allow\":[\"b\"]}}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"sonnet\",\n  \"permissions\": {\n    \"allow\": [\n      \"b\"\n    ]\n  },\n  \"env\": {\n    \"A\": \"1\"\n  },\n  \"z\": 0,\n  \"theme\": \"light\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"env\":null,\"n\":[],\"o\":{},\"f\":false,\"s\":\"\"}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"sonnet\",\n  \"permissions\": {\n    \"allow\": [\n      \"b\"\n    ]\n  },\n  \"env\": null,\n  \"z\": 0,\n  \"theme\": \"light\",\n  \"n\": [],\n  \"o\": {},\n  \"f\": false,\n  \"s\": \"\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[\"z\",\"missing\",\"z\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"sonnet\",\n  \"permissions\": {\n    \"allow\": [\n      \"b\"\n    ]\n  },\n  \"env\": null,\n  \"theme\": \"light\",\n  \"n\": [],\n  \"o\": {},\n  \"f\": false,\n  \"s\": \"\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"both\":1,\"model\":\"haiku\"},\"unset\":[\"both\",\"theme\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"haiku\",\n  \"permissions\": {\n    \"allow\": [\n      \"b\"\n    ]\n  },\n  \"env\": null,\n  \"n\": [],\n  \"o\": {},\n  \"f\": false,\n  \"s\": \"\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"a\":1.0,\"b\":1e2,\"c\":-0.0,\"d\":1e400,\"e\":[1e400,-1e400],\"f\":{\"g\":12345678901234567890},\"h\":5e-324}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"haiku\",\n  \"permissions\": {\n    \"allow\": [\n      \"b\"\n    ]\n  },\n  \"env\": null,\n  \"n\": [],\n  \"o\": {},\n  \"f\": {\n    \"g\": 12345678901234567000\n  },\n  \"s\": \"\",\n  \"a\": 1,\n  \"b\": 100,\n  \"c\": 0,\n  \"d\": null,\n  \"e\": [\n    null,\n    null\n  ],\n  \"h\": 5e-324\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"dup\":1,\"x\":2,\"dup\":3}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"haiku\",\n  \"permissions\": {\n    \"allow\": [\n      \"b\"\n    ]\n  },\n  \"env\": null,\n  \"n\": [],\n  \"o\": {},\n  \"f\": {\n    \"g\": 12345678901234567000\n  },\n  \"s\": \"\",\n  \"a\": 1,\n  \"b\": 100,\n  \"c\": 0,\n  \"d\": null,\n  \"e\": [\n    null,\n    null\n  ],\n  \"h\": 5e-324,\n  \"dup\": 3,\n  \"x\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"é\":\"😀\",\"k\":\"  \\u0000\\u001f\\\"\\\\/\"}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"haiku\",\n  \"permissions\": {\n    \"allow\": [\n      \"b\"\n    ]\n  },\n  \"env\": null,\n  \"n\": [],\n  \"o\": {},\n  \"f\": {\n    \"g\": 12345678901234567000\n  },\n  \"s\": \"\",\n  \"a\": 1,\n  \"b\": 100,\n  \"c\": 0,\n  \"d\": null,\n  \"e\": [\n    null,\n    null\n  ],\n  \"h\": 5e-324,\n  \"dup\": 3,\n  \"x\": 2,\n  \"é\": \"😀\",\n  \"k\": \"  \\u0000\\u001f\\\"\\\\/\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings?scope=user"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"user\",\"settings\":{\"model\":\"haiku\",\"permissions\":{\"allow\":[\"b\"]},\"env\":null,\"n\":[],\"o\":{},\"f\":{\"g\":12345678901234567000},\"s\":\"\",\"a\":1,\"b\":100,\"c\":0,\"d\":null,\"e\":[null,null],\"h\":5e-324,\"dup\":3,\"x\":2,\"é\":\"😀\",\"k\":\"  \\u0000\\u001f\\\"\\\\/\"}}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"b\":1,\"10\":2,\"a\":3}\n"
+      }
+     ],
+     "label": "integer keys"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"2\":\"two\",\"4294967294\":\"index\",\"01\":\"zero-one\",\"4294967295\":\"max\",\"c\":4},\"unset\":[\"10\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"2\": \"two\",\n  \"4294967294\": \"index\",\n  \"b\": 1,\n  \"a\": 3,\n  \"01\": \"zero-one\",\n  \"4294967295\": \"max\",\n  \"c\": 4\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"__proto__\":{\"x\":1},\"constructor\":\"c\",\"prototype\":\"p\",\"k\":1}"
+      }
+     ],
+     "label": "prototype keys"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"__proto__\":{\"polluted\":true},\"constructor\":\"C\",\"prototype\":\"P\",\"toString\":\"t\",\"valueOf\":1,\"hasOwnProperty\":2,\"ok\":true}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"__proto__\": {\n    \"x\": 1\n  },\n  \"constructor\": \"c\",\n  \"prototype\": \"p\",\n  \"k\": 1,\n  \"toString\": \"t\",\n  \"valueOf\": 1,\n  \"hasOwnProperty\": 2,\n  \"ok\": true\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"__proto__\":null}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[\"__proto__\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"constructor\": \"c\",\n  \"prototype\": \"p\",\n  \"k\": 1,\n  \"toString\": \"t\",\n  \"valueOf\": 1,\n  \"hasOwnProperty\": 2,\n  \"ok\": true\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[\"constructor\",\"prototype\",\"toString\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1,\n  \"valueOf\": 1,\n  \"hasOwnProperty\": 2,\n  \"ok\": true\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"patch\":{\"set\":{\"__proto__\":{\"a\":1},\"b\":2}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.claude",
+       {
+        "kind": "dir",
+        "mode": 493
+       }
+      ],
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"b\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/full"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"k\":1,\"valueOf\":1,\"hasOwnProperty\":2,\"ok\":true}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{\"b\":2}}]}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "null"
+      }
+     ],
+     "label": "read / null"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": " null "
+      }
+     ],
+     "label": "read / null padded"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "[1,{\"a\":2}]"
+      }
+     ],
+     "label": "read / array"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"1\": {\n    \"a\": 2\n  },\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "[]"
+      }
+     ],
+     "label": "read / empty array"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "\"ab\""
+      }
+     ],
+     "label": "read / string"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"1\": \"b\",\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "\"\""
+      }
+     ],
+     "label": "read / empty string"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "5"
+      }
+     ],
+     "label": "read / number"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "0"
+      }
+     ],
+     "label": "read / zero"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "true"
+      }
+     ],
+     "label": "read / true"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "false"
+      }
+     ],
+     "label": "read / false"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "1e400"
+      }
+     ],
+     "label": "read / infinity"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "-1e400"
+      }
+     ],
+     "label": "read / minus infinity"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":1e400,\"b\":[1e400],\"c\":{\"d\":-1e400}}"
+      }
+     ],
+     "label": "read / nested infinity"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": null,\n  \"b\": [\n    null\n  ],\n  \"c\": {\n    \"d\": null\n  },\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{}"
+      }
+     ],
+     "label": "read / empty object"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1},\"unset\":[\"0\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"a\":"
+      }
+     ],
+     "label": "read fails"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":{\"whole\":\"over unparsable\"}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"whole\": \"over unparsable\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "﻿{}"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "bytes": [
+        123,
+        34,
+        97,
+        34,
+        58,
+        34,
+        255,
+        34,
+        125
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"a\": \"�\",\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"locked\":true}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude/settings.json",
+       "mode": 0
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/settings.json'"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":{\"whole\":\"over unreadable\"}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude/settings.json",
+       "mode": 420
+      },
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "mkdir",
+       "path": "home/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "Error: EISDIR: illegal operation on a directory, read"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "symlink",
+       "path": "home/.claude/settings.json",
+       "target": "settings.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "Error: ELOOP: too many symbolic links encountered, open '$ROOT/home/.claude/settings.json'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude/settings.json",
+       "text": "{\"p\":1}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 365
+      }
+     ],
+     "label": "write fails"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"project\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.json.tmp-$PID-$SEQ'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project/.claude",
+       "mode": 493
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "write",
+       "path": "project/.claude",
+       "text": "a file"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"project\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.json'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 365
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"project\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, mkdir '$ROOT/project/.claude'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "project",
+       "mode": 493
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "mkdir",
+       "path": "project/.claude"
+      },
+      {
+       "op": "mkdir",
+       "path": "shared"
+      },
+      {
+       "op": "write",
+       "path": "shared/target.json",
+       "text": "{\"linked\":true,\"z\":1}\n"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude/settings.local.json",
+       "target": "../../shared/target.json"
+      }
+     ],
+     "label": "symlinks"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"patch\":{\"set\":{\"through\":\"link\"},\"unset\":[\"z\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "shared/target.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"linked\": true,\n  \"through\": \"link\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude/settings.local.json",
+       "target": "../../shared/dangling.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"patch\":{\"set\":{\"dangling\":\"created\"}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "shared/dangling.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"dangling\": \"created\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "chmod",
+       "path": "shared/target.json",
+       "mode": 292
+      },
+      {
+       "op": "symlink",
+       "path": "project/.claude/settings.local.json",
+       "target": "../../shared/target.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"patch\":{\"set\":{\"ro\":\"target\"}}}"
+     },
+     "got": {
+      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/settings.local.json'"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "shared/target.json",
+       "mode": 420
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "shared"
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"m\":1}\n"
+      },
+      {
+       "op": "chmod",
+       "path": "home/.claude/settings.json",
+       "mode": 384
+      }
+     ],
+     "label": "mode kept"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"n\":2}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 384,
+        "text": "{\n  \"m\": 1,\n  \"n\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "chmod",
+       "path": "home/.claude/settings.json",
+       "mode": 420
+      }
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"model\":\"opus\",\"theme\":\"dark\"}\n"
+      }
+     ],
+     "label": "outside edit"
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/full"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"model\":\"opus\",\"theme\":\"dark\"}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"model\":\"sonnet\",\"theme\":\"dark\",\"verbose\":true}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"theme\":\"light\"},\"unset\":[]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"sonnet\",\n  \"theme\": \"light\",\n  \"verbose\": true\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/full"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"model\":\"sonnet\",\"theme\":\"light\",\"verbose\":true}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"model\":\"sonnet\",\"theme\":\"dark\",\"verbose\":true}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"settings\":{\"model\":\"opus\",\"theme\":\"light\"}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"model\": \"opus\",\n  \"theme\": \"light\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"theme\":\"dark\"}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[\"outputStyle\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"theme\": \"dark\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"env\":{\"A\":\"1\",\"B\":\"by hand\"},\"x\":1}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"env\":{\"A\":\"2\"}}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"env\": {\n    \"A\": \"2\"\n  },\n  \"x\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"autoContinueAtUsageLimit\":true,\"model\":\"opus\"}\n"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"autoContinueAtUsageLimit\":false},\"unset\":[]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"autoContinueAtUsageLimit\": false,\n  \"model\": \"opus\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/settings.json",
+       "text": "{\"model\":\"opus\",\"theme\":\"dark\"}\n"
+      }
+     ],
+     "label": "deleted meanwhile"
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/full"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"model\":\"opus\",\"theme\":\"dark\"}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"theme\":\"light\"}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"theme\": \"light\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      }
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"patch\":{\"unset\":[\"model\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "rm",
+       "path": "home/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude/settings.local.json"
+      },
+      {
+       "op": "rm",
+       "path": "project/.claude"
+      },
+      {
+       "op": "rm",
+       "path": "ws/.claude/settings.local.json"
+      }
+     ],
+     "label": "scopes"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"project\",\"patch\":{\"set\":{\"p\":1}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.claude",
+       {
+        "kind": "dir",
+        "mode": 493
+       }
+      ],
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"p\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"patch\":{\"set\":{\"l\":1}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"l\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws\",\"patch\":{\"set\":{\"w\":1}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "ws/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"w\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"project\",\"cwd\":\"$ROOT/ws\",\"patch\":{\"set\":{\"w\":2},\"unset\":[\"where\"]}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "ws/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"w\": 2\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws-extra\",\"patch\":{\"set\":{\"x\":1}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "ws-extra/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"where\": \"ws-extra local\",\n  \"x\": 1\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/full"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{\"p\":1}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{\"l\":1}}]}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "/api/settings/full?cwd=$ROOT/ws"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"settings\":{\"w\":2}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"settings\":{\"w\":1}}]}"
+     },
+     "changes": []
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/.claudius/workspaces.json",
+       "text": "{\n  \"version\": 1,\n  \"workspaces\": [\n    {\n      \"id\": \"wks_golden00001\",\n      \"name\": \"ws\",\n      \"rootPath\": \"$ROOT/ws\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {\n        \"additionalDirectories\": [\n          \"$ROOT/ws-extra\"\n        ]\n      }\n    },\n    {\n      \"id\": \"wks_golden00002\",\n      \"name\": \"root\",\n      \"rootPath\": \"/\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {}\n    }\n  ]\n}\n"
+      }
+     ],
+     "label": "a workspace at the root"
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"project\",\"cwd\":\"/\",\"patch\":{\"set\":{\"k\":1}}}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"local\",\"cwd\":\"/\",\"patch\":{\"unset\":[\"k\"]}}"
+     },
+     "got": {
+      "threw": "PathInjectionError: path escapes base directory"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"project\",\"cwd\":\"/\",\"patch\":\"x\"}"
+     },
+     "got": {
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid patch\"}"
+     },
+     "changes": []
+    },
+    {
+     "request": {
+      "method": "PUT",
+      "url": "/api/settings/full",
+      "body": "{\"scope\":\"user\",\"cwd\":\"/\",\"patch\":{\"set\":{\"root\":\"user\"}}}"
+     },
+     "got": {
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
+     },
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"root\": \"user\"\n}\n"
+       }
+      ]
+     ]
+    },
+    {
+     "setup": [
+      {
+       "op": "write",
+       "path": "home/.claude/.claudius/workspaces.json",
+       "text": "{\n  \"version\": 1,\n  \"workspaces\": [\n    {\n      \"id\": \"wks_golden00001\",\n      \"name\": \"ws\",\n      \"rootPath\": \"$ROOT/ws\",\n      \"icon\": {\n        \"kind\": \"letter\",\n        \"letter\": \"W\",\n        \"color\": \"#d97757\"\n      },\n      \"createdAt\": 1,\n      \"updatedAt\": 1,\n      \"defaults\": {\n        \"additionalDirectories\": [\n          \"$ROOT/ws-extra\"\n        ]\n      }\n    }\n  ]\n}\n"
+      }
+     ]
+    }
+   ],
+   "final": {
+    "home": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "home/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"root\": \"user\"\n}\n"
+    },
+    "project": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "project/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"p\": 1\n}\n"
+    },
+    "project/.claude/settings.local.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"l\": 1\n}\n"
+    },
+    "ws": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws/.claude/settings.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"w\": 2\n}\n"
+    },
+    "ws/.claude/settings.local.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"w\": 1\n}\n"
+    },
+    "ws-extra": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws-extra/.claude": {
+     "kind": "dir",
+     "mode": 493
+    },
+    "ws-extra/.claude/settings.local.json": {
+     "kind": "file",
+     "mode": 420,
+     "text": "{\n  \"where\": \"ws-extra local\",\n  \"x\": 1\n}\n"
     },
     "untrusted": {
      "kind": "dir",

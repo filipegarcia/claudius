@@ -7,6 +7,7 @@
 //   GET    /api/sessions/export/[id]      app/api/sessions/export/[id]/route.ts
 //   GET    /api/sessions/transcript/[id]  app/api/sessions/transcript/[id]/route.ts
 //   DELETE /api/sessions/file/[id]        app/api/sessions/file/[id]/route.ts
+//   POST   /api/sessions/rename           app/api/sessions/rename/route.ts
 //
 //   node rust/scripts/sessions-all-golden.mjs     (node@22: better-sqlite3)
 //
@@ -25,8 +26,15 @@
 // opened through the real `openDb`, raw database files) and `steps`: more
 // ops, route calls (`call`: the status, content type, content disposition and
 // raw body text, or `threw`), `tree` (every entry under a path: kind, size,
-// link target) and `rows` (the `sessions` table with each cell's type).
-// Results have the root written as `$ROOT` and its encoded form as `$EROOT`.
+// link target), `rows` (the `sessions` table with each cell's type), `ui`
+// (the `ui_state` table: the saved tab strips) and `read` (a file's text, or
+// null). Results have the root written as `$ROOT` and its encoded form as
+// `$EROOT`.
+//
+// `lib/server/session-titles.ts` (the legacy title store the delete route
+// clears) fixes its path from HOME when it is imported and keeps the store
+// for the process, so each group imports the delete route afresh (`?g=<n>`,
+// which the resolve hook passes on to that one module) after setting HOME.
 //
 // Written to rust/crates/claudius-server/tests/fixtures/sessions_all_golden.json
 // (or $SAG_OUT) and replayed by crates/claudius-server/tests/sessions_all.rs
@@ -107,6 +115,13 @@ import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = ${JSON.stringify(pathToFileURL(repo + "/").href)};
 export async function resolve(spec, ctx, next) {
+  const r = await resolveInner(spec, ctx, next);
+  // A per-group route instance gets its own legacy title store.
+  const g = ctx.parentURL ? new URL(ctx.parentURL).searchParams.get("g") : null;
+  if (g !== null && r.url.endsWith("/lib/server/session-titles.ts")) return { ...r, url: r.url + "?g=" + g };
+  return r;
+}
+async function resolveInner(spec, ctx, next) {
   const s = spec.startsWith("@/") ? new URL(spec.slice(2), ROOT).href : spec;
   if ((s.startsWith(".") || s.startsWith("file:")) && ctx.parentURL) {
     const p = fileURLToPath(new URL(s, ctx.parentURL));
@@ -137,8 +152,10 @@ const routes = {
   info: await load("app/api/sessions/info/[id]/route.ts"),
   export: await load("app/api/sessions/export/[id]/route.ts"),
   transcript: await load("app/api/sessions/transcript/[id]/route.ts"),
-  file: await load("app/api/sessions/file/[id]/route.ts"),
+  rename: await load("app/api/sessions/rename/route.ts"),
 };
+/** The delete route with its own `session-titles.ts`, imported under the group's HOME. */
+const fileRouteFor = (n) => import(`${pathToFileURL(join(repo, "app/api/sessions/file/[id]/route.ts")).href}?g=${n}`);
 const { openDb } = await load("lib/server/db.ts");
 const { encodeProjectDir } = await load("lib/server/auto-memory.ts");
 const { forkSession } = await import(pathToFileURL(join(sdkPath, "sdk.mjs")).href);
@@ -393,12 +410,13 @@ async function runOps(root, ops) {
 
 // ---- steps ----------------------------------------------------------------------
 
-const call = (route, { id, query, method, os } = {}) => ({
+const call = (route, { id, query, method, os, body } = {}) => ({
   op: "call",
   route,
-  method: method ?? (route === "file" ? "DELETE" : "GET"),
+  method: method ?? (route === "file" ? "DELETE" : route === "rename" ? "POST" : "GET"),
   ...(id !== undefined && { id }),
   ...(query !== undefined && { query }),
+  ...(body !== undefined && { body }),
   ...(os && { os }),
 });
 const all = (query) => call("all", { query });
@@ -406,8 +424,12 @@ const info = (id, query, os) => call("info", { id, query, os });
 const transcript = (id, query, os) => call("transcript", { id, query, os });
 const exportOf = (id, query, os) => call("export", { id, query, os });
 const del = (id, query, os) => call("file", { id, query, os });
+/** POST /api/sessions/rename with this JSON body (`$ROOT` substituted in its text). */
+const rename = (body) => call("rename", { body: JSON.stringify(body) });
 const tree = (path) => ({ op: "tree", path });
 const rows = (cwd) => ({ op: "rows", cwd });
+const ui = (cwd) => ({ op: "ui", cwd });
+const read = (path) => ({ op: "read", path });
 
 const sub = (root, s) => s.replaceAll("$ROOT", root);
 // A hashed project dir name (`qc` of a cwd past 200 encoded chars) hashes the
@@ -418,14 +440,22 @@ const unroot = (root, s) => {
   return s.replaceAll(root, "$ROOT").replaceAll(ja(root), "$EROOT");
 };
 
-async function runCall(root, s) {
+async function runCall(root, s, fileRoute) {
   const query = s.query === undefined ? "" : `?${sub(root, s.query)}`;
-  const seg = s.route === "all" ? "all" : `${s.route}/${encodeURIComponent(s.id)}`;
-  const req = new Request(`http://localhost:3000/api/sessions/${seg}${query}`, { method: s.method });
-  const handler = routes[s.route][s.method];
+  const seg = s.route === "all" || s.route === "rename" ? s.route : `${s.route}/${encodeURIComponent(s.id)}`;
+  const init = { method: s.method };
+  if (s.body !== undefined) {
+    init.body = sub(root, s.body);
+    init.headers = { "content-type": "application/json" };
+  }
+  const req = new Request(`http://localhost:3000/api/sessions/${seg}${query}`, init);
+  const handler = (s.route === "file" ? fileRoute : routes[s.route])[s.method];
   let res;
   try {
-    res = s.route === "all" ? await handler(req) : await handler(req, { params: Promise.resolve({ id: s.id }) });
+    res =
+      s.route === "all" || s.route === "rename"
+        ? await handler(req)
+        : await handler(req, { params: Promise.resolve({ id: s.id }) });
   } catch (err) {
     return { threw: unroot(root, String(err?.message ?? err)) };
   }
@@ -487,6 +517,36 @@ function rowsOf(root, cwdRel) {
     return { error: String(e.message) };
   } finally {
     db.close();
+  }
+}
+
+/** The `ui_state` rows (the saved tab strips), with each value's type. */
+function uiOf(root, cwdRel) {
+  const path = resolvePath(root, { db: cwdRel.replace("$ROOT/", ""), sub: ".claudius.db" });
+  let db;
+  try {
+    db = new Database(path, { readonly: true, fileMustExist: true });
+  } catch (e) {
+    return { error: String(e.message) };
+  }
+  try {
+    return db
+      .prepare("SELECT key, typeof(value) tv, value FROM ui_state ORDER BY key")
+      .all()
+      .map((r) => [r.key, r.tv, typeof r.value === "string" ? unroot(root, r.value) : r.value]);
+  } catch (e) {
+    return { error: String(e.message) };
+  } finally {
+    db.close();
+  }
+}
+
+/** A file's text, or null when it can't be read. */
+function readOf(root, path) {
+  try {
+    return unroot(root, readFileSync(resolvePath(root, path), "utf8"));
+  } catch {
+    return null;
   }
 }
 
@@ -1112,6 +1172,320 @@ add(
   );
 }
 
+// 14. CC 2.1.314: a deleted session stays deleted. Delete ends with the
+//     transcript, the legacy title, the index row in every workspace and the
+//     saved tabs; a missing transcript is fine unless another project holds
+//     one (a stale `dir`). Then rename's failures, which say why.
+{
+  const A = "sd/a";
+  const B = "sd/b";
+  const tabs = (open, pinned, active) =>
+    [
+      `INSERT INTO ui_state(key, value) VALUES ('open_tabs', ${q(JSON.stringify(open))});`,
+      `INSERT INTO ui_state(key, value) VALUES ('pinned_tabs', ${q(JSON.stringify(pinned))});`,
+      ...(active === undefined ? [] : [`INSERT INTO ui_state(key, value) VALUES ('active_tab', ${q(JSON.stringify(active))});`]),
+    ].join("\n");
+  add(
+    "stays_deleted",
+    [
+      workspaces([ws("wks_a", A), ws("wks_b", B)]),
+      session(A, sid(1), convo(sid(1), C(A), ["to delete"]), ns(T + 10)),
+      session(B, sid(3), convo(sid(3), C(B), ["lives in b"]), ns(T + 30)),
+      // Only a sidechain: the SDK has no info for it.
+      session(B, sid(4), convo(sid(4), C(B), ["side only"], { user: { isSidechain: true } }), ns(T + 40)),
+      session(A, sid(6), convo(sid(6), C(A), ["kept"]), ns(T + 60)),
+      sql(C(A), [
+        row(A, sid(1), { title: "Named one" }),
+        row(A, sid(2), { title: "Renamed before its first message", seen: 1767225690000 }),
+        row(A, sid(3), { title: "Row in a, transcript in b" }),
+        row(A, sid(4), { title: "Transcript elsewhere without info" }),
+        row(A, sid(5), { title: "In both" }),
+        row(A, sid(6), { title: "Kept" }),
+        row(A, sid(7), { title: "Kept too" }),
+        tabs([sid(1), sid(2), sid(6), sid(2)], [sid(2), sid(6)], sid(2)),
+      ].join("\n")),
+      sql(C(B), [row(B, sid(5), { title: "In both, in b" }), tabs([sid(5), sid(1)], [], sid(1))].join("\n")),
+      write(
+        `${STATE}/session-titles.json`,
+        JSON.stringify({ version: 1, titles: { [sid(1)]: "Legacy one", [sid(2)]: "Legacy two", [sid(6)]: "Legacy kept" }, note: [1, 2.5] }),
+      ),
+    ],
+    [
+      all(),
+      del(sid(1), `dir=${C(A)}`),
+      rows(C(A)),
+      ui(C(A)),
+      ui(C(B)),
+      read(`${STATE}/session-titles.json`),
+      del(sid(2), `dir=${C(A)}`),
+      del(sid(3), `dir=${C(A)}`),
+      del(sid(4), `dir=${C(A)}`),
+      del(sid(5)),
+      del("abc"),
+      del(sid(1)),
+      del(sid(2)),
+      all(),
+      all(`dir=${C(A)}`),
+      rows(C(A)),
+      rows(C(B)),
+      ui(C(A)),
+      ui(C(B)),
+      read(`${STATE}/session-titles.json`),
+      tree("$ROOT/config/projects"),
+      info(sid(1)),
+      info(sid(2)),
+      transcript(sid(1)),
+      // A deleted session's rename finds no row to update and no transcript.
+      rename({ sessionId: sid(1), title: "Back?" }),
+      rename({ sessionId: sid(2), title: "Back?", dir: C(A) }),
+      rename({ sessionId: "abc", title: "x" }),
+      rename({ sessionId: "", title: "x" }),
+      rename({ sessionId: sid(6), title: "   " }),
+      rename({ title: "no id" }),
+      // A row and no transcript here: the row takes the name.
+      rename({ sessionId: sid(3), title: "  Row only  ", dir: C(A) }),
+      rename({ sessionId: sid(7), title: "No transcript anywhere" }),
+      rename({ sessionId: sid(6), title: "Renamed kept", dir: C(A) }),
+      rows(C(A)),
+      del(sid(6), `dir=${C(A)}`),
+      del(sid(7)),
+      rows(C(A)),
+      ui(C(A)),
+      read(`${STATE}/session-titles.json`),
+      all(),
+    ],
+  );
+}
+
+// 15. A `null` workspace entry: the index rows and tabs before it go, the
+//     ones after it stay, and the delete still succeeds.
+{
+  const A = "nl/a";
+  const B = "nl/b";
+  const tab = (id) =>
+    `INSERT INTO ui_state(key, value) VALUES ('open_tabs', ${q(JSON.stringify([id]))}); INSERT INTO ui_state(key, value) VALUES ('active_tab', ${q(JSON.stringify(id))});`;
+  add(
+    "stays_deleted_null",
+    [
+      write(
+        `${STATE}/workspaces.json`,
+        JSON.stringify({ version: 1, workspaces: [ws("wks_a", A), null, ws("wks_b", B)] }, null, 2),
+      ),
+      sql(C(A), [row(A, sid(1), { title: "Before the null" }), tab(sid(1))].join("\n")),
+      sql(C(B), [row(B, sid(1), { title: "After the null" }), tab(sid(1))].join("\n")),
+      write(`${STATE}/session-titles.json`, "{\"version\":1,\"titles\":{}}"),
+    ],
+    [del(sid(1)), rows(C(A)), rows(C(B)), ui(C(A)), ui(C(B)), read(`${STATE}/session-titles.json`)],
+  );
+}
+
+// 16. Compactions: the session viewer's transcript (and the export) keep the
+//     turns before each one; a stitched read that fails falls back to the
+//     post-compact chain with `historyError`.
+{
+  const W = "cx";
+  const NEVER = "99999999-0000-4000-8000-000000000099";
+  const ent = (s, n, extra) => ({ isSidechain: false, cwd: C(W), sessionId: s, timestamp: iso(n), ...extra });
+  const par = (s, p) => (p === null ? null : mid(s, p));
+  const u = (s, n, p, content, extra = {}) =>
+    ent(s, n, { type: "user", uuid: mid(s, n), parentUuid: par(s, p), message: { role: "user", content }, ...extra });
+  const a = (s, n, p, text, extra = {}) =>
+    ent(s, n, {
+      type: "assistant",
+      uuid: mid(s, n),
+      parentUuid: par(s, p),
+      message: { id: `msg_${s.slice(-2)}_${n}`, role: "assistant", content: [{ type: "text", text }] },
+      ...extra,
+    });
+  const sys = (s, n, p, subtype, extra = {}) => ent(s, n, { type: "system", subtype, uuid: mid(s, n), parentUuid: par(s, p), content: "", ...extra });
+  const boundary = (s, n, logical, meta, extra = {}) =>
+    ent(s, n, {
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: mid(s, n),
+      parentUuid: null,
+      ...(logical !== undefined && { logicalParentUuid: logical }),
+      content: "Conversation compacted",
+      ...(meta !== undefined && { compactMetadata: meta }),
+      ...extra,
+    });
+  const summary = (s, n, p, text) =>
+    u(s, n, p, `This session is being continued from a previous conversation that ran out of context. Summary: ${text}`, {
+      isCompactSummary: true,
+      isVisibleInTranscriptOnly: true,
+    });
+  // The unit test's fixture: a dangling `logicalParentUuid`, the kept tail
+  // (`preservedSegment` / `preservedMessages`), a sidechain line between the
+  // tail and the boundary; then a second compaction whose logical parent exists.
+  const S1 = sid(1);
+  const fx1 = [
+    u(S1, 1, null, "first question"),
+    a(S1, 2, 1, "first answer"),
+    u(S1, 3, 2, "second question"),
+    a(S1, 4, 3, "second answer"),
+    sys(S1, 5, 4, "stop_hook_summary"),
+    ent(S1, 6, {
+      type: "assistant",
+      uuid: mid(S1, 6),
+      parentUuid: null,
+      isSidechain: true,
+      agentId: "a1",
+      message: { id: "msg_side", role: "assistant", content: [{ type: "text", text: "subagent" }] },
+    }),
+    { type: "custom-title", customTitle: "Fixture", sessionId: S1 },
+    { type: "mode", mode: "normal", sessionId: S1 },
+    boundary(S1, 7, NEVER, {
+      trigger: "auto",
+      preTokens: 369213,
+      postTokens: 15975,
+      durationMs: 75831,
+      preservedSegment: { headUuid: mid(S1, 3), anchorUuid: mid(S1, 9), tailUuid: mid(S1, 5) },
+      preservedMessages: { anchorUuid: mid(S1, 9), uuids: [mid(S1, 3), mid(S1, 4), mid(S1, 5)], allUuids: [mid(S1, 3), mid(S1, 4), mid(S1, 5), NEVER] },
+    }),
+    ent(S1, 8, { type: "attachment", uuid: mid(S1, 8), parentUuid: mid(S1, 7), attachment: { type: "todo_reminder" } }),
+    summary(S1, 9, 8, "the user asked two questions."),
+    u(S1, 10, 9, "third question"),
+    a(S1, 11, 10, "third answer"),
+    boundary(S1, 12, mid(S1, 11), { trigger: "manual", preTokens: 111123, postTokens: 7072 }),
+    summary(S1, 13, 12, "the user asked three questions."),
+    u(S1, 14, 13, "fourth question"),
+    a(S1, 15, 14, "fourth answer"),
+  ];
+  // One compaction whose logical parent is written, past two system lines;
+  // stats of odd types.
+  const S2 = sid(2);
+  const fx2 = [
+    u(S2, 1, null, "before"),
+    a(S2, 2, 1, "reply before"),
+    sys(S2, 3, 2, "turn_duration", { durationMs: 1200 }),
+    sys(S2, 4, 3, "local_command", { content: "<local-command-stdout>ok</local-command-stdout>" }),
+    boundary(S2, 5, mid(S2, 2), { trigger: "manual", preTokens: "12", postTokens: 1.5, durationMs: -0 }),
+    summary(S2, 6, 5, "short."),
+    u(S2, 7, 6, "after"),
+    a(S2, 8, 7, "reply after"),
+  ];
+  // Three compactions; what isn't main chain before each (a teammate, a fork
+  // briefing) is passed over, a truthy non-`true` isSidechain is not.
+  const S3 = sid(3);
+  const fx3 = [
+    u(S3, 1, null, "one"),
+    a(S3, 2, 1, "one reply"),
+    u(S3, 3, 2, "teammate", { teamName: "team" }),
+    boundary(S3, 4, NEVER, { trigger: "auto", preTokens: 1000 }),
+    summary(S3, 5, 4, "one."),
+    u(S3, 6, 5, "two"),
+    a(S3, 7, 6, "two reply"),
+    ent(S3, 8, { type: "attachment", uuid: mid(S3, 8), parentUuid: mid(S3, 7), attachment: { type: "fork_briefing" } }),
+    boundary(S3, 9, NEVER, { trigger: "auto", preservedMessages: { anchorUuid: mid(S3, 10), uuids: [mid(S3, 6), mid(S3, 7)] } }),
+    summary(S3, 10, 9, "two."),
+    u(S3, 11, 10, "three"),
+    a(S3, 12, 11, "three reply"),
+    u(S3, 13, 12, "truthy sidechain", { isSidechain: "yes" }),
+    boundary(S3, 14, undefined, { trigger: "auto", preservedSegment: { headUuid: mid(S3, 11), anchorUuid: mid(S3, 15), tailUuid: mid(S3, 13) } }),
+    summary(S3, 15, 14, "three."),
+    u(S3, 16, 15, "four"),
+    a(S3, 17, 16, "four reply"),
+  ];
+  // A boundary with nothing before it stays a root.
+  const S4 = sid(4);
+  const fx4 = [boundary(S4, 1, NEVER, { trigger: "auto" }), summary(S4, 2, 1, "nothing before."), u(S4, 3, 2, "after only"), a(S4, 4, 3, "reply")];
+  // A `null` line: the stitched read throws, the route falls back.
+  const S5 = sid(5);
+  const fx5 = [u(S5, 1, null, "pre"), a(S5, 2, 1, "pre reply"), boundary(S5, 3, NEVER, { trigger: "auto" }), summary(S5, 4, 3, "pre."), "null", u(S5, 5, 4, "post"), a(S5, 6, 5, "post reply")];
+  // A line with a leading control byte: `importSessionToStore`'s JSON.parse
+  // drops it (getSessionMessages' own reader trims it).
+  const S6 = sid(6);
+  const fx6 = [
+    u(S6, 1, null, "head"),
+    "\u000b" + JSON.stringify(a(S6, 2, 1, "control-led reply")),
+    u(S6, 3, 2, "next"),
+    a(S6, 4, 3, "next reply"),
+    boundary(S6, 5, NEVER, {}),
+    summary(S6, 6, 5, "x."),
+    u(S6, 7, 6, "tail"),
+    a(S6, 8, 7, "tail reply"),
+  ];
+  // Odd boundaries: metadata as a string, an array, null; a duplicated
+  // `subtype` key (the last one counts).
+  const S7 = sid(7);
+  const fx7 = [
+    u(S7, 1, null, "q"),
+    boundary(S7, 2, undefined, "meta as a string"),
+    boundary(S7, 3, undefined, [1, 2]),
+    boundary(S7, 4, undefined, { trigger: 5, preTokens: "9", postTokens: null }),
+    `{"type":"system","subtype":"local_command","subtype":"compact_boundary","uuid":"${mid(S7, 5)}","parentUuid":null,"sessionId":"${S7}","timestamp":"${iso(5)}","compactMetadata":{"trigger":"dup"}}`,
+    boundary(S7, 6, undefined, null, { parentUuid: "" }),
+    u(S7, 7, 6, "end"),
+    a(S7, 8, 7, "done"),
+  ];
+  // A boundary with a parent is left to the SDK's own relink.
+  const S8 = sid(8);
+  const fx8 = [
+    u(S8, 1, null, "keep me"),
+    a(S8, 2, 1, "kept reply"),
+    u(S8, 3, 2, "dropped"),
+    a(S8, 4, 3, "dropped reply"),
+    boundary(S8, 5, undefined, { trigger: "auto", preservedSegment: { headUuid: mid(S8, 1), anchorUuid: mid(S8, 6), tailUuid: mid(S8, 2) } }, { parentUuid: mid(S8, 4) }),
+    summary(S8, 6, 5, "partial."),
+    u(S8, 7, 6, "after"),
+    a(S8, 8, 7, "after reply"),
+  ];
+  add(
+    "compactions",
+    [
+      session(W, S1, fx1, ns(T + 1)),
+      session(W, S2, fx2, ns(T + 2)),
+      session(W, S3, fx3, ns(T + 3)),
+      session(W, S4, fx4, ns(T + 4)),
+      session(W, S5, fx5, ns(T + 5)),
+      session(W, S6, fx6, ns(T + 6)),
+      session(W, S7, fx7, ns(T + 7)),
+      session(W, S8, fx8, ns(T + 8)),
+    ],
+    [
+      transcript(S1),
+      transcript(S1, "system=0"),
+      transcript(S1, `dir=${C(W)}`),
+      exportOf(S1),
+      transcript(S2),
+      exportOf(S2),
+      transcript(S3),
+      transcript(S3, "system=0"),
+      exportOf(S3),
+      transcript(S4),
+      transcript(S5),
+      transcript(S5, "system=0"),
+      exportOf(S5),
+      transcript(S6),
+      exportOf(S6),
+      transcript(S7),
+      transcript(S8),
+      exportOf(S8),
+      info(S1),
+    ],
+  );
+}
+
+// 17. A transcript that can't be opened, and one that can't be written.
+add(
+  "compaction_perms",
+  [
+    session("cp", sid(1), convo(sid(1), C("cp"), ["locked away"]), ns(T + 1)),
+    chmod(proj("cp", `${sid(1)}.jsonl`), 0o000),
+    session("cp", sid(2), convo(sid(2), C("cp"), ["read only"]), ns(T + 2)),
+    chmod(proj("cp", `${sid(2)}.jsonl`), 0o444),
+  ],
+  [
+    transcript(sid(1)),
+    transcript(sid(1), `dir=${C("cp")}`),
+    exportOf(sid(1)),
+    rename({ sessionId: sid(2), title: "Can't be written" }),
+    del(sid(1)),
+    tree("$ROOT/config/projects"),
+  ],
+  { perms: true },
+);
+
 // ---- record ---------------------------------------------------------------------
 
 const results = [];
@@ -1126,12 +1500,15 @@ for (const g of groups) {
   process.env.CLAUDE_CONFIG_DIR = join(root, "config");
   hashedNames = (g.hashed ?? []).map((rel) => [qc(join(root, rel)), `$QC{${rel}}`]);
   try {
+    const fileRoute = await fileRouteFor(results.length);
     const ops = await runOps(root, g.ops);
     const steps = [];
     for (const s of g.steps) {
-      if (s.op === "call") steps.push({ ...s, got: await runCall(root, s) });
+      if (s.op === "call") steps.push({ ...s, got: await runCall(root, s, fileRoute) });
       else if (s.op === "tree") steps.push({ ...s, got: treeOf(root, s.path) });
       else if (s.op === "rows") steps.push({ ...s, got: rowsOf(root, s.cwd) });
+      else if (s.op === "ui") steps.push({ ...s, got: uiOf(root, s.cwd) });
+      else if (s.op === "read") steps.push({ ...s, got: readOf(root, s.path) });
       else steps.push(...(await runOps(root, [s])));
     }
     results.push({ ...g, ops, steps });

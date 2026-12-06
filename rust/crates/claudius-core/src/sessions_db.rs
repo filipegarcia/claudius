@@ -121,8 +121,9 @@ pub fn get_session_title_cell(cwd: &str, id: &str) -> anyhow::Result<Option<Cell
 }
 
 /// `~/.claude/.claudius/session-titles.json`: the cross-cwd title store that
-/// predates the per-project database (`lib/server/session-titles.ts`, which
-/// nothing imports any more). Only read, never written.
+/// predates the per-project database (`lib/server/session-titles.ts`). Read
+/// as a fallback title, and written only to drop a deleted session's entry
+/// ([`delete_legacy_title`], CC 2.1.314).
 pub fn legacy_titles_path() -> PathBuf {
     paths::claudius_root().join("session-titles.json")
 }
@@ -445,6 +446,108 @@ pub fn retitle_indexed_session(id: &str, title: &str) -> Result<u64, String> {
         updated += changed.unwrap_or(0) as u64;
     }
     Ok(updated)
+}
+
+/// `deleteIndexedSession(id)` (CC 2.1.314): a deleted session must not come
+/// back in history as an almost empty entry. `/api/sessions/all` lists every
+/// titled row the SDK no longer returns, so the delete drops the row.
+///
+/// Same walk as [`retitle_indexed_session`]: the workspaces Claudius knows
+/// ([`workspaces::list_raw`](crate::workspaces::list_raw)), a falsy or seen
+/// root skipped, a read-only probe first (no database is created), then the
+/// row deleted where it exists; one workspace's read-write open or delete
+/// failing is swallowed. Returns how many rows went. `Err` is what the TS
+/// lets throw (a `null` store entry, a probe without a `sessions` table),
+/// which the delete route ignores.
+pub fn delete_indexed_session(id: &str) -> Result<u64, String> {
+    if id.is_empty() {
+        return Ok(0);
+    }
+    let workspaces = crate::workspaces::list_raw().unwrap_or_default();
+    let mut deleted = 0u64;
+    let mut seen: Vec<&str> = Vec::new();
+    for ws in &workspaces {
+        let root = match ws {
+            Value::Null => {
+                return Err("Cannot read properties of null (reading 'rootPath')".into());
+            }
+            Value::Object(m) => m.get("rootPath"),
+            _ => None,
+        };
+        let Some(root) = root.filter(|v| js::truthy(v)).and_then(Value::as_str) else {
+            continue;
+        };
+        if seen.contains(&root) {
+            continue;
+        }
+        seen.push(root);
+        let Ok(ro) = open_db(root, Mode::ReadOnly) else {
+            continue;
+        };
+        let hit = ro
+            .with(|c| {
+                c.query_row(
+                    "SELECT 1 FROM sessions WHERE id = ?",
+                    [JsText::new(id)],
+                    |_| Ok(()),
+                )
+                .optional()
+            })
+            .map_err(|e| crate::db::sqlite_message(&e))?;
+        if hit.is_none() {
+            continue;
+        }
+        let changed = open_db(root, Mode::ReadWrite).ok().and_then(|db| {
+            db.with(|c| c.execute("DELETE FROM sessions WHERE id = ?", js_params![id]))
+                .ok()
+        });
+        // `catch {}`: one workspace's failure must not undo earlier deletes.
+        deleted += changed.unwrap_or(0) as u64;
+    }
+    Ok(deleted)
+}
+
+/// `deleteSessionTitle(id)` (`lib/server/session-titles.ts`), which the
+/// delete route calls before [`delete_indexed_session`]: the legacy entry
+/// would otherwise be copied back into a row by [`get_session_title`].
+///
+/// The store is `JSON.parse` of the file when that is an object with
+/// `version === 1` and a truthy object (or array) `titles`, else an empty
+/// one. Only when `titles` has `id` as an own key is the entry deleted and
+/// the whole store written back as `JSON.stringify(store, null, 2)` (other
+/// keys kept): `mkdir -p`, a `<file>.<pid>.<ms>.tmp`, renamed over the file.
+/// `Err` is the failing step's Node message (the route ignores it).
+///
+/// The TS module reads the file once per process and keeps it; this reads
+/// it on every call.
+pub fn delete_legacy_title(id: &str) -> Result<(), String> {
+    let file = legacy_titles_path();
+    let path = file.to_string_lossy();
+    let store = std::fs::read(&file)
+        .ok()
+        .and_then(|bytes| crate::js_string::parse(&String::from_utf8_lossy(&bytes)).ok())
+        .filter(|v| {
+            v.get("version").and_then(Value::as_f64) == Some(1.0)
+                && v.get("titles")
+                    .is_some_and(|t| js::truthy(t) && (t.is_object() || t.is_array()))
+        });
+    let Some(mut store) = store else {
+        return Ok(());
+    };
+    let Some(Value::Object(titles)) = store.get_mut("titles") else {
+        return Ok(());
+    };
+    if titles.shift_remove(id).is_none() {
+        return Ok(());
+    }
+    let dir = file.parent().map(|d| d.to_string_lossy().into_owned());
+    if let Some(dir) = dir {
+        crate::node_fs::mkdir_recursive(&dir, 0o777).map_err(|e| e.message)?;
+    }
+    let tmp = format!("{path}.{}.{}.tmp", std::process::id(), now_ms());
+    crate::node_fs::write_file(&tmp, &crate::js_string::stringify_pretty(&store), 0o666)
+        .map_err(|e| e.message)?;
+    crate::node_fs::rename(&tmp, &path).map_err(|e| e.message)
 }
 
 /// `setSessionTitle`: the JS-trimmed title; an empty one clears it to NULL.

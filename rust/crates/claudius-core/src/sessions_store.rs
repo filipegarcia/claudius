@@ -859,8 +859,18 @@ pub fn rename(session_id: &str, title: &str, dir: Option<&str>) -> anyhow::Resul
         serde_json::json!({"type": "custom-title", "customTitle": t, "sessionId": session_id})
             .to_string()
             + "\n";
-    let mut f = std::fs::OpenOptions::new().append(true).open(file)?;
-    f.write_all(line.as_bytes())?;
+    // `tryAppend`: `open(path, O_WRONLY | O_APPEND)`, then `write`, failing
+    // with Node's error text (`EACCES: permission denied, open '<path>'`).
+    let shown = file.to_string_lossy();
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .map_err(|e| {
+            anyhow::anyhow!(crate::node_fs::FsError::new(&e, "open", Some(&shown), None).message)
+        })?;
+    f.write_all(line.as_bytes()).map_err(|e| {
+        anyhow::anyhow!(crate::node_fs::FsError::new(&e, "write", None, None).message)
+    })?;
     Ok(())
 }
 
@@ -952,6 +962,45 @@ pub fn remove(session_id: &str, dir: Option<&str>) -> Result<(), String> {
     )
 }
 
+/// The disk half of `DELETE /api/sessions/file/:id` (CC 2.1.314: a deleted
+/// session stays deleted), once the route has ended an idle live copy:
+///
+/// 1. [`remove`] the transcript. Where that throws, a message matching
+///    `/\bnot found\b/i` ([`is_transcript_not_found`]) is let through only
+///    when no project holds a transcript of the session ([`info`] without a
+///    `dir`): a session renamed before its first message has an index row
+///    and nothing else, while a stale `dir` that misses a real transcript
+///    must still fail. Any other throw is the `Err` (the route's 500).
+/// 2. Best effort, each failure ignored: the legacy title
+///    ([`crate::sessions_db::delete_legacy_title`], first, since a title
+///    read would copy it back into a row), the index row
+///    ([`crate::sessions_db::delete_indexed_session`], which
+///    `/api/sessions/all` would list as a title-only stub), and the saved
+///    tab strips ([`crate::open_tabs::remove_session_from_saved_tabs`],
+///    whose active tab the next chat boot would resume and re-index).
+pub fn delete_session(session_id: &str, dir: Option<&str>) -> Result<(), String> {
+    if let Err(e) = remove(session_id, dir)
+        && (!is_transcript_not_found(&e) || info(session_id, None).is_some())
+    {
+        return Err(e);
+    }
+    let _ = crate::sessions_db::delete_legacy_title(session_id);
+    let _ = crate::sessions_db::delete_indexed_session(session_id);
+    let _ = crate::open_tabs::remove_session_from_saved_tabs(session_id);
+    Ok(())
+}
+
+/// `/\bnot found\b/i.test(message)`: ASCII case folding, `\b` against
+/// `[A-Za-z0-9_]`.
+pub fn is_transcript_not_found(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    lower
+        .match_indices("not found")
+        .any(|(i, m)| (i == 0 || !word(b[i - 1])) && b.get(i + m.len()).is_none_or(|&c| !word(c)))
+}
+
 /// `stringifyContent` (sessions-store.ts), with `""` where the TS throws
 /// (see [`try_stringify_content`]).
 pub fn stringify_content(content: &Value) -> String {
@@ -1015,12 +1064,26 @@ pub fn try_stringify_content(content: Option<&Value>) -> Option<String> {
     Some(out.join("\n\n"))
 }
 
-/// `exportPlainText`: `None` where the TS throws, on a `user` / `assistant`
-/// message whose `message` is `null` or missing (`m.message.content`), or
-/// on content [`try_stringify_content`] rejects.
+/// `exportPlainText`: the whole conversation, pre-compaction turns included
+/// ([`crate::compacted_history::full_history`], without system messages),
+/// or the post-compact chain ([`messages`]) where that read fails. A
+/// compaction summary (`isCompactSummary`) is labelled as one. `None` where
+/// the TS throws, on a summary / `user` / `assistant` message whose
+/// `message` is `null` or missing (`m.message.content`), or on content
+/// [`try_stringify_content`] rejects.
 pub fn export_plain_text(session_id: &str, dir: Option<&str>) -> Option<String> {
+    let all = crate::compacted_history::full_history(session_id, dir, false)
+        .unwrap_or_else(|_| messages(session_id, dir, false));
     let mut out = Vec::new();
-    for m in messages(session_id, dir, false) {
+    for m in all {
+        if m.get("isCompactSummary") == Some(&Value::Bool(true)) {
+            let message = m.get("message").filter(|v| !v.is_null())?;
+            out.push(format!(
+                "---\n[Compacted earlier conversation. Summary:]\n\n{}\n---\n",
+                try_stringify_content(message.get("content"))?
+            ));
+            continue;
+        }
         let head = match m.get("type").and_then(Value::as_str) {
             Some("user") => "# User\n\n",
             Some("assistant") => "# Claude\n\n",

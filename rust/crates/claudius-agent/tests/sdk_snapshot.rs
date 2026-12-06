@@ -86,11 +86,7 @@ fn snapshot_is_on_sdk_version() {
 /// re-recording them on this SDK would bake in TS drift another task is
 /// porting. A fixture that is no longer stale fails too, so the list can't
 /// rot.
-const PENDING_RERECORD: &[(&str, &str)] = &[
-    // TS drift, CC 2.1.314: deleted sessions stay deleted; the transcript
-    // route's `historyError`.
-    ("sessions_all_golden.json", "R14p"),
-];
+const PENDING_RERECORD: &[(&str, &str)] = &[];
 
 /// Fixtures whose committed bytes are behind the TS on purpose, with the task
 /// that ports the change (T05b). A PR changed TS a recorder reads (a cc-parity

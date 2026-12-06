@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 use crate::db_agents;
 use crate::node_fs::{self, NodeError};
 use crate::settings_load_error::{sanitize_json_parse_reason_utf16, settings_save_failed_message};
-use crate::{paths, safe_path};
+use crate::{paths, safe_path, settings_patch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -348,6 +348,28 @@ pub fn clear_user_advisor_model(cwd: &str) -> Result<(), String> {
     write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string())
 }
 
+/// The session start's clear of an advisor a Fable model can't use (CC
+/// 2.1.323, main's `02331e68`): the user file is read again right before
+/// the write, not the copy `start()` read at its top, so a hand edit made
+/// meanwhile isn't undone and a file deleted meanwhile stays deleted. Only
+/// `advisorModel` goes, and only if the file still has it as an own key
+/// (`Object.hasOwn`: `""` and `null` count). A file that isn't an object
+/// has none; a `null` file is `Object.hasOwn`'s `TypeError`. `Err` is what
+/// TS logs.
+pub fn drop_user_advisor_model(cwd: &str) -> Result<(), String> {
+    let (fresh, null) = read_settings_raw(Scope::User, cwd).map_err(|e| e.to_string())?;
+    if null {
+        return Err("Cannot convert undefined or null to object".into());
+    }
+    let Value::Object(mut fresh) = fresh else {
+        return Ok(());
+    };
+    if fresh.shift_remove("advisorModel").is_none() {
+        return Ok(());
+    }
+    write_settings(Scope::User, cwd, &fresh).map_err(|e| e.to_string())
+}
+
 // ─── The settings routes' helpers (D10) ──────────────────────────────────
 //
 // Values here are "twins": `JSON.parse`'s value with ±Infinity kept as
@@ -490,6 +512,32 @@ pub fn update_permissions(
     patch: &Value,
 ) -> Result<Value, UpdateError> {
     patch_key(scope, project_cwd, "permissions", patch)
+}
+
+/// `updatePermissionRuleList(scope, cwd, kind, {add, remove})` (CC 2.1.323,
+/// main's `02331e68`): one rule list (`kind` is `allow`, `ask` or `deny`)
+/// changed by a delta against a fresh read
+/// ([`settings_patch::apply_rule_delta`] on `current.permissions?.[kind]`),
+/// so a rule added to the file by hand since the `/permissions` page loaded
+/// isn't dropped. The list is then written by [`update_permissions`], which
+/// reads the file again, as the TS does. A `null` file, or a list that isn't
+/// an array, is a `TypeError`.
+pub fn update_permission_rule_list(
+    scope: Scope,
+    project_cwd: &str,
+    kind: &str,
+    add: &[String],
+    remove: &[String],
+) -> Result<Value, UpdateError> {
+    let current = read_settings_twin(scope, project_cwd)?;
+    let list = match get_twin(&current, "permissions")? {
+        Some(Value::Object(p)) => p.get(kind),
+        _ => None,
+    };
+    let list = settings_patch::apply_rule_delta(list, add, remove).map_err(UpdateError::Type)?;
+    let mut patch = Map::new();
+    patch.insert(kind.to_owned(), Value::Array(list));
+    update_permissions(scope, project_cwd, &Value::Object(patch))
 }
 
 /// `updateAutoMode(cwd, patch)`: `patch` spread over the user scope's

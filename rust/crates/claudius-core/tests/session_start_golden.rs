@@ -714,6 +714,65 @@ fn advisor_compat_clear_matches_ts() {
     }
 }
 
+/// start()'s Fable clear re-reads the file before writing (CC 2.1.323,
+/// main's `02331e68`): on the recorded file it writes the TS text, a key
+/// edited in meanwhile survives, a file deleted meanwhile stays deleted, and
+/// a file with no own `advisorModel` (or no object at all) is left as it is
+/// (byte for byte, so not rewritten). A `null` file is `Object.hasOwn`'s
+/// `TypeError`.
+#[test]
+fn the_fable_clear_rereads_the_file() {
+    pin_tz();
+    let _home = HOME_LOCK.blocking_lock();
+    let file = env().home.join(".claude/settings.json");
+    let case = fixture()["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "fable clears advisor")
+        .unwrap();
+    let run = |text: Option<&str>| {
+        match text {
+            Some(t) => std::fs::write(&file, t).unwrap(),
+            None => {
+                let _ = std::fs::remove_file(&file);
+            }
+        }
+        let res = settings::drop_user_advisor_model("/");
+        (res, std::fs::read_to_string(&file).ok())
+    };
+    let got = [
+        run(case["settings"].as_str()),
+        run(Some("{\"a\":1,\"advisorModel\":\"opus\",\"edited\":true}")),
+        run(None),
+        run(Some("{\"advisorModel\":\"\",\"k\":1}")),
+        run(Some("{\"advisorModel\":null}")),
+        run(Some("{\"a\":1}")),
+        run(Some("[\"advisorModel\"]")),
+        run(Some("\"advisorModel\"")),
+        run(Some("1e400")),
+        run(Some(" null ")),
+    ];
+    let _ = std::fs::remove_file(&file);
+    let ok = |t: &str| (Ok(()), Some(t.to_owned()));
+    assert_eq!(got[0], ok(case["settingsAfter"].as_str().unwrap()));
+    assert_eq!(got[1], ok("{\n  \"a\": 1,\n  \"edited\": true\n}\n"));
+    assert_eq!(got[2], (Ok(()), None));
+    assert_eq!(got[3], ok("{\n  \"k\": 1\n}\n"));
+    assert_eq!(got[4], ok("{}\n"));
+    assert_eq!(got[5], ok("{\"a\":1}"));
+    assert_eq!(got[6], ok("[\"advisorModel\"]"));
+    assert_eq!(got[7], ok("\"advisorModel\""));
+    assert_eq!(got[8], ok("1e400"));
+    assert_eq!(
+        got[9],
+        (
+            Err("Cannot convert undefined or null to object".into()),
+            Some(" null ".into())
+        )
+    );
+}
+
 /// TS `create` forgets a rejected start (`finally`), so the next create for
 /// the same resume id starts afresh instead of joining the failure.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

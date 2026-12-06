@@ -15,8 +15,12 @@
 //! `<name>: <message>` the server logs) and every watched path the request
 //! changed (kind, mode, bytes, symlink target). Each group's watched paths
 //! must end as the TS left them. The `save-failures` group is CC 2.1.326's
-//! `settingsSaveFailure` (422 / 500 `{error}` naming the file); the
-//! fixture's `module` holds `errnoHint` and `settingsSaveFailedMessage` on
+//! `settingsSaveFailure` (422 / 500 `{error}` naming the file). The
+//! `rule-delta` and `full-patch` groups are CC 2.1.323's saves that merge
+//! into a fresh read (a permissions `ruleDelta`, a `PUT
+//! /api/settings/full` `patch`), with outside edits made between the
+//! page's read and its save. The fixture's `module` holds `errnoHint`,
+//! `settingsSaveFailedMessage` and the `settings-patch.ts` helpers on
 //! their own.
 #![cfg(unix)]
 
@@ -30,8 +34,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use claudius_agent::js;
 use claudius_core::errno_hint::errno_hint;
+use claudius_core::settings;
 use claudius_core::settings_load_error::settings_save_failed_message;
+use claudius_core::settings_patch::{self, SettingsPatch};
 use common::{Server, free_port, wait_until};
 use serde_json::{Value, json};
 
@@ -502,7 +509,7 @@ fn the_routes_replay_the_ts_handlers() {
             "stale gap {g} / {label}: {why}"
         );
     }
-    assert!(requests >= 1800, "{requests} requests");
+    assert!(requests >= 2200, "{requests} requests");
     println!("{matched} of {requests} recorded requests match");
 }
 
@@ -527,4 +534,103 @@ fn the_save_failure_messages_match_the_ts() {
         assert_eq!(got, case[2].as_str().unwrap(), "{path:?} {detail}");
     }
     assert!(hints.len() >= 20 && messages.len() >= 140);
+}
+
+/// A recorded JSON text as the routes read it (±Infinity kept apart).
+fn twin(text: &str) -> Value {
+    claudius_core::db_agents::json_parse(text).unwrap()
+}
+
+/// `JSON.stringify` of a twin.
+fn text_of(v: &Value) -> String {
+    js::stringify(&settings::plain(v))
+}
+
+fn object(v: Value) -> serde_json::Map<String, Value> {
+    match v {
+        Value::Object(m) => m,
+        other => panic!("not an object: {other}"),
+    }
+}
+
+/// A recorded `{set, unset}` as the helpers take it.
+fn settings_patch_of(text: &str) -> SettingsPatch {
+    let v = twin(text);
+    SettingsPatch {
+        set: object(v["set"].clone()),
+        unset: v["unset"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k.as_str().unwrap().to_owned())
+            .collect(),
+    }
+}
+
+/// `lib/shared/settings-patch.ts` (CC 2.1.323) as the recorder called it:
+/// `applySettingsPatch`, `parseSettingsPatch`, `applyRuleDelta` (a
+/// `current` left out is `undefined`; a throw is V8's `TypeError`),
+/// `diffSettings` and `isEmptyPatch`.
+#[test]
+fn the_settings_patch_helpers_match_the_ts() {
+    let fx = fixture();
+    let cases = &fx["module"]["settingsPatch"];
+    let list = |k: &str| cases[k].as_array().unwrap().clone();
+    let s = |v: &Value| v.as_str().unwrap().to_owned();
+    for c in list("apply") {
+        let out = settings_patch::apply_settings_patch(
+            &twin(&s(&c["current"])),
+            &settings_patch_of(&s(&c["patch"])),
+        );
+        assert_eq!(text_of(&Value::Object(out)), s(&c["out"]), "apply {c}");
+    }
+    for c in list("parse") {
+        let got = settings_patch::parse_settings_patch(&twin(&s(&c["raw"])))
+            .map_or_else(|| "null".to_owned(), |p| text_of(&p.to_json()));
+        assert_eq!(got, s(&c["out"]), "parse {c}");
+    }
+    for c in list("ruleDelta") {
+        let current = c.get("current").map(|t| twin(&s(t)));
+        let delta = twin(&s(&c["delta"]));
+        let strings = |k: &str| -> Vec<String> {
+            delta.get(k).map_or_else(Vec::new, |l| {
+                l.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_str().unwrap().to_owned())
+                    .collect()
+            })
+        };
+        let got =
+            settings_patch::apply_rule_delta(current.as_ref(), &strings("add"), &strings("remove"));
+        match (got, c.get("out")) {
+            (Ok(list), Some(out)) => {
+                assert_eq!(text_of(&Value::Array(list)), s(out), "ruleDelta {c}")
+            }
+            (Err(m), None) => {
+                assert_eq!(format!("TypeError: {m}"), s(&c["threw"]), "ruleDelta {c}")
+            }
+            (got, _) => panic!("ruleDelta {c}: got {got:?}"),
+        }
+    }
+    for c in list("diff") {
+        let p = settings_patch::diff_settings(
+            &object(twin(&s(&c["baseline"]))),
+            &object(twin(&s(&c["next"]))),
+        );
+        assert_eq!(text_of(&p.to_json()), s(&c["out"]), "diff {c}");
+    }
+    for c in list("isEmpty") {
+        let p = settings_patch_of(&s(&c["patch"]));
+        assert_eq!(
+            settings_patch::is_empty_patch(&p),
+            c["out"].as_bool().unwrap(),
+            "isEmpty {c}"
+        );
+    }
+    let n: usize = ["apply", "parse", "ruleDelta", "diff", "isEmpty"]
+        .iter()
+        .map(|k| list(k).len())
+        .sum();
+    assert!(n >= 80, "{n} cases");
 }

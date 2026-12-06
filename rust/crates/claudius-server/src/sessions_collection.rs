@@ -16,15 +16,23 @@
 //!   attachment named `claudius-session-<id>.txt` (written as latin1, as
 //!   Node writes headers). Where the TS throws, in the export or because
 //!   the id can't be a header byte string, `500 failed to export session`.
-//! - `GET transcript/:id` (`transcript/[id]/route.ts`): `{messages}`, with
-//!   system messages unless `?system=0`. Its reader never throws, so the
-//!   TS `500 {error}` can't happen.
-//! - `DELETE file/:id` (`file/[id]/route.ts`): `deleteSession`
-//!   ([`sessions_store::remove`]): `{ok: true}`, or `500 {error}` with the
-//!   SDK's message. Database rows and live sessions are left alone.
+//! - `GET transcript/:id` (`transcript/[id]/route.ts`, the session
+//!   viewer): `{messages}`, the whole history across compactions
+//!   ([`compacted_history::full_history`]), with system messages unless
+//!   `?system=0`. Where that read throws, the post-compact chain
+//!   (`getSessionMessages`) with the error as `historyError`:
+//!   `{messages, historyError}`. That reader never throws, so the TS
+//!   `500 {error}` can't happen. (The chat's paginated
+//!   `/api/sessions/:id/transcript` stays on the post-compact chain.)
+//! - `DELETE file/:id` (`file/[id]/route.ts`, CC 2.1.314): a live copy that
+//!   isn't idle is a `409 {error}` (as moving a workspace's sessions); an
+//!   idle one is ended first, so its CLI can't write the transcript again.
+//!   Then [`sessions_store::delete_session`]: the transcript, the legacy
+//!   title, the index row and the saved tabs. `{ok: true}`, or `500
+//!   {error}` with the SDK's message.
 //!
-//! None of them reads the live sessions (the TS doesn't either). Each runs
-//! its disk and database work off the async runtime.
+//! Only the delete reads the live sessions (the TS doesn't either). Each
+//! runs its disk and database work off the async runtime.
 
 use axum::Router;
 use axum::extract::{Path, RawQuery, State};
@@ -32,7 +40,8 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use claudius_agent::js;
-use claudius_core::{log, sessions_all, sessions_db, sessions_store};
+use claudius_core::session::TurnStatus;
+use claudius_core::{compacted_history, log, sessions_all, sessions_db, sessions_store};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -162,11 +171,18 @@ async fn export(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
 async fn transcript(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     let dir = dir_param(query.as_deref());
     let include_system = search_param(query.as_deref(), "system").as_deref() != Some("0");
-    // `JSON.stringify({ messages })`, the list written straight from the
-    // transcript's lines.
+    // `NextResponse.json({ messages })`, or with the post-compact chain
+    // `{ messages, historyError }`.
     let body = blocking(move || {
         let mut body = String::from(r#"{"messages":"#);
-        sessions_store::write_messages_json(&id, dir.as_deref(), include_system, &mut body);
+        match compacted_history::full_history(&id, dir.as_deref(), include_system) {
+            Ok(list) => body.push_str(&js::stringify(&Value::Array(list))),
+            Err(history_error) => {
+                sessions_store::write_messages_json(&id, dir.as_deref(), include_system, &mut body);
+                body.push_str(r#","historyError":"#);
+                body.push_str(&js::stringify(&Value::String(history_error)));
+            }
+        }
         body.push('}');
         body
     });
@@ -181,9 +197,29 @@ async fn transcript(Path(id): Path<String>, RawQuery(query): RawQuery) -> Respon
     }
 }
 
-async fn remove(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+/// The 409 for a delete of a chat that is mid-turn or waiting on a prompt.
+const STILL_WORKING: &str =
+    "This chat is still working. Wait for it to finish (or stop it), then delete again.";
+
+async fn remove(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
     let dir = dir_param(query.as_deref());
-    match blocking(move || sessions_store::remove(&id, dir.as_deref())).await {
+    // A chat that's mid-turn or waiting on a prompt isn't killed by a delete
+    // (same rule as moving a workspace's sessions).
+    if app
+        .mgr
+        .get(&id)
+        .is_some_and(|live| live.status() != TurnStatus::Idle)
+    {
+        return json_text(StatusCode::CONFLICT, &json!({ "error": STILL_WORKING }));
+    }
+    // CC 2.1.314: end an idle live copy first, so its CLI can't write the
+    // transcript again after the unlink.
+    app.mgr.remove(&id).await;
+    match blocking(move || sessions_store::delete_session(&id, dir.as_deref())).await {
         Some(Ok(())) => json_text(StatusCode::OK, &json!({ "ok": true })),
         Some(Err(error)) => json_text(
             StatusCode::INTERNAL_SERVER_ERROR,
