@@ -1,0 +1,1126 @@
+//! [`SkillsScreen`]: the Skills page on screen over a [`SkillsData`]. The
+//! host keeps one and tells it the workspace whenever the route shows the
+//! page ([`SkillsScreen::sync`]: `None` unmounts it, as leaving the route
+//! does, so coming back reads everything again); the page's rules are
+//! [`SkillsPage`]'s, and this carries out its [`Out`]s and draws its state.
+//!
+//! Where GPUI draws differently from the browser:
+//! - `prompt()`, `alert()` and `confirm()` are dialogs over the page, as
+//!   the Git and MCP pages' (the prompt's field starts as `my-skill`, not
+//!   selected);
+//! - the row's description is cut at two lines (`line-clamp-2`) by GPUI's
+//!   own line clamp;
+//! - the textarea is gpui-kit's plain `Textarea` (no spell check either
+//!   way).
+
+use std::sync::Arc;
+
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, deferred, div, px,
+};
+
+use crate::data::SkillsData;
+use crate::page::{Dialog, Out, SkillsPage};
+use crate::types::{
+    self, IaScope, NOT_OFFERED_BADGE, PICK_A_SKILL, ScopeFiles, SkillFile, SkillScope,
+};
+
+/// What the screen asks its host for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SkillsEvent {
+    /// `<Link href>` (the header's "Chat").
+    Navigate(String),
+}
+
+struct Mounted {
+    page: SkillsPage,
+    /// Bumped on each mount: a reply of an earlier mount is dropped
+    /// (React's unmount).
+    generation: u64,
+}
+
+/// The search field, the editor's textarea and the create prompt's field.
+struct Inputs {
+    search: Entity<InputState>,
+    editor: Option<(u64, Entity<TextareaState>)>,
+    prompt: Option<Entity<InputState>>,
+    _subscriptions: Vec<Subscription>,
+    editor_subscription: Option<Subscription>,
+    prompt_subscription: Option<Subscription>,
+}
+
+/// See the module docs.
+pub struct SkillsScreen {
+    data: Arc<dyn SkillsData>,
+    theme: ThemeName,
+    mounted: Option<Mounted>,
+    generation: u64,
+    inputs: Option<Inputs>,
+}
+
+impl EventEmitter<SkillsEvent> for SkillsScreen {}
+
+impl SkillsScreen {
+    pub fn new(data: Arc<dyn SkillsData>, _cx: &mut Context<Self>) -> Self {
+        SkillsScreen {
+            data,
+            theme: ThemeName::DEFAULT,
+            mounted: None,
+            generation: 0,
+            inputs: None,
+        }
+    }
+
+    /// The route's workspace root (`None` off the page): mounts the page
+    /// over a new cwd, unmounts it off the route; the same cwd again
+    /// changes nothing.
+    pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+        match cwd {
+            None => {
+                if self.mounted.take().is_some() {
+                    self.inputs = None;
+                    cx.notify();
+                }
+            }
+            Some(cwd) => {
+                if self.mounted.as_ref().is_some_and(|m| m.page.cwd() == cwd) {
+                    return;
+                }
+                self.generation += 1;
+                let (page, outs) = SkillsPage::mount(&cwd);
+                self.mounted = Some(Mounted {
+                    page,
+                    generation: self.generation,
+                });
+                self.inputs = None;
+                self.run(outs, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// The mounted page.
+    pub fn page(&self) -> Option<&SkillsPage> {
+        self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// Runs `f` on the page and carries out what it asks for.
+    pub fn act(&mut self, f: impl FnOnce(&mut SkillsPage) -> Vec<Out>, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let outs = f(&mut m.page);
+        self.run(outs, cx);
+        cx.notify();
+    }
+
+    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+        let Some(generation) = self.mounted.as_ref().map(|m| m.generation) else {
+            return;
+        };
+        // Applies `f` to the page when the reply belongs to this mount.
+        fn back(
+            this: &mut SkillsScreen,
+            generation: u64,
+            cx: &mut Context<SkillsScreen>,
+            f: impl FnOnce(&mut SkillsPage) -> Vec<Out>,
+        ) {
+            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                this.act(f, cx);
+            }
+        }
+        for out in outs {
+            let data = self.data.clone();
+            match out {
+                Out::List {
+                    cwd,
+                    ia_scope,
+                    after,
+                } => {
+                    let fut = data.list(&cwd);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| {
+                                p.list_settled(ia_scope, reply, after)
+                            })
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Put {
+                    put,
+                    scope,
+                    cwd,
+                    name,
+                    raw,
+                } => {
+                    let fut = data.put(scope, &cwd, &name, &raw);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.put_settled(put, reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Delete { scope, cwd, name } => {
+                    let fut = data.delete(scope, &cwd, &name);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| {
+                                p.delete_settled(scope, &name, reply)
+                            })
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Navigate(url) => cx.emit(SkillsEvent::Navigate(url)),
+            }
+        }
+    }
+
+    /// Types into the search field.
+    pub fn search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        if let Some(i) = &self.inputs {
+            let text = text.to_owned();
+            i.search
+                .update(cx, |s, cx| s.set_value(text.clone(), window, cx));
+        }
+        let text = text.to_owned();
+        self.act(
+            |p| {
+                p.set_query(&text);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// Types `text` over the editor's draft (as the user would).
+    pub fn edit(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        if let Some((_, e)) = self.inputs.as_ref().and_then(|i| i.editor.as_ref()) {
+            let text = text.to_owned();
+            e.update(cx, |s, cx| s.set_value(text, window, cx));
+        }
+        let text = text.to_owned();
+        self.act(
+            |p| {
+                p.edit(&text);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// Types into the create prompt's field.
+    pub fn fill_prompt(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        if let Some(p) = self.inputs.as_ref().and_then(|i| i.prompt.as_ref()) {
+            let text = text.to_owned();
+            p.update(cx, |s, cx| s.set_value(text, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The create prompt's OK: its field's text.
+    pub fn submit_prompt(&mut self, cx: &mut Context<Self>) {
+        let text = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.prompt.as_ref())
+            .map(|p| p.read(cx).value().to_string())
+            .unwrap_or_default();
+        self.act(|p| p.answer_create(Some(&text)), cx);
+    }
+
+    /// The text fields, made on the first frame; the textarea follows the
+    /// open editor and the prompt's field the open prompt.
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mounted.is_none() {
+            self.inputs = None;
+            return;
+        }
+        if self.inputs.is_none() {
+            let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search skills"));
+            let sub = cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    let text = input.read(cx).value().to_string();
+                    this.act(
+                        |p| {
+                            p.set_query(&text);
+                            Vec::new()
+                        },
+                        cx,
+                    );
+                }
+            });
+            self.inputs = Some(Inputs {
+                search,
+                editor: None,
+                prompt: None,
+                _subscriptions: vec![sub],
+                editor_subscription: None,
+                prompt_subscription: None,
+            });
+        }
+        let editor = self
+            .page()
+            .and_then(|p| p.editor.as_ref())
+            .map(|e| (e.generation, e.draft.clone()));
+        let prompt_open = self
+            .page()
+            .is_some_and(|p| matches!(p.dialog, Some(Dialog::Create { .. })));
+        let Some(inputs) = self.inputs.as_mut() else {
+            return;
+        };
+        match editor {
+            None => {
+                inputs.editor = None;
+                inputs.editor_subscription = None;
+            }
+            Some((generation, draft)) => {
+                if inputs.editor.as_ref().map(|(g, _)| *g) != Some(generation) {
+                    let e = cx.new(|cx| TextareaState::new(window, cx).default_value(draft));
+                    let sub = cx.subscribe(&e, |this: &mut Self, input, ev: &InputEvent, cx| {
+                        if let InputEvent::Change = ev {
+                            let text = input.read(cx).value().to_string();
+                            this.act(
+                                |p| {
+                                    p.edit(&text);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                    });
+                    inputs.editor = Some((generation, e));
+                    inputs.editor_subscription = Some(sub);
+                }
+            }
+        }
+        if !prompt_open {
+            inputs.prompt = None;
+            inputs.prompt_subscription = None;
+        } else if inputs.prompt.is_none() {
+            let p = cx.new(|cx| InputState::new(window, cx).default_value(types::CREATE_DEFAULT));
+            let sub = cx.subscribe(&p, |this: &mut Self, _, ev: &InputEvent, cx| {
+                if let InputEvent::PressEnter { .. } = ev {
+                    this.submit_prompt(cx);
+                }
+            });
+            p.update(cx, |s, cx| s.focus(window, cx));
+            inputs.prompt = Some(p);
+            inputs.prompt_subscription = Some(sub);
+        }
+    }
+}
+
+// ---- colors and small pieces ------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Colors {
+    background: Rgba,
+    foreground: Rgba,
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            background: p.background,
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+/// Tailwind's `/N`.
+fn a(c: Rgba, pct: f64) -> Hsla {
+    hsla(color::with_opacity(c, pct))
+}
+
+fn step(name: &str) -> Rgba {
+    tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A clickable element with a test selector.
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+/// A test selector on a plain element.
+fn tag(d: Div, selector: String) -> Div {
+    d.debug_selector(move || selector.clone())
+}
+
+/// A row's selector part: `<scope>-<folder name>`.
+fn key(scope: SkillScope, name: &str) -> String {
+    format!("{}-{name}", scope.as_str())
+}
+
+/// `NotOfferedBadge` (page.tsx:28).
+fn not_offered_badge(selector: String) -> Stateful<Div> {
+    let amber = step("amber-300");
+    hit(selector)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .whitespace_nowrap()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(a(step("amber-500"), 30.))
+        .bg(a(step("amber-500"), 10.))
+        .px(px(4.))
+        .py(px(2.))
+        .font_family(fonts::SANS)
+        .text_size(px(9.))
+        .text_color(h(amber))
+        .tooltip(tooltip(types::not_offered_title()))
+        .child(icon("EyeOff", 10., h(amber)))
+        .child(NOT_OFFERED_BADGE)
+}
+
+/// `IgnoredMdName` (page.tsx:42): ` · name: ~~shown~~ ignored`.
+fn ignored_md_name(name: &str, selector: String) -> Stateful<Div> {
+    // Its pieces wrap onto the next line as the inline spans do.
+    hit(selector)
+        .flex()
+        .flex_wrap()
+        .min_w_0()
+        .text_color(h(step("amber-300")))
+        .tooltip(tooltip(types::ignored_name_title()))
+        .child("\u{a0}\u{b7} name:\u{a0}")
+        .child(
+            div()
+                .line_through()
+                .opacity(0.7)
+                .child(types::ignored_name_shown(name)),
+        )
+        .child("\u{a0}ignored")
+}
+
+// ---- the page -----------------------------------------------------------------
+
+impl Render for SkillsScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_inputs(window, cx);
+        let c = Colors::of(self.theme);
+        let root = div()
+            .id("skills-screen")
+            .debug_selector(|| "skills-screen".into())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS);
+        let Some(m) = &self.mounted else {
+            return root;
+        };
+        let p = &m.page;
+        let header = self.header(p, &c, cx);
+        let mut aside = div()
+            .id("skills-aside")
+            .debug_selector(|| "skills-aside".into())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(288.))
+            .h_full()
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 60.));
+        for scope in p.visible_scopes() {
+            aside = aside.child(self.scope_section(p, scope, &c, cx));
+        }
+        let right = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(self.editor(p, &c, cx));
+        let body = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(aside)
+            .child(right);
+        let dialog = self.dialog(p, &c, cx);
+        root.child(header).child(body).children(dialog)
+    }
+}
+
+impl SkillsScreen {
+    fn header(&self, p: &SkillsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let toggle_side = |side: IaScope, cx: &mut Context<Self>| {
+            let on = p.ia_scope == side;
+            hit(format!("skills-scope-{}", side.label().to_lowercase()))
+                .rounded(px(4.))
+                .px(px(8.))
+                .py(px(2.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
+                .when(!on, |d| {
+                    d.text_color(muted).hover(move |d| d.text_color(fg))
+                })
+                .child(side.label())
+                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(side), cx)))
+        };
+        let toggle = div()
+            .debug_selector(|| "skills-scope-toggle".into())
+            .ml(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(panel_2)
+            .p(px(2.))
+            .text_size(px(10.))
+            .child(toggle_side(IaScope::Workspace, cx))
+            .child(toggle_side(IaScope::Account, cx));
+        let search = self.inputs.as_ref().map(|i| i.search.clone());
+        let query_set = !p.query.is_empty();
+        let search_box = div().flex_1().min_w_0().px(px(12.)).child(
+            div()
+                .debug_selector(|| "skills-search".into())
+                .relative()
+                .mx_auto()
+                .max_w(px(448.))
+                .w_full()
+                .flex()
+                .items_center()
+                .h(px(26.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(panel_2)
+                .pl(px(32.))
+                .pr(px(28.))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(10.))
+                        .top(px(5.))
+                        .child(icon("Search", 14., muted)),
+                )
+                .when_some(search, |d, s| {
+                    d.child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&s)
+                                .appearance(false)
+                                .h(px(20.))
+                                .text_size(px(12.)),
+                        ),
+                    )
+                })
+                .when(query_set, |d| {
+                    d.child(
+                        hit("skills-search-clear")
+                            .absolute()
+                            .right(px(6.))
+                            .top(px(2.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(20.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .tooltip(tooltip("Clear search".into()))
+                            .child(icon("X", 12., muted))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.search("", window, cx)),
+                            ),
+                    )
+                }),
+        );
+        div()
+            .debug_selector(|| "skills-header".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .h(px(36.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(panel)
+            .px(px(16.))
+            .text_size(px(12.))
+            .child(
+                hit("skills-chat-link")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_color(muted)
+                    .cursor_pointer()
+                    .hover(move |d| d.text_color(fg))
+                    .child(icon("ArrowLeft", 14., muted))
+                    .child("Chat")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+            )
+            .child(div().opacity(0.5).child("\u{b7}"))
+            .child(icon("Sparkles", 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Skills"))
+            .child(toggle)
+            .child(
+                div()
+                    .debug_selector(|| "skills-count".into())
+                    .flex_none()
+                    .text_color(muted)
+                    .child(format!("({})", p.total_files())),
+            )
+            .when(p.loading, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "skills-loading".into())
+                        .flex_none()
+                        .text_color(muted)
+                        .child("loading\u{2026}"),
+                )
+            })
+            .when_some(p.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "skills-error".into())
+                        .flex_none()
+                        .text_color(h(step("red-400")))
+                        .child(e),
+                )
+            })
+            .child(search_box)
+            .child(
+                hit("skills-refresh")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(panel_2)
+                    .px(px(8.))
+                    .py(px(2.))
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(panel))
+                    .child(icon("RefreshCw", 12., fg))
+                    .child("Refresh")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SkillsPage::refresh, cx))),
+            )
+    }
+
+    fn scope_section(
+        &self,
+        p: &SkillsPage,
+        scope: &ScopeFiles,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let panel_2 = h(c.panel_2);
+        let s = scope.scope;
+        let shown = p.shown(scope);
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(8.))
+            .text_size(px(12.))
+            .child(div().font_weight(FontWeight::MEDIUM).child(s.label()))
+            .child(
+                tag(div(), format!("skills-scope-count-{}", s.as_str()))
+                    .text_color(muted)
+                    .child(format!("({})", scope.files.len())),
+            )
+            .child(div().flex_1())
+            .child(
+                hit(format!("skills-new-{}", s.as_str()))
+                    .rounded(px(4.))
+                    .p(px(2.))
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(panel_2))
+                    .tooltip(tooltip("New skill".into()))
+                    .child(icon("FilePlus", 14., muted))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.act(
+                            |p| {
+                                p.start_create(s);
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    })),
+            );
+        let mut list = div().flex().flex_col();
+        if shown.is_empty() {
+            list = list.child(
+                tag(div(), format!("skills-empty-{}", s.as_str()))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(11.))
+                    .italic()
+                    .text_color(muted)
+                    .child(p.empty_line()),
+            );
+        } else {
+            for f in shown {
+                list = list.child(self.row(p, f, c, cx));
+            }
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .border_b_1()
+            .border_color(h(c.border))
+            .child(head)
+            .child(list)
+    }
+
+    fn row(
+        &self,
+        p: &SkillsPage,
+        f: &SkillFile,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let panel_2 = h(c.panel_2);
+        let k = key(f.scope, &f.name);
+        let active = p.is_active(f);
+        let md = f.shown_md_name();
+        let ignored = f.ignored_md_name();
+        let tools = f.tools();
+        let mut name_line = div()
+            .flex()
+            .flex_wrap()
+            .font_family(fonts::MONO)
+            .text_size(px(12.))
+            .child(tag(div(), format!("skill-row-name-{k}")).child(types::visualized(&f.name)));
+        if let Some(md) = md {
+            name_line = name_line.child(
+                hit(format!("skill-md-name-{k}"))
+                    .text_color(muted)
+                    .tooltip(tooltip(types::MD_NAME_TITLE.into()))
+                    .child(format!("\u{a0}\u{b7} {md}")),
+            );
+        }
+        if let Some(ignored) = ignored {
+            name_line = name_line.child(ignored_md_name(
+                &ignored,
+                format!("skill-md-name-ignored-{k}"),
+            ));
+        }
+        let (scope, name) = (f.scope, f.name.clone());
+        hit(format!("skill-row-{k}"))
+            .flex()
+            .flex_col()
+            .w_full()
+            .px(px(12.))
+            .py(px(8.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(panel_2))
+            .when(active, |d| d.bg(panel_2))
+            .child(name_line)
+            .when(f.not_offered, |d| {
+                d.child(
+                    div()
+                        .mt(px(4.))
+                        .flex()
+                        .child(not_offered_badge(format!("skill-row-not-offered-{k}"))),
+                )
+            })
+            .when_some(f.description(), |d, desc| {
+                d.child(
+                    div()
+                        .mt(px(2.))
+                        .text_size(px(10.))
+                        .line_height(px(14.))
+                        .text_color(muted)
+                        .line_clamp(2)
+                        .child(desc),
+                )
+            })
+            .when(!tools.is_empty(), |d| {
+                let mut chips = div().mt(px(4.)).flex().flex_wrap().gap(px(4.));
+                for t in tools.iter().take(5) {
+                    chips = chips.child(
+                        div()
+                            .rounded(px(6.))
+                            .bg(a(c.panel, 60.))
+                            .px(px(4.))
+                            .py(px(2.))
+                            .font_family(fonts::MONO)
+                            .text_size(px(9.))
+                            .text_color(muted)
+                            .child(t.clone()),
+                    );
+                }
+                if tools.len() > 5 {
+                    chips = chips.child(
+                        tag(div(), format!("skill-row-more-tools-{k}"))
+                            .text_size(px(9.))
+                            .text_color(muted)
+                            .child(format!("+{}", tools.len() - 5)),
+                    );
+                }
+                d.child(chips)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let name = name.clone();
+                this.act(
+                    move |p| {
+                        p.select(scope, &name);
+                        Vec::new()
+                    },
+                    cx,
+                )
+            }))
+    }
+
+    /// The right pane: `SkillEditor` (page.tsx:399), or the empty line.
+    fn editor(&self, p: &SkillsPage, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+        let muted = h(c.muted);
+        let (Some(e), Some(file)) = (p.editor.as_ref(), p.active_file()) else {
+            return div()
+                .debug_selector(|| "skills-pick".into())
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .px(px(24.))
+                .text_size(px(14.))
+                .text_color(muted)
+                .child(PICK_A_SKILL)
+                .into_any_element();
+        };
+        let md = file.shown_md_name();
+        let ignored = file.ignored_md_name();
+        let can_save = p.can_save();
+        let red = step("red-300");
+        let head = div()
+            .debug_selector(|| "skill-editor-header".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 40.))
+            .px(px(12.))
+            .py(px(8.))
+            .child(
+                div()
+                    .debug_selector(|| "skill-editor-name".into())
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(types::visualized(&file.name)),
+            )
+            .when(file.not_offered, |d| {
+                d.child(not_offered_badge("skill-editor-not-offered".into()))
+            })
+            .when_some(md, |d, md| {
+                d.child(
+                    hit("skill-editor-md-name")
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .tooltip(tooltip(types::MD_NAME_TITLE.into()))
+                        .child(format!("name: {md}")),
+                )
+            })
+            .when_some(ignored, |d, n| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .text_size(px(12.))
+                        .child(ignored_md_name(&n, "skill-editor-md-name-ignored".into())),
+                )
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(file.scope.label()),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "skill-editor-path".into())
+                    .ml(px(8.))
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(file.path.clone()),
+            )
+            .child(
+                hit("skill-delete-button")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(step("red-500"), 30.))
+                    .bg(a(step("red-500"), 10.))
+                    .px(px(8.))
+                    .py(px(2.))
+                    .text_size(px(11.))
+                    .text_color(h(red))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(a(step("red-500"), 20.)))
+                    .tooltip(tooltip("Delete skill".into()))
+                    .child(icon("Trash2", 12., h(red)))
+                    .child("Delete")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(
+                            |p| {
+                                p.ask_delete();
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    })),
+            )
+            .child(
+                hit("skill-save-button")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .bg(h(c.accent))
+                    .px(px(8.))
+                    .py(px(2.))
+                    .text_size(px(11.))
+                    .text_color(h(step("white")))
+                    .when(can_save, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+                    .when(!can_save, |d| d.opacity(0.4))
+                    .child(icon("Save", 12., h(step("white"))))
+                    .child(if e.saving { "Saving\u{2026}" } else { "Save" })
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SkillsPage::save, cx))),
+            );
+        let area = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.editor.as_ref())
+            .filter(|(g, _)| *g == e.generation)
+            .map(|(_, t)| t.clone());
+        let text = div()
+            .debug_selector(|| "skill-editor-text".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .bg(h(c.background))
+            .font_family(fonts::MONO)
+            .child(match area {
+                Some(t) => Textarea::new(&t)
+                    .appearance(false)
+                    .h_full()
+                    .p(px(16.))
+                    .text_size(px(12.))
+                    .line_height(px(20.))
+                    .into_any_element(),
+                None => div()
+                    .p(px(16.))
+                    .text_size(px(12.))
+                    .line_height(px(20.))
+                    .child(e.draft.clone())
+                    .into_any_element(),
+            });
+        div()
+            .debug_selector(|| "skill-editor".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(head)
+            .child(text)
+            .into_any_element()
+    }
+
+    fn dialog(&self, p: &SkillsPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = p.dialog.as_ref()?;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            hit(id)
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .when(primary, |d| {
+                    d.bg(h(c.accent))
+                        .text_color(h(step("white")))
+                        .border_color(h(c.accent))
+                })
+                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
+                .child(label)
+        };
+        let buttons = div().flex().justify_end().gap(px(8.));
+        let (selector, message, extra, buttons): (&'static str, String, Option<AnyElement>, Div) =
+            match d {
+                Dialog::Create { .. } => {
+                    let input = self
+                        .inputs
+                        .as_ref()
+                        .and_then(|i| i.prompt.clone())
+                        .map(|i| {
+                            div()
+                                .debug_selector(|| "skills-prompt-input".into())
+                                .child(Input::new(&i).h(px(26.)).text_size(px(12.)))
+                                .into_any_element()
+                        });
+                    (
+                        "skills-prompt",
+                        types::CREATE_PROMPT.into(),
+                        input,
+                        buttons
+                            .child(button("skills-prompt-cancel", "Cancel", false).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.act(|p| p.answer_create(None), cx)
+                                }),
+                            ))
+                            .child(
+                                button("skills-prompt-ok", "OK", true)
+                                    .on_click(cx.listener(|this, _, _, cx| this.submit_prompt(cx))),
+                            ),
+                    )
+                }
+                Dialog::Alert { message } => (
+                    "skills-alert",
+                    message.clone(),
+                    None,
+                    buttons.child(button("skills-alert-ok", "OK", true).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.act(
+                                |p| {
+                                    p.dismiss_alert();
+                                    Vec::new()
+                                },
+                                cx,
+                            )
+                        },
+                    ))),
+                ),
+                Dialog::Delete { message, .. } => (
+                    "skills-confirm",
+                    message.clone(),
+                    None,
+                    buttons
+                        .child(button("skills-confirm-cancel", "Cancel", false).on_click(
+                            cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(false), cx)),
+                        ))
+                        .child(button("skills-confirm-ok", "OK", true).on_click(
+                            cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(true), cx)),
+                        )),
+                ),
+            };
+        let card = div()
+            .debug_selector(move || selector.into())
+            .w(px(420.))
+            .p(px(16.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .text_color(h(c.foreground))
+            .shadow_2xl()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(div().text_size(px(13.)).child(message))
+            .children(extra)
+            .child(buttons);
+        Some(
+            deferred(
+                div()
+                    .id("skills-dialog")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(a(step("black"), 40.))
+                    .occlude()
+                    .child(card),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+}

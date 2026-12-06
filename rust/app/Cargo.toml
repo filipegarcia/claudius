@@ -16,6 +16,7 @@ members = [
     "crates/claudius-panels",
     "crates/claudius-prompts",
     "crates/claudius-settings",
+    "crates/claudius-skills",
     "crates/claudius-status",
 ]
 
@@ -44,6 +45,8 @@ claudius-git = { path = "crates/claudius-git" }
 claudius-settings = { path = "crates/claudius-settings" }
 # The MCP page (U13a): the /api/mcp routes as a model over McpData.
 claudius-mcp = { path = "crates/claudius-mcp" }
+# The Skills page (U13c): the /api/skills routes as a model over SkillsData.
+claudius-skills = { path = "crates/claudius-skills" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }

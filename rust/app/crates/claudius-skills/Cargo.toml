@@ -1,0 +1,41 @@
+[package]
+name = "claudius-skills"
+description = "The Skills page (U13c): skills by scope, search, create / edit / save / delete of a SKILL.md, the name rules and hidden-Unicode warnings of app/[workspaceId]/skills/page.tsx, as a pure model over the SkillsData trait and its GPUI view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# `JSON.parse` (V8's SyntaxError text), `JSON.stringify`, `String(v)` and
+# JS `trim`.
+claudius-agent.workspace = true
+# The engine's name rules (`skill_names`): `visualizeHiddenNameUnicode`,
+# `isEngineShownName`, `ENGINE_NAME_RULE_MESSAGE`.
+claudius-core.workspace = true
+claudius-gpui-theme.workspace = true
+claudius-theme.workspace = true
+# The live `SkillsData`: the page's requests through a `Transport`.
+claudius-transport.workspace = true
+futures = "0.3"
+gpui-kit.workspace = true
+serde_json.workspace = true
+# The transport's futures need the engine's runtime (as the shell's do).
+tokio.workspace = true
+# `String.prototype.normalize("NFC")` (skillMdName).
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+anyhow = "1"
+# The answer readers' tests build `Response`s.
+bytes = "1"
+http = "1"
+# `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+# The screenshot example's PNGs.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# CoreText (real glyph widths) and the offscreen Metal renderer.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

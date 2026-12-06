@@ -29,6 +29,7 @@ pub mod sessions;
 pub mod settings;
 pub mod shell;
 pub mod shortcuts;
+mod skills;
 pub mod state;
 pub mod status;
 pub mod store;
