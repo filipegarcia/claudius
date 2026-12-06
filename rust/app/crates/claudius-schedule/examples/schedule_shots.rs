@@ -1,0 +1,259 @@
+//! Screenshots of the Schedule page (U14c) over the fixture, light and
+//! dark, drawn offscreen by gpui's headless Metal renderer (no window on
+//! screen, no Screen Recording grant): the jobs with a finished run open,
+//! a job with its skip banner and a live run streaming, the new-job form
+//! (a preset, an effort, a bad cron), the delete confirm, and the empty,
+//! loading and error states.
+//!
+//! `cargo run -p claudius-schedule --example schedule_shots -- <out-dir>`
+//! (from rust/app) writes `<theme>-schedule-<scene>.png` at 2x. macOS
+//! only.
+
+#[cfg(target_os = "macos")]
+fn main() -> anyhow::Result<()> {
+    shots::run()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("the screenshots draw with Metal: macOS only");
+}
+
+#[cfg(target_os = "macos")]
+mod shots {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+    use claudius_schedule::ScheduleData;
+    use claudius_schedule::fixture::{DEMO_NOW, FixtureScheduleData, Gate};
+    use claudius_schedule::page::{FieldId, SchedulePage};
+    use claudius_schedule::view::{Field, ScheduleScreen};
+    use gpui::{
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
+        WindowBounds, WindowOptions, px, size,
+    };
+    use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
+
+    type Step = Box<dyn Fn(&mut ScheduleScreen, &mut Window, &mut Context<ScheduleScreen>)>;
+
+    struct Scene {
+        name: &'static str,
+        data: fn() -> FixtureScheduleData,
+        steps: Vec<Step>,
+        /// Pushed on the run streams after the steps.
+        push: Vec<&'static str>,
+    }
+
+    fn step(
+        f: impl Fn(&mut ScheduleScreen, &mut Window, &mut Context<ScheduleScreen>) + 'static,
+    ) -> Step {
+        Box::new(f)
+    }
+
+    fn page(
+        f: impl Fn(&mut SchedulePage) -> Vec<claudius_schedule::page::Out> + Clone + 'static,
+    ) -> Step {
+        Box::new(move |s, _, cx| s.act(f.clone(), cx))
+    }
+
+    fn scenes() -> Vec<Scene> {
+        vec![
+            Scene {
+                name: "jobs",
+                data: FixtureScheduleData::demo,
+                steps: vec![page(|p| p.select_run("run-d3"))],
+                push: vec![],
+            },
+            Scene {
+                name: "live-run",
+                data: FixtureScheduleData::demo,
+                steps: vec![
+                    page(|p| p.select("job-deps")),
+                    page(|p| p.select_run("run-p2")),
+                ],
+                push: vec![
+                    r#"{"type":"ready","sessionId":"9b1e0c44-3a2f-4d8e-b6c1-7f0a2d5e8c93"}"#,
+                    r#"{"type":"tool_use","name":"Bash","input":{"command":"npm audit --json"}}"#,
+                    r#"{"type":"text","text":"2 moderate advisories in transitive deps."}"#,
+                ],
+            },
+            Scene {
+                name: "form",
+                data: FixtureScheduleData::demo,
+                steps: vec![
+                    page(|p| p.toggle_new()),
+                    step(|s, w, cx| {
+                        s.fill(Field::Name, "Standup notes", w, cx);
+                        s.fill(Field::Cron, "0 9 * * 1-5", w, cx);
+                        s.fill(
+                            Field::Prompt,
+                            "Write today's standup from yesterday's commits.",
+                            w,
+                            cx,
+                        );
+                        s.fill(Field::Cwd, "/Users/demo/src/claudius", w, cx);
+                        s.act(
+                            |p| {
+                                p.set_field(FieldId::Effort, "high");
+                                Vec::new()
+                            },
+                            cx,
+                        );
+                    }),
+                ],
+                push: vec![],
+            },
+            Scene {
+                name: "form-bad-cron",
+                data: FixtureScheduleData::demo,
+                steps: vec![
+                    page(|p| p.toggle_new()),
+                    step(|s, w, cx| {
+                        s.fill(Field::Name, "Every second", w, cx);
+                        s.fill(Field::Cron, "* * * * * *", w, cx);
+                    }),
+                ],
+                push: vec![],
+            },
+            Scene {
+                name: "saving",
+                data: || {
+                    let f = FixtureScheduleData::empty();
+                    f.hold(Gate::Create);
+                    f
+                },
+                steps: vec![
+                    page(|p| p.toggle_new()),
+                    step(|s, w, cx| {
+                        s.fill(Field::Name, "Nightly tests", w, cx);
+                        s.fill(Field::Prompt, "/test", w, cx);
+                        s.submit(cx);
+                    }),
+                ],
+                push: vec![],
+            },
+            Scene {
+                name: "discard",
+                data: FixtureScheduleData::demo,
+                steps: vec![
+                    page(|p| p.toggle_new()),
+                    step(|s, w, cx| s.fill(Field::Name, "half typed", w, cx)),
+                    page(|p| p.toggle_new()),
+                ],
+                push: vec![],
+            },
+            Scene {
+                name: "confirm-delete",
+                data: FixtureScheduleData::demo,
+                steps: vec![page(|p| p.ask_delete())],
+                push: vec![],
+            },
+            Scene {
+                name: "empty",
+                data: FixtureScheduleData::empty,
+                steps: vec![],
+                push: vec![],
+            },
+            Scene {
+                name: "loading",
+                data: || {
+                    let f = FixtureScheduleData::demo();
+                    f.hold(Gate::Jobs);
+                    f
+                },
+                steps: vec![],
+                push: vec![],
+            },
+            Scene {
+                name: "error",
+                data: || {
+                    let f = FixtureScheduleData::demo();
+                    f.fail_jobs(Some("HTTP 500"));
+                    f.fail_loops(Some("HTTP 502"));
+                    f
+                },
+                steps: vec![],
+                push: vec![],
+            },
+        ]
+    }
+
+    fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })?;
+        }
+        cx.run_until_parked();
+        Ok(())
+    }
+
+    fn shoot(theme: ThemeName, scene: &Scene, out: &Path) -> anyhow::Result<PathBuf> {
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(AppleTextSystem::new()),
+            Arc::new(IconAssets),
+            || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
+        );
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            claudius_gpui_theme::init(theme, cx);
+        });
+        let fixture = (scene.data)();
+        let data: Arc<dyn ScheduleData> = Arc::new(fixture.clone());
+        let (handle, screen): (AnyWindowHandle, Entity<ScheduleScreen>) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Default::default(),
+                        size: size(px(1280.), px(800.)),
+                    })),
+                    focus: false,
+                    show: false,
+                    ..Default::default()
+                },
+                cx,
+                |_window, cx| {
+                    cx.new(|cx| {
+                        let mut s = ScheduleScreen::new(data, cx);
+                        s.set_clock(Arc::new(|| DEMO_NOW));
+                        s
+                    })
+                },
+            )
+        })?;
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(true, theme, cx)));
+        draw(&mut cx, handle)?;
+        for f in &scene.steps {
+            cx.update_window(handle, |_, window, cx| {
+                screen.update(cx, |s, cx| f(s, window, cx))
+            })?;
+            draw(&mut cx, handle)?;
+        }
+        for msg in &scene.push {
+            fixture.push(msg);
+            draw(&mut cx, handle)?;
+        }
+        let image = cx.capture_screenshot(handle)?;
+        let path = out.join(format!("{}-schedule-{}.png", theme.id(), scene.name));
+        image.save(&path)?;
+        Ok(path)
+    }
+
+    pub fn run() -> anyhow::Result<()> {
+        let out = std::env::args_os()
+            .nth(1)
+            .map(PathBuf::from)
+            .ok_or_else(|| anyhow::anyhow!("usage: schedule_shots <out-dir>"))?;
+        std::fs::create_dir_all(&out)?;
+        for theme in [ThemeName::Light, ThemeName::Dark] {
+            for scene in scenes() {
+                let path = shoot(theme, &scene, &out)?;
+                println!("{}", path.display());
+            }
+        }
+        Ok(())
+    }
+}

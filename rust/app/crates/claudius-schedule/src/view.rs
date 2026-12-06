@@ -1,0 +1,1894 @@
+//! [`ScheduleScreen`]: the Schedule page on screen over a [`ScheduleData`].
+//! The host keeps one and tells it whether the route shows the page
+//! ([`ScheduleScreen::sync`]: `false` unmounts it, as leaving the route
+//! does, so coming back reads everything again); the page's rules are
+//! [`SchedulePage`]'s, and this carries out its [`Out`]s, runs its clocks
+//! (the 30 s "now", the loops' 1 s tick, the 5 s loops poll and the 2 s
+//! runs poll while a run is live) and draws its state.
+//!
+//! Where GPUI draws differently from the browser:
+//! - the effort `<select>` is a row of choices, as the native Settings and
+//!   MCP pages draw their selects;
+//! - `confirm()` is a dialog over the page, as the MCP page's;
+//! - the live dot doesn't pulse; the jobs header isn't sticky (the aside
+//!   scrolls as one column);
+//! - the stats grid is four columns (Tailwind's `sm:` width, which the
+//!   native window always has).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::Local;
+use claudius_core::cron;
+use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use futures::StreamExt as _;
+use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Task, Window, deferred, div, px,
+};
+
+use crate::data::ScheduleData;
+use crate::describe::describe_cron;
+use crate::page::{FieldId, Out, SchedulePage};
+use crate::types::{self, CRON_PRESETS, Job, LoopItem, Run, RunStatus};
+
+/// What the screen asks its host for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScheduleEvent {
+    /// `<Link href>` (the header's "Chat").
+    Navigate(String),
+}
+
+/// The form's text fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Cron,
+    Prompt,
+    Cwd,
+    Model,
+}
+
+struct Inputs {
+    form: u64,
+    name: Entity<InputState>,
+    cron: Entity<InputState>,
+    prompt: Entity<TextareaState>,
+    cwd: Entity<InputState>,
+    model: Entity<InputState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+struct Mounted {
+    page: SchedulePage,
+    /// Bumped on each mount: a reply or timer of an earlier mount is
+    /// dropped (React's unmount).
+    generation: u64,
+    _clocks: Vec<Task<()>>,
+    runs_poll: Option<Task<()>>,
+    stream: Option<Task<()>>,
+}
+
+/// The wall clock the page reads (`Date.now()`); the screenshots pin it.
+pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
+
+/// See the module docs.
+pub struct ScheduleScreen {
+    data: Arc<dyn ScheduleData>,
+    theme: ThemeName,
+    clock: Clock,
+    mounted: Option<Mounted>,
+    generation: u64,
+    inputs: Option<Inputs>,
+}
+
+impl EventEmitter<ScheduleEvent> for ScheduleScreen {}
+
+impl ScheduleScreen {
+    pub fn new(data: Arc<dyn ScheduleData>, _cx: &mut Context<Self>) -> Self {
+        ScheduleScreen {
+            data,
+            theme: ThemeName::DEFAULT,
+            clock: Arc::new(|| claudius_core::now_ms() as f64),
+            mounted: None,
+            generation: 0,
+            inputs: None,
+        }
+    }
+
+    /// Pins `Date.now()` (the screenshots and the view tests).
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.clock = clock;
+    }
+
+    fn now(&self) -> f64 {
+        (self.clock)()
+    }
+
+    /// Whether the route shows the page: mounts it, or unmounts it off the
+    /// route; shown again while mounted changes nothing.
+    pub fn sync(&mut self, shown: bool, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+        if !shown {
+            if self.mounted.take().is_some() {
+                self.inputs = None;
+                cx.notify();
+            }
+            return;
+        }
+        if self.mounted.is_some() {
+            return;
+        }
+        self.generation += 1;
+        let generation = self.generation;
+        let (page, outs) = SchedulePage::mount(self.now());
+        let clocks = vec![
+            // The page's and the detail's 30 s "now" (page.tsx:88, :572).
+            self.every(generation, 30_000, cx, |p, now| {
+                p.tick_due(now);
+                Vec::new()
+            }),
+            // The loops group's 1 s "now" (page.tsx:877).
+            self.every(generation, 1_000, cx, |p, now| {
+                p.tick_loops(now);
+                Vec::new()
+            }),
+            // The 5 s loops poll (page.tsx:214).
+            self.every(generation, 5_000, cx, |p, _| p.poll_loops()),
+        ];
+        self.mounted = Some(Mounted {
+            page,
+            generation,
+            _clocks: clocks,
+            runs_poll: None,
+            stream: None,
+        });
+        self.inputs = None;
+        self.run(outs, cx);
+        cx.notify();
+    }
+
+    /// A task that calls `f` with the clock every `ms` while this mount
+    /// lasts.
+    fn every(
+        &self,
+        generation: u64,
+        ms: u64,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut SchedulePage, f64) -> Vec<Out> + 'static,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(ms))
+                    .await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        if this.mounted.as_ref().map(|m| m.generation) != Some(generation) {
+                            return false;
+                        }
+                        let now = this.now();
+                        this.act(|p| f(p, now), cx);
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// The mounted page.
+    pub fn page(&self) -> Option<&SchedulePage> {
+        self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// Runs `f` on the page and carries out what it asks for.
+    pub fn act(&mut self, f: impl FnOnce(&mut SchedulePage) -> Vec<Out>, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let outs = f(&mut m.page);
+        self.run(outs, cx);
+        cx.notify();
+    }
+
+    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+        let Some(generation) = self.mounted.as_ref().map(|m| m.generation) else {
+            return;
+        };
+        fn back(
+            this: &mut ScheduleScreen,
+            generation: u64,
+            cx: &mut Context<ScheduleScreen>,
+            f: impl FnOnce(&mut SchedulePage) -> Vec<Out>,
+        ) {
+            if this.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+                this.act(f, cx);
+            }
+        }
+        for out in outs {
+            let data = self.data.clone();
+            match out {
+                Out::Jobs { generation: g } => {
+                    let fut = data.jobs();
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.jobs_settled(g, reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Runs {
+                    generation: g,
+                    job_id,
+                } => {
+                    let fut = data.runs(&job_id);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.runs_settled(g, reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Loops => {
+                    let fut = data.loops();
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.loops_settled(reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::CancelLoop {
+                    key,
+                    session_id,
+                    loop_id,
+                } => {
+                    let fut = data.cancel_loop(&session_id, &loop_id);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.cancel_settled(&key, ok))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Create(job) => {
+                    let fut = data.create(&job);
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.create_settled(reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Patch { id, patch } => {
+                    let fut = data.patch(&id, &patch);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.patch_settled(ok))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Delete { id } => {
+                    let fut = data.delete(&id);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.delete_settled(&id, ok))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::RunNow { id } => {
+                    let fut = data.run_now(&id);
+                    cx.spawn(async move |this, cx| {
+                        let resolved = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| p.run_now_settled(resolved))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::RefreshAfter { ms } => {
+                    // A `setTimeout`: it fires even after the page left
+                    // (its setters then do nothing).
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(ms))
+                            .await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, SchedulePage::refresh_both)
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::OpenStream {
+                    generation: g,
+                    job_id,
+                    run_id,
+                } => {
+                    let mut stream = data.stream(&job_id, &run_id);
+                    let task = cx.spawn(async move |this, cx| {
+                        while let Some(msg) = stream.next().await {
+                            let alive = this
+                                .update(cx, |this, cx| {
+                                    back(this, generation, cx, |p| p.stream_message(g, &msg));
+                                    this.page().and_then(SchedulePage::stream_generation) == Some(g)
+                                })
+                                .unwrap_or(false);
+                            if !alive {
+                                break;
+                            }
+                        }
+                    });
+                    if let Some(m) = self.mounted.as_mut() {
+                        m.stream = Some(task);
+                    }
+                }
+                Out::CloseStream => {
+                    if let Some(m) = self.mounted.as_mut() {
+                        m.stream = None;
+                    }
+                }
+                Out::Navigate(url) => cx.emit(ScheduleEvent::Navigate(url)),
+            }
+        }
+        self.sync_runs_poll(cx);
+    }
+
+    /// The 2 s runs poll runs while any run is live (page.tsx:174-179).
+    fn sync_runs_poll(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_ref() else {
+            return;
+        };
+        let live = m.page.has_live();
+        let generation = m.generation;
+        match (live, m.runs_poll.is_some()) {
+            (true, false) => {
+                let task = self.every(generation, 2_000, cx, |p, _| p.refresh_runs());
+                if let Some(m) = self.mounted.as_mut() {
+                    m.runs_poll = Some(task);
+                }
+            }
+            (false, true) => {
+                if let Some(m) = self.mounted.as_mut() {
+                    m.runs_poll = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the runs poll is running.
+    pub fn polling_runs(&self) -> bool {
+        self.mounted.as_ref().is_some_and(|m| m.runs_poll.is_some())
+    }
+
+    /// Whether a run's stream is open.
+    pub fn streaming(&self) -> bool {
+        self.mounted.as_ref().is_some_and(|m| m.stream.is_some())
+    }
+
+    /// Save: the form's checks, then the request.
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
+        self.act(SchedulePage::submit, cx);
+    }
+
+    /// Types `text` into a field of the shown form (tests, screenshots).
+    pub fn fill(&mut self, field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        let Some(i) = &self.inputs else {
+            return;
+        };
+        let value = text.to_owned();
+        match field {
+            Field::Name => i.name.update(cx, |s, cx| s.set_value(value, window, cx)),
+            Field::Cron => i.cron.update(cx, |s, cx| s.set_value(value, window, cx)),
+            Field::Prompt => i.prompt.update(cx, |s, cx| s.set_value(value, window, cx)),
+            Field::Cwd => i.cwd.update(cx, |s, cx| s.set_value(value, window, cx)),
+            Field::Model => i.model.update(cx, |s, cx| s.set_value(value, window, cx)),
+        }
+        let id = match field {
+            Field::Name => FieldId::Name,
+            Field::Cron => FieldId::Cron,
+            Field::Prompt => FieldId::Prompt,
+            Field::Cwd => FieldId::Cwd,
+            Field::Model => FieldId::Model,
+        };
+        let text = text.to_owned();
+        self.act(
+            move |p| {
+                p.set_field(id, &text);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// The form's inputs, made when a form shows (a new form starts from
+    /// its initial fields) and dropped when it closes.
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let form = self.page().and_then(|p| p.form.clone());
+        let Some(form) = form else {
+            self.inputs = None;
+            return;
+        };
+        if self
+            .inputs
+            .as_ref()
+            .is_some_and(|i| i.form == form.generation)
+        {
+            return;
+        }
+        let f = &form.initial;
+        let line = |placeholder: &'static str,
+                    value: &str,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
+            let value = value.to_owned();
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(value)
+            })
+        };
+        let name = line("Daily build status", &f.name, window, cx);
+        let cron = line("*/5 * * * *", &f.cron, window, cx);
+        let cwd = line("(default: server cwd)", &f.cwd, window, cx);
+        let model = line("claude-sonnet-4-6", &f.model, window, cx);
+        let prompt_value = f.prompt.clone();
+        let prompt = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(5)
+                .placeholder("Summarize today's commits and post a 3-bullet update.")
+                .default_value(prompt_value)
+        });
+        let mut subscriptions = Vec::new();
+        for (input, id) in [
+            (&name, FieldId::Name),
+            (&cron, FieldId::Cron),
+            (&cwd, FieldId::Cwd),
+            (&model, FieldId::Model),
+        ] {
+            subscriptions.push(cx.subscribe(
+                input,
+                move |this: &mut Self, input, ev: &InputEvent, cx| match ev {
+                    InputEvent::Change => {
+                        let text = input.read(cx).value().to_string();
+                        this.act(
+                            |p| {
+                                p.set_field(id, &text);
+                                Vec::new()
+                            },
+                            cx,
+                        );
+                    }
+                    // Enter in a one-line field submits the form.
+                    InputEvent::PressEnter { .. } => this.submit(cx),
+                    _ => {}
+                },
+            ));
+        }
+        subscriptions.push(
+            cx.subscribe(&prompt, |this: &mut Self, input, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    let text = input.read(cx).value().to_string();
+                    this.act(
+                        |p| {
+                            p.set_field(FieldId::Prompt, &text);
+                            Vec::new()
+                        },
+                        cx,
+                    );
+                }
+            }),
+        );
+        self.inputs = Some(Inputs {
+            form: form.generation,
+            name,
+            cron,
+            prompt,
+            cwd,
+            model,
+            _subscriptions: subscriptions,
+        });
+    }
+
+    /// A cron preset: the field's text and the form's value.
+    fn pick_preset(&mut self, cron: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = &self.inputs {
+            i.cron
+                .update(cx, |s, cx| s.set_value(cron.to_owned(), window, cx));
+        }
+        self.act(
+            move |p| {
+                p.set_field(FieldId::Cron, cron);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+}
+
+// ---- colors and small pieces ------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Colors {
+    background: Rgba,
+    foreground: Rgba,
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            background: p.background,
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+/// Tailwind's `/N`.
+fn a(c: Rgba, pct: f64) -> Hsla {
+    hsla(color::with_opacity(c, pct))
+}
+
+fn step(name: &str) -> Rgba {
+    tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A clickable element with a test selector.
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+/// A plain element with a test selector.
+fn tagged(sel: impl Into<String>) -> Div {
+    let sel: String = sel.into();
+    div().debug_selector(move || sel.clone())
+}
+
+/// `uppercase`.
+fn upper(s: &str) -> SharedString {
+    s.to_uppercase().into()
+}
+
+/// The accent button (`rounded-md bg-[var(--accent)] text-white`).
+fn accent_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
+    hit(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(6.))
+        .bg(h(c.accent))
+        .px(px(8.))
+        .py(px(2.))
+        .text_color(h(step("white")))
+        .cursor_pointer()
+        .hover(|d| d.opacity(0.9))
+}
+
+/// A bordered button (`rounded-md border bg-[var(--panel-2)]`).
+fn chip_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
+    let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+    hit(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(panel_2)
+        .px(px(8.))
+        .py(px(2.))
+        .cursor_pointer()
+        .hover(move |d| d.bg(panel))
+}
+
+/// A tinted button (`border-<p>-500/N bg-<p>-500/10 text-<p>-<t>`).
+fn tone_button(id: impl Into<String>, palette: &str, border: f64, text: &str) -> Stateful<Div> {
+    let base = step(&format!("{palette}-500"));
+    hit(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(a(base, border))
+        .bg(a(base, 10.))
+        .px(px(8.))
+        .py(px(2.))
+        .text_size(px(11.))
+        .text_color(h(step(&format!("{palette}-{text}"))))
+        .cursor_pointer()
+        .hover(move |d| d.bg(a(base, 20.)))
+}
+
+/// `Field`: an uppercase label over its control (page.tsx:834).
+fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .child(
+            div()
+                .mb(px(4.))
+                .text_size(px(10.))
+                .text_color(h(c.muted))
+                .child(upper(label)),
+        )
+        .child(control)
+}
+
+/// `Stat`: an uppercase label and its value (page.tsx:843).
+fn stat(sel: &str, label: &str, value: impl IntoElement, c: &Colors) -> Div {
+    tagged(format!("schedule-stat-{sel}"))
+        .flex()
+        .flex_wrap()
+        .items_baseline()
+        .gap(px(4.))
+        .min_w_0()
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(h(c.muted))
+                .child(upper(label)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .font_family(fonts::MONO)
+                .text_color(h(c.foreground))
+                .child(value),
+        )
+}
+
+/// An input's frame.
+fn input_frame(sel: &str, border: Hsla, c: &Colors) -> Div {
+    tagged(format!("schedule-form-{sel}"))
+        .w_full()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(border)
+        .bg(h(c.panel_2))
+}
+
+/// A `<pre>` line: leading spaces kept.
+fn preserve_indent(line: &str) -> String {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    format!("{}{}", "\u{a0}".repeat(indent), &line[indent..])
+}
+
+// ---- the page -----------------------------------------------------------------
+
+impl Render for ScheduleScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_inputs(window, cx);
+        let c = Colors::of(self.theme);
+        let root = div()
+            .id("schedule-screen")
+            .debug_selector(|| "schedule-screen".into())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS);
+        let Some(m) = &self.mounted else {
+            return root;
+        };
+        let p = &m.page;
+        let now = self.now();
+        let header = self.header(p, &c, cx);
+        let aside = div()
+            .id("schedule-aside")
+            .debug_selector(|| "schedule-aside".into())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(288.))
+            .h_full()
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(h(c.border))
+            .child(self.loops_group(p, &c, cx))
+            .child(self.jobs_list(p, now, &c, cx));
+        let section = if let Some(form) = &p.form {
+            self.form(form, &c, cx).into_any_element()
+        } else if let Some(job) = p.active() {
+            self.detail(p, job, now, &c, cx).into_any_element()
+        } else {
+            tagged("schedule-pick-job")
+                .flex()
+                .flex_1()
+                .h_full()
+                .items_center()
+                .justify_center()
+                .text_size(px(14.))
+                .text_color(h(c.muted))
+                .child("Pick a job to see runs.")
+                .into_any_element()
+        };
+        let body = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(aside)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(section),
+            );
+        let confirm = self.confirm(p, &c, cx);
+        root.child(header).child(body).children(confirm)
+    }
+}
+
+impl ScheduleScreen {
+    fn header(&self, p: &SchedulePage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        div()
+            .debug_selector(|| "schedule-header".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .h(px(36.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .px(px(16.))
+            .text_size(px(12.))
+            .child(
+                hit("schedule-chat-link")
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_color(muted)
+                    .cursor_pointer()
+                    .hover(move |d| d.text_color(fg))
+                    .child(icon("ArrowLeft", 14., muted))
+                    .child("Chat")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+            )
+            .child(div().opacity(0.5).child("·"))
+            .child(icon("Calendar", 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Schedule"))
+            .child(
+                hit("schedule-count")
+                    .text_color(muted)
+                    .tooltip(tooltip("Durable jobs · Active session loops".into()))
+                    .child(types::header_count(p.jobs.len(), &p.loops)),
+            )
+            .when(p.loading, |d| {
+                d.child(
+                    tagged("schedule-loading")
+                        .text_color(muted)
+                        .child("loading…"),
+                )
+            })
+            .when_some(p.error.clone(), |d, e| {
+                d.child(
+                    tagged("schedule-error")
+                        .text_color(h(step("red-400")))
+                        .child(e),
+                )
+            })
+            .child(div().flex_1())
+            .child(
+                chip_button("schedule-refresh", c)
+                    .child(icon("RefreshCw", 12., fg))
+                    .child("Refresh")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::refresh, cx))),
+            )
+            .child(
+                accent_button("schedule-new", c)
+                    .child(icon(
+                        if p.creating { "X" } else { "Plus" },
+                        12.,
+                        h(step("white")),
+                    ))
+                    .child(if p.creating { "Cancel" } else { "New job" })
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_new, cx))),
+            )
+    }
+
+    /// `SessionLoopsGroup` (page.tsx:859).
+    fn loops_group(&self, p: &SchedulePage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let visible = p.visible_loops();
+        let mut group = tagged("schedule-loops")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .border_b_1()
+            .border_color(h(c.border))
+            .child(
+                hit("schedule-loops-header")
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .bg(a(c.panel_2, 40.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .tooltip(tooltip("Loops the agent armed via /loop or CronCreate. Live inside a Claude session — die when the session ends.".into()))
+                    .child(icon("Timer", 12., muted))
+                    .child(upper("Session loops"))
+                    .child(div().flex_1())
+                    .child(
+                        tagged("schedule-loops-count")
+                            .opacity(0.7)
+                            .child(format!("({})", p.live_loop_count())),
+                    ),
+            );
+        if let Some(e) = &p.loops_error {
+            group = group.child(
+                tagged("schedule-loops-error")
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(10.))
+                    .text_color(h(step("red-400")))
+                    .child(e.clone()),
+            );
+        }
+        if visible.is_empty() {
+            return group.child(
+                tagged("schedule-loops-empty")
+                    .flex()
+                    .flex_wrap()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(10.))
+                    .line_height(px(16.))
+                    .text_color(muted)
+                    .gap_x(px(3.))
+                    .children(
+                        // Word by word, so the line wraps as text does.
+                        "None right now. Use /loop or /schedule in a chat to arm one."
+                            .split(' ')
+                            .map(|w| {
+                                let d = div().child(w);
+                                if w.starts_with('/') {
+                                    d.font_family(fonts::MONO)
+                                } else {
+                                    d
+                                }
+                            }),
+                    ),
+            );
+        }
+        for l in visible {
+            group = group.child(self.loop_item(p, l, c, cx));
+        }
+        group
+    }
+
+    fn loop_item(
+        &self,
+        p: &SchedulePage,
+        l: &LoopItem,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let key = l.key();
+        let is_muted = p.is_muted(l);
+        let cancelling = p.cancelling.contains(&key);
+        let wakeup = l.is_wakeup();
+        let chip = |sel: String, text: String| {
+            tagged(sel)
+                .flex_none()
+                .rounded(px(4.))
+                .bg(h(c.panel_2))
+                .px(px(4.))
+                .text_size(px(9.))
+                .opacity(0.7)
+                .child(upper(&text))
+        };
+        let mut top = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(icon(
+                if wakeup { "Timer" } else { "Repeat" },
+                12.,
+                h(step(if wakeup { "amber-300" } else { "violet-300" })),
+            ))
+            .child(
+                tagged(format!("schedule-loop-cadence-{key}"))
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(l.cadence(p.loops_now)),
+            );
+        if !wakeup && l.inner.recurring {
+            top = top.child(chip(
+                format!("schedule-loop-recurring-{key}"),
+                "recurring".into(),
+            ));
+        }
+        if let Some(q) = l.quiet_hold() {
+            top = top.child(chip(format!("schedule-loop-noop-{key}"), q));
+        }
+        top = top.child(div().flex_1());
+        if is_muted {
+            top = top.child(
+                tagged(format!("schedule-loop-cancelled-{key}"))
+                    .text_size(px(9.))
+                    .opacity(0.7)
+                    .child(upper(if l.inner.cancelled {
+                        "cancelled"
+                    } else if cancelling {
+                        "cancelling…"
+                    } else {
+                        ""
+                    })),
+            );
+        } else {
+            let fg = h(c.foreground);
+            let panel_2 = h(c.panel_2);
+            let k = key.clone();
+            top = top.child(
+                hit(format!("schedule-loop-cancel-{key}"))
+                    .rounded(px(4.))
+                    .p(px(2.))
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(panel_2).text_color(fg))
+                    .tooltip(tooltip(
+                        if wakeup {
+                            "Ask the agent to stop the loop (sends a ScheduleWakeup stop request into the owning session)"
+                        } else {
+                            "Ask the agent to cancel (sends a CronDelete request into the owning session)"
+                        }
+                        .into(),
+                    ))
+                    .child(icon("X", 12., muted))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let k = k.clone();
+                        this.act(move |p| p.cancel_loop(&k), cx)
+                    })),
+            );
+        }
+        let mut meta = div()
+            .mt(px(4.))
+            .flex()
+            .gap(px(8.))
+            .text_size(px(9.))
+            .text_color(muted);
+        if let Some(cron) = l.cron_under() {
+            meta = meta.child(div().font_family(fonts::MONO).child(cron.to_owned()));
+        }
+        meta = meta.child(div().min_w_0().truncate().child(l.session_text()));
+        hit(format!("schedule-loop-{key}"))
+            .border_b_1()
+            .border_color(a(c.border, 60.))
+            .px(px(12.))
+            .py(px(8.))
+            .text_size(px(12.))
+            .when(is_muted, |d| d.opacity(0.6))
+            .tooltip(tooltip(l.inner.prompt.clone()))
+            .child(top)
+            .child(
+                div()
+                    .mt(px(4.))
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .line_clamp(2)
+                    .child(l.first_line()),
+            )
+            .child(meta)
+    }
+
+    fn jobs_list(&self, p: &SchedulePage, now: f64, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let tz = Local;
+        let mut col = div().flex().flex_col().child(
+            hit("schedule-jobs-header")
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .border_b_1()
+                .border_color(h(c.border))
+                .bg(a(c.panel, 95.))
+                .px(px(12.))
+                .py(px(6.))
+                .text_size(px(10.))
+                .text_color(muted)
+                .tooltip(tooltip("Persisted cron jobs that spawn a fresh Claude session on each fire — survive server restarts.".into()))
+                .child(icon("Calendar", 12., muted))
+                .child(upper("Durable jobs"))
+                .child(div().flex_1())
+                .child(div().opacity(0.7).child(format!("({})", p.jobs.len()))),
+        );
+        if p.jobs.is_empty() && !p.creating {
+            return col.child(
+                tagged("schedule-jobs-empty")
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .px(px(16.))
+                    .py(px(40.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child("No durable jobs yet.")
+                    .child(
+                        accent_button("schedule-create-first", c)
+                            .mt(px(8.))
+                            .w_full()
+                            .justify_center()
+                            .px(px(12.))
+                            .py(px(6.))
+                            .child("Create your first job")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(
+                                    |p| {
+                                        p.open_form();
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            })),
+                    ),
+            );
+        }
+        for j in &p.jobs {
+            let active = p.active_id.as_deref() == Some(j.id.as_str());
+            let panel_2 = h(c.panel_2);
+            let id = j.id.clone();
+            let badge = if j.enabled {
+                let e = step("emerald-500");
+                tagged(format!("schedule-job-badge-{}", j.id))
+                    .flex_none()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(e, 30.))
+                    .bg(a(e, 10.))
+                    .text_color(h(step("emerald-200")))
+            } else {
+                tagged(format!("schedule-job-badge-{}", j.id))
+                    .flex_none()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(h(c.panel))
+                    .text_color(muted)
+            };
+            col = col.child(
+                hit(format!("schedule-job-{}", j.id))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .w_full()
+                    .border_b_1()
+                    .border_color(h(c.border))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .when(active, |d| d.bg(panel_2))
+                    .when(!active, |d| d.hover(move |d| d.bg(panel_2.opacity(0.6))))
+                    .child(
+                        div()
+                            .flex()
+                            .w_full()
+                            .items_baseline()
+                            .justify_between()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(j.name.clone()),
+                            )
+                            .child(
+                                badge
+                                    .px(px(6.))
+                                    .py(px(2.))
+                                    .text_size(px(10.))
+                                    .child(if j.enabled { "on" } else { "off" }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .font_family(fonts::MONO)
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(j.cron.clone()),
+                    )
+                    .child(
+                        tagged(format!("schedule-job-times-{}", j.id))
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(format!(
+                                "next {} · last {}",
+                                types::next_short(j.next_run_at, p.due_now, &tz),
+                                types::fmt_rel(j.last_run_at, now, &tz)
+                            )),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = id.clone();
+                        this.act(move |p| p.select(&id), cx)
+                    })),
+            );
+        }
+        col
+    }
+
+    /// `JobDetail` (page.tsx:552).
+    fn detail(
+        &self,
+        p: &SchedulePage,
+        job: &Job,
+        now: f64,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let tz = Local;
+        let toggle = if job.enabled {
+            tone_button("schedule-toggle", "amber", 40., "200")
+                .child(icon("Pause", 12., h(step("amber-200"))))
+                .child("Disable")
+        } else {
+            tone_button("schedule-toggle", "emerald", 30., "200")
+                .child(icon("Play", 12., h(step("emerald-200"))))
+                .child("Enable")
+        };
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                toggle.on_click(
+                    cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_enabled, cx)),
+                ),
+            )
+            .child(
+                accent_button("schedule-run-now", c)
+                    .text_size(px(11.))
+                    .child(icon("Play", 12., h(step("white"))))
+                    .child("Run now")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::run_now, cx))),
+            )
+            .child(
+                tone_button("schedule-delete", "red", 30., "300")
+                    .child(icon("Trash2", 12., h(step("red-300"))))
+                    .child("Delete")
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::ask_delete, cx))),
+            );
+        let quarter = |d: Div| d.w(gpui_kit::relative(0.25)).pr(px(12.));
+        let mut stats = div()
+            .mt(px(8.))
+            .flex()
+            .flex_wrap()
+            .gap_y(px(4.))
+            .text_size(px(11.))
+            .text_color(muted)
+            .child(quarter(stat("cron", "Cron", job.cron.clone(), c)))
+            .child(quarter(stat(
+                "schedule",
+                "Schedule",
+                describe_cron(&job.cron),
+                c,
+            )))
+            .child(quarter(stat(
+                "last",
+                "Last",
+                types::fmt_rel(job.last_run_at, now, &tz),
+                c,
+            )))
+            .child(quarter(stat(
+                "next",
+                "Next",
+                types::next_long(job.next_run_at, p.due_now, &tz),
+                c,
+            )))
+            .child(quarter(stat("cwd", "cwd", job.cwd.clone(), c)));
+        if let Some(m) = job.model.as_deref().filter(|m| !m.is_empty()) {
+            stats = stats.child(quarter(stat("model", "Model", m.to_owned(), c)));
+        }
+        if let Some(e) = job.effort.as_deref().filter(|e| !e.is_empty()) {
+            stats = stats.child(quarter(stat("effort", "Effort", e.to_owned(), c)));
+        }
+        let top = tagged("schedule-detail-top")
+            .flex_none()
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 40.))
+            .px(px(16.))
+            .py(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(
+                        tagged("schedule-detail-name")
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(job.name.clone()),
+                    )
+                    .child(buttons),
+            )
+            .child(stats);
+        let skip = types::active_skip(job).map(|s| {
+            let amber = step("amber-500");
+            tagged("schedule-skip-banner")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(a(amber, 40.))
+                .bg(a(amber, 10.))
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .child(icon("TriangleAlert", 14., h(step("amber-400"))))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Last run didn't start"),
+                )
+                .child(div().min_w_0().truncate().text_color(muted).child(format!(
+                    "{} · {}",
+                    s.text,
+                    types::fmt_rel(Some(s.at), now, &tz)
+                )))
+        });
+        let runs = self.runs_list(p, now, c, cx);
+        let pane = match p.active_run() {
+            Some(r) => self.transcript(p, r, c).into_any_element(),
+            None => tagged("schedule-pick-run")
+                .flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .text_size(px(14.))
+                .text_color(muted)
+                .child("Pick a run.")
+                .into_any_element(),
+        };
+        tagged("schedule-detail")
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .child(top)
+            .children(skip)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(runs)
+                    .child(
+                        div()
+                            .id("schedule-run-pane")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .child(pane),
+                    ),
+            )
+    }
+
+    fn runs_list(
+        &self,
+        p: &SchedulePage,
+        now: f64,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let tz = Local;
+        let panel = h(c.panel);
+        let mut col = div()
+            .id("schedule-runs")
+            .debug_selector(|| "schedule-runs".into())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(320.))
+            .h_full()
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(h(c.border))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .border_b_1()
+                    .border_color(h(c.border))
+                    .bg(a(c.panel_2, 40.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .text_size(px(11.))
+                    .child(div().font_weight(FontWeight::MEDIUM).child("Runs"))
+                    .child(
+                        tagged("schedule-runs-count")
+                            .text_color(muted)
+                            .child(format!("({})", p.runs.len())),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        hit("schedule-runs-refresh")
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(panel))
+                            .tooltip(tooltip("Refresh runs".into()))
+                            .child(icon("RefreshCw", 12., muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(SchedulePage::refresh_runs, cx)
+                            })),
+                    ),
+            );
+        if p.runs.is_empty() {
+            return col.child(
+                tagged("schedule-runs-empty")
+                    .flex()
+                    .justify_center()
+                    .px(px(12.))
+                    .py(px(24.))
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child("No runs yet."),
+            );
+        }
+        for r in &p.runs {
+            let active = p.active_run_id.as_deref() == Some(r.id.as_str());
+            let panel_2 = h(c.panel_2);
+            let id = r.id.clone();
+            let (border, bg, fg) = match r.status.tone() {
+                Some(t) => {
+                    let base = step(&format!("{t}-500"));
+                    let border = if r.status == RunStatus::Success {
+                        30.
+                    } else {
+                        40.
+                    };
+                    (a(base, border), a(base, 10.), h(step(&format!("{t}-200"))))
+                }
+                None => (h(c.border), h(c.panel_2), muted),
+            };
+            let running = r.status == RunStatus::Running;
+            let mut head = div().flex().w_full().items_center().gap(px(8.)).child(
+                tagged(format!("schedule-run-status-{}", r.id))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .px(px(6.))
+                    .py(px(2.))
+                    .text_size(px(10.))
+                    .text_color(fg)
+                    .when(running, |d| {
+                        d.child(div().size(px(6.)).rounded_full().bg(fg))
+                    })
+                    .child(upper(r.chip())),
+            );
+            if running {
+                let (label, tip, eye) = if r.attached {
+                    (
+                        "attached",
+                        "Attached — a tab has this run's live stream open",
+                        "Eye",
+                    )
+                } else {
+                    (
+                        "unattended",
+                        "Unattended — running with no live viewer",
+                        "EyeOff",
+                    )
+                };
+                head = head.child(
+                    hit(format!("run-live-kind-{}", r.id))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(4.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel_2))
+                        .px(px(6.))
+                        .py(px(2.))
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .tooltip(tooltip(tip.into()))
+                        .child(icon(eye, 12., muted))
+                        .child(upper(label)),
+                );
+            }
+            head = head.child(div().flex_1()).child(
+                div()
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child(types::fmt_rel(Some(r.started_at), now, &tz)),
+            );
+            col = col.child(
+                hit(format!("schedule-run-{}", r.id))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .w_full()
+                    .border_b_1()
+                    .border_color(h(c.border))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(11.))
+                    .cursor_pointer()
+                    .when(active, |d| d.bg(panel_2))
+                    .when(!active, |d| d.hover(move |d| d.bg(panel_2.opacity(0.6))))
+                    .child(head)
+                    .child(
+                        tagged(format!("schedule-run-line-{}", r.id))
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(r.line()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = id.clone();
+                        this.act(move |p| p.select_run(&id), cx)
+                    })),
+            );
+        }
+        col
+    }
+
+    /// `RunTranscript` (page.tsx:731).
+    fn transcript(&self, p: &SchedulePage, r: &Run, c: &Colors) -> Div {
+        let tz = Local;
+        let mut stats = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .pb(px(8.))
+            .child(stat(
+                "started",
+                "Started",
+                types::locale_string(&tz, r.started_at),
+                c,
+            ));
+        if let Some(e) = r.ended_at.filter(|e| *e != 0.0) {
+            stats = stats.child(stat("ended", "Ended", types::locale_string(&tz, e), c));
+        }
+        stats = stats.child(stat("status", "Status", r.status.as_str(), c));
+        if r.cost_usd.is_some() {
+            stats = stats.child(stat("cost", "Cost", types::fmt_usd(r.cost_usd), c));
+        }
+        if let Some(n) = r.input_tokens {
+            stats = stats.child(stat("in", "In tok", types::locale_number(n), c));
+        }
+        if let Some(n) = r.output_tokens {
+            stats = stats.child(stat("out", "Out tok", types::locale_number(n), c));
+        }
+        let events = p.transcript();
+        let body = if events.is_empty() {
+            tagged("schedule-transcript-empty")
+                .text_color(h(c.muted))
+                .child("No captured events.")
+        } else {
+            tagged("schedule-transcript-pre")
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel_2))
+                .p(px(8.))
+                .font_family(fonts::MONO)
+                .text_size(px(11.))
+                .line_height(px(16.))
+                .children(
+                    p.transcript_text()
+                        .lines()
+                        .map(|l| div().child(preserve_indent(l)))
+                        .collect::<Vec<_>>(),
+                )
+        };
+        tagged("schedule-transcript")
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .px(px(16.))
+            .py(px(16.))
+            .text_size(px(12.))
+            .child(stats)
+            .child(body)
+    }
+
+    /// `JobForm` (page.tsx:413) with its `CronEditor`.
+    fn form(&self, form: &crate::page::Form, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Some(i) = &self.inputs else {
+            return div().id("schedule-form");
+        };
+        let line = |sel: &str, input: &Entity<InputState>, mono: bool| {
+            input_frame(sel, h(c.border), c).child(
+                Input::new(input)
+                    .h(px(30.))
+                    .text_size(px(if mono { 12. } else { 14. }))
+                    .when(mono, |d| d.font_family(fonts::MONO)),
+            )
+        };
+        let v = &form.fields;
+        let can = form.can_submit();
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let mut efforts = div().flex().flex_wrap().gap(px(4.));
+        for (value, label) in
+            std::iter::once(("", "Default")).chain(SCHEDULE_EFFORT_LEVELS.iter().map(|l| (*l, *l)))
+        {
+            let selected = v.effort == value;
+            efforts = efforts.child(
+                hit(format!(
+                    "schedule-effort-{}",
+                    if value.is_empty() { "default" } else { value }
+                ))
+                .px(px(6.))
+                .py(px(4.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if selected { h(c.accent) } else { h(c.border) })
+                .bg(if selected { panel } else { panel_2 })
+                .text_size(px(11.))
+                .cursor_pointer()
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.act(
+                        move |p| {
+                            p.set_field(FieldId::Effort, value);
+                            Vec::new()
+                        },
+                        cx,
+                    )
+                })),
+            );
+        }
+        hit("schedule-form")
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .size_full()
+            .overflow_y_scroll()
+            .p(px(24.))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("New scheduled job"),
+            )
+            .child(field("Name", line("name", &i.name, false), c))
+            .child(field("Cron expression", self.cron_editor(&v.cron, i, c, cx), c))
+            .child(field(
+                "Prompt (or /slash command)",
+                input_frame("prompt", h(c.border), c).child(
+                    Textarea::new(&i.prompt)
+                        .text_size(px(12.))
+                        .font_family(fonts::MONO),
+                ),
+                c,
+            ))
+            .child(field("Working directory", line("cwd", &i.cwd, true), c))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(field("Model (optional)", line("model", &i.model, true), c)),
+                    )
+                    .child(
+                        hit("schedule-effort-select")
+                            .w(px(300.))
+                            .flex_none()
+                            .tooltip(tooltip("Reasoning effort for each run. Default uses the model's own level; models without effort ignore it.".into()))
+                            .child(field("Effort (optional)", efforts, c)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .border_t_1()
+                    .border_color(h(c.border))
+                    .pt(px(12.))
+                    .child(
+                        hit("schedule-form-cancel")
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .bg(panel_2)
+                            .px(px(12.))
+                            .py(px(6.))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(panel))
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(
+                                    |p| {
+                                        p.discard();
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        accent_button("schedule-form-save", c)
+                            .px(px(12.))
+                            .py(px(6.))
+                            .text_size(px(12.))
+                            .when(!can, |d| d.opacity(0.4).cursor_default())
+                            .child(icon("Save", 12., h(step("white"))))
+                            .child(if form.submitting { "Saving…" } else { "Save" })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                    ),
+            )
+            .text_color(h(c.foreground))
+    }
+
+    /// `CronEditor` (CronEditor.tsx).
+    fn cron_editor(&self, value: &str, i: &Inputs, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let validation = cron::validate_cron(value);
+        let border = if validation.is_ok() {
+            h(c.border)
+        } else {
+            a(step("amber-500"), 50.)
+        };
+        let mut presets = div().flex().flex_wrap().gap(px(6.));
+        let trimmed = claudius_agent::js::trim(value);
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        for (n, (label, cron)) in CRON_PRESETS.iter().enumerate() {
+            let selected = trimmed == *cron;
+            let cron: &'static str = cron;
+            presets = presets.child(
+                hit(format!("schedule-preset-{n}"))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { h(c.accent) } else { h(c.border) })
+                    .bg(if selected { panel } else { panel_2 })
+                    .when(!selected, move |d| d.hover(move |d| d.bg(panel)))
+                    .px(px(8.))
+                    .py(px(2.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .cursor_pointer()
+                    .child(*label)
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.pick_preset(cron, window, cx)),
+                    ),
+            );
+        }
+        let result = match &validation {
+            Ok(cron) => {
+                let tz = Local;
+                let fires = cron::next_fires(cron, 5, self.now());
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(
+                        tagged("schedule-cron-description")
+                            .text_size(px(11.))
+                            .text_color(muted)
+                            .child(describe_cron(cron)),
+                    )
+                    .child(
+                        tagged("schedule-cron-fires")
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .bg(a(c.panel, 40.))
+                            .p(px(8.))
+                            .child(
+                                div()
+                                    .mb(px(4.))
+                                    .text_size(px(10.))
+                                    .text_color(muted)
+                                    .child(upper("Next 5 fires (local)")),
+                            )
+                            .children(fires.iter().map(|t| {
+                                div()
+                                    .font_family(fonts::MONO)
+                                    .text_size(px(11.))
+                                    .text_color(h(c.foreground))
+                                    .child(types::locale_string(&tz, *t as f64))
+                            })),
+                    )
+            }
+            Err(e) => {
+                let amber = step("amber-500");
+                div().child(
+                    tagged("schedule-cron-error")
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(a(amber, 30.))
+                        .bg(a(amber, 10.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(11.))
+                        .text_color(h(step("amber-200")))
+                        .child(e.clone()),
+                )
+            }
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                input_frame("cron", border, c).child(
+                    Input::new(&i.cron)
+                        .h(px(30.))
+                        .text_size(px(14.))
+                        .font_family(fonts::MONO),
+                ),
+            )
+            .child(presets)
+            .child(result)
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(muted)
+                    .child("Five-field expression — minute hour day-of-month month day-of-week. No seconds field."),
+            )
+    }
+
+    fn confirm(&self, p: &SchedulePage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let q = p.confirm.as_ref()?;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            hit(id)
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .when(primary, |d| {
+                    d.bg(h(c.accent))
+                        .text_color(h(step("white")))
+                        .border_color(h(c.accent))
+                })
+                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
+                .child(label)
+        };
+        let card =
+            div()
+                .debug_selector(|| "schedule-confirm".into())
+                .w(px(420.))
+                .p(px(16.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel))
+                .text_color(h(c.foreground))
+                .shadow_2xl()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(div().text_size(px(13.)).child(q.message()))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(button("schedule-confirm-cancel", "Cancel", false).on_click(
+                            cx.listener(|this, _, _, cx| this.act(|p| p.answer(false), cx)),
+                        ))
+                        .child(button("schedule-confirm-ok", "OK", true).on_click(
+                            cx.listener(|this, _, _, cx| this.act(|p| p.answer(true), cx)),
+                        )),
+                );
+        Some(
+            deferred(
+                div()
+                    .id("schedule-dialog")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(a(step("black"), 40.))
+                    .occlude()
+                    .child(card),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+}

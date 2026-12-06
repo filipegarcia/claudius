@@ -1,0 +1,450 @@
+//! The Schedule page in a headless window (`TestAppContext`, CoreText) over
+//! the fixture: the reads on mount, the loops group and the jobs list, a
+//! job's detail (stats, the skip banner, the runs with their chips), every
+//! state (loading, the jobs' error, the loops' error, no jobs, no runs,
+//! pick a job / pick a run), the form (presets, the effort row, the dirty
+//! guard, a save in flight, a failed save), enable / delete / run now, the
+//! polls on their clocks, a run's live stream, and the Chat link. macOS
+//! (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use claudius_gpui_theme::ThemeName;
+use claudius_schedule::ScheduleData;
+use claudius_schedule::fixture::{Call, DEMO_NOW, FixtureScheduleData, Gate};
+use claudius_schedule::page::{Confirm, SchedulePage};
+use claudius_schedule::view::{Field, ScheduleEvent, ScheduleScreen};
+use gpui::{
+    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::json;
+
+struct Ui {
+    screen: Entity<ScheduleScreen>,
+    data: FixtureScheduleData,
+    events: Arc<Mutex<Vec<ScheduleEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixtureScheduleData) -> Ui {
+    let d: Arc<dyn ScheduleData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| {
+                    let mut s = ScheduleScreen::new(d, cx);
+                    s.set_clock(Arc::new(|| DEMO_NOW));
+                    s
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1400.), px(1200.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &ScheduleEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx));
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx.debug_bounds(s).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&SchedulePage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn screen<T>(&mut self, f: impl FnOnce(&ScheduleScreen) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx.read(|cx| f(screen.read(cx)))
+    }
+
+    fn fill(&mut self, field: Field, text: &str) {
+        let screen = self.screen.clone();
+        let text = text.to_owned();
+        self.cx.update(|window, cx| {
+            screen.update(cx, |s, cx| s.fill(field, &text, window, cx));
+        });
+        self.settle();
+    }
+
+    fn advance(&mut self, ms: u64) {
+        self.cx.executor().advance_clock(Duration::from_millis(ms));
+        self.settle();
+    }
+
+    fn count(&self, f: impl Fn(&Call) -> bool) -> usize {
+        self.data.calls().iter().filter(|c| f(c)).count()
+    }
+}
+
+#[test]
+fn mounting_reads_jobs_loops_and_the_first_jobs_runs() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    assert_eq!(
+        ui.data.calls(),
+        [Call::Jobs, Call::Loops, Call::Runs("job-digest".into())]
+    );
+    assert!(ui.drawn("schedule-screen"));
+    assert!(ui.drawn("schedule-header"));
+    assert!(!ui.drawn("schedule-loading"));
+    assert!(!ui.drawn("schedule-error"));
+    // The loops group: a cron loop and two wake-ups, none stale at DEMO_NOW.
+    assert!(ui.drawn("schedule-loops"));
+    assert!(!ui.drawn("schedule-loops-empty"));
+    let key = "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40:c7f2";
+    assert!(ui.drawn(&format!("schedule-loop-{key}")));
+    assert!(ui.drawn(&format!("schedule-loop-recurring-{key}")));
+    assert!(ui.drawn(&format!("schedule-loop-cancel-{key}")));
+    assert!(ui.drawn("schedule-loop-noop-a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11:toolu_3"));
+    // The jobs, the first one open.
+    for id in ["job-digest", "job-deps", "job-backup"] {
+        assert!(ui.drawn(&format!("schedule-job-{id}")), "{id}");
+        assert!(ui.drawn(&format!("schedule-job-badge-{id}")), "{id}");
+    }
+    assert!(ui.drawn("schedule-detail"));
+    assert!(ui.drawn("schedule-stat-cron"));
+    assert!(ui.drawn("schedule-stat-schedule"));
+    assert!(ui.drawn("schedule-stat-model"));
+    assert!(ui.drawn("schedule-stat-effort"));
+    assert!(!ui.drawn("schedule-skip-banner"));
+    for id in ["run-d1", "run-d2", "run-d3"] {
+        assert!(ui.drawn(&format!("schedule-run-{id}")), "{id}");
+        assert!(ui.drawn(&format!("schedule-run-status-{id}")), "{id}");
+    }
+    assert!(ui.drawn("schedule-pick-run"));
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-digest")
+    );
+    assert_eq!(ui.page(|p| p.live_loop_count()), 3);
+}
+
+#[test]
+fn the_empty_and_error_states() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::empty());
+    assert!(ui.drawn("schedule-loops-empty"));
+    assert!(ui.drawn("schedule-jobs-empty"));
+    assert!(ui.drawn("schedule-create-first"));
+    assert!(ui.drawn("schedule-pick-job"));
+    assert!(!ui.drawn("schedule-detail"));
+    // "Create your first job" opens the form (and hides the empty state).
+    ui.click("schedule-create-first");
+    assert!(ui.drawn("schedule-form"));
+    assert!(!ui.drawn("schedule-jobs-empty"));
+
+    let mut app = self::app();
+    let data = FixtureScheduleData::demo();
+    data.fail_jobs(Some("HTTP 500"));
+    data.fail_loops(Some("HTTP 502"));
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("schedule-error"));
+    assert!(ui.drawn("schedule-loops-error"));
+    assert_eq!(ui.page(|p| p.error.clone()).as_deref(), Some("HTTP 500"));
+    assert!(ui.drawn("schedule-pick-job"));
+    // A later refresh that works clears it.
+    ui.data.fail_jobs(None);
+    ui.click("schedule-refresh");
+    assert!(!ui.drawn("schedule-error"));
+    assert!(ui.drawn("schedule-detail"));
+}
+
+#[test]
+fn loading_shows_until_the_jobs_land() {
+    let mut app = app();
+    let data = FixtureScheduleData::demo();
+    data.hold(Gate::Jobs);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("schedule-loading"));
+    assert!(ui.drawn("schedule-pick-job"));
+    ui.data.release(Gate::Jobs);
+    ui.settle();
+    assert!(!ui.drawn("schedule-loading"));
+    assert!(ui.drawn("schedule-detail"));
+}
+
+#[test]
+fn selecting_a_job_shows_its_skip_banner_and_live_run() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-job-job-deps");
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-deps")
+    );
+    // `previous_run_in_progress` while its run is still going.
+    assert!(ui.drawn("schedule-skip-banner"));
+    assert!(!ui.drawn("schedule-stat-model"));
+    assert!(ui.drawn("run-live-kind-run-p2"));
+    assert!(!ui.drawn("run-live-kind-run-p1"));
+    // A live run polls the runs every 2 s.
+    assert!(ui.screen(ScheduleScreen::polling_runs));
+    let before = ui.count(|c| matches!(c, Call::Runs(id) if id == "job-deps"));
+    ui.advance(2_000);
+    let after = ui.count(|c| matches!(c, Call::Runs(id) if id == "job-deps"));
+    assert_eq!(after, before + 1);
+    // A finished job doesn't.
+    ui.click("schedule-job-job-backup");
+    assert!(!ui.screen(ScheduleScreen::polling_runs));
+    assert!(ui.drawn("schedule-runs-empty"));
+}
+
+#[test]
+fn a_live_run_streams_its_events_until_done() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-job-job-deps");
+    ui.click("schedule-run-run-p2");
+    assert!(ui.screen(ScheduleScreen::streaming));
+    assert!(ui.data.calls().contains(&Call::Stream {
+        job_id: "job-deps".into(),
+        run_id: "run-p2".into()
+    }));
+    assert!(ui.drawn("schedule-transcript"));
+    assert!(ui.drawn("schedule-transcript-empty"));
+    ui.data.push(r#"{"type":"text","text":"hello"}"#);
+    ui.settle();
+    assert!(ui.drawn("schedule-transcript-pre"));
+    assert_eq!(
+        ui.page(|p| p.transcript_text()),
+        r#"{"type":"text","text":"hello"}"#
+    );
+    // The server's done: closed, the runs fetched again.
+    ui.data.set_runs(vec![json!({
+        "id": "run-p2", "jobId": "job-deps", "startedAt": DEMO_NOW - 960_000.0,
+        "endedAt": DEMO_NOW, "status": "success", "transcript": [{"type": "result"}]
+    })]);
+    let before = ui.count(|c| matches!(c, Call::Runs(_)));
+    ui.data
+        .push(r#"{"type":"ready","sessionId":"run-p2:done"}"#);
+    ui.settle();
+    assert!(!ui.screen(ScheduleScreen::streaming));
+    assert_eq!(ui.count(|c| matches!(c, Call::Runs(_))), before + 1);
+    assert_eq!(ui.page(|p| p.transcript_text()), r#"{"type":"result"}"#);
+    assert!(!ui.screen(ScheduleScreen::polling_runs));
+}
+
+#[test]
+fn the_form_saves_a_job_and_selects_it() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-new");
+    assert!(ui.drawn("schedule-form"));
+    assert!(ui.drawn("schedule-cron-description"));
+    assert!(ui.drawn("schedule-cron-fires"));
+    // A preset sets the cron.
+    ui.click("schedule-preset-3");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().fields.cron.clone()),
+        "0 9 * * *"
+    );
+    // A bad cron shows its error instead of the preview.
+    ui.fill(Field::Cron, "61 * * * *");
+    assert!(ui.drawn("schedule-cron-error"));
+    assert!(!ui.drawn("schedule-cron-fires"));
+    ui.fill(Field::Cron, "0 9 * * 1-5");
+    ui.fill(Field::Name, "Standup notes");
+    ui.fill(Field::Prompt, "Write the standup.");
+    ui.fill(Field::Model, "claude-opus-4-6");
+    ui.click("schedule-effort-high");
+    ui.click("schedule-form-save");
+    let created = ui
+        .data
+        .calls()
+        .into_iter()
+        .find_map(|c| match c {
+            Call::Create(j) => Some(j),
+            _ => None,
+        })
+        .expect("a create");
+    assert_eq!(created.name, "Standup notes");
+    assert_eq!(created.cron, "0 9 * * 1-5");
+    assert_eq!(created.model.as_deref(), Some("claude-opus-4-6"));
+    assert_eq!(created.effort.as_deref(), Some("high"));
+    assert!(!ui.drawn("schedule-form"));
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-new-1")
+    );
+    assert!(ui.drawn("schedule-job-job-new-1"));
+    assert!(ui.drawn("schedule-detail"));
+}
+
+#[test]
+fn saving_and_a_failed_save() {
+    let mut app = app();
+    let data = FixtureScheduleData::demo();
+    data.hold(Gate::Create);
+    let mut ui = open(&mut app, data);
+    ui.click("schedule-new");
+    // Nothing to save yet.
+    ui.click("schedule-form-save");
+    assert_eq!(ui.count(|c| matches!(c, Call::Create(_))), 0);
+    ui.fill(Field::Name, "x");
+    ui.fill(Field::Prompt, "y");
+    ui.click("schedule-form-save");
+    assert!(ui.page(|p| p.form.as_ref().unwrap().submitting));
+    ui.data
+        .fail_create(Some("cron: Invalid characters, got value: x"));
+    ui.data.release(Gate::Create);
+    ui.settle();
+    assert!(ui.drawn("schedule-form"));
+    assert!(ui.drawn("schedule-error"));
+    assert!(!ui.page(|p| p.form.as_ref().unwrap().submitting));
+}
+
+#[test]
+fn discarding_a_dirty_form_confirms() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-new");
+    // Clean: the header's Cancel closes it.
+    ui.click("schedule-new");
+    assert!(!ui.drawn("schedule-form"));
+    ui.click("schedule-new");
+    ui.fill(Field::Name, "half typed");
+    ui.click("schedule-form-cancel");
+    assert!(ui.drawn("schedule-confirm"));
+    ui.click("schedule-confirm-cancel");
+    assert!(ui.drawn("schedule-form"));
+    ui.click("schedule-new");
+    assert_eq!(ui.page(|p| p.confirm.clone()), Some(Confirm::Discard));
+    ui.click("schedule-confirm-ok");
+    assert!(!ui.drawn("schedule-form"));
+    assert!(ui.drawn("schedule-detail"));
+}
+
+#[test]
+fn enable_delete_and_run_now() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-toggle");
+    assert!(ui.data.calls().contains(&Call::Patch {
+        id: "job-digest".into(),
+        patch: json!({"enabled": false})
+    }));
+    assert_eq!(ui.data.jobs_json()[0]["enabled"], json!(false));
+    // The patch refreshed the list.
+    assert_eq!(ui.count(|c| matches!(c, Call::Jobs)), 2);
+    let jobs_before = ui.count(|c| matches!(c, Call::Jobs));
+    ui.click("schedule-run-now");
+    assert!(ui.data.calls().contains(&Call::RunNow("job-digest".into())));
+    ui.advance(1_499);
+    assert_eq!(ui.count(|c| matches!(c, Call::Jobs)), jobs_before);
+    ui.advance(1);
+    assert_eq!(ui.count(|c| matches!(c, Call::Jobs)), jobs_before + 1);
+    ui.click("schedule-delete");
+    assert!(ui.drawn("schedule-confirm"));
+    ui.click("schedule-confirm-ok");
+    assert!(ui.data.calls().contains(&Call::Delete("job-digest".into())));
+    assert!(!ui.drawn("schedule-job-job-digest"));
+    // The first job left is open.
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-deps")
+    );
+}
+
+#[test]
+fn cancelling_a_loop_and_the_polls() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    let key = "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40:c7f2";
+    ui.click(&format!("schedule-loop-cancel-{key}"));
+    assert!(ui.data.calls().contains(&Call::CancelLoop {
+        session_id: "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40".into(),
+        loop_id: "c7f2".into()
+    }));
+    assert!(ui.drawn(&format!("schedule-loop-cancelled-{key}")));
+    assert!(!ui.drawn(&format!("schedule-loop-cancel-{key}")));
+    // The loops poll every 5 s.
+    let loops = ui.count(|c| matches!(c, Call::Loops));
+    ui.advance(5_000);
+    assert_eq!(ui.count(|c| matches!(c, Call::Loops)), loops + 1);
+    // Leaving the route stops the clocks.
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| s.sync(false, ThemeName::Dark, cx));
+    });
+    ui.settle();
+    assert!(!ui.drawn("schedule-header"));
+    let calls = ui.data.calls().len();
+    ui.advance(30_000);
+    assert_eq!(ui.data.calls().len(), calls);
+    // Coming back reads everything again.
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx));
+    });
+    ui.settle();
+    assert!(ui.data.calls().len() > calls);
+}
+
+#[test]
+fn the_chat_link_navigates_home() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-chat-link");
+    assert_eq!(
+        *ui.events.lock().unwrap(),
+        vec![ScheduleEvent::Navigate("/".into())]
+    );
+}

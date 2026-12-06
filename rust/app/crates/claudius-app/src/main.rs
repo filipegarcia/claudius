@@ -82,6 +82,8 @@ use claudius_permissions::fixture::FixturePermissionsData;
 use claudius_permissions::{PermissionsData, TransportPermissionsData};
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
+use claudius_schedule::fixture::FixtureScheduleData;
+use claudius_schedule::{ScheduleData, TransportScheduleData};
 use claudius_settings::fixture::FixtureSettingsData;
 use claudius_settings::{SettingsData, TransportSettingsData};
 use claudius_skills::fixture::FixtureSkillsData;
@@ -256,6 +258,15 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Schedule page (U14c): the engine's `/api/schedule` routes,
+            // or the demo jobs over the fixture.
+            let schedule: Arc<dyn ScheduleData> = match &backend {
+                Some(b) => Arc::new(TransportScheduleData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureScheduleData::demo()),
+            };
             // Workspace management (U24): the engine's workspace and fs
             // routes, or the demo folders over the fixture.
             let workspaces: Arc<dyn WorkspacesData> = match &backend {
@@ -336,6 +347,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_schedule_data(schedule, cx);
                     s.set_workspaces_data(workspaces, cx);
                     s.set_permissions_data(permissions, cx);
                     s.set_keybindings_data(keybindings, cx);

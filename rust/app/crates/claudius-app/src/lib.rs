@@ -30,6 +30,7 @@ pub mod overlays;
 mod permissions;
 pub mod rail;
 pub mod route;
+mod schedule;
 mod screens;
 pub mod sessions;
 pub mod settings;

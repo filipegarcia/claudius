@@ -58,6 +58,10 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             page: WorkspacePage::Cost,
             ..
         } => crate::cost::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Workspace {
+            page: WorkspacePage::Schedule,
+            ..
+        } => crate::schedule::element(this).unwrap_or_else(|| placeholder(route, c)),
         Route::Settings => this
             .settings
             .clone()

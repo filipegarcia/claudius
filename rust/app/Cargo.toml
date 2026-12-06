@@ -21,6 +21,7 @@ members = [
     "crates/claudius-panels",
     "crates/claudius-permissions",
     "crates/claudius-prompts",
+    "crates/claudius-schedule",
     "crates/claudius-settings",
     "crates/claudius-skills",
     "crates/claudius-status",
@@ -62,6 +63,9 @@ claudius-mcp = { path = "crates/claudius-mcp" }
 claudius-memory = { path = "crates/claudius-memory" }
 # The Skills page (U13c): the /api/skills routes as a model over SkillsData.
 claudius-skills = { path = "crates/claudius-skills" }
+# The Schedule page (U14c): the /api/schedule routes as a model over
+# ScheduleData.
+claudius-schedule = { path = "crates/claudius-schedule" }
 # The Agents page (U13d): the /api/agents routes as a model over AgentsData.
 claudius-agents-page = { path = "crates/claudius-agents-page" }
 # The Account / Usage page (U14b): the account switcher and the spend overview.

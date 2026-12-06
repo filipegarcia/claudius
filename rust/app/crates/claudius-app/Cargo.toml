@@ -24,6 +24,8 @@ claudius-core.workspace = true
 claudius-composer.workspace = true
 # The Cost route (U14a).
 claudius-cost.workspace = true
+# The Schedule route (U14c).
+claudius-schedule.workspace = true
 # The Files route (U12c).
 claudius-files.workspace = true
 # The Git page (U12a).

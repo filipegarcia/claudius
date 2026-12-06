@@ -1,0 +1,77 @@
+//! The Schedule route (U14c): claudius-schedule's [`ScheduleScreen`] as the
+//! content area on `/<ws>/schedule`, once [`Shell::set_schedule_data`] gave
+//! it data (the route draws its placeholder without). The screen is made
+//! on the first frame and told each frame whether the route shows it
+//! (leaving the route unmounts the page); its "Chat" link goes through the
+//! shell's history.
+
+use std::sync::Arc;
+
+use claudius_schedule::{ScheduleData, ScheduleEvent, ScheduleScreen};
+use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription};
+
+use crate::route::{Route, WorkspacePage};
+use crate::shell::Shell;
+
+/// The shell's Schedule page: its data, then its screen.
+#[derive(Default)]
+pub(crate) struct ScheduleSlot {
+    data: Option<Arc<dyn ScheduleData>>,
+    screen: Option<(Entity<ScheduleScreen>, Subscription)>,
+}
+
+impl Shell {
+    /// Puts the Schedule page on `/<ws>/schedule`, over `data` (the screen
+    /// is made on the next render).
+    pub fn set_schedule_data(&mut self, data: Arc<dyn ScheduleData>, cx: &mut Context<Self>) {
+        self.schedule = ScheduleSlot {
+            data: Some(data),
+            screen: None,
+        };
+        cx.notify();
+    }
+
+    /// The Schedule page's screen, once made.
+    pub fn schedule_screen(&self) -> Option<Entity<ScheduleScreen>> {
+        self.schedule.screen.as_ref().map(|(s, _)| s.clone())
+    }
+}
+
+/// Makes the screen if it's due and tells it the route (each frame).
+pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(data) = shell.schedule.data.clone() else {
+        return;
+    };
+    let screen = match &shell.schedule.screen {
+        Some((s, _)) => s.clone(),
+        None => {
+            let screen = cx.new(|cx| ScheduleScreen::new(data, cx));
+            let sub = cx.subscribe(
+                &screen,
+                |this: &mut Shell, _, ev: &ScheduleEvent, cx| match ev {
+                    ScheduleEvent::Navigate(url) => this.open_url(url, cx),
+                },
+            );
+            shell.schedule.screen = Some((screen.clone(), sub));
+            screen
+        }
+    };
+    let shown = matches!(
+        shell.state().route(),
+        Route::Workspace {
+            page: WorkspacePage::Schedule,
+            ..
+        }
+    );
+    let theme = shell.theme;
+    screen.update(cx, |s, cx| s.sync(shown, theme, cx));
+}
+
+/// The content area on the Schedule route, when the shell has the screen.
+pub(crate) fn element(shell: &Shell) -> Option<AnyElement> {
+    shell
+        .schedule
+        .screen
+        .as_ref()
+        .map(|(s, _)| s.clone().into_any_element())
+}
