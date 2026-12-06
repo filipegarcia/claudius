@@ -1458,13 +1458,20 @@ dependencies = [
 name = "claudius-overlays"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "claudius-agent",
  "claudius-core",
+ "claudius-git",
  "claudius-gpui-theme",
  "claudius-theme",
+ "claudius-transport",
+ "futures",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
+ "image",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

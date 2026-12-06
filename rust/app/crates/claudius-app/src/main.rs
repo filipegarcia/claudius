@@ -84,6 +84,7 @@ use claudius_mcp::fixture::FixtureMcpData;
 use claudius_mcp::{McpData, TransportMcpData};
 use claudius_memory::fixture::FixtureMemoryData;
 use claudius_memory::{MemoryData, TransportMemoryData};
+use claudius_overlays::{FixtureOverlayData, OverlaySources, TransportOverlayData};
 use claudius_permissions::fixture::FixturePermissionsData;
 use claudius_permissions::{PermissionsData, TransportPermissionsData};
 use claudius_prompts::target::samples;
@@ -268,6 +269,19 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The context, skills and diff overlays (U10b1): the engine's
+            // context and skill-overrides routes and the Git page's, or the
+            // demo session over the fixtures.
+            let overlay_data = OverlaySources {
+                data: match &backend {
+                    Some(b) => Arc::new(TransportOverlayData::new(
+                        b.transport(Arc::new(CookieJar::new())),
+                        b.handle(),
+                    )),
+                    None => Arc::new(FixtureOverlayData::demo()),
+                },
+                git: git.clone(),
+            };
             // The Assets page (U12d): the engine's `/api/assets` routes, or
             // the demo files over the fixture.
             let assets: Arc<dyn AssetsData> = match &backend {
@@ -395,6 +409,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_overlay_data(overlay_data, cx);
                     s.set_assets_data(assets, cx);
                     s.set_release_notes_data(release_notes, cx);
                     s.set_workspace_page_data(workspace_page, cx);

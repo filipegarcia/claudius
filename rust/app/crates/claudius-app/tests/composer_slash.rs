@@ -4,7 +4,8 @@
 //! instead; `/color red` recolours the prompt; a page command goes through
 //! the shell's router; `/zen` and `/focus` set focus mode; `/theme light`
 //! fixes the appearance; `/copy` puts the last response on the clipboard;
-//! an overlay not built yet reaches its seam.
+//! `/context`, `/skills` and `/diff` open their overlays (U10b1); an
+//! overlay not built yet reaches its seam.
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -215,17 +216,43 @@ fn theme_light_fixes_the_appearance() {
 fn an_overlay_not_built_yet_reaches_its_seam() {
     let mut app = app();
     let (shell, _fx, cx) = open(&mut app);
-    send(&shell, cx, "/skills");
-    send(&shell, cx, "/diff");
+    send(&shell, cx, "/status");
+    send(&shell, cx, "/cost");
     // A bare `/advisor` opens the rail card's picker (U09d); over the
     // fixture no card is mounted, so no one listens.
     send(&shell, cx, "/advisor");
     assert_eq!(
         cx.read(|cx| shell.read(cx).slash_seams().to_vec()),
-        [Seam::Overlay("skills"), Seam::Overlay("diff")]
+        [Seam::Overlay("status"), Seam::Overlay("cost")]
     );
     assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
     assert!(cx.debug_bounds("model-picker-panel").is_none());
+}
+
+/// `/context`, `/skill-doctor`, `/skills` and `/diff` open their overlays
+/// (U10b1), no longer seams; Escape closes each.
+#[test]
+fn the_context_skills_and_diff_overlays_open() {
+    let mut app = app();
+    let (shell, _fx, cx) = open(&mut app);
+    for (cmd, kind, sel) in [
+        ("/context", OverlayKind::Context, "context-overlay"),
+        ("/skill-doctor", OverlayKind::Context, "context-overlay"),
+        ("/skills", OverlayKind::Skills, "skills-overlay"),
+        ("/diff", OverlayKind::Diff, "diff-overlay"),
+    ] {
+        send(&shell, cx, cmd);
+        assert_eq!(
+            cx.read(|cx| shell.read(cx).overlay_kind()),
+            Some(kind),
+            "{cmd}"
+        );
+        assert!(cx.debug_bounds(sel).is_some(), "{cmd}");
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None, "{cmd}");
+    }
+    assert!(cx.read(|cx| shell.read(cx).slash_seams().is_empty()));
 }
 
 #[test]

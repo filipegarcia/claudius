@@ -2,10 +2,19 @@
 //! [`palette::CommandPaletteView`] and [`help::HelpOverlayView`], light and
 //! dark, after the React components' Tailwind classes.
 
+pub mod context;
+pub mod diff;
 pub mod frame;
 pub mod help;
 pub mod palette;
+pub mod skills;
 pub mod style;
+
+/// What the context, skills and diff overlays ask of their host (U10b1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OverlayEvent {
+    Close,
+}
 
 use gpui_kit::{App, KeyBinding};
 

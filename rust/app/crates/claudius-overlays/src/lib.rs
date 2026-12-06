@@ -19,20 +19,37 @@
 //!   ([`ShortcutRow`]: the registry lives in claudius-app's
 //!   `shortcuts.rs`, which this crate doesn't depend on).
 //!
-//! Then the views ([`view`]): [`Overlay`], [`CommandPaletteView`] and
-//! [`HelpOverlayView`], light and dark. Replayed against the TS by
+//! - U10b1: [`context`] (`ContextOverlay.tsx`, `/context` and
+//!   `/skill-doctor`), [`skills`] (`SkillsOverlay.tsx`, `/skills`) and
+//!   [`diff`] (`DiffOverlay.tsx`, `/diff`), over [`data::OverlayData`] and
+//!   claudius-git's `GitData`.
+//!
+//! Then the views ([`view`]): [`Overlay`], [`CommandPaletteView`],
+//! [`HelpOverlayView`], [`ContextOverlayView`], [`SkillsOverlayView`] and
+//! [`DiffOverlayView`], light and dark. Replayed against the TS by
 //! `tests/overlays_golden.rs` (and, for the rows built over the app's
 //! registry, claudius-app's `tests/palette_golden.rs`).
 
+pub mod context;
+pub mod data;
+pub mod diff;
+pub mod fixture;
 pub mod frame;
 pub mod help;
 pub mod palette;
+pub mod skills;
 pub mod slash;
 pub mod view;
 
+pub use data::{OverlayData, OverlaySources, TransportOverlayData};
+pub use fixture::FixtureOverlayData;
+pub use view::OverlayEvent;
+pub use view::context::ContextOverlayView;
+pub use view::diff::DiffOverlayView;
 pub use view::frame::{Dismiss, Overlay};
 pub use view::help::{HelpEvent, HelpOverlayView};
 pub use view::palette::{CommandPaletteView, PaletteEvent};
+pub use view::skills::SkillsOverlayView;
 
 /// A keyboard shortcut as the palette and the cheatsheet show it: one
 /// `SHORTCUT_ACTIONS` entry with its binding already formatted
@@ -67,6 +84,17 @@ pub(crate) mod js {
     /// sigma included, is the one V8 uses).
     pub fn lower(s: &str) -> String {
         s.to_lowercase()
+    }
+
+    /// `String(n)`.
+    pub fn number(n: f64) -> String {
+        if n.is_nan() {
+            "NaN".into()
+        } else if n.is_infinite() {
+            if n > 0. { "Infinity" } else { "-Infinity" }.into()
+        } else {
+            claudius_agent::js::number_to_string(n)
+        }
     }
 
     /// The string's UTF-16 code units (JS indexes and measures in them).

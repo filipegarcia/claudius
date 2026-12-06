@@ -8,19 +8,32 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# `String(n)` (ECMAScript `Number::toString`) for the token counts (U10b1).
+claudius-agent.workspace = true
 # `collate::locale_compare` (the palette's and `mergeSuggestions`'
 # `localeCompare` sorts).
 claudius-core.workspace = true
+# The `/diff` overlay (U10b1): `GitData`'s status and diff, the porcelain
+# types, the coalescing delay and the `DiffViewer`.
+claudius-git.workspace = true
 claudius-gpui-theme.workspace = true
 # The palette tokens and `js::trim` (`String.prototype.trim`).
 claudius-theme.workspace = true
+# The context and skills overlays' routes through a `Transport` (U10b1).
+claudius-transport.workspace = true
+futures = "0.3"
 gpui-kit.workspace = true
+serde_json.workspace = true
+# The transport's futures need the engine's runtime (as the pages' do).
+tokio.workspace = true
 
 [dev-dependencies]
+# The screenshot example's `main`.
+anyhow = "1"
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
-# Reading the golden fixture.
-serde_json.workspace = true
+# The screenshot example's PNGs.
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # CoreText (real glyph widths in the view tests).

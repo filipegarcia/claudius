@@ -2517,6 +2517,18 @@ fn centered(id: &'static str, text: &'static str, c: &Colors) -> AnyElement {
         .into_any_element()
 }
 
+/// `<DiffViewer diff={diff} binary={binary} />` with no loading or error
+/// (the `/diff` overlay's, U10b1): the binary notice, "No textual
+/// changes.", or the table.
+pub fn diff_viewer(diff: &str, binary: bool, theme: ThemeName) -> AnyElement {
+    let c = Colors::of(theme);
+    match diff_view(diff, binary, false, None) {
+        DiffView::Binary => centered("diff-binary", "Binary file — diff not shown.", &c),
+        DiffView::Rows(lines) => diff_rows(&lines, &c),
+        _ => centered("diff-empty", "No textual changes.", &c),
+    }
+}
+
 /// The `DiffViewer` table (DiffViewer.tsx:96).
 fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
     let muted = h(c.muted);

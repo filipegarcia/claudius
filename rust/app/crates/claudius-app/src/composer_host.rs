@@ -44,8 +44,9 @@
 //! show (`voice.supported`). [`sync_composer_host`] wires both each render.
 //!
 //! Named seams (nothing visible yet, the request is kept for tests):
-//! the overlays U10b hasn't built (`skills`, `cost`, `status`, `rename`,
-//! `context`, `worktrees`, `diff`, `output-style`, `mobile`) and a page
+//! the overlays U10b hasn't built (`cost`, `status`, `rename`,
+//! `worktrees`, `output-style`, `mobile`; U10b1 built `context`, `skills`
+//! and `diff`) and a page
 //! that isn't a download (none today; `/export` with nothing to fetch it
 //! over).
 
@@ -477,7 +478,13 @@ impl Shell {
                 }
             }
             Host::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            Host::Overlay(name) => self.slash.seams.push(Seam::Overlay(name)),
+            // The context, skills and diff overlays (U10b1); the others
+            // stay seams.
+            Host::Overlay(name) => {
+                if !self.open_named_overlay(name, window, cx) {
+                    self.slash.seams.push(Seam::Overlay(name))
+                }
+            }
             // `/export`'s download (U07i); any other page stays a seam.
             Host::OpenPage(url) => {
                 if !(crate::download::is_download(&url) && self.download(&url, window, cx)) {

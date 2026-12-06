@@ -1,0 +1,198 @@
+//! Screenshots of the context, skills and diff overlays (U10b1) over the
+//! fixtures, light and dark, drawn offscreen by gpui's headless Metal
+//! renderer: the context overlay (full, over the window, loading, an
+//! error), the skills overlay, the diff overlay on a file and with no
+//! changes.
+//!
+//! `cargo run -p claudius-overlays --example u10b1_shots -- <out-dir>` (from
+//! rust/app) writes `<theme>-<scene>.png` at 2x. macOS only.
+
+#[cfg(target_os = "macos")]
+fn main() -> anyhow::Result<()> {
+    shots::run()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("the screenshots draw with Metal: macOS only");
+}
+
+#[cfg(target_os = "macos")]
+mod shots {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use claudius_git::changes::DiffMode;
+    use claudius_git::data::GitData;
+    use claudius_git::fixture::FixtureGitData;
+    use claudius_git::types::GitStatusPayload;
+    use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+    use claudius_overlays::data::OverlayData;
+    use claudius_overlays::fixture::{ContextReply, FixtureOverlayData, demo_context};
+    use claudius_overlays::skills::SkillsModel;
+    use claudius_overlays::{ContextOverlayView, DiffOverlayView, SkillsOverlayView};
+    use gpui::{
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Render,
+        WindowBounds, WindowOptions, px, size,
+    };
+    use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
+    use serde_json::json;
+
+    #[derive(Clone, Copy)]
+    enum Scene {
+        Context,
+        ContextExceeded,
+        ContextLoading,
+        ContextError,
+        Skills,
+        Diff,
+        DiffEmpty,
+    }
+
+    impl Scene {
+        fn name(self) -> &'static str {
+            match self {
+                Scene::Context => "context",
+                Scene::ContextExceeded => "context-exceeded",
+                Scene::ContextLoading => "context-loading",
+                Scene::ContextError => "context-error",
+                Scene::Skills => "skills",
+                Scene::Diff => "diff",
+                Scene::DiffEmpty => "diff-empty",
+            }
+        }
+    }
+
+    const DIFF: &str = "diff --git a/lib/server/git.ts b/lib/server/git.ts\nindex 3f2a1c0..9b8e7d1 100644\n--- a/lib/server/git.ts\n+++ b/lib/server/git.ts\n@@ -12,7 +12,8 @@ export async function gitStatus(root: string) {\n   const args = [\"status\", \"--porcelain=v1\", \"-z\"];\n-  const out = await run(\"git\", args, { cwd: root });\n+  // One full-repository status per refresh.\n+  const out = await run(\"git\", args, { cwd: root, timeoutMs: 15_000 });\n   return parsePorcelain(out);\n }\n";
+
+    fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })?;
+        }
+        cx.run_until_parked();
+        Ok(())
+    }
+
+    fn open<V: Render + 'static>(
+        cx: &mut HeadlessAppContext,
+        make: impl FnOnce(&mut Context<V>) -> V + 'static,
+    ) -> anyhow::Result<AnyWindowHandle> {
+        let (handle, _): (AnyWindowHandle, Entity<V>) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Default::default(),
+                        size: size(px(1100.), px(820.)),
+                    })),
+                    focus: false,
+                    show: false,
+                    ..Default::default()
+                },
+                cx,
+                move |_window, cx| cx.new(make),
+            )
+        })?;
+        Ok(handle)
+    }
+
+    fn shoot(theme: ThemeName, scene: Scene, out: &Path) -> anyhow::Result<PathBuf> {
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(AppleTextSystem::new()),
+            Arc::new(IconAssets),
+            || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
+        );
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            claudius_gpui_theme::init(theme, cx);
+            claudius_overlays::bind(cx);
+        });
+        let reply = match scene {
+            Scene::ContextExceeded => {
+                let mut v = demo_context();
+                v["percentage"] = json!(112.4);
+                v["totalTokens"] = json!(224_800);
+                ContextReply::Json(v)
+            }
+            Scene::ContextLoading => ContextReply::Pending,
+            Scene::ContextError => ContextReply::Error("HTTP 404".into()),
+            _ => ContextReply::Json(demo_context()),
+        };
+        let data = FixtureOverlayData::new(reply);
+        data.set_override("pdf", "off");
+        let data: Arc<dyn OverlayData> = Arc::new(data);
+        let handle = match scene {
+            Scene::Context
+            | Scene::ContextExceeded
+            | Scene::ContextLoading
+            | Scene::ContextError => open(&mut cx, move |cx| {
+                ContextOverlayView::new(Some("s1".into()), Some(data), theme, cx)
+            })?,
+            Scene::Skills => {
+                let model = SkillsModel::new(
+                    vec![
+                        "general-purpose".into(),
+                        "Explore".into(),
+                        "reviewer".into(),
+                    ],
+                    vec![
+                        "pdf".into(),
+                        "release".into(),
+                        "lint".into(),
+                        "triage".into(),
+                    ],
+                    vec!["compact".into(), "review".into(), "security-review".into()],
+                    Some("/Users/demo/src/claudius".into()),
+                );
+                open(&mut cx, move |cx| {
+                    SkillsOverlayView::new(model, Some("s1".into()), Some(data), theme, cx)
+                })?
+            }
+            Scene::Diff | Scene::DiffEmpty => {
+                let git = FixtureGitData::demo();
+                git.put_diff("lib/server/git.ts", DiffMode::Staged, DIFF);
+                if matches!(scene, Scene::DiffEmpty) {
+                    git.set_status(GitStatusPayload {
+                        is_repo: true,
+                        ..Default::default()
+                    });
+                }
+                let git: Arc<dyn GitData> = Arc::new(git);
+                open(&mut cx, move |cx| {
+                    DiffOverlayView::new(Some("w".into()), "0:0", Some(git), theme, cx)
+                })?
+            }
+        };
+        draw(&mut cx, handle)?;
+        let image = cx.capture_screenshot(handle)?;
+        let path = out.join(format!("{}-{}.png", theme.id(), scene.name()));
+        image.save(&path)?;
+        Ok(path)
+    }
+
+    pub fn run() -> anyhow::Result<()> {
+        let out = std::env::args_os()
+            .nth(1)
+            .map(PathBuf::from)
+            .ok_or_else(|| anyhow::anyhow!("usage: u10b1_shots <out-dir>"))?;
+        std::fs::create_dir_all(&out)?;
+        for theme in [ThemeName::Light, ThemeName::Dark] {
+            for scene in [
+                Scene::Context,
+                Scene::ContextExceeded,
+                Scene::ContextLoading,
+                Scene::ContextError,
+                Scene::Skills,
+                Scene::Diff,
+                Scene::DiffEmpty,
+            ] {
+                let path = shoot(theme, scene, &out)?;
+                println!("{}", path.display());
+            }
+        }
+        Ok(())
+    }
+}
