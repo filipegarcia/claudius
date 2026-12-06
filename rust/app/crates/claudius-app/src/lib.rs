@@ -48,6 +48,7 @@ pub mod targets;
 pub mod transcripts;
 mod ui;
 mod usage;
+mod workspace_page;
 mod workspaces;
 
 use claudius_gpui_theme::ThemeName;

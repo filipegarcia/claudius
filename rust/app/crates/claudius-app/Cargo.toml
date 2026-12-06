@@ -51,6 +51,8 @@ claudius-keybindings.workspace = true
 claudius-permissions.workspace = true
 # Workspace management (U24): the form, the picker, the menu, /welcome.
 claudius-workspaces-ui.workspace = true
+# The Workspace settings page (U25).
+claudius-workspace-page.workspace = true
 # The command palette, the cheatsheet and the slash commands' help (U10a).
 claudius-overlays.workspace = true
 claudius-gpui-theme.workspace = true

@@ -1135,6 +1135,7 @@ dependencies = [
  "claudius-theme",
  "claudius-transport",
  "claudius-usage",
+ "claudius-workspace-page",
  "claudius-workspaces-ui",
  "futures",
  "gpui-kit",
@@ -1666,6 +1667,30 @@ dependencies = [
  "http",
  "image",
  "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "claudius-workspace-page"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "claudius-agent",
+ "claudius-core",
+ "claudius-git",
+ "claudius-gpui-theme",
+ "claudius-overlays",
+ "claudius-status",
+ "claudius-theme",
+ "claudius-transport",
+ "claudius-workspaces-ui",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "image",
  "serde_json",
  "tokio",
 ]

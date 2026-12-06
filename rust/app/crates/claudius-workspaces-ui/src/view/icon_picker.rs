@@ -43,6 +43,32 @@ pub fn icon_section(
     c: &Colors,
     on: OnIcon,
 ) -> Div {
+    icon_section_with(
+        p,
+        letter,
+        pending,
+        current,
+        c,
+        on,
+        label("Icon", c),
+        "PNG / JPEG / WebP, \u{2264}2 MB",
+    )
+}
+
+/// [`icon_section`] under the host's own label and image hint: the
+/// Workspace settings page (U25) titles it `text-[11px] font-medium` and
+/// writes "PNG / JPEG / WebP, ≤ 2 MB" (page.tsx:476, 596).
+#[allow(clippy::too_many_arguments)]
+pub fn icon_section_with(
+    p: &IconPicker,
+    letter: Option<&Entity<InputState>>,
+    pending: Option<Arc<Image>>,
+    current: Option<Arc<Image>>,
+    c: &Colors,
+    on: OnIcon,
+    title: Div,
+    hint: &'static str,
+) -> Div {
     let kind_button = |kind: IconKind, glyph: &'static str, text: &'static str| {
         let on = on.clone();
         let sel = p.kind == kind;
@@ -228,14 +254,9 @@ pub fn icon_section(
                                     on(IconAction::ChooseImage, window, cx)
                                 }),
                         )
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(h(c.muted))
-                                .child("PNG / JPEG / WebP, \u{2264}2 MB"),
-                        ),
+                        .child(div().text_size(px(11.)).text_color(h(c.muted)).child(hint)),
                 )
         }
     };
-    div().child(label("Icon", c)).child(toggle).child(body)
+    div().child(title).child(toggle).child(body)
 }

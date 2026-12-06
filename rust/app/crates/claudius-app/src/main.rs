@@ -93,6 +93,8 @@ use claudius_skills::{SkillsData, TransportSkillsData};
 use claudius_transport::CookieJar;
 use claudius_usage::fixture::FixtureUsageData;
 use claudius_usage::{TransportUsageData, UsageData};
+use claudius_workspace_page::fixture::FixtureWorkspacePageData;
+use claudius_workspace_page::{TransportWorkspacePageData, WorkspacePageData};
 use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
 
@@ -260,6 +262,16 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Workspace settings page (U25): the engine's workspace,
+            // move-sessions and notifications routes, or the demo workspace
+            // over the fixture.
+            let workspace_page: Arc<dyn WorkspacePageData> = match &backend {
+                Some(b) => Arc::new(TransportWorkspacePageData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixtureWorkspacePageData::demo()),
+            };
             // The Doctor page (U14d): the engine's `/api/doctor` routes, or
             // the demo checks over the fixture.
             let doctor: Arc<dyn DoctorData> = match &backend {
@@ -358,6 +370,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_workspace_page_data(workspace_page, cx);
                     s.set_doctor_data(doctor, cx);
                     s.set_schedule_data(schedule, cx);
                     s.set_workspaces_data(workspaces, cx);

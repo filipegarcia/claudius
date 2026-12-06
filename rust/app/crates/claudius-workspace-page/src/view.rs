@@ -1,0 +1,1399 @@
+//! [`WorkspaceScreen`]: the Workspace settings page on screen over a
+//! [`WorkspacePageData`]. The host keeps one, tells it the route's
+//! workspace each frame ([`WorkspaceScreen::sync`]: `None` unmounts it, as
+//! leaving the route does), draws it as the content area, and handles its
+//! [`PageEvent`]s (the Chat link, the list re-read after a save, the
+//! deleted workspace, the TCC acknowledgments to persist). The rules are
+//! [`WorkspacePage`]'s; this sends its [`Out`]s and draws (page.tsx:383):
+//!
+//! - the header: "← Chat", "Workspace", the workspace's name, and the
+//!   "Search settings" box with its Clear;
+//! - "No active workspace.", or the sections the search shows: Identity
+//!   (Name, Root folder with Browse…, the icon via U24's icon section,
+//!   Delete workspace), Defaults for new chats (Model, the permission
+//!   modes), Commit message prefix (the switch, the pattern and its error,
+//!   the template, the test branch and the resulting prefix),
+//!   Notifications (the switch, the click behaviour, the kinds), and "No
+//!   settings match";
+//! - the footer: "Saved.", the error, Save / "Saving…";
+//! - over the page: U24's `DirectoryPicker` and `MoveSessionsPrompt`, and
+//!   the delete `confirm()` as a dialog.
+//!
+//! Where GPUI draws differently from the browser: the footer is pinned
+//! under the scrolling body (CSS `sticky bottom-0` sits right under short
+//! content), no backdrop blur, and the dialogs cover the content area (as
+//! the other pages' dialogs), not the rail.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use claudius_gpui_theme::{ThemeName, fonts, icons};
+use claudius_status::modes::MODE_META;
+use claudius_theme::{Rgba, color, tailwind};
+use claudius_workspaces_ui::form::PendingImage;
+use claudius_workspaces_ui::view::icon_picker::{IconAction, icon_section_with};
+use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
+use claudius_workspaces_ui::view::{Colors, h, image_of, layer};
+use claudius_workspaces_ui::{DirectoryPicker, PickerEvent, WorkspacesData};
+use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
+    Hsla, Image, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
+    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
+    Subscription, TextRun, Window, deferred, div, font, point, px,
+};
+use serde_json::Value;
+
+use crate::data::WorkspacePageData;
+use crate::page::{
+    ActiveWorkspace, Field, Out, PrefixPreview, WorkspacePage, default_kinds, kind_label,
+    opt_in_kinds,
+};
+
+/// What the page asks its host for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageEvent {
+    /// A `<Link href>` (the header's "Chat": `/`).
+    Navigate(String),
+    /// `refresh()`: a save changed the workspace list, re-read it.
+    Refresh,
+    /// The workspace was deleted: re-read the list, then `router.push("/")`.
+    Deleted,
+    /// `persistAcked`: the directory picker's acknowledged TCC categories.
+    Acked(Vec<String>),
+}
+
+/// What the route shows: the workspace as the list holds it (`None` while
+/// the list loads, or once it's gone), its uploaded icon, and the stored
+/// TCC acknowledgments for the directory picker.
+#[derive(Clone, Default)]
+pub struct RouteInfo {
+    pub workspace: Option<Value>,
+    pub current_image: Option<Arc<Image>>,
+    pub acked: Vec<String>,
+}
+
+/// The page's screen (see the module docs).
+pub struct WorkspaceScreen {
+    data: Arc<dyn WorkspacePageData>,
+    ws: Arc<dyn WorkspacesData>,
+    page: WorkspacePage,
+    theme: ThemeName,
+    inputs: HashMap<Field, Entity<InputState>>,
+    picker: Option<(Entity<DirectoryPicker>, Subscription)>,
+    acked: Vec<String>,
+    pending_image: Option<Arc<Image>>,
+    current_image: Option<Arc<Image>>,
+    scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<PageEvent> for WorkspaceScreen {}
+
+impl WorkspaceScreen {
+    /// The screen over `data`, showing nothing until [`Self::sync`].
+    pub fn new(data: Arc<dyn WorkspacePageData>, _cx: &mut Context<Self>) -> Self {
+        WorkspaceScreen {
+            ws: data.workspaces(),
+            data,
+            page: WorkspacePage::new(),
+            theme: ThemeName::Dark,
+            inputs: HashMap::new(),
+            picker: None,
+            acked: Vec::new(),
+            pending_image: None,
+            current_image: None,
+            scroll: ScrollHandle::new(),
+            _subscriptions: Vec::new(),
+        }
+    }
+
+    /// The model (tests).
+    pub fn page(&self) -> &WorkspacePage {
+        &self.page
+    }
+
+    /// The open directory picker.
+    pub fn picker(&self) -> Option<Entity<DirectoryPicker>> {
+        self.picker.as_ref().map(|(p, _)| p.clone())
+    }
+
+    /// A field's text, as shown (tests).
+    pub fn field_value(&self, field: Field, cx: &App) -> Option<String> {
+        self.inputs
+            .get(&field)
+            .map(|i| i.read(cx).value().to_string())
+    }
+
+    /// Scrolls the body to `y` px from its top (the screenshots).
+    pub fn scroll_to(&mut self, y: f32) {
+        self.scroll.set_offset(point(px(0.), px(-y)));
+    }
+
+    /// The route showed (`Some`) or left (`None`) the page.
+    pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            if let Some((p, _)) = &self.picker {
+                p.update(cx, |p, cx| p.set_theme(theme, cx));
+            }
+            cx.notify();
+        }
+        let Some(route) = route else {
+            // Unmounted: the next visit starts over.
+            if self.page != WorkspacePage::new() || !self.inputs.is_empty() {
+                self.page = WorkspacePage::new();
+                self.inputs.clear();
+                self._subscriptions.clear();
+                self.picker = None;
+                self.pending_image = None;
+                self.current_image = None;
+                cx.notify();
+            }
+            return;
+        };
+        self.acked = route.acked;
+        let changed_image = match (&self.current_image, &route.current_image) {
+            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+            (None, None) => false,
+            _ => true,
+        };
+        if changed_image {
+            self.current_image = route.current_image;
+            cx.notify();
+        }
+        let active = route
+            .workspace
+            .as_ref()
+            .and_then(ActiveWorkspace::from_json);
+        if self.page.active != active {
+            let id = active.as_ref().map(|a| a.id().to_owned());
+            let was = self.page.active.as_ref().map(|a| a.id().to_owned());
+            self.page.set_active(active);
+            if id != was {
+                // A new workspace drops the old one's pending image.
+                self.pending_image = None;
+            }
+            cx.notify();
+        }
+    }
+
+    /// Runs `f` on the model and carries out what it asks for.
+    pub fn act(&mut self, f: impl FnOnce(&mut WorkspacePage) -> Vec<Out>, cx: &mut Context<Self>) {
+        let outs = f(&mut self.page);
+        self.run(outs, cx);
+        cx.notify();
+    }
+
+    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+        for out in outs {
+            match out {
+                Out::Preview { id } => {
+                    let fut = self.ws.move_preview(&id);
+                    cx.spawn(async move |this, cx| {
+                        let r = fut.await;
+                        this.update(cx, |this, cx| this.act(|p| p.preview_settled(r), cx))
+                            .ok();
+                    })
+                    .detach();
+                }
+                Out::Move { id, to } => {
+                    let fut = self.data.move_sessions(&id, &to);
+                    cx.spawn(async move |this, cx| {
+                        let r = fut.await;
+                        this.update(cx, |this, cx| this.act(|p| p.move_settled(r), cx))
+                            .ok();
+                    })
+                    .detach();
+                }
+                Out::Update { id, patch } => {
+                    let fut = self.ws.update(&id, patch);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| this.act(|p| p.update_settled(ok), cx))
+                            .ok();
+                    })
+                    .detach();
+                }
+                Out::ReadByKind {
+                    workspace_id,
+                    kinds,
+                } => {
+                    // One after the other, as the TS awaits each.
+                    let data = self.data.clone();
+                    cx.spawn(async move |this, cx| {
+                        for k in kinds {
+                            data.read_by_kind(&workspace_id, &k).await;
+                        }
+                        this.update(cx, |this, cx| this.act(|p| p.reads_settled(), cx))
+                            .ok();
+                    })
+                    .detach();
+                }
+                Out::UploadIcon { id, bytes } => {
+                    let fut = self.ws.upload_icon(&id, bytes);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| {
+                            if ok {
+                                this.pending_image = None;
+                            }
+                            this.act(|p| p.upload_settled(ok), cx)
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Remove { id } => {
+                    let fut = self.ws.remove(&id);
+                    cx.spawn(async move |this, cx| {
+                        let ok = fut.await;
+                        this.update(cx, |this, cx| this.act(|p| p.remove_settled(ok), cx))
+                            .ok();
+                    })
+                    .detach();
+                }
+                Out::Refresh => cx.emit(PageEvent::Refresh),
+                Out::Deleted => cx.emit(PageEvent::Deleted),
+            }
+        }
+    }
+
+    /// Types `text` into a field (as the user would).
+    pub fn type_into(
+        &mut self,
+        field: Field,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_inputs(window, cx);
+        if let Some(i) = self.inputs.get(&field) {
+            let t = text.to_owned();
+            i.update(cx, |s, cx| s.set_value(t, window, cx));
+        }
+        self.page.set_field(field, text);
+        self.sync_inputs(window, cx);
+        cx.notify();
+    }
+
+    /// Save (a plain click: asks before orphaning sessions).
+    pub fn save(&mut self, cx: &mut Context<Self>) {
+        if self.page.save_disabled() {
+            return;
+        }
+        self.act(|p| p.save(None), cx);
+    }
+
+    /// The move-sessions prompt's answers.
+    pub fn move_answer(&mut self, answer: MoveAnswer, cx: &mut Context<Self>) {
+        match answer {
+            MoveAnswer::Cancel => {
+                self.page.move_cancel();
+                cx.notify();
+            }
+            MoveAnswer::Keep => self.act(WorkspacePage::move_keep, cx),
+            MoveAnswer::Move => self.act(WorkspacePage::move_confirm, cx),
+        }
+    }
+
+    /// Delete workspace: the `confirm()`.
+    pub fn delete(&mut self, cx: &mut Context<Self>) {
+        self.page.delete();
+        cx.notify();
+    }
+
+    pub fn delete_answered(&mut self, yes: bool, cx: &mut Context<Self>) {
+        self.act(|p| p.delete_answered(yes), cx);
+    }
+
+    /// A "Trigger on" checkbox.
+    pub fn toggle_kind(&mut self, kind: &str, cx: &mut Context<Self>) {
+        let on = !self.page.kind_checked(kind);
+        self.page.toggle_kind(kind, on);
+        cx.notify();
+    }
+
+    /// An image picked (the file dialog's, or a test's).
+    pub fn pick_image(&mut self, bytes: Vec<u8>, name: &str, cx: &mut Context<Self>) {
+        self.pending_image = image_of(&bytes);
+        self.page.pick_image(PendingImage {
+            bytes,
+            name: name.to_owned(),
+        });
+        cx.notify();
+    }
+
+    /// Browse…: the directory picker at the root as typed.
+    pub fn open_picker(&mut self, cx: &mut Context<Self>) {
+        self.page.show_picker = true;
+        let initial = Some(self.page.root_path.clone()).filter(|r| !r.is_empty());
+        let (ws, acked, theme) = (self.ws.clone(), self.acked.clone(), self.theme);
+        let picker = cx.new(|cx| DirectoryPicker::new(ws, initial, acked, theme, cx));
+        let sub = cx.subscribe(
+            &picker,
+            |this: &mut Self, _, ev: &PickerEvent, cx| match ev {
+                PickerEvent::Pick(p) => {
+                    this.picker = None;
+                    this.page.pick_root(p);
+                    cx.notify();
+                }
+                PickerEvent::Cancel => {
+                    this.picker = None;
+                    this.page.show_picker = false;
+                    cx.notify();
+                }
+                PickerEvent::Acked(v) => {
+                    this.acked = v.clone();
+                    cx.emit(PageEvent::Acked(v.clone()));
+                }
+            },
+        );
+        self.picker = Some((picker, sub));
+        cx.notify();
+    }
+
+    /// The search box's ✕.
+    pub fn clear_search(&mut self, cx: &mut Context<Self>) {
+        self.page.query.clear();
+        cx.notify();
+    }
+
+    /// "Choose image…": the platform's open dialog, the file read off the
+    /// UI thread.
+    fn choose_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let bytes = cx
+                .background_spawn(async move { std::fs::read(&path) })
+                .await;
+            if let Ok(bytes) = bytes {
+                this.update(cx, |this, cx| this.pick_image(bytes, &name, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn on_icon(&mut self, action: IconAction, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            IconAction::Kind(k) => self.page.icon.kind = k,
+            IconAction::Color(col) => self.page.icon.color = col,
+            IconAction::ChooseImage => return self.choose_image(window, cx),
+            IconAction::RemoveImage => {
+                self.page.remove_pending();
+                self.pending_image = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// The text fields, made on the first frame (they need the window).
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.inputs.is_empty() {
+            return;
+        }
+        for field in Field::ALL {
+            let value = self.page.field(field).to_owned();
+            let i = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(field.placeholder())
+                    .default_value(value)
+            });
+            let sub = cx.subscribe(&i, move |this: &mut Self, i, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    let t = i.read(cx).value().to_string();
+                    if this.page.field(field) != t {
+                        this.page.set_field(field, &t);
+                        cx.notify();
+                    }
+                }
+            });
+            self._subscriptions.push(sub);
+            self.inputs.insert(field, i);
+        }
+    }
+
+    /// The fields show the model's text (a hydrate, a pick, the letter cut
+    /// to two units, a cleared search): controlled inputs.
+    fn sync_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        for field in Field::ALL {
+            let Some(i) = self.inputs.get(&field) else {
+                continue;
+            };
+            let want = self.page.field(field).to_owned();
+            if i.read(cx).value().as_ref() != want {
+                i.update(cx, |s, cx| s.set_value(want, window, cx));
+            }
+        }
+    }
+}
+
+// ---- styling helpers --------------------------------------------------------
+
+fn a(c: Rgba, pct: f64) -> Hsla {
+    h(color::with_opacity(c, pct))
+}
+
+fn step(name: &str) -> Rgba {
+    tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+fn tag(d: Div, selector: impl Into<String>) -> Div {
+    let s: String = selector.into();
+    d.debug_selector(move || s.clone())
+}
+
+fn tooltip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+    move |window, cx| Tooltip::new(text).build(window, cx)
+}
+
+/// Text with `<code className="font-mono">` runs: `(text, mono)`.
+fn runs(parts: &[(&str, bool)], color: Hsla) -> StyledText {
+    let text: String = parts.iter().map(|p| p.0).collect();
+    let runs = parts
+        .iter()
+        .filter(|p| !p.0.is_empty())
+        .map(|&(t, mono)| TextRun {
+            len: t.len(),
+            font: font(if mono { fonts::MONO } else { fonts::SANS }),
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        })
+        .collect();
+    StyledText::new(text).with_runs(runs)
+}
+
+/// A muted hint with code runs.
+fn code_hint(parts: &[(&str, bool)], c: &Colors) -> Div {
+    div()
+        .text_size(px(10.))
+        .line_height(px(14.))
+        .child(runs(parts, h(c.muted)))
+}
+
+/// A field's label: `mb-1 text-[11px] font-medium`.
+fn field_label(text: &str) -> Div {
+    div()
+        .mb(px(4.))
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::MEDIUM)
+        .child(text.to_owned())
+}
+
+/// The muted hint under a field: `text-[10px] text-[var(--muted)]`.
+fn hint(text: impl Into<String>, c: &Colors) -> Div {
+    div()
+        .text_size(px(10.))
+        .line_height(px(14.))
+        .text_color(h(c.muted))
+        .child(text.into())
+}
+
+/// A native checkbox (`mt-0.5`), the accent when checked.
+fn checkbox(checked: bool, c: &Colors) -> Div {
+    div()
+        .mt(px(2.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(13.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if checked { h(c.accent) } else { h(c.border) })
+        .bg(h(c.panel_2))
+        .when(checked, |d| {
+            d.bg(h(c.accent))
+                .child(icon("Check", 10., h(step("white"))))
+        })
+}
+
+/// A section: its `h2`, its blurb, then the card (page.tsx:434-444).
+fn section(id: &str, title: &str, blurb: impl IntoElement, c: &Colors) -> (Div, Div) {
+    let head = div()
+        .mb(px(12.))
+        .child(
+            div()
+                .text_size(px(16.))
+                .line_height(px(24.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.to_owned()),
+        )
+        .child(
+            div()
+                .mt(px(4.))
+                .text_size(px(11.))
+                .line_height(px(16.))
+                .text_color(h(c.muted))
+                .child(blurb),
+        );
+    let card = div()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(a(c.panel, 40.))
+        .p(px(16.));
+    (
+        tag(div(), format!("ws-page-section-{id}")).child(head),
+        card,
+    )
+}
+
+/// `ModeRadio` / `ClickRadio` (page.tsx:1007, 1043).
+fn radio(
+    id: String,
+    label: AnyElement,
+    description: &str,
+    active: bool,
+    c: &Colors,
+) -> Stateful<Div> {
+    let panel_2 = h(c.panel_2);
+    hit(id)
+        .rounded(px(6.))
+        .border_1()
+        .px(px(12.))
+        .py(px(8.))
+        .cursor_pointer()
+        .when(active, |d| d.border_color(h(c.accent)).bg(a(c.accent, 5.)))
+        .when(!active, |d| {
+            d.border_color(h(c.border))
+                .bg(a(c.panel_2, 40.))
+                .hover(move |d| d.bg(panel_2))
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(label)
+                .when(active, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .size(px(6.))
+                            .rounded_full()
+                            .bg(h(c.accent)),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .mt(px(2.))
+                .text_size(px(10.))
+                .line_height(px(14.))
+                .text_color(h(c.muted))
+                .child(description.to_owned()),
+        )
+}
+
+/// A plain text field's frame (`rounded-md border bg-[var(--panel-2)]`).
+fn input_box(
+    selector: String,
+    input: Option<&Entity<InputState>>,
+    mono: bool,
+    size: f32,
+    c: &Colors,
+) -> Div {
+    tag(div(), selector)
+        .w_full()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(h(c.panel_2))
+        .when(mono, |d| d.font_family(fonts::MONO))
+        .children(input.map(|i| Input::new(i).h(px(30.)).text_size(px(size))))
+}
+
+// ---- the page -----------------------------------------------------------------
+
+impl WorkspaceScreen {
+    fn input(&self, field: Field) -> Option<&Entity<InputState>> {
+        self.inputs.get(&field)
+    }
+
+    fn field_box(&self, field: Field, mono: bool, c: &Colors) -> Div {
+        let size = if mono { 12. } else { 14. };
+        // The root keeps its `data-testid` (page.tsx:459).
+        let selector = match field {
+            Field::Root => "workspace-root-input".to_owned(),
+            _ => format!("ws-page-{}", field.slug()),
+        };
+        input_box(selector, self.input(field), mono, size, c)
+    }
+
+    /// The header (page.tsx:387).
+    fn header(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let (muted, fg) = (h(c.muted), h(c.foreground));
+        let chat = hit("ws-page-chat")
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_color(muted)
+            .cursor_pointer()
+            .hover(move |d| d.text_color(fg))
+            .child(icon("ArrowLeft", 14., muted))
+            .child("Chat")
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Navigate("/".into()))));
+        let active = self.page.active.as_ref();
+        let search = active.map(|_| {
+            let clear = (!self.page.query.is_empty()).then(|| {
+                hit("ws-page-search-clear")
+                    .absolute()
+                    .right(px(6.))
+                    .top(px(4.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(20.))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .text_color(muted)
+                    .hover(move |d| d.text_color(fg))
+                    .child(icon("X", 12., muted))
+                    .tooltip(tooltip("Clear search"))
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_search(cx)))
+            });
+            div().flex_1().px(px(12.)).child(
+                div()
+                    .relative()
+                    .mx_auto()
+                    .max_w(px(448.))
+                    .child(
+                        tag(div(), "ws-page-search")
+                            .flex()
+                            .items_center()
+                            .w_full()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .bg(h(c.panel_2))
+                            .pl(px(10.))
+                            .pr(px(28.))
+                            .gap(px(6.))
+                            .child(icon("Search", 14., muted))
+                            .child(div().flex_1().min_w_0().children(
+                                self.input(Field::Search).map(|i| {
+                                    Input::new(i)
+                                        .appearance(false)
+                                        .h(px(26.))
+                                        .text_size(px(12.))
+                                }),
+                            )),
+                    )
+                    .children(clear),
+            )
+        });
+        div()
+            .flex()
+            .flex_none()
+            .h(px(36.))
+            .items_center()
+            .gap(px(12.))
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .px(px(16.))
+            .text_size(px(12.))
+            .child(chat)
+            .child(div().opacity(0.5).child("\u{b7}"))
+            .child(icon("Briefcase", 14., muted))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Workspace"))
+            .children(active.map(|a| {
+                tag(div(), "ws-page-name")
+                    .ml(px(8.))
+                    .flex_none()
+                    .max_w(px(240.))
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .text_color(muted)
+                    .child(a.info.name.clone())
+            }))
+            .children(search)
+    }
+
+    /// Identity (page.tsx:434).
+    fn identity(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let (section, card) = section(
+            "identity",
+            "Identity",
+            "Name, root folder, and icon. Renaming or moving the root only affects this Claudius workspace \u{2014} files on disk are untouched. When the root changes you\u{2019}ll be asked whether to bring this workspace\u{2019}s sessions along.",
+            c,
+        );
+        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let browse = hit("ws-page-browse")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(panel)
+            .px(px(8.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(panel_2))
+            .child(icon("FolderOpen", 12., h(c.foreground)))
+            .child("Browse\u{2026}")
+            .tooltip(tooltip("Browse for folder"))
+            .on_click(cx.listener(|this, _, _, cx| this.open_picker(cx)));
+        let this = cx.entity().downgrade();
+        let on_icon: claudius_workspaces_ui::view::icon_picker::OnIcon =
+            Rc::new(move |action, window, cx| {
+                this.update(cx, |this, cx| this.on_icon(action, window, cx))
+                    .ok();
+            });
+        let current = self
+            .page
+            .icon
+            .has_current_image
+            .then(|| self.current_image.clone())
+            .flatten();
+        let icon_part = icon_section_with(
+            &self.page.icon,
+            self.input(Field::Letter),
+            self.pending_image.clone(),
+            current,
+            c,
+            on_icon,
+            field_label("Icon"),
+            "PNG / JPEG / WebP, \u{2264}\u{a0}2\u{a0}MB",
+        );
+        let red = step("red-500");
+        let delete = hit("ws-page-delete")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(a(red, 30.))
+            .bg(a(red, 10.))
+            .px(px(12.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .text_color(h(step("red-300")))
+            .cursor_pointer()
+            .hover(move |d| d.bg(a(red, 20.)))
+            .child(icon("Trash2", 12., h(step("red-300"))))
+            .child("Delete workspace")
+            .on_click(cx.listener(|this, _, _, cx| this.delete(cx)));
+        section.child(
+            card.child(
+                div()
+                    .child(field_label("Name"))
+                    .child(self.field_box(Field::Name, false, c)),
+            )
+            .child(
+                div()
+                    .mt(px(12.))
+                    .child(field_label("Root folder (absolute path)"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w_0().child(self.field_box(Field::Root, true, c)))
+                            .child(browse),
+                    ),
+            )
+            .child(div().mt(px(12.)).child(icon_part))
+            .child(
+                div()
+                    .mt(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .border_t_1()
+                    .border_color(h(c.border))
+                    .pt(px(12.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(10.))
+                            .line_height(px(14.))
+                            .text_color(h(c.muted))
+                            .child("Deleting only removes the workspace registration. Sessions and files on disk stay put."),
+                    )
+                    .child(delete),
+            ),
+        )
+    }
+
+    /// Defaults for new chats (page.tsx:633).
+    fn defaults(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let (section, card) = section(
+            "defaults",
+            "Defaults for new chats",
+            "These apply to new sessions started in this workspace. Existing sessions are unaffected. An explicit per-session override (model switcher, mode dropdown) still wins.",
+            c,
+        );
+        let examples = code_hint(
+            &[
+                ("Examples: ", false),
+                ("claude-opus-4-7", true),
+                (", ", false),
+                ("claude-sonnet-4-6", true),
+                (", ", false),
+                ("claude-haiku-4-5-20251001", true),
+            ],
+            c,
+        )
+        .mt(px(4.));
+        let mut modes = div().grid().grid_cols(2).gap(px(6.)).child(
+            radio(
+                "ws-page-mode-unset".into(),
+                div().child("Not set").into_any_element(),
+                "New chats start in Default; settings.json defaultMode isn't used",
+                self.page.mode.is_empty(),
+                c,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.page.mode.clear();
+                cx.notify();
+            })),
+        );
+        for m in MODE_META.iter() {
+            let tone = match m.tone.step() {
+                Some(s) => h(step(s)),
+                None => h(c.muted),
+            };
+            let label = div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(icon(m.icon, 14., tone))
+                .child(m.label)
+                .into_any_element();
+            let mode = m.mode;
+            modes = modes.child(
+                radio(
+                    format!("ws-page-mode-{mode}"),
+                    label,
+                    m.description,
+                    self.page.mode == mode,
+                    c,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.page.mode = mode.to_owned();
+                    cx.notify();
+                })),
+            );
+        }
+        section
+            .child(
+                card.child(
+                    div()
+                        .child(field_label("Model"))
+                        .child(self.field_box(Field::Model, true, c))
+                        .child(examples),
+                )
+                .child(
+                    div()
+                        .mt(px(16.))
+                        .child(field_label("Permission mode").mb(px(8.)))
+                        .child(modes),
+                ),
+            )
+            .child(
+                hint(
+                    "Other defaults \u{2014} MCP servers, auto-memory, additional directories \u{2014} round-trip in the workspace JSON but are not yet applied at session-creation time.",
+                    c,
+                )
+                .mt(px(8.)),
+            )
+    }
+
+    /// Commit message prefix (page.tsx:705).
+    fn commit(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let blurb = runs(
+            &[
+                (
+                    "Pre-fill the commit textarea on the Git page with a prefix derived from the current branch name. Use ",
+                    false,
+                ),
+                ("{name}", true),
+                (" placeholders in both the pattern and the template.", false),
+            ],
+            h(c.muted),
+        );
+        let (section, card) = section("commit", "Commit message prefix", blurb, c);
+        let enabled = hit("ws-page-prefix-enabled")
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .cursor_pointer()
+            .child(checkbox(self.page.prefix_enabled, c))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Enable for this workspace"),
+                    )
+                    .child(hint("When the current branch matches the pattern, the empty commit textarea starts with the rendered prefix and the cursor is placed at the end.", c)),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.page.prefix_enabled = !this.page.prefix_enabled;
+                cx.notify();
+            }));
+        let preview = match self.page.prefix_preview() {
+            PrefixPreview::Prefix(p) => div().child(p),
+            PrefixPreview::NoMatch => div().text_color(h(c.muted)).child(PrefixPreview::NO_MATCH),
+            PrefixPreview::Empty => div().text_color(h(c.muted)).child(PrefixPreview::EMPTY),
+        };
+        section.child(
+            card.child(enabled)
+                .child(
+                    div()
+                        .mt(px(16.))
+                        .child(field_label("Branch pattern"))
+                        .child(self.field_box(Field::Pattern, true, c))
+                        .child(
+                            code_hint(
+                                &[
+                                    ("Each ", false),
+                                    ("{name}", true),
+                                    (" matches one segment; everything else (slashes, dashes) is literal. The last placeholder absorbs the rest of the branch and is optional \u{2014} branches without a trailing description (e.g. ", false),
+                                    ("feat/4729", true),
+                                    (") still match and render the last placeholder as empty.", false),
+                                ],
+                                c,
+                            )
+                            .mt(px(4.)),
+                        )
+                        .children(self.page.pattern_error().map(|e| {
+                            tag(div(), "ws-page-pattern-error")
+                                .mt(px(4.))
+                                .text_size(px(10.))
+                                .text_color(h(step("red-300")))
+                                .child(e)
+                        })),
+                )
+                .child(
+                    div()
+                        .mt(px(12.))
+                        .child(field_label("Template"))
+                        .child(self.field_box(Field::Template, true, c))
+                        .child(
+                            code_hint(
+                                &[
+                                    ("Reference the same placeholders. Trailing whitespace is preserved so you can end with ", false),
+                                    ("\" - \"", true),
+                                    (".", false),
+                                ],
+                                c,
+                            )
+                            .mt(px(4.)),
+                        ),
+                )
+                .child(
+                    div()
+                        .mt(px(12.))
+                        .child(field_label("Test against a branch"))
+                        .child(self.field_box(Field::Sample, true, c))
+                        .child(hint("Resulting prefix:", c).mt(px(8.)))
+                        .child(
+                            tag(div(), "ws-page-prefix-preview")
+                                .mt(px(4.))
+                                .min_h(px(30.))
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(h(c.border))
+                                .bg(h(c.background))
+                                .px(px(8.))
+                                .py(px(6.))
+                                .font_family(fonts::MONO)
+                                .text_size(px(12.))
+                                .child(preview),
+                        ),
+                ),
+        )
+    }
+
+    fn kind_toggle(&self, kind: &'static str, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let checked = self.page.kind_checked(kind);
+        let panel_2 = h(c.panel_2);
+        hit(format!("ws-page-kind-{kind}"))
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .px(px(12.))
+            .py(px(8.))
+            .cursor_pointer()
+            .when(checked, |d| d.border_color(h(c.accent)).bg(a(c.accent, 5.)))
+            .when(!checked, |d| {
+                d.border_color(h(c.border))
+                    .bg(a(c.panel_2, 40.))
+                    .hover(move |d| d.bg(panel_2))
+            })
+            .child(checkbox(checked, c))
+            .child(div().text_size(px(12.)).child(kind_label(kind)))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_kind(kind, cx)))
+    }
+
+    /// Notifications (page.tsx:793).
+    fn notifications(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let (section, card) = section(
+            "notify",
+            "Notifications",
+            "Browser notifications and the in-app inbox surface attention-worthy events from sessions and scheduled jobs in this workspace. Per-session block / snooze is in the session header.",
+            c,
+        );
+        let enabled = hit("ws-page-notify-enabled")
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .cursor_pointer()
+            .child(checkbox(self.page.notify_enabled, c))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Enable notifications for this workspace"),
+                    )
+                    .child(hint("Requires browser permission. The inbox writes rows even when this is off \u{2014} turning it off only suppresses OS notifications.", c)),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.page.notify_enabled = !this.page.notify_enabled;
+                cx.notify();
+            }));
+        let click = |value: &'static str, label: &str, desc: &str, cx: &mut Context<Self>| {
+            radio(
+                format!("ws-page-click-{value}"),
+                div().child(label.to_owned()).into_any_element(),
+                desc,
+                self.page.notify_on_click == value,
+                c,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.page.notify_on_click = value.to_owned();
+                cx.notify();
+            }))
+        };
+        let clicks = div()
+            .grid()
+            .grid_cols(2)
+            .gap(px(6.))
+            .child(click(
+                "jump",
+                "Jump to session",
+                "Focus the tab and navigate to the originating session or run.",
+                cx,
+            ))
+            .child(click(
+                "dismiss",
+                "Just notify",
+                "Click only dismisses; you'll navigate manually from the inbox.",
+                cx,
+            ));
+        let mut kinds = div().grid().grid_cols(2).gap(px(6.));
+        for k in default_kinds() {
+            kinds = kinds.child(self.kind_toggle(k, c, cx));
+        }
+        let opt_in = (!opt_in_kinds().is_empty()).then(|| {
+            let mut grid = div().grid().grid_cols(2).gap(px(6.));
+            for k in opt_in_kinds() {
+                grid = grid.child(self.kind_toggle(k, c, cx));
+            }
+            div()
+                .mt(px(16.))
+                .border_t_1()
+                .border_color(h(c.border))
+                .pt(px(12.))
+                .child(
+                    div()
+                        .mb(px(4.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(h(c.muted))
+                        .child("Optional \u{2014} off by default"),
+                )
+                .child(
+                    div()
+                        .mb(px(8.))
+                        .text_size(px(10.))
+                        .text_color(a(c.muted, 80.))
+                        .child("Most users don't want these. They're noisy and the underlying state is already visible in the chat."),
+                )
+                .child(grid)
+        });
+        section.child(
+            card.child(enabled)
+                .child(
+                    div()
+                        .mt(px(16.))
+                        .child(field_label("When a notification is clicked").mb(px(8.)))
+                        .child(clicks),
+                )
+                .child(
+                    div()
+                        .mt(px(16.))
+                        .child(field_label("Trigger on").mb(px(8.)))
+                        .child(kinds)
+                        .children(opt_in),
+                ),
+        )
+    }
+
+    /// The footer (page.tsx:898).
+    fn footer(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let disabled = self.page.save_disabled();
+        let save = hit("workspace-save")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .rounded(px(6.))
+            .bg(h(c.accent))
+            .px(px(12.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .text_color(h(step("white")))
+            .when(disabled, |d| d.opacity(0.4))
+            .when(!disabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+            .child(icon("Save", 12., h(step("white"))))
+            .child(self.page.save_label())
+            .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
+        div()
+            .flex_none()
+            .border_t_1()
+            .border_color(h(c.border))
+            .bg(a(c.background, 95.))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(px(672.))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(8.))
+                    .px(px(24.))
+                    .py(px(12.))
+                    .when(self.page.shows_saved(), |d| {
+                        d.child(
+                            tag(div(), "ws-page-saved")
+                                .text_size(px(11.))
+                                .text_color(h(step("emerald-400")))
+                                .child("Saved."),
+                        )
+                    })
+                    .children(self.page.error.as_ref().map(|e| {
+                        tag(div(), "ws-page-error")
+                            .min_w_0()
+                            .text_size(px(11.))
+                            .text_color(h(step("red-300")))
+                            .child(e.clone())
+                    }))
+                    .child(save),
+            )
+    }
+
+    /// The delete `confirm()` as a dialog.
+    fn confirm(&self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.page.confirm_delete {
+            return None;
+        }
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+            hit(id)
+                .flex_none()
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .when(primary, |d| d.bg(h(c.accent)).text_color(h(step("white"))))
+                .when(!primary, |d| {
+                    d.border_1()
+                        .border_color(h(c.border))
+                        .bg(panel_2)
+                        .hover(move |d| d.bg(panel))
+                })
+                .child(label)
+        };
+        let card =
+            tag(div(), "ws-page-confirm")
+                .w(px(420.))
+                .p(px(16.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel))
+                .text_color(h(c.foreground))
+                .shadow_2xl()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .child(self.page.delete_confirm_text()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(button("ws-page-confirm-cancel", "Cancel", false).on_click(
+                            cx.listener(|this, _, _, cx| this.delete_answered(false, cx)),
+                        ))
+                        .child(button("ws-page-confirm-ok", "OK", true).on_click(
+                            cx.listener(|this, _, _, cx| this.delete_answered(true, cx)),
+                        )),
+                );
+        Some(
+            deferred(
+                div()
+                    .id("ws-page-dialog")
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(a(step("black"), 40.))
+                    .occlude()
+                    .child(card),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+}
+
+impl Render for WorkspaceScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_inputs(window, cx);
+        let c = Colors::of(self.theme);
+        let root = tag(div(), "workspace-page")
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS)
+            .child(self.header(&c, cx));
+        let body = div()
+            .id("ws-page-scroll")
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        if self.page.active.is_none() {
+            return root.child(
+                body.child(
+                    tag(div(), "ws-page-empty")
+                        .mx_auto()
+                        .max_w(px(672.))
+                        .px(px(24.))
+                        .py(px(48.))
+                        .text_center()
+                        .text_size(px(14.))
+                        .text_color(h(c.muted))
+                        .child("No active workspace."),
+                ),
+            );
+        }
+        let v = self.page.visible();
+        let column = div()
+            .mx_auto()
+            .w_full()
+            .max_w(px(672.))
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .px(px(24.))
+            .py(px(24.))
+            .when(v.identity, |d| d.child(self.identity(&c, cx)))
+            .when(v.defaults, |d| d.child(self.defaults(&c, cx)))
+            .when(v.commit, |d| d.child(self.commit(&c, cx)))
+            .when(v.notify, |d| d.child(self.notifications(&c, cx)))
+            .when(v.no_matches, |d| {
+                d.child(
+                    tag(div(), "ws-page-no-matches")
+                        .py(px(40.))
+                        .text_center()
+                        .text_size(px(14.))
+                        .text_color(h(c.muted))
+                        .child(self.page.no_matches_text()),
+                )
+            });
+        let this = cx.entity().downgrade();
+        let prompt = self.page.move_prompt.clone().map(|p| {
+            let on: claudius_workspaces_ui::view::move_sessions::OnMove =
+                Rc::new(move |answer, _, cx| {
+                    this.update(cx, |this, cx| this.move_answer(answer, cx))
+                        .ok();
+                });
+            layer(move_sessions_prompt(&p, &c, on, window, cx))
+        });
+        let picker = self.picker.as_ref().map(|(p, _)| layer(p.clone()));
+        let confirm = self.confirm(&c, cx);
+        root.child(body.child(column))
+            .child(self.footer(&c, cx))
+            .children(prompt)
+            .children(picker)
+            .children(confirm)
+    }
+}
