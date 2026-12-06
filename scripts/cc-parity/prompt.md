@@ -409,34 +409,42 @@ For every new component, hook, server module, or behaviour change:
 ### Step 4b — The Rust port (`rust/`, when the repo has one)
 
 Skip this step only if the repo has no `rust/` directory. Otherwise a
-change you make in `app/api/` or the `lib/server/` code behind it
-changes what the API answers, and the Rust port answers the same routes
-natively (see `CLAUDE.md`'s "Rust port" section; the parity rules are
-in `rust/PORT_PLAN.md`). Its golden fixtures are recorded from the real
-TypeScript, and the orchestrator's `rust` gate step
-(`rust/scripts/update-gate.sh`) re-records the SDK-stamped ones and
+change you make in `lib/`, `app/` or `components/` can change what the
+Rust port answers: it serves the same routes natively and its GUI
+mirrors the React surfaces (see `CLAUDE.md`'s "Rust port" section; the
+parity rules are in `rust/PORT_PLAN.md`). Its golden fixtures are
+recorded from the real TypeScript, and the orchestrator's `rust` gate
+step (`rust/scripts/update-gate.sh --changed-since origin/main`)
+re-records the SDK-stamped ones plus every recorder that reads a file
+this branch changed (the script maps them through the TS imports), then
 runs the root cargo workspace's fmt, clippy and tests. A fixture that
 changed, or a failing Rust test, fails the gate.
 
-1. **Re-record what you touched.** For each TS file you changed under
-   `lib/` or `app/api/`, find the recorders that read it
-   (`grep -l '<path without extension>' rust/scripts/*-golden.mjs`) and
-   re-record them: `node rust/scripts/rerecord-goldens.mjs <name> ...`
+1. **Re-record what you touched.**
+   `node rust/scripts/rerecord-goldens.mjs --changed-since origin/main --list`
    (node 22; on macOS put `/opt/homebrew/opt/node@22/bin` first on
-   `PATH`). It runs each twice, fails on a nondeterministic recorder and
-   lists the fixtures that changed. Commit them.
-2. **Port the change** until `rust/scripts/update-gate.sh` ends with
+   `PATH`) lists the recorders the gate will run, each that your change
+   reaches with the file that reaches it. Re-record those:
+   `node rust/scripts/rerecord-goldens.mjs <name> ...` with the names it
+   tagged `changed:`. It runs each twice, fails on a nondeterministic
+   recorder and lists the fixtures that changed. Commit them.
+2. **Port the change** until
+   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
    `update-gate: ok`. A new `app/api/**` route or method also needs
    `rust/scripts/route-coverage.sh` re-run (it rewrites
    `rust/ROUTES.md`). The re-record and `cargo test` take minutes: run
    them in the background.
-3. **When a port is real work beyond this run**, leave that fixture as
-   it is on main, add a task to `rust/TODO.md` saying what changed, and
-   name it under "## Risks / follow-ups". That works for fixtures
-   outside the gate's set (`node rust/scripts/rerecord-goldens.mjs
-   --list` shows the set). An SDK-stamped fixture can't wait: the gate
-   re-records it, so port that change. **Never** `#[ignore]` a Rust
-   test, loosen an assertion or hand-edit a fixture.
+3. **When a port is real work beyond this run**, defer it: put that
+   fixture back as it is on main (`git checkout origin/main --
+   <fixture>`), add a task to `rust/TODO.md` saying what changed, list
+   the fixture with the task id in `PENDING_TS_RERECORD` in
+   `rust/crates/claudius-agent/tests/sdk_snapshot.rs`, and name the task
+   under "## Risks / follow-ups". The gate then reports that fixture's
+   drift as deferred instead of failing. The entry only works while the
+   drift is real: once the fixture re-records unchanged, the gate fails
+   until the entry goes. (`PENDING_RERECORD`, beside it, is for fixtures
+   left on an older SDK; a parity run doesn't need it.) **Never**
+   `#[ignore]` a Rust test, loosen an assertion or hand-edit a fixture.
 
 ### Step 5 — Build an e2e test that captures the screenshot
 
@@ -483,7 +491,8 @@ is red, the run ends as a process-issue with **no PR opened**.
    passes. The Playwright browser is already installed; if it isn't,
    run `make test` once which installs it. **This is the one most
    often skipped — do not skip it.**
-4b. When the repo has `rust/`: `rust/scripts/update-gate.sh` ends with
+4b. When the repo has `rust/`:
+   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
    `update-gate: ok` (Step 4b).
 5. `.claudius/cc-parity/run-notes/{{NEW_VERSION}}.md` exists and
    contains all six `## ` headings listed above, each with

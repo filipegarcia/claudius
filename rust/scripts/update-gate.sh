@@ -7,13 +7,21 @@
 #      claudius_agent::SDK_VERSION (sdk-diff.sh; an SDK bump fails here until
 #      `sdk-diff.sh --update` and the SDK_VERSION bump are committed);
 #   2. goldens: re-record the SDK-stamped golden fixtures from the real TS and
-#      Agent SDK, twice (rerecord-goldens.mjs --check). It fails when they
-#      differ from the committed fixtures or a recorder isn't deterministic,
-#      and puts the committed fixtures back either way;
+#      Agent SDK, twice (rerecord-goldens.mjs --check), plus the other
+#      recorders that read a file the branch changed (--changed-since, which
+#      the orchestrator passes). It fails when they differ from the committed
+#      fixtures or a recorder isn't deterministic, and puts the committed
+#      fixtures back either way. Fixtures held back on purpose are listed in
+#      PENDING_RERECORD / PENDING_TS_RERECORD
+#      (crates/claudius-agent/tests/sdk_snapshot.rs);
 #   3. the root workspace's gate: cargo fmt --all --check, cargo clippy
 #      --workspace --all-targets -- -D warnings, cargo test --workspace.
 #
-#   rust/scripts/update-gate.sh [rerecord-goldens.mjs flags, e.g. --all]
+#   rust/scripts/update-gate.sh [rerecord-goldens.mjs flags]
+#
+# The orchestrator runs `rust/scripts/update-gate.sh --changed-since
+# origin/main` (RUST_GATE_ARGS); the same line reproduces it. Without flags
+# only the SDK-stamped recorders re-record; `--all` takes every recorder.
 #
 # Every step runs through clean-env.sh, and every step runs even after one
 # fails. A summary closes the output, so the gate's captured tail names every
@@ -78,6 +86,8 @@ printf '  %s\n' "${results[@]}"
 if [ "$failed" = 0 ]; then
   printf 'update-gate: ok\n'
 else
-  printf 'update-gate: FAILED (reproduce with rust/scripts/update-gate.sh)\n'
+  again=""
+  [ "$#" -gt 0 ] && again="$(printf ' %q' "$@")"
+  printf 'update-gate: FAILED (reproduce with rust/scripts/update-gate.sh%s)\n' "$again"
 fi
 exit "$failed"

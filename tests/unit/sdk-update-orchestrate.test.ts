@@ -1,11 +1,21 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
-import { accessSync, constants as fsConstants, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants as fsConstants,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import {
   ALL_GATE_STEPS,
   REQUIRED_RUN_NOTE_SECTIONS,
+  RUST_GATE_ARGS,
   RUST_GATE_SCRIPT,
   clampGitHubBody,
   buildChangelogAnnouncement,
@@ -715,6 +725,36 @@ describe("rust gate step", () => {
       process.env.PATH = path;
     }
     expect(logSpy.mock.calls.flat().join("\n")).toContain("gate: rust SKIPPED (no rust/Cargo.toml in this tree)");
+  });
+
+  test("re-records the recorders the branch's changes reach, against origin/main", () => {
+    // T05c: rerecord-goldens.mjs adds the non-SDK recorders that read a file
+    // changed since this ref's merge base. Every pipeline branch, and every
+    // PR a fix-pr re-gates, is cut from origin/main.
+    expect(RUST_GATE_ARGS).toEqual(["--changed-since", "origin/main"]);
+  });
+
+  test("runs the script with those flags", async () => {
+    // A `bash` stub first on PATH records what the step ran, so this never
+    // starts the real gate.
+    const dir = mkdtempSync(join(tmpdir(), "rust-gate-"));
+    const argsFile = join(dir, "args");
+    writeFileSync(join(dir, "bash"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\n`);
+    chmodSync(join(dir, "bash"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = dir;
+    try {
+      const out = await runGate(new Set(["lint", "unit", "build", "e2e"]), { rustPort: true });
+      expect(out.find((g) => g.step === "rust")).toMatchObject({ step: "rust", ok: true });
+      expect(readFileSync(argsFile, "utf8").split("\n").filter(Boolean)).toEqual([
+        RUST_GATE_SCRIPT,
+        "--changed-since",
+        "origin/main",
+      ]);
+    } finally {
+      process.env.PATH = path;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -1501,7 +1541,8 @@ describe("buildGateFailureBanner", () => {
       },
     ]);
     expect(out).toContain("`rust`");
-    expect(out).toContain(`<code>${RUST_GATE_SCRIPT}</code>`);
+    // The whole command the step ran, flags included, so it reproduces as is.
+    expect(out).toContain(`<code>${RUST_GATE_SCRIPT} --changed-since origin/main</code>`);
     expect(out).toContain("models_golden.json");
   });
 

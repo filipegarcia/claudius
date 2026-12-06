@@ -293,7 +293,9 @@ locally and doesn't watch CI.
 ### The Rust gate
 
 When the tree has the Rust port (`rust/Cargo.toml`), the gate's last
-step, `rust`, runs [`rust/scripts/update-gate.sh`](../../rust/scripts/update-gate.sh).
+step, `rust`, runs
+[`rust/scripts/update-gate.sh --changed-since origin/main`](../../rust/scripts/update-gate.sh)
+(`RUST_GATE_ARGS` in `orchestrate.ts`).
 Both pipelines run it, after the agent and again in every `fix-pr`
 re-gate. A tree without `rust/` logs the step as skipped. The script
 runs four things, each through `rust/scripts/clean-env.sh`, and keeps
@@ -303,31 +305,43 @@ going after a failure so one run names every problem:
    `sdk-snapshot.json` and `claudius_agent::SDK_VERSION`. An SDK bump
    fails here until the run ports what it reports, `--update`s the
    snapshot and bumps `SDK_VERSION`.
-2. `node rust/scripts/rerecord-goldens.mjs --check`: re-records every
-   SDK-stamped golden fixture (`rust/scripts/*-golden.mjs` whose fixture
-   carries `sdkVersion`, about 40) from the real TS and SDK, twice. It
-   fails when a recorder isn't deterministic or a fixture differs from
-   the committed one, prints the changed fixtures with the first JSON
-   paths that differ, and puts the committed fixtures back. A fixture
-   listed in `PENDING_RERECORD`
-   (`rust/crates/claudius-agent/tests/sdk_snapshot.rs`) is stale on
-   purpose and keeps its committed bytes.
+2. `node rust/scripts/rerecord-goldens.mjs --check --changed-since origin/main`:
+   re-records every SDK-stamped golden fixture (`rust/scripts/*-golden.mjs`
+   whose fixture carries `sdkVersion`, about 40) from the real TS and
+   SDK, twice, and with them every other recorder that reads a file the
+   branch changed since its merge base with `origin/main` (commits,
+   uncommitted edits and new files): see
+   [Which recorders a change reaches](#which-recorders-a-change-reaches).
+   It fails when a recorder isn't deterministic or a fixture differs
+   from the committed one, prints the changed fixtures with the first
+   JSON paths that differ, and puts the committed fixtures back. Two
+   lists in `rust/crates/claudius-agent/tests/sdk_snapshot.rs` hold
+   fixtures back on purpose, each entry with the open `rust/TODO.md`
+   task that re-records it: `PENDING_RERECORD` (still on an older SDK;
+   the recorder doesn't run) and `PENDING_TS_RERECORD` (on this SDK,
+   behind a TS change: the recorder runs, and its drift is reported as
+   deferred, as is its failure or nondeterminism when everything it
+   writes is deferred; the entry fails the run once the fixture
+   re-records with no drift).
 3. `cargo fmt --all --check` and
    `cargo clippy --workspace --all-targets -- -D warnings`.
 4. `cargo test --workspace`, which replays every committed fixture
    against the Rust code.
 
-So an SDK bump shows its Rust drift in the same PR, instead of weeks
-later. `prompt.md` and `fix-prompt.md` tell the agent what to do with a
-red `rust` step: port the change in Rust, or, for an SDK-stamped
-fixture whose port is real work, keep the old fixture, list it in
-`PENDING_RERECORD` and add a `rust/TODO.md` task. Never weaken a test.
-cc-parity's prompt adds re-recording the recorders that read the TS the
-run changed (`rerecord-goldens.mjs <name> ...`).
+So an SDK bump, or a parity change to TS the port mirrors, shows its
+Rust drift in the same PR, instead of weeks later. `prompt.md` and
+`fix-prompt.md` tell the agent what to do with a red `rust` step: port
+the change in Rust, or, for a fixture whose port is real work, keep the
+old fixture, list it in `PENDING_RERECORD` or `PENDING_TS_RERECORD`
+and add a `rust/TODO.md` task. Never weaken a test. `sdk_snapshot.rs`
+rejects an entry whose task id isn't an open `rust/TODO.md` task, a
+`PENDING_TS_RERECORD` fixture that doesn't exist or is on another SDK,
+and a fixture in both lists.
 
 - **Runtime.** About 40 recorders run twice each (tens of minutes; see
-  the summary line), plus clippy and `cargo test --workspace`. The first
-  firing on a host also builds the workspace from cold. The cap is
+  the summary line), plus the few a branch's changes add (most take
+  seconds), clippy and `cargo test --workspace`. The first firing on a
+  host also builds the workspace from cold. The cap is
   `GATE_TIMEOUT_RUST_MIN` (default 120).
 - **Tools.** `cargo` (rustup), node 22 and `bun`. The script puts
   `~/.cargo/bin` and Homebrew's `node@22` first on `PATH` itself. A
@@ -337,14 +351,47 @@ run changed (`rerecord-goldens.mjs <name> ...`).
   are skipped, with a note, on Linux.
 - **Skipping.** `SKIP=rust` (or `--skip-gates=rust`) skips it, like any
   other step, on a host that can't run it.
-- **Reproducing.** `rust/scripts/update-gate.sh` from the repo root
-  runs exactly what the gate ran. `node rust/scripts/rerecord-goldens.mjs`
-  without `--check` re-records and leaves the fixtures for you to
-  commit; `--list` shows the set, `--all` takes every recorder, and
-  names pick some (`rerecord-goldens.mjs models fork`).
+- **Reproducing.** `rust/scripts/update-gate.sh --changed-since origin/main`
+  from the repo root runs exactly what the gate ran (its failure line
+  repeats the flags). `node rust/scripts/rerecord-goldens.mjs` without
+  `--check` re-records and leaves the fixtures for you to commit;
+  `--list` shows the set (with `--changed-since`, each recorder a
+  change reaches is tagged `changed:` with the file), `--all` takes
+  every recorder, and names pick some (`rerecord-goldens.mjs models
+  fork`).
 - **Merge gate.** A PR that edits `update-gate.sh` or
   `rerecord-goldens.mjs` counts as touching the pipeline itself, so it
   never auto-merges.
+
+#### Which recorders a change reaches
+
+`rerecord-goldens.mjs` maps each recorder to the repo files it reads,
+statically, in about a second:
+
+1. the `lib/`, `app/` and `components/` paths its source spells out (an
+   import, a `join(repo, ...)`, a comment). A directory counts through
+   the sub-paths the recorder's other string literals name under it
+   (`join(api, "[id]/route.ts")`, a `` `.../${r}/route.ts` `` template
+   with `["stage", ...]`), or whole when none does;
+2. everything those files import, transitively: `@/` and relative
+   specifiers of `import`, `export ... from`, `import()` and `require()`
+   (the imports TypeScript's `preProcessFile` finds), minus type-only
+   imports, which never run;
+3. the recorder's own source and the helpers it imports, and its
+   fixtures (a changed fixture brings its recorder in, so a hand edit
+   can't pass);
+4. three tables in the script for what a static scan can't see:
+   `EXTRA_READS` (theme-golden.mjs's Tailwind scan reads every source
+   file), `RUNTIME_READS` (`lib/server/db.ts` applies
+   `lib/server/db-migrations/*.sql`), and `NO_TS_READS` (recorders of
+   node's own behaviour, which read no source).
+
+`--deps` prints the mapping, one `recorder file` pair a line
+(`--deps --all | grep ' lib/server/git.ts$'` lists who reads a file),
+and fails on a recorder that is neither mapped, SDK-stamped nor in
+`NO_TS_READS`. `node --test rust/scripts/rerecord-goldens.test.mjs`
+checks the mapping, the deferral and that every recorder in the tree is
+mapped; CI runs it in `rust.yml`.
 
 ### Fixing a PR after the fact
 
@@ -571,7 +618,7 @@ instructs it to iterate until green.
 | `check.ts` keeps returning `in-flight` after a previous crash | `state.inFlight` was never cleared (SIGKILL / OOM / host reboot) | Wait for the 24h self-heal, OR `rm .claudius/sdk-updater/state.json` for immediate recovery (it's rebuilt with defaults on next run). |
 | PR is `draft` with "run-notes never mention N newly-added SDK type-surface identifier(s)" | Claude reasoned from the prose changelog and skipped the `.d.ts` diff — the failure the type-surface gate exists to catch (see `prompt.md`, "The third failure mode") | Open the PR, read the "## Type-surface diff" block in the archived prompt (`.claudius/sdk-updater/run-notes/<v>.prompt.md`), and take a position on each named field. Most resolve to a one-line `[skipped — reason]`; the point is that the decision is on the record. |
 | Type-surface block reads `_(type-surface diff unavailable: …)_` | `npm pack` of the previous version failed (offline runner, registry blip) or `node_modules/` wasn't installed | Harmless by design — the coverage gate no-ops rather than going falsely red, and the prompt tells Claude to read `sdk.d.ts` directly and say so in the run-notes. Re-run if you want the diff. |
-| Draft PR whose failed steps include `rust` | Rust drift: the summary at the end of the step's tail says which part failed (`sdk-diff`, `goldens` with the changed fixtures, `fmt`, `clippy`, `test` with the failing tests) | `rust/scripts/update-gate.sh` reproduces it. Port the change, or defer an SDK-stamped fixture through `PENDING_RERECORD` with a `rust/TODO.md` task, or `make sdk-update-fix-pr PR=<n>`. See [The Rust gate](#the-rust-gate). |
+| Draft PR whose failed steps include `rust` | Rust drift: the summary at the end of the step's tail says which part failed (`sdk-diff`, `goldens` with the changed fixtures, `fmt`, `clippy`, `test` with the failing tests) | `rust/scripts/update-gate.sh --changed-since origin/main` reproduces it. Port the change, or defer the fixture through `PENDING_RERECORD` (older SDK) or `PENDING_TS_RERECORD` (TS drift) with a `rust/TODO.md` task, or `make sdk-update-fix-pr PR=<n>`. See [The Rust gate](#the-rust-gate). |
 | `rust` step fails with `update-gate: cargo not found` (or node 22 / bun) | The host lacks the Rust toolchain or node 22 | Install it (`rustup`, `brew install node@22`), or run the pipeline with `SKIP=rust`. |
 | Two PRs appear (one from this updater, one from Dependabot) | Both bots have npm-ecosystem updates enabled | Exclude `@anthropic-ai/claude-agent-sdk` from `.github/dependabot.yml`, or accept the duplication and close one. |
 | Green PR has a "🧑‍⚖️ Decision needed" block at the top and `needs-human` | The [merge gate](#auto-merge) found a blocker, or the review wasn't confident | Answer the question in the block: merge, push a fix, or close. The reasons list says which check stopped it. The review's prompt + transcript are in `.claudius/sdk-updater/run-notes/merge-review-pr-<n>.*`. |

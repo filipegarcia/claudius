@@ -50,7 +50,8 @@ message so the reviewer can see your reasoning):
 
 1. **Reproduce the failure locally first.** Run the gate command for
    whichever check is red (`bun run lint`, `bun run test`,
-   `bun run build`, `bun run test:e2e`, `rust/scripts/update-gate.sh`)
+   `bun run build`, `bun run test:e2e`,
+   `rust/scripts/update-gate.sh --changed-since origin/main`)
    and read the actual error. CI and local should agree.
 2. **Fix the root cause, not the symptom.** If a test is failing
    because the behaviour genuinely changed, update the test to match
@@ -64,14 +65,16 @@ message so the reviewer can see your reasoning):
 5. **A red `rust` gate is Rust drift** (repos with `rust/` only). Its
    summary names the step: `sdk-diff` (run `rust/scripts/sdk-diff.sh`,
    port what it reports, then `--update` it and bump `SDK_VERSION` in
-   `rust/crates/claudius-agent/src/lib.rs`), `goldens` (re-record with
-   `node rust/scripts/rerecord-goldens.mjs` on node 22 and commit the
-   fixtures it lists), or `fmt` / `clippy` / `test`. Port each failing
-   Rust test's change (`rust/PORT_PLAN.md` has the parity rules). When
-   that's real work beyond this PR, restore the fixture from main, list
-   it in `PENDING_RERECORD` in
+   `rust/crates/claudius-agent/src/lib.rs`), `goldens` (re-record the
+   fixtures it lists with `node rust/scripts/rerecord-goldens.mjs` on
+   node 22, naming their recorders, and commit them), or `fmt` /
+   `clippy` / `test`. Port each failing Rust test's change
+   (`rust/PORT_PLAN.md` has the parity rules). When that's real work
+   beyond this PR, restore the fixture from main, list it in
    `rust/crates/claudius-agent/tests/sdk_snapshot.rs` with a new task
-   in `rust/TODO.md`, and say so in a commit message. Never `#[ignore]`
+   in `rust/TODO.md` (`PENDING_RERECORD` when the restored fixture is
+   on the old SDK, `PENDING_TS_RERECORD` when it is on this SDK and
+   only TS moved), and say so in a commit message. Never `#[ignore]`
    a test, loosen an assertion or hand-edit a fixture. The re-record and
    `cargo test` take minutes: run them in the background.
 
@@ -87,7 +90,8 @@ human.
 3. `bun run build` — production build succeeds.
 4. `bun run test:e2e` (Playwright, chromium project) — every spec
    passes. If the browser isn't installed, run `make test` once.
-5. When the repo has `rust/`: `rust/scripts/update-gate.sh` ends with
+5. When the repo has `rust/`:
+   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
    `update-gate: ok`.
 6. The working tree is clean — everything you changed is committed on
    `{{BRANCH}}`.

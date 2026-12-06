@@ -257,15 +257,19 @@ Everything under `.claudius/` is already gitignored.
    10. **Announce** "🧪 running local gates".
    11. Gate: `bun run lint`, `bun run test`, `bun run build`,
        `bun run test:e2e`, and, when the tree has the Rust port,
-       `rust/scripts/update-gate.sh`: the same `rust` step as the SDK
-       updater ([The Rust gate](../sdk-update/README.md#the-rust-gate)).
-       It re-records the SDK-stamped golden fixtures and runs the root
-       cargo workspace's fmt / clippy / test, so a parity change in
-       `app/api/` or `lib/server/` that the Rust backend doesn't mirror
-       yet shows up in the PR. The prompt also has the run re-record
-       the recorders that read the TS it changed
-       (`node rust/scripts/rerecord-goldens.mjs <name> ...`) and port
-       the difference. `SKIP=rust` skips the step.
+       `rust/scripts/update-gate.sh --changed-since origin/main`: the
+       same `rust` step as the SDK updater
+       ([The Rust gate](../sdk-update/README.md#the-rust-gate)). It
+       re-records the SDK-stamped golden fixtures and every other
+       recorder that reads a `lib/`, `app/` or `components/` file the
+       run changed (mapped through the TS imports), then runs the root
+       cargo workspace's fmt / clippy / test, so a parity change the
+       Rust port doesn't mirror yet shows up in the PR. The prompt has
+       the run re-record what its change reaches
+       (`rerecord-goldens.mjs --changed-since origin/main --list` names
+       those recorders) and port the difference, or defer a fixture
+       whose port is real work through `PENDING_TS_RERECORD` with a
+       `rust/TODO.md` task. `SKIP=rust` skips the step.
    12. **Announce** the gate verdict.
    13. If green: line Claudius's `version` up with the SDK the branch
        depends on (`syncClaudiusVersionToSdk`, shared with the SDK

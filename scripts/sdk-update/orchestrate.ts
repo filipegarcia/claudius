@@ -2758,6 +2758,17 @@ export const ALL_GATE_STEPS: readonly GateStep[] = ["lint", "unit", "build", "e2
 export const RUST_GATE_SCRIPT = "rust/scripts/update-gate.sh";
 
 /**
+ * What the `rust` step passes the script. `--changed-since origin/main`
+ * adds, to the SDK-stamped recorders, the other golden recorders that read
+ * a file the branch changed (its lib/, app/ or components/ sources, a
+ * recorder, a fixture; rerecord-goldens.mjs maps them through the TS import
+ * graph, TODO T05c), so a parity change re-records exactly the fixtures it
+ * can reach. Every pipeline branch is cut from origin/main, and the fix-pr
+ * re-gates diff a PR against it too. Exported for tests.
+ */
+export const RUST_GATE_ARGS: readonly string[] = ["--changed-since", "origin/main"];
+
+/**
  * The `rust` step applies only to a tree that carries the Rust port. On a
  * branch without `rust/` there is nothing to gate, so the step is skipped
  * (logged as such) rather than failed. A tree that has `rust/` but no gate
@@ -2899,13 +2910,14 @@ export async function runGate(
     // gate, so this doesn't mask real regressions.
     { step: "e2e", cmd: "bun", args: ["run", "test:e2e"], env: { CI: "1" } },
     // The Rust port's drift net (TODO T05a): the SDK snapshot check, then
-    // re-record the SDK-stamped golden fixtures from the real TS + SDK and
-    // fail when they differ from the committed ones, then the root cargo
+    // re-record the SDK-stamped golden fixtures from the real TS + SDK, and
+    // the recorders that read a file this branch changed (T05c), and fail
+    // when they differ from the committed ones, then the root cargo
     // workspace's fmt / clippy / test. An SDK bump (or a TS change the port mirrors) thus
     // shows up as Rust drift in the same PR, not weeks later. The script
     // fails loudly when cargo / node 22 / bun are missing — SKIP=rust is
     // the way to opt a host out.
-    { step: "rust", cmd: "bash", args: [RUST_GATE_SCRIPT] },
+    { step: "rust", cmd: "bash", args: [RUST_GATE_SCRIPT, ...RUST_GATE_ARGS] },
   ];
   const out: GateResult[] = [];
   for (const s of steps) {
@@ -3029,7 +3041,7 @@ export function buildGateFailureBanner(gate: GateResult[]): string {
       case "e2e":
         return "bun run test:e2e";
       case "rust":
-        return RUST_GATE_SCRIPT;
+        return [RUST_GATE_SCRIPT, ...RUST_GATE_ARGS].join(" ");
     }
   };
 

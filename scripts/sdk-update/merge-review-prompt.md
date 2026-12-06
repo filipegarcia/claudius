@@ -58,7 +58,7 @@ can't act on "touches `.github/`". They can act on "the PR edits
    assertions, no new `eslint-disable`, no relaxed config. Nothing is
    hacked to make a gate pass. In `rust/` that means no `#[ignore]`,
    no loosened assertion and no hand-edited golden fixture; a fixture
-   newly listed in `PENDING_RERECORD`
+   newly listed in `PENDING_RERECORD` or `PENDING_TS_RERECORD`
    (`rust/crates/claudius-agent/tests/sdk_snapshot.rs`) or a new
    `ALLOWED` gap must name a task the diff adds to `rust/TODO.md`.
 3. **No visible correctness, security or data-loss problem.** This

@@ -140,10 +140,15 @@ builds on all of them). The golden recorders, parity e2e and live smoke are in
 PORT_PLAN's [Testing](PORT_PLAN.md#testing).
 `node scripts/rerecord-goldens.mjs` (node 22) re-records every SDK-stamped
 golden fixture twice and lists the ones that changed (`--all` for every
-recorder). `scripts/update-gate.sh` is what the sdk-update / cc-parity
-pipelines run after an SDK bump or a parity change: `sdk-diff.sh`, that
-re-record with `--check`, then the three commands above
-([The Rust gate](../scripts/sdk-update/README.md#the-rust-gate)).
+recorder; `--changed-since origin/main` adds the recorders that read a file
+your branch changed, `--list` shows the set). `scripts/update-gate.sh
+--changed-since origin/main` is what the sdk-update / cc-parity pipelines
+run after an SDK bump or a parity change: `sdk-diff.sh`, that re-record
+with `--check`, then the three commands above
+([The Rust gate](../scripts/sdk-update/README.md#the-rust-gate)). A
+fixture held back on purpose sits in `PENDING_RERECORD` (older SDK) or
+`PENDING_TS_RERECORD` (TS drift) in
+`crates/claudius-agent/tests/sdk_snapshot.rs`, with its `TODO.md` task.
 
 | Crate | Purpose |
 |---|---|

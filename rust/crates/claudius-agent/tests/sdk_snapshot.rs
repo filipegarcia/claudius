@@ -92,6 +92,20 @@ const PENDING_RERECORD: &[(&str, &str)] = &[
     ("sessions_all_golden.json", "R14p"),
 ];
 
+/// Fixtures whose committed bytes are behind the TS on purpose, with the task
+/// that ports the change (T05b). A PR changed TS a recorder reads (a cc-parity
+/// run, say), porting it in Rust is real work beyond that PR, so the fixture
+/// keeps the bytes the Rust code still answers. Unlike a [`PENDING_RERECORD`]
+/// fixture, it is on the current SDK, or carries no SDK stamp: only the TS
+/// moved. `rust/scripts/rerecord-goldens.mjs` still runs its recorder: it
+/// reports the fixture's drift (or the recorder's failure, when all it writes
+/// is deferred) as deferred and puts the committed bytes back, and it fails
+/// once the fixture re-records with no drift, so a ported entry can't linger.
+/// Here each entry must name a fixture under `rust/crates` or
+/// `rust/app/crates`, on this SDK when it's stamped, in neither list twice,
+/// with an open `rust/TODO.md` task, as both lists' entries must.
+const PENDING_TS_RERECORD: &[(&str, &str)] = &[];
+
 /// The SDK a fixture was recorded from: its `sdkVersion`, else its
 /// `recordedWith.sdk`.
 fn recorded_sdk(doc: &serde_json::Map<String, Value>) -> Option<&Value> {
@@ -186,6 +200,312 @@ fn recorded_fixtures_are_on_sdk_version() {
         "PENDING_RERECORD entries whose fixture is no longer stale: {rotted:?}"
     );
     assert!(seen >= 7, "found only {seen} recorded fixtures");
+}
+
+/// A `rust/TODO.md` task id: a capital letter, two digits, then lower-case
+/// letters and digits (`R14m`, `T05b`, `U07c3a`).
+fn is_task_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    b.len() >= 3
+        && b[0].is_ascii_uppercase()
+        && b[1].is_ascii_digit()
+        && b[2].is_ascii_digit()
+        && b[3..]
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
+
+/// The state box of every task heading in `rust/TODO.md`:
+/// `  - [~] **T05b** ...` is `("T05b", '~')`.
+fn task_states(todo: &str) -> Vec<(&str, char)> {
+    todo.lines()
+        .filter_map(|line| {
+            let rest = line.trim_start().strip_prefix("- [")?;
+            let mut chars = rest.chars();
+            let state = chars.next()?;
+            let (id, _) = chars.as_str().strip_prefix("] **")?.split_once("**")?;
+            Some((id, state))
+        })
+        .collect()
+}
+
+/// A deferral list's entries whose task isn't an open `rust/TODO.md` task: no
+/// task id, a task the file doesn't have, or one it has only done (`[x]`) or
+/// dropped (`[-]`).
+fn deferral_task_problems(list: &str, entries: &[(&str, &str)], todo: &str) -> Vec<String> {
+    let states = task_states(todo);
+    let mut out = Vec::new();
+    for (fixture, task) in entries {
+        if !is_task_id(task) {
+            out.push(format!(
+                "{list}: {fixture} names {task:?}, not a rust/TODO.md task id"
+            ));
+            continue;
+        }
+        let mine: Vec<char> = states
+            .iter()
+            .filter(|(id, _)| id == task)
+            .map(|(_, state)| *state)
+            .collect();
+        if mine.is_empty() {
+            out.push(format!(
+                "{list}: {fixture}'s task {task} isn't in rust/TODO.md"
+            ));
+        } else if mine.iter().all(|s| matches!(s, 'x' | '-')) {
+            out.push(format!(
+                "{list}: {fixture}'s task {task} is closed in rust/TODO.md; re-record the \
+                 fixture and drop the entry, or name the task that took it over"
+            ));
+        }
+    }
+    out
+}
+
+/// A fixture file, with the SDK it says it was recorded from.
+struct Fixture {
+    name: String,
+    sdk: Option<String>,
+}
+
+/// Every file under `tests/fixtures` in both workspaces.
+fn all_fixtures() -> Vec<Fixture> {
+    let mut dirs = Vec::new();
+    for base in ["crates", "app/crates"] {
+        let Ok(crates) = std::fs::read_dir(rust_dir().join(base)) else {
+            continue;
+        };
+        for krate in crates {
+            let dir = krate.unwrap().path().join("tests/fixtures");
+            if dir.is_dir() {
+                dirs.push(dir);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let sdk = if path.extension().is_some_and(|e| e == "json") {
+                std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                    .and_then(|doc| {
+                        let version = recorded_sdk(doc.as_object()?)?;
+                        Some(
+                            version
+                                .as_str()
+                                .map_or_else(|| version.to_string(), str::to_owned),
+                        )
+                    })
+            } else {
+                None
+            };
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            out.push(Fixture { name, sdk });
+        }
+    }
+    out
+}
+
+/// What's wrong with [`PENDING_TS_RERECORD`]-style entries: a fixture listed
+/// twice, also listed as SDK-stale, missing, or recorded on another SDK
+/// (that one is SDK drift, [`PENDING_RERECORD`]'s).
+fn ts_deferral_problems(
+    entries: &[(&str, &str)],
+    sdk_stale: &[(&str, &str)],
+    fixtures: &[Fixture],
+    sdk: &str,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, (name, task)) in entries.iter().enumerate() {
+        if entries[..i].iter().any(|(n, _)| n == name) {
+            out.push(format!("{name} ({task}) is listed twice"));
+        }
+        if sdk_stale.iter().any(|(n, _)| n == name) {
+            out.push(format!(
+                "{name} ({task}) is in PENDING_RERECORD too; an SDK-stale fixture belongs \
+                 there only"
+            ));
+        }
+        let found: Vec<&Fixture> = fixtures.iter().filter(|f| f.name == *name).collect();
+        if found.is_empty() {
+            out.push(format!(
+                "{name} ({task}): no such fixture under rust/crates or rust/app/crates"
+            ));
+        }
+        for version in found.iter().filter_map(|f| f.sdk.as_deref()) {
+            if version != sdk {
+                out.push(format!(
+                    "{name} ({task}) is recorded on SDK {version}, not {sdk}: list it in \
+                     PENDING_RERECORD instead"
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn deferral_entries_name_open_tasks() {
+    let todo = std::fs::read_to_string(rust_dir().join("TODO.md")).unwrap();
+    let mut problems = deferral_task_problems("PENDING_RERECORD", PENDING_RERECORD, &todo);
+    problems.extend(deferral_task_problems(
+        "PENDING_TS_RERECORD",
+        PENDING_TS_RERECORD,
+        &todo,
+    ));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn ts_deferrals_name_current_fixtures() {
+    let problems = ts_deferral_problems(
+        PENDING_TS_RERECORD,
+        PENDING_RERECORD,
+        &all_fixtures(),
+        claudius_agent::SDK_VERSION,
+    );
+    assert!(
+        problems.is_empty(),
+        "PENDING_TS_RERECORD:\n{}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn a_deferral_needs_an_open_task() {
+    for id in ["R14m", "T05b", "U07c3a", "R14k2", "U23"] {
+        assert!(is_task_id(id), "{id}");
+    }
+    for id in [
+        "", "R1", "r14m", "R1a", "R14M", "R14-m", "TODO", "soon", "R14m ",
+    ] {
+        assert!(!is_task_id(id), "{id:?}");
+    }
+    let todo = "\
+- [x] **T05a** done
+  - [~] **T05b** (agent) in flight
+    - [ ] **T05c** open
+- [-] **T06** dropped
+- [!] **T07** blocked
+- [?] **T09** a question
+- [x] **T10** done once
+  - [ ] **T10** reopened
+Not a heading: **T11**
+- [ ] T12 without the stars
+";
+    assert_eq!(
+        task_states(todo),
+        [
+            ("T05a", 'x'),
+            ("T05b", '~'),
+            ("T05c", ' '),
+            ("T06", '-'),
+            ("T07", '!'),
+            ("T09", '?'),
+            ("T10", 'x'),
+            ("T10", ' '),
+        ]
+    );
+    let open = [
+        ("a.json", "T05b"),
+        ("b.json", "T05c"),
+        ("c.json", "T07"),
+        ("d.json", "T09"),
+        ("e.json", "T10"),
+    ];
+    assert_eq!(
+        deferral_task_problems("L", &open, todo),
+        Vec::<String>::new()
+    );
+    let bad = [
+        ("a.json", ""),
+        ("b.json", "soon"),
+        ("c.json", "T05a"),
+        ("d.json", "T06"),
+        ("e.json", "T11"),
+        ("f.json", "T12"),
+    ];
+    assert_eq!(
+        deferral_task_problems("L", &bad, todo),
+        [
+            "L: a.json names \"\", not a rust/TODO.md task id",
+            "L: b.json names \"soon\", not a rust/TODO.md task id",
+            "L: c.json's task T05a is closed in rust/TODO.md; re-record the fixture and drop \
+             the entry, or name the task that took it over",
+            "L: d.json's task T06 is closed in rust/TODO.md; re-record the fixture and drop \
+             the entry, or name the task that took it over",
+            "L: e.json's task T11 isn't in rust/TODO.md",
+            "L: f.json's task T12 isn't in rust/TODO.md",
+        ]
+    );
+}
+
+#[test]
+fn a_ts_deferral_names_a_current_fixture() {
+    let fixture = |name: &str, sdk: Option<&str>| Fixture {
+        name: name.into(),
+        sdk: sdk.map(Into::into),
+    };
+    let fixtures = [
+        fixture("now_golden.json", Some("9.9.9")),
+        fixture("plain_golden.json", None),
+        fixture("old_golden.json", Some("9.9.8")),
+        fixture("stale_golden.json", Some("9.9.8")),
+        fixture("twice_golden.json", Some("9.9.9")),
+        fixture("twice_golden.json", Some("9.9.8")),
+    ];
+    let sdk_stale = [("stale_golden.json", "T01")];
+    assert_eq!(
+        ts_deferral_problems(
+            &[("now_golden.json", "T02"), ("plain_golden.json", "T03")],
+            &sdk_stale,
+            &fixtures,
+            "9.9.9"
+        ),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        ts_deferral_problems(
+            &[
+                ("gone_golden.json", "T02"),
+                ("old_golden.json", "T03"),
+                ("stale_golden.json", "T04"),
+                ("now_golden.json", "T05"),
+                ("now_golden.json", "T06"),
+                ("twice_golden.json", "T07"),
+            ],
+            &sdk_stale,
+            &fixtures,
+            "9.9.9"
+        ),
+        [
+            "gone_golden.json (T02): no such fixture under rust/crates or rust/app/crates",
+            "old_golden.json (T03) is recorded on SDK 9.9.8, not 9.9.9: list it in \
+             PENDING_RERECORD instead",
+            "stale_golden.json (T04) is in PENDING_RERECORD too; an SDK-stale fixture belongs \
+             there only",
+            "stale_golden.json (T04) is recorded on SDK 9.9.8, not 9.9.9: list it in \
+             PENDING_RERECORD instead",
+            "now_golden.json (T06) is listed twice",
+            "twice_golden.json (T07) is recorded on SDK 9.9.8, not 9.9.9: list it in \
+             PENDING_RERECORD instead",
+        ]
+    );
+    // The fixture index reads both workspaces, nested directories and the
+    // SDK stamps.
+    let all = all_fixtures();
+    assert!(all.iter().any(|f| f.name == "minimal.json"));
+    let models = all.iter().find(|f| f.name == "models_golden.json").unwrap();
+    assert_eq!(models.sdk.as_deref(), Some(claudius_agent::SDK_VERSION));
+    assert!(
+        all.iter()
+            .any(|f| f.name == "composer_dispatch_golden.json" && f.sdk.is_none())
+    );
 }
 
 #[test]

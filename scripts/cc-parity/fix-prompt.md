@@ -64,7 +64,8 @@ commit message so the reviewer can see your reasoning):
 
 1. **Reproduce the failure locally first.** Run the gate command for
    whichever check is red (`bun run lint`, `bun run test`,
-   `bun run build`, `bun run test:e2e`, `rust/scripts/update-gate.sh`)
+   `bun run build`, `bun run test:e2e`,
+   `rust/scripts/update-gate.sh --changed-since origin/main`)
    and read the actual error.
 2. **Fix the root cause, not the symptom.** If a test is failing
    because the behaviour genuinely changed, update the test to match
@@ -81,13 +82,18 @@ commit message so the reviewer can see your reasoning):
    do not need to push, open, or edit the PR yourself.
 6. **A red `rust` gate is Rust drift** (repos with `rust/` only): the
    TS this PR changed answers differently from the Rust port. Its
-   summary names the step. For `goldens`, re-record with
-   `node rust/scripts/rerecord-goldens.mjs` (node 22) and commit the
-   fixtures it lists; for `fmt` / `clippy` / `test`, fix the Rust.
-   Port each failing test's change (`rust/PORT_PLAN.md` has the parity
-   rules). Never `#[ignore]` a test, loosen an assertion or hand-edit a
-   fixture. The re-record and `cargo test` take minutes: run them in
-   the background.
+   summary names the step. For `goldens`, re-record the fixtures it
+   lists (`node rust/scripts/rerecord-goldens.mjs <name> ...`, node 22;
+   `--changed-since origin/main --list` shows which recorders this PR
+   reaches) and commit them; for `fmt` / `clippy` / `test`, fix the
+   Rust. Port each failing test's change (`rust/PORT_PLAN.md` has the
+   parity rules). When that's real work beyond this PR, restore the
+   fixture from main, list it in `PENDING_TS_RERECORD` in
+   `rust/crates/claudius-agent/tests/sdk_snapshot.rs` with a new task in
+   `rust/TODO.md`, and say so in a commit message; the gate then
+   reports its drift as deferred. Never `#[ignore]` a test, loosen an
+   assertion or hand-edit a fixture. The re-record and `cargo test`
+   take minutes: run them in the background.
 
 ## Definition of done
 
@@ -101,7 +107,8 @@ a human.
 3. `bun run build` — production build succeeds.
 4. `bun run test:e2e` (Playwright, chromium project) — every spec
    passes. If the browser isn't installed, run `make test` once.
-5. When the repo has `rust/`: `rust/scripts/update-gate.sh` ends with
+5. When the repo has `rust/`:
+   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
    `update-gate: ok`.
 6. The working tree is clean — everything you changed is committed
    on `{{BRANCH}}`.

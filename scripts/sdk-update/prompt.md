@@ -31,8 +31,9 @@ right below it. **Read both** — the changelog omits most new fields.
 
 Your deliverable is **every gate green on the migrated tree** —
 `bun run lint`, `bun run test`, `bun run build`, `bun run test:e2e`
-and, when the repo has a `rust/` directory, `rust/scripts/update-gate.sh`
-(the Rust port, Step 5b), each emitting zero failures, with every SDK
+and, when the repo has a `rust/` directory,
+`rust/scripts/update-gate.sh --changed-since origin/main` (the Rust
+port, Step 5b), each emitting zero failures, with every SDK
 change that affects Claudius wired through to working code. The
 migration is the *means*; the green gate is *the thing*. A migration
 that ends with a red gate counts as a failed run, not a successful one
@@ -519,10 +520,12 @@ That is the drift net doing its job: close it in this PR.
    the first JSON paths that differ. It takes tens of minutes: run it
    in the background and read its summary. Commit the re-recorded
    fixtures.
-3. **Gate.** `rust/scripts/update-gate.sh` runs exactly what the
-   orchestrator runs: `sdk-diff.sh` (no drift left), the re-record
-   again in `--check` mode (it must now report no change),
-   `cargo fmt --all --check`,
+3. **Gate.** `rust/scripts/update-gate.sh --changed-since origin/main`
+   runs exactly what the orchestrator runs: `sdk-diff.sh` (no drift
+   left), the re-record again in `--check` mode, joined by every other
+   recorder that reads a file this branch changed (it must now report
+   no change; `rerecord-goldens.mjs --changed-since origin/main --list`
+   shows the set), `cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets -- -D warnings` and
    `cargo test --workspace`. Run it in the background too; the first
    build takes minutes.
@@ -531,12 +534,16 @@ That is the drift net doing its job: close it in this PR.
    rules are in `rust/PORT_PLAN.md`; `cargo fmt --all` formats). When a
    fixture's change is real porting work beyond this run, defer it the
    documented way instead: restore that fixture from main
-   (`git checkout origin/main -- <fixture>`), list it in
-   `PENDING_RERECORD` in `sdk_snapshot.rs` with a new task id, add the
-   task to `rust/TODO.md` saying what changed, and name it under
-   "## Risks / follow-ups". The gate keeps a listed fixture as
-   committed. **Never** `#[ignore]` a Rust test, loosen an assertion,
-   add an `ALLOWED` gap without a task, or edit a fixture by hand.
+   (`git checkout origin/main -- <fixture>`), add a task to
+   `rust/TODO.md` saying what changed, list the fixture with the new
+   task id in `sdk_snapshot.rs`, and name the task under
+   "## Risks / follow-ups". The list depends on what the restored
+   fixture is: still recorded on the old SDK, `PENDING_RERECORD`; on
+   this SDK or unstamped, with only TS you changed behind it,
+   `PENDING_TS_RERECORD`. The gate keeps a listed fixture as committed
+   (and fails on an entry whose fixture no longer drifts). **Never**
+   `#[ignore]` a Rust test, loosen an assertion, add an `ALLOWED` gap
+   without a task, or edit a fixture by hand.
 
 Record the Rust work under "## Code changes" like any other change.
 
@@ -670,7 +677,8 @@ not that you believe it would pass. Silence is not success.
    passes. The Playwright browser is already installed; if it
    isn't, run `make test` once which installs it. **This is the
    one most often skipped — do not skip it.**
-4b. When the repo has `rust/`: `rust/scripts/update-gate.sh` ends with
+4b. When the repo has `rust/`:
+   `rust/scripts/update-gate.sh --changed-since origin/main` ends with
    `update-gate: ok` (Step 5b) — no fixture drift, and the root cargo
    workspace's fmt, clippy and tests green.
 5. `.claudius/sdk-updater/run-notes/{{NEW_VERSION}}.md` exists and
