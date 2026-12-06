@@ -15,6 +15,7 @@ claudius-core.workspace = true
 # `compilePattern` / `renderCommitPrefix` (`lib/shared/commit-prefix.ts`),
 # ported once for the Git page's commit box.
 claudius-git.workspace = true
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 # The delete confirm's and the dialogs' frame.
 claudius-overlays.workspace = true

@@ -9,7 +9,8 @@
 //! Where GPUI draws differently from the browser:
 //! - the effort `<select>` is a row of choices, as the native Settings and
 //!   MCP pages draw their selects;
-//! - `confirm()` is a dialog over the page, as the MCP page's;
+//! - `confirm()` is `claudius-dialog`'s dialog over the page (the
+//!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
 //! - the live dot doesn't pulse; the jobs header isn't sticky (the aside
 //!   scrolls as one column);
 //! - the stats grid is four columns (Tailwind's `sm:` width, which the
@@ -31,8 +32,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Task, Window, deferred, div, px,
+    StatefulInteractiveElement as _, Styled, Subscription, Task, Window, div, px,
 };
+
+use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::ScheduleData;
 use crate::describe::describe_cron;
@@ -87,6 +90,8 @@ pub struct ScheduleScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
+    /// The open `confirm()`.
+    dialog: Option<PageDialog>,
 }
 
 impl EventEmitter<ScheduleEvent> for ScheduleScreen {}
@@ -100,6 +105,7 @@ impl ScheduleScreen {
             mounted: None,
             generation: 0,
             inputs: None,
+            dialog: None,
         }
     }
 
@@ -727,6 +733,11 @@ fn preserve_indent(line: &str) -> String {
 impl Render for ScheduleScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        let dialog = self
+            .page()
+            .and_then(|p| p.confirm.as_ref())
+            .map(|q| Spec::confirm(q.message(), Ids::page("schedule", "confirm")));
+        claudius_dialog::sync(&mut self.dialog, dialog, window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("schedule-screen")
@@ -791,7 +802,7 @@ impl Render for ScheduleScreen {
                     .overflow_hidden()
                     .child(section),
             );
-        let confirm = self.confirm(p, &c, cx);
+        let confirm = self.confirm(cx);
         root.child(header).child(body).children(confirm)
     }
 }
@@ -1827,68 +1838,11 @@ impl ScheduleScreen {
             )
     }
 
-    fn confirm(&self, p: &SchedulePage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let q = p.confirm.as_ref()?;
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(label)
-        };
-        let card =
-            div()
-                .debug_selector(|| "schedule-confirm".into())
-                .w(px(420.))
-                .p(px(16.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(h(c.border))
-                .bg(h(c.panel))
-                .text_color(h(c.foreground))
-                .shadow_2xl()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(div().text_size(px(13.)).child(q.message()))
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(button("schedule-confirm-cancel", "Cancel", false).on_click(
-                            cx.listener(|this, _, _, cx| this.act(|p| p.answer(false), cx)),
-                        ))
-                        .child(button("schedule-confirm-ok", "OK", true).on_click(
-                            cx.listener(|this, _, _, cx| this.act(|p| p.answer(true), cx)),
-                        )),
-                );
-        Some(
-            deferred(
-                div()
-                    .id("schedule-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+    /// The discard / delete `confirm()` (`claudius-dialog`).
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            this.act(|p| p.answer(answer.ok()), cx)
+        }))
     }
 }

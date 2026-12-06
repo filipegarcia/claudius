@@ -19,7 +19,8 @@
 //! Where GPUI draws differently from the browser:
 //! - the `<select>`s are rows of choices, as the native MCP and Settings
 //!   pages draw theirs; the checkbox is drawn;
-//! - `window.confirm` is a dialog over the page, as the MCP page's;
+//! - `window.confirm` is `claudius-dialog`'s dialog over the page (the
+//!   browser's keys: Escape cancels, Enter confirms);
 //! - the chart's bars are 60% of their band capped at 24 px (recharts
 //!   floors the 60% to whole pixels), and the hover card is a tooltip that
 //!   follows the pointer.
@@ -41,8 +42,10 @@ use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
     FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _,
     Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
-    Subscription, TextRun, Window, deferred, div, font, point, px, relative,
+    Subscription, TextRun, Window, div, font, point, px, relative,
 };
+
+use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::UsageData;
 use crate::fixture::now_ms;
@@ -201,6 +204,8 @@ pub struct UsageScreen {
     inputs: Option<Inputs>,
     /// The `(generation, form rev)` the inputs were last filled from.
     shown: Option<(u64, u64)>,
+    /// The delete `confirm()`, while open.
+    dialog: Option<PageDialog>,
     clock: fn() -> f64,
     scroll: ScrollHandle,
 }
@@ -256,6 +261,7 @@ impl UsageScreen {
             generation: 0,
             theme: ThemeName::DEFAULT,
             inputs: None,
+            dialog: None,
             shown: None,
             clock: now_ms,
             scroll: ScrollHandle::new(),
@@ -289,6 +295,7 @@ impl UsageScreen {
                 self.mounted = None;
                 self.inputs = None;
                 self.shown = None;
+                self.dialog = None;
                 cx.notify();
             }
             (true, false) => {
@@ -2526,68 +2533,24 @@ impl UsageScreen {
             ))
     }
 
-    /// The `confirm()` before a delete.
-    fn confirm(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let q = p.confirm.as_ref()?;
-        let button = |id: &'static str, text: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(text)
-        };
-        let card = tagged("accounts-confirm")
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(UsagePage::confirm_text(q)))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(button("accounts-confirm-cancel", "Cancel", false).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.confirm_delete(false), cx)),
-                    ))
-                    .child(button("accounts-confirm-ok", "OK", true).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.confirm_delete(true), cx)),
-                    )),
-            );
-        Some(
-            deferred(
-                div()
-                    .id("accounts-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+    /// The delete `confirm()` as the shared dialog, with the ids the page's
+    /// own dialog had; [`claudius_dialog::sync`] opens and closes it.
+    fn sync_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let spec = self
+            .mounted
+            .as_ref()
+            .and_then(|m| m.page.confirm.as_ref())
+            .map(|q| Spec::confirm(UsagePage::confirm_text(q), Ids::page("accounts", "confirm")));
+        claudius_dialog::sync(&mut self.dialog, spec, window, cx);
+    }
+
+    /// The `confirm()` before a delete (`claudius-dialog`).
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            let ok = answer.ok();
+            this.act(|p| p.confirm_delete(ok), cx)
+        }))
     }
 }
 
@@ -2631,6 +2594,7 @@ fn tile(label_text: &str, value: String, accent: bool, c: &Colors) -> Div {
 impl Render for UsageScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sync_confirm(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("usage-screen")
@@ -2670,7 +2634,7 @@ impl Render for UsageScreen {
                 .child(self.logout(&c))
                 .child(self.counters(&c)),
         );
-        let confirm = self.confirm(&page, &c, cx);
+        let confirm = self.confirm(cx);
         root.child(self.header(&page, &c, cx))
             .child(
                 div()

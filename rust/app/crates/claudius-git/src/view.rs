@@ -21,6 +21,11 @@
 //!   emitted too).
 //! - U12f: the page's toggles in the host's `localStorage`: read once
 //!   ([`GitScreen::load_prefs`]) and written through [`GitEvent::Store`].
+//!
+//! The page's `confirm()`s and BranchSwitcher's `window.prompt()` are
+//! `claudius-dialog`'s dialog over the page, with the browser's keys
+//! (Escape cancels, Enter confirms, Tab cycles, the rename's default
+//! selected).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,7 +52,9 @@ use gpui_kit::{
     div, point, px, size,
 };
 
-use crate::branches::{self, BranchAction, BranchPrompt};
+use claudius_dialog::{Answer, Ids, PageDialog, Spec};
+
+use crate::branches::{self, BranchAction};
 use crate::changes::{self, DiffMode, DiffSelection, DirNode, GROUPS};
 use crate::commit_box::CommitBox;
 use crate::console::{self as git_console, ConsoleStatus};
@@ -417,9 +424,8 @@ pub struct GitScreen {
     /// The placeholder and disabled state the text area shows.
     shown_placeholder: Option<(&'static str, bool)>,
     branch_filter: Option<Entity<InputState>>,
-    prompt_input: Option<Entity<InputState>>,
-    /// The prompt the input was last filled for.
-    prompt_shown: Option<BranchPrompt>,
+    /// The open `confirm()` / `prompt()`.
+    dialog: Option<PageDialog>,
     /// Where the press that closed the branch popover from outside was:
     /// the chip's click on that same press doesn't reopen it (the TS
     /// outside-click `ref` wraps the chip too, BranchSwitcher.tsx:447).
@@ -534,8 +540,7 @@ impl GitScreen {
             shown_revision: None,
             shown_placeholder: None,
             branch_filter: None,
-            prompt_input: None,
-            prompt_shown: None,
+            dialog: None,
             popover_closed_at: None,
             poll_timer: None,
             _subscriptions: Vec::new(),
@@ -589,7 +594,6 @@ impl GitScreen {
         }
         self.poll_timer = None;
         self.view_options_open = false;
-        self.prompt_shown = None;
         self.editor_view = None;
         self.old_view = None;
         self.console_shown = None;
@@ -843,7 +847,6 @@ impl GitScreen {
         self.focus = Some(cx.focus_handle());
         let message = cx.new(|cx| TextareaState::new(window, cx).rows(3));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
-        let prompt = cx.new(|cx| InputState::new(window, cx));
         self._subscriptions = vec![
             cx.subscribe(
                 &message,
@@ -879,23 +882,16 @@ impl GitScreen {
                     }
                 }
             }),
-            cx.subscribe(&prompt, |this: &mut Self, input, ev: &InputEvent, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
-                    let text = input.read(cx).value().to_string();
-                    this.act(|p| p.answer_branch_prompt(Some(&text)), cx);
-                }
-            }),
             cx.observe_window_visibility(window, |this: &mut Self, v, _window, cx| {
                 this.set_hidden(v == WindowVisibility::Hidden, cx);
             }),
         ];
         self.message = Some(message);
         self.branch_filter = Some(filter);
-        self.prompt_input = Some(prompt);
     }
 
     /// The model's text into the inputs: a reset of the commit box, the
-    /// popover's filter, the prompt's default.
+    /// popover's filter.
     fn sync_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.mounted.as_ref() else {
             return;
@@ -925,17 +921,6 @@ impl GitScreen {
             && input.read(cx).value().as_ref() != filter
         {
             input.update(cx, |s, cx| s.set_value(filter, window, cx));
-        }
-        let prompt = m.page.branches.prompt.clone();
-        if prompt != self.prompt_shown {
-            if let (Some(p), Some(input)) = (&prompt, &self.prompt_input) {
-                let value = p.default_value();
-                input.update(cx, |s, cx| {
-                    s.set_value(value, window, cx);
-                    s.focus(window, cx);
-                });
-            }
-            self.prompt_shown = prompt;
         }
     }
 
@@ -2446,62 +2431,40 @@ impl GitScreen {
             .into_any_element()
     }
 
-    fn question(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let q = p.question.as_ref()?;
-        let card =
-            div()
-                .debug_selector(|| "git-question".into())
-                .child(div().text_size(px(13.)).child(q.message.clone()))
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(
-                            dialog_button("git-question-cancel", "Cancel", false, c).on_click(
-                                cx.listener(|this, _, _, cx| this.act(|p| p.answer(false), cx)),
-                            ),
-                        )
-                        .child(dialog_button("git-question-ok", "OK", true, c).on_click(
-                            cx.listener(|this, _, _, cx| this.act(|p| p.answer(true), cx)),
-                        )),
-                );
-        Some(dialog(card, c))
+    /// The open `confirm()` / `prompt()` (`claudius-dialog`).
+    fn dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(
+            self.theme,
+            cx,
+            |this: &mut Self, answer, _, cx| match answer {
+                Answer::Prompt(text) => this.act(|p| p.answer_branch_prompt(text.as_deref()), cx),
+                answer => {
+                    let ok = answer.ok();
+                    this.act(|p| p.answer(ok), cx)
+                }
+            },
+        ))
     }
+}
 
-    fn prompt(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let prompt = p.branches.prompt.as_ref()?;
-        let input = self.prompt_input.clone()?;
-        let card =
-            div()
-                .debug_selector(|| "git-prompt".into())
-                .child(div().text_size(px(13.)).child(prompt.label()))
-                .child(
-                    div()
-                        .debug_selector(|| "git-prompt-input".into())
-                        .child(Input::new(&input).h(px(26.)).text_size(px(12.))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(
-                            dialog_button("git-prompt-cancel", "Cancel", false, c).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.act(|p| p.answer_branch_prompt(None), cx)
-                                }),
-                            ),
-                        )
-                        .child(dialog_button("git-prompt-ok", "OK", true, c).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                let text = input.read(cx).value().to_string();
-                                this.act(|p| p.answer_branch_prompt(Some(&text)), cx);
-                            }),
-                        )),
-                );
-        Some(dialog(card, c))
+/// The page's pending `prompt()` (the main page only: the pop-out window
+/// draws no switcher) or `confirm()`, as the shared dialog.
+fn dialog_spec(p: &GitPage) -> Option<Spec> {
+    if p.window.is_none()
+        && let Some(prompt) = &p.branches.prompt
+    {
+        return Some(Spec::prompt(
+            prompt.label(),
+            prompt.default_value(),
+            Ids::page("git", "prompt"),
+        ));
     }
+    let q = p.question.as_ref()?;
+    Some(Spec::confirm(
+        q.message.clone(),
+        Ids::page("git", "question"),
+    ))
 }
 
 fn centered(id: &'static str, text: &'static str, c: &Colors) -> AnyElement {
@@ -2608,59 +2571,6 @@ fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
         .into_any_element()
 }
 
-fn dialog_button(
-    id: &'static str,
-    label: &'static str,
-    primary: bool,
-    c: &Colors,
-) -> Stateful<Div> {
-    let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-    hit(id)
-        .px(px(12.))
-        .py(px(6.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(h(c.border))
-        .text_size(px(12.))
-        .when(primary, |d| {
-            d.bg(h(c.accent))
-                .text_color(h(step("white")))
-                .border_color(h(c.accent))
-        })
-        .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-        .child(label)
-}
-
-/// A `confirm()` / `prompt()` in the window.
-fn dialog(card: Div, c: &Colors) -> AnyElement {
-    deferred(
-        div()
-            .id("git-dialog")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(a(step("black"), 40.))
-            .occlude()
-            .child(
-                card.w(px(420.))
-                    .p(px(16.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(h(c.border))
-                    .bg(h(c.panel))
-                    .text_color(h(c.foreground))
-                    .shadow_2xl()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.)),
-            ),
-    )
-    .with_priority(2)
-    .into_any_element()
-}
-
 fn pr_badge_element(
     badge: &crate::types::PrBadge,
     c: &Colors,
@@ -2726,6 +2636,8 @@ impl Render for GitScreen {
         self.ensure_u12b_parts(window, cx);
         self.sync_inputs(window, cx);
         self.sync_u12b(window, cx);
+        let spec = self.mounted.as_ref().and_then(|m| dialog_spec(&m.page));
+        claudius_dialog::sync(&mut self.dialog, spec, window, cx);
         let c = Colors::of(self.theme);
         let focus = self.focus.clone().expect("made above");
         let root = div()
@@ -2804,16 +2716,15 @@ impl Render for GitScreen {
         let p = &m.page;
         if p.window.is_some() {
             let body = self.window_body(p, &c, cx);
-            let question = self.question(p, &c, cx);
-            return root.child(body).children(question);
+            let dialog = self.dialog(cx);
+            return root.child(body).children(dialog);
         }
         let header = self.header(p, &c, cx);
         let banner = self.banner(p, &c, cx);
         let changes = self.changes(p, &c, cx);
         let commit = self.commit_box(p, &c, cx);
         let diff = self.diff_pane(p, &c, cx);
-        let question = self.question(p, &c, cx);
-        let prompt = self.prompt(p, &c, cx);
+        let dialog = self.dialog(cx);
         let console = self.console_panel(p, &c, cx);
         let menu = self.context_menu(p, &c, window, cx);
         root.child(header)
@@ -2853,8 +2764,7 @@ impl Render for GitScreen {
                     ),
             )
             .child(console)
-            .children(question)
-            .children(prompt)
+            .children(dialog)
             .children(menu)
     }
 }

@@ -527,3 +527,59 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     assert_eq!(ui.data.calls().len(), 2);
     assert!(ui.drawn("skills-header"));
 }
+
+// U35: the shared dialog's keys on the page itself.
+
+#[test]
+fn the_create_prompt_takes_the_browsers_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureSkillsData::demo());
+    ui.click("skills-new-project");
+    // Escape is Cancel (`prompt()` returns null): nothing is sent.
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(!ui.drawn("skills-prompt"));
+    assert_eq!(ui.data.calls().len(), 1);
+    // `my-skill` starts selected: typing replaces it, Enter is OK.
+    ui.click("skills-new-project");
+    ui.cx.simulate_input("notes");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert!(!ui.drawn("skills-prompt"));
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Put {
+            scope: SkillScope::Project,
+            cwd: DEMO_CWD.into(),
+            name: "notes".into(),
+            raw: template_for("notes"),
+        }
+    );
+}
+
+#[test]
+fn the_delete_confirm_takes_the_browsers_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureSkillsData::demo());
+    ui.click("skill-row-project-triage");
+    ui.click("skill-delete-button");
+    assert!(ui.drawn("skills-confirm"));
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(!ui.drawn("skills-confirm"));
+    assert!(ui.page(|p| p.dialog.is_none()));
+    assert_eq!(ui.data.calls().len(), 1);
+    ui.click("skill-delete-button");
+    // Tab to Cancel, then Enter: OK all the same, as on macOS.
+    ui.cx.simulate_keystrokes("tab enter");
+    ui.settle();
+    assert!(!ui.drawn("skills-confirm"));
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Delete {
+            scope: SkillScope::Project,
+            cwd: DEMO_CWD.into(),
+            name: "triage".into(),
+        }
+    );
+}

@@ -8,7 +8,8 @@
 //! Where GPUI draws differently from the browser:
 //! - the checkboxes are drawn boxes (the accent when on, faded while
 //!   disabled), as the MCP page's;
-//! - the reset `confirm()` is a dialog over the page, as the Skills page's;
+//! - the reset `confirm()` is `claudius-dialog`'s dialog over the page,
+//!   with the browser's keys (Escape cancels, Enter confirms, Tab cycles);
 //! - `lg:grid-cols-3` and `sm:grid-cols-2` follow the window's width, as
 //!   the viewport's media queries do;
 //! - the Auto mode lists' textareas keep their 4-row height (no
@@ -26,9 +27,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, deferred,
-    div, font, px,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, div, font,
+    px,
 };
+
+use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::PermissionsData;
 use crate::lint::RuleLints;
@@ -69,6 +72,8 @@ pub struct PermissionsScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
+    /// The auto-mode reset `confirm()`, while the page has one.
+    dialog: Option<PageDialog>,
 }
 
 impl EventEmitter<PermissionsEvent> for PermissionsScreen {}
@@ -89,6 +94,7 @@ impl PermissionsScreen {
             mounted: None,
             generation: 0,
             inputs: None,
+            dialog: None,
         }
     }
 
@@ -490,6 +496,13 @@ fn pill(id: String, label: &str, on: bool, c: &Colors) -> Stateful<Div> {
 impl Render for PermissionsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        let confirm = self
+            .mounted
+            .as_ref()
+            .and_then(|m| m.page.auto.as_ref())
+            .is_some_and(|a| a.confirm_reset)
+            .then(reset_spec);
+        claudius_dialog::sync(&mut self.dialog, confirm, window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("permissions-screen")
@@ -529,7 +542,7 @@ impl Render for PermissionsScreen {
                 .child(self.columns(&p, lg, &c, cx))
                 .child(denials(&p, &c)),
         };
-        let dialog = self.dialog(&p, &c, cx);
+        let dialog = self.dialog(cx);
         root.child(self.header(&p, &c, cx))
             .children(p.save_error.clone().map(save_banner))
             .child(
@@ -1244,73 +1257,27 @@ impl PermissionsScreen {
             )
     }
 
-    /// The reset `confirm()` (page.tsx:386-390).
-    fn dialog(
-        &self,
-        p: &PermissionsPage,
-        c: &Colors,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        p.auto.as_ref().filter(|a| a.confirm_reset)?;
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(label)
-        };
-        let card = div()
-            .debug_selector(|| "auto-mode-reset-confirm".into())
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(types::RESET_CONFIRM))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(button("auto-mode-reset-cancel", "Cancel", false).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_reset(false), cx)),
-                    ))
-                    .child(button("auto-mode-reset-ok", "OK", true).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_reset(true), cx)),
-                    )),
-            );
-        Some(
-            deferred(
-                div()
-                    .id("permissions-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+    /// The reset `confirm()` (page.tsx:386-390), `claudius-dialog`'s.
+    fn dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            let ok = answer.ok();
+            this.act(|p| p.answer_reset(ok), cx)
+        }))
     }
+}
+
+/// The reset `confirm()` as the shared dialog, with the page's own ids.
+fn reset_spec() -> Spec {
+    Spec::confirm(
+        types::RESET_CONFIRM,
+        Ids {
+            backdrop: "permissions-dialog".into(),
+            card: "auto-mode-reset-confirm".into(),
+            message: "auto-mode-reset-confirm-message".into(),
+            input: "auto-mode-reset-confirm-input".into(),
+            cancel: "auto-mode-reset-cancel".into(),
+            ok: "auto-mode-reset-ok".into(),
+        },
+    )
 }

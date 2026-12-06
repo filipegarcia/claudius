@@ -14,6 +14,7 @@ claudius-agent.workspace = true
 # `AgentScope` and the agent name rule (`agents`), `toLowerCase` and UTF-16
 # lengths (`js_string`).
 claudius-core.workspace = true
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 # The live `AgentsData`: the page's requests through a `Transport`.

@@ -9,7 +9,9 @@
 //! line, the tree column (one tree, or a group per root, page.tsx:397-473)
 //! and the pane (page.tsx:475-588: the file's bar with rename / delete /
 //! Save, the read-only notice, the highlighted editor or the binary
-//! placeholder). `prompt()` and `confirm()` are an in-window dialog.
+//! placeholder). `prompt()` and `confirm()` are `claudius-dialog`'s
+//! in-window dialog, with the browser's keys (Escape, Enter, Tab, the
+//! prompt's default selected).
 //!
 //! The React page has FindInFile and FindInFolder but renders neither; the
 //! native page mounts them where their docs say: ⌘F (or the bar's search
@@ -32,10 +34,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
-    KeyBinding, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, anchored, deferred, div, img,
-    point, px,
+    KeyBinding, MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled,
+    Subscription, Window, anchored, deferred, div, img, point, px,
 };
+
+use claudius_dialog::{Ids, Look, PageDialog, Spec};
 
 use crate::data::{FilesData, NewKind};
 use crate::model::{
@@ -209,12 +212,12 @@ pub struct FilesScreen {
     search: Entity<InputState>,
     find_input: Entity<InputState>,
     folder_input: Entity<InputState>,
-    dialog_input: Entity<InputState>,
+    /// The open `prompt()` / `confirm()`.
+    dialog: Option<PageDialog>,
     editor: Option<Entity<EditorState>>,
     editor_seq: u64,
     reveal_seq: u64,
     image: Option<(u64, Arc<Image>)>,
-    dialog_shown: bool,
     find_shown: bool,
     folder_shown: bool,
     editor_sub: Option<Subscription>,
@@ -228,7 +231,6 @@ impl FilesScreen {
         });
         let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in file"));
         let folder_input = cx.new(|cx| InputState::new(window, cx));
-        let dialog_input = cx.new(|cx| InputState::new(window, cx));
         let subs = vec![
             cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -268,16 +270,6 @@ impl FilesScreen {
                     }
                 },
             ),
-            cx.subscribe(
-                &dialog_input,
-                |this: &mut Self, input, ev: &InputEvent, cx| {
-                    if let InputEvent::PressEnter { .. } = ev {
-                        let v = input.read(cx).value().to_string();
-                        let fx = this.page.confirm_dialog(&v);
-                        this.run(fx, cx);
-                    }
-                },
-            ),
         ];
         FilesScreen {
             data,
@@ -288,12 +280,11 @@ impl FilesScreen {
             search,
             find_input,
             folder_input,
-            dialog_input,
+            dialog: None,
             editor: None,
             editor_seq: 0,
             reveal_seq: 0,
             image: None,
-            dialog_shown: false,
             find_shown: false,
             folder_shown: false,
             editor_sub: None,
@@ -545,30 +536,15 @@ impl FilesScreen {
             self.focus.focus(window, cx);
         }
         self.folder_shown = folder_open;
-        // The dialog's input: its default, selected.
-        let dialog = self.page.dialog.clone();
-        let wants_input = matches!(dialog, Some(Dialog::Rename { .. } | Dialog::Create { .. }));
-        if dialog.is_some() && !self.dialog_shown {
-            let default = match &dialog {
-                Some(Dialog::Rename { default }) | Some(Dialog::Create { default, .. }) => {
-                    default.clone()
-                }
-                _ => String::new(),
-            };
-            if wants_input {
-                self.dialog_input.update(cx, |s, cx| {
-                    s.set_value(default, window, cx);
-                    s.focus(window, cx);
-                    s.select_all(window, cx);
-                });
-            } else {
-                self.focus.focus(window, cx);
-            }
-        }
-        if dialog.is_none() && self.dialog_shown {
+        // The dialog (`claudius-dialog`): focus moves in (the prompt's
+        // default selected) and back to where it was; with nothing to go
+        // back to, to the page.
+        let was_open = self.dialog.is_some();
+        let spec = self.page.dialog.as_ref().map(dialog_spec);
+        claudius_dialog::sync(&mut self.dialog, spec, window, cx);
+        if was_open && self.dialog.is_none() && window.focused(cx).is_none() {
             self.focus.focus(window, cx);
         }
-        self.dialog_shown = dialog.is_some();
     }
 
     fn make_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -661,14 +637,9 @@ impl FilesScreen {
     /// The dialog's text field (tests).
     pub fn set_dialog_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_widgets(window, cx);
-        self.dialog_input
-            .update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
-    }
-
-    fn confirm_dialog(&mut self, cx: &mut Context<Self>) {
-        let v = self.dialog_input.read(cx).value().to_string();
-        let fx = self.page.confirm_dialog(&v);
-        self.run(fx, cx);
+        if let Some(d) = &self.dialog {
+            d.set_text(text, window, cx);
+        }
     }
 
     fn editor_key(&mut self, ev: &gpui_kit::KeyDownEvent, cx: &mut Context<Self>) {
@@ -1874,94 +1845,19 @@ impl FilesScreen {
         )
     }
 
-    fn dialog(&self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let d = self.page.dialog.as_ref()?;
-        let (message, input) = match d {
-            Dialog::Rename { .. } => (rules::RENAME_PROMPT.to_owned(), true),
-            Dialog::Create { message, .. } => ((*message).to_owned(), true),
-            Dialog::Delete { question } => (question.clone(), false),
-        };
-        let choice = |id: &'static str, label: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .debug_selector(move || id.into())
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(c.border)
-                .text_size(px(12.))
-                .when(primary, |d| {
-                    d.bg(c.accent)
-                        .text_color(tw("white", 100.))
-                        .border_color(c.accent)
-                })
-                .when(!primary, |d| d.bg(c.panel).hover(|d| d.bg(c.panel_2)))
-                .child(label)
-        };
-        Some(
-            div()
-                .id("files-dialog")
-                .debug_selector(sel("files-dialog"))
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(tw("black", 40.))
-                .occlude()
-                .child(
-                    div()
-                        .w(px(420.))
-                        .p(px(16.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(c.border)
-                        .bg(c.panel)
-                        .shadow_2xl()
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.))
-                        .child(
-                            div()
-                                .debug_selector(sel("files-dialog-message"))
-                                .text_size(px(13.))
-                                .child(SharedString::from(message)),
-                        )
-                        .when(input, |d| {
-                            d.child(
-                                div()
-                                    .debug_selector(sel("files-dialog-input"))
-                                    .on_action(cx.listener(|this, _: &InputEscape, _, cx| {
-                                        this.page.cancel_dialog();
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        Input::new(&self.dialog_input)
-                                            .h(px(26.))
-                                            .font_family(fonts::MONO)
-                                            .text_size(px(12.)),
-                                    ),
-                            )
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap(px(8.))
-                                .child(choice("files-dialog-cancel", "Cancel", false).on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.page.cancel_dialog();
-                                        cx.notify();
-                                    }),
-                                ))
-                                .child(choice("files-dialog-ok", "OK", true).on_click(
-                                    cx.listener(|this, _, _, cx| this.confirm_dialog(cx)),
-                                )),
-                        ),
-                )
-                .into_any_element(),
-        )
+    /// The open `prompt()` / `confirm()` (`claudius-dialog`).
+    fn dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            if answer.ok() {
+                let text = answer.into_text().unwrap_or_default();
+                let fx = this.page.confirm_dialog(&text);
+                this.run(fx, cx);
+            } else {
+                this.page.cancel_dialog();
+                cx.notify();
+            }
+        }))
     }
 }
 
@@ -2000,13 +1896,38 @@ fn binary_placeholder(open: &crate::data::FileContent, c: &Colors) -> AnyElement
         .into_any_element()
 }
 
+/// The page's `prompt()` / `confirm()` as the shared dialog, with the ids,
+/// the mono field and the in-place drawing the page's own dialog had.
+fn dialog_spec(d: &Dialog) -> Spec {
+    let ids = Ids {
+        backdrop: "files-dialog".into(),
+        card: "files-dialog-card".into(),
+        message: "files-dialog-message".into(),
+        input: "files-dialog-input".into(),
+        cancel: "files-dialog-cancel".into(),
+        ok: "files-dialog-ok".into(),
+    };
+    let spec = match d {
+        Dialog::Rename { default } => Spec::prompt(rules::RENAME_PROMPT, default.clone(), ids),
+        Dialog::Create {
+            message, default, ..
+        } => Spec::prompt(*message, default.clone(), ids),
+        Dialog::Delete { question } => Spec::confirm(question.clone(), ids),
+    };
+    spec.look(Look {
+        priority: None,
+        mono_input: true,
+        ..Look::default()
+    })
+}
+
 impl Render for FilesScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_widgets(window, cx);
         let c = Colors::of(self.theme);
         let error = self.page.error.clone();
         let menu = self.menu(&c, window, cx);
-        let dialog = self.dialog(&c, cx);
+        let dialog = self.dialog(cx);
         div()
             .id("files-screen")
             .debug_selector(sel("files-screen"))

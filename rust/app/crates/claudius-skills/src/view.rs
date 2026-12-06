@@ -5,9 +5,9 @@
 //! [`SkillsPage`]'s, and this carries out its [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
-//! - `prompt()`, `alert()` and `confirm()` are dialogs over the page, as
-//!   the Git and MCP pages' (the prompt's field starts as `my-skill`, not
-//!   selected);
+//! - `prompt()`, `alert()` and `confirm()` are `claudius-dialog`'s dialog
+//!   over the page (the browser's keys: Escape, Enter, Tab, `my-skill`
+//!   starts selected);
 //! - the row's description is cut at two lines (`line-clamp-2`) by GPUI's
 //!   own line clamp;
 //! - the textarea is gpui-kit's plain `Textarea` (no spell check either
@@ -24,8 +24,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, deferred, div, px,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
+
+use claudius_dialog::{Answer, Ids, PageDialog, Spec};
 
 use crate::data::SkillsData;
 use crate::page::{Dialog, Out, SkillsPage};
@@ -47,14 +49,13 @@ struct Mounted {
     generation: u64,
 }
 
-/// The search field, the editor's textarea and the create prompt's field.
+/// The search field, the editor's textarea and the open dialog.
 struct Inputs {
     search: Entity<InputState>,
     editor: Option<(u64, Entity<TextareaState>)>,
-    prompt: Option<Entity<InputState>>,
+    dialog: Option<PageDialog>,
     _subscriptions: Vec<Subscription>,
     editor_subscription: Option<Subscription>,
-    prompt_subscription: Option<Subscription>,
 }
 
 /// See the module docs.
@@ -234,9 +235,8 @@ impl SkillsScreen {
     /// Types into the create prompt's field.
     pub fn fill_prompt(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_inputs(window, cx);
-        if let Some(p) = self.inputs.as_ref().and_then(|i| i.prompt.as_ref()) {
-            let text = text.to_owned();
-            p.update(cx, |s, cx| s.set_value(text, window, cx));
+        if let Some(d) = self.inputs.as_ref().and_then(|i| i.dialog.as_ref()) {
+            d.set_text(text, window, cx);
         }
         cx.notify();
     }
@@ -246,14 +246,14 @@ impl SkillsScreen {
         let text = self
             .inputs
             .as_ref()
-            .and_then(|i| i.prompt.as_ref())
-            .map(|p| p.read(cx).value().to_string())
+            .and_then(|i| i.dialog.as_ref())
+            .and_then(|d| d.text(cx))
             .unwrap_or_default();
         self.act(|p| p.answer_create(Some(&text)), cx);
     }
 
     /// The text fields, made on the first frame; the textarea follows the
-    /// open editor and the prompt's field the open prompt.
+    /// open editor and the dialog the page's pending one.
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mounted.is_none() {
             self.inputs = None;
@@ -276,19 +276,16 @@ impl SkillsScreen {
             self.inputs = Some(Inputs {
                 search,
                 editor: None,
-                prompt: None,
+                dialog: None,
                 _subscriptions: vec![sub],
                 editor_subscription: None,
-                prompt_subscription: None,
             });
         }
         let editor = self
             .page()
             .and_then(|p| p.editor.as_ref())
             .map(|e| (e.generation, e.draft.clone()));
-        let prompt_open = self
-            .page()
-            .is_some_and(|p| matches!(p.dialog, Some(Dialog::Create { .. })));
+        let dialog = self.page().and_then(|p| dialog_spec(p.dialog.as_ref()?));
         let Some(inputs) = self.inputs.as_mut() else {
             return;
         };
@@ -317,21 +314,24 @@ impl SkillsScreen {
                 }
             }
         }
-        if !prompt_open {
-            inputs.prompt = None;
-            inputs.prompt_subscription = None;
-        } else if inputs.prompt.is_none() {
-            let p = cx.new(|cx| InputState::new(window, cx).default_value(types::CREATE_DEFAULT));
-            let sub = cx.subscribe(&p, |this: &mut Self, _, ev: &InputEvent, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
-                    this.submit_prompt(cx);
-                }
-            });
-            p.update(cx, |s, cx| s.focus(window, cx));
-            inputs.prompt = Some(p);
-            inputs.prompt_subscription = Some(sub);
-        }
+        claudius_dialog::sync(&mut inputs.dialog, dialog, window, cx);
     }
+}
+
+/// The page's `prompt()` / `alert()` / `confirm()` as the shared dialog,
+/// with the ids the page's own dialog had.
+fn dialog_spec(d: &Dialog) -> Option<Spec> {
+    Some(match d {
+        Dialog::Create { .. } => Spec::prompt(
+            types::CREATE_PROMPT,
+            types::CREATE_DEFAULT,
+            Ids::page("skills", "prompt"),
+        ),
+        Dialog::Alert { message } => Spec::alert(message.clone(), Ids::page("skills", "alert")),
+        Dialog::Delete { message, .. } => {
+            Spec::confirm(message.clone(), Ids::page("skills", "confirm"))
+        }
+    })
 }
 
 // ---- colors and small pieces ------------------------------------------------
@@ -503,7 +503,7 @@ impl Render for SkillsScreen {
             .overflow_hidden()
             .child(aside)
             .child(right);
-        let dialog = self.dialog(p, &c, cx);
+        let dialog = self.dialog(cx);
         root.child(header).child(body).children(dialog)
     }
 }
@@ -1011,116 +1011,23 @@ impl SkillsScreen {
             .into_any_element()
     }
 
-    fn dialog(&self, p: &SkillsPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let d = p.dialog.as_ref()?;
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(label)
-        };
-        let buttons = div().flex().justify_end().gap(px(8.));
-        let (selector, message, extra, buttons): (&'static str, String, Option<AnyElement>, Div) =
-            match d {
-                Dialog::Create { .. } => {
-                    let input = self
-                        .inputs
-                        .as_ref()
-                        .and_then(|i| i.prompt.clone())
-                        .map(|i| {
-                            div()
-                                .debug_selector(|| "skills-prompt-input".into())
-                                .child(Input::new(&i).h(px(26.)).text_size(px(12.)))
-                                .into_any_element()
-                        });
-                    (
-                        "skills-prompt",
-                        types::CREATE_PROMPT.into(),
-                        input,
-                        buttons
-                            .child(button("skills-prompt-cancel", "Cancel", false).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.act(|p| p.answer_create(None), cx)
-                                }),
-                            ))
-                            .child(
-                                button("skills-prompt-ok", "OK", true)
-                                    .on_click(cx.listener(|this, _, _, cx| this.submit_prompt(cx))),
-                            ),
-                    )
-                }
-                Dialog::Alert { message } => (
-                    "skills-alert",
-                    message.clone(),
-                    None,
-                    buttons.child(button("skills-alert-ok", "OK", true).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.act(
-                                |p| {
-                                    p.dismiss_alert();
-                                    Vec::new()
-                                },
-                                cx,
-                            )
-                        },
-                    ))),
+    /// The open `prompt()` / `alert()` / `confirm()` (`claudius-dialog`).
+    fn dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.inputs.as_ref()?.dialog.as_ref()?;
+        Some(d.render(
+            self.theme,
+            cx,
+            |this: &mut Self, answer, _, cx| match answer {
+                Answer::Prompt(text) => this.act(|p| p.answer_create(text.as_deref()), cx),
+                Answer::Alert => this.act(
+                    |p| {
+                        p.dismiss_alert();
+                        Vec::new()
+                    },
+                    cx,
                 ),
-                Dialog::Delete { message, .. } => (
-                    "skills-confirm",
-                    message.clone(),
-                    None,
-                    buttons
-                        .child(button("skills-confirm-cancel", "Cancel", false).on_click(
-                            cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(false), cx)),
-                        ))
-                        .child(button("skills-confirm-ok", "OK", true).on_click(
-                            cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(true), cx)),
-                        )),
-                ),
-            };
-        let card = div()
-            .debug_selector(move || selector.into())
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(message))
-            .children(extra)
-            .child(buttons);
-        Some(
-            deferred(
-                div()
-                    .id("skills-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+                Answer::Confirm(ok) => this.act(|p| p.answer_delete(ok), cx),
+            },
+        ))
     }
 }

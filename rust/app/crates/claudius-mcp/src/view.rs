@@ -7,7 +7,8 @@
 //! Where GPUI draws differently from the browser:
 //! - the form's two `<select>`s are rows of choices, as the native
 //!   Settings page draws its selects;
-//! - `confirm()` is a dialog over the page, as the Git page's;
+//! - `confirm()` is `claudius-dialog`'s dialog over the page (the
+//!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
 //! - the "Reconnect all" icon doesn't spin while the retries run (the
 //!   button is disabled, as in the TS).
 
@@ -23,8 +24,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, deferred, div, px,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
+
+use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::McpData;
 use crate::form::{Texts, Transport};
@@ -74,6 +77,8 @@ pub struct McpScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
+    /// The remove `confirm()`, while the page has one.
+    dialog: Option<PageDialog>,
 }
 
 impl EventEmitter<McpEvent> for McpScreen {}
@@ -86,6 +91,7 @@ impl McpScreen {
             mounted: None,
             generation: 0,
             inputs: None,
+            dialog: None,
         }
     }
 
@@ -511,6 +517,11 @@ fn input_frame(selector: String, c: &Colors) -> Div {
 impl Render for McpScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        let confirm = self
+            .page()
+            .and_then(|p| p.confirm.as_ref())
+            .map(|q| Spec::confirm(q.message.clone(), Ids::page("mcp", "confirm")));
+        claudius_dialog::sync(&mut self.dialog, confirm, window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("mcp-screen")
@@ -591,7 +602,7 @@ impl Render for McpScreen {
             .min_h_0()
             .overflow_y_scroll()
             .child(inner);
-        let confirm = self.confirm(p, &c, cx);
+        let confirm = self.confirm(cx);
         root.child(header).child(body).children(confirm)
     }
 }
@@ -1312,69 +1323,13 @@ impl McpScreen {
             )
     }
 
-    /// The `confirm()` before a remove.
-    fn confirm(&self, p: &McpPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let q = p.confirm.as_ref()?;
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(label)
-        };
-        let card = div()
-            .debug_selector(|| "mcp-confirm".into())
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(q.message.clone()))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(button("mcp-confirm-cancel", "Cancel", false).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(false), cx)),
-                    ))
-                    .child(button("mcp-confirm-ok", "OK", true).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(true), cx)),
-                    )),
-            );
-        Some(
-            deferred(
-                div()
-                    .id("mcp-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+    /// The `confirm()` before a remove (`claudius-dialog`).
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            let ok = answer.ok();
+            this.act(|p| p.answer_remove(ok), cx)
+        }))
     }
 }
 

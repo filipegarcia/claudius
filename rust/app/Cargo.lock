@@ -1087,6 +1087,7 @@ dependencies = [
  "bytes",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1299,6 +1300,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudius-dialog"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "image",
+]
+
+[[package]]
 name = "claudius-doctor"
 version = "0.1.0"
 dependencies = [
@@ -1326,6 +1340,7 @@ version = "0.1.0"
 dependencies = [
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1344,6 +1359,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "chrono",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1378,6 +1394,7 @@ dependencies = [
  "bytes",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1420,6 +1437,7 @@ dependencies = [
  "bytes",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1442,6 +1460,7 @@ dependencies = [
  "chrono",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1527,6 +1546,7 @@ dependencies = [
  "chrono",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1599,6 +1619,7 @@ dependencies = [
  "chrono",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-panels",
  "claudius-status",
@@ -1663,6 +1684,7 @@ dependencies = [
  "bytes",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1734,6 +1756,7 @@ dependencies = [
  "claudius-agent",
  "claudius-core",
  "claudius-cost",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",
@@ -1756,6 +1779,7 @@ dependencies = [
  "bytes",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-git",
  "claudius-gpui-theme",
  "claudius-overlays",
@@ -1781,6 +1805,7 @@ dependencies = [
  "bytes",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-overlays",
  "claudius-theme",

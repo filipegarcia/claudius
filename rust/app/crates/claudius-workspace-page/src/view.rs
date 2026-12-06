@@ -17,7 +17,8 @@
 //!   settings match";
 //! - the footer: "Saved.", the error, Save / "Saving…";
 //! - over the page: U24's `DirectoryPicker` and `MoveSessionsPrompt`, and
-//!   the delete `confirm()` as a dialog.
+//!   the delete `confirm()` as `claudius-dialog`'s dialog (the browser's
+//!   keys: Escape cancels, Enter confirms, Tab cycles).
 //!
 //! Where GPUI draws differently from the browser: the footer is pinned
 //! under the scrolling body (CSS `sticky bottom-0` sits right under short
@@ -44,9 +45,11 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, Image, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
     Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
-    Subscription, TextRun, Window, deferred, div, font, point, px,
+    Subscription, TextRun, Window, div, font, point, px,
 };
 use serde_json::Value;
+
+use claudius_dialog::{Ids, Look, PageDialog, Spec};
 
 use crate::data::WorkspacePageData;
 use crate::page::{
@@ -89,6 +92,8 @@ pub struct WorkspaceScreen {
     pending_image: Option<Arc<Image>>,
     current_image: Option<Arc<Image>>,
     scroll: ScrollHandle,
+    /// The open delete `confirm()`.
+    dialog: Option<PageDialog>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -108,6 +113,7 @@ impl WorkspaceScreen {
             pending_image: None,
             current_image: None,
             scroll: ScrollHandle::new(),
+            dialog: None,
             _subscriptions: Vec::new(),
         }
     }
@@ -1246,81 +1252,30 @@ impl WorkspaceScreen {
             )
     }
 
-    /// The delete `confirm()` as a dialog.
-    fn confirm(&self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.page.confirm_delete {
-            return None;
-        }
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .flex_none()
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| d.bg(h(c.accent)).text_color(h(step("white"))))
-                .when(!primary, |d| {
-                    d.border_1()
-                        .border_color(h(c.border))
-                        .bg(panel_2)
-                        .hover(move |d| d.bg(panel))
-                })
-                .child(label)
-        };
-        let card =
-            tag(div(), "ws-page-confirm")
-                .w(px(420.))
-                .p(px(16.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(h(c.border))
-                .bg(h(c.panel))
-                .text_color(h(c.foreground))
-                .shadow_2xl()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .child(self.page.delete_confirm_text()),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(button("ws-page-confirm-cancel", "Cancel", false).on_click(
-                            cx.listener(|this, _, _, cx| this.delete_answered(false, cx)),
-                        ))
-                        .child(button("ws-page-confirm-ok", "OK", true).on_click(
-                            cx.listener(|this, _, _, cx| this.delete_answered(true, cx)),
-                        )),
-                );
-        Some(
-            deferred(
-                div()
-                    .id("ws-page-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(3)
-            .into_any_element(),
-        )
+    /// The delete `confirm()` (`claudius-dialog`).
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            this.delete_answered(answer.ok(), cx)
+        }))
     }
 }
 
 impl Render for WorkspaceScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_inputs(window, cx);
+        let dialog = self.page.confirm_delete.then(|| {
+            Spec::confirm(
+                self.page.delete_confirm_text(),
+                Ids::page("ws-page", "confirm"),
+            )
+            .look(Look {
+                priority: Some(3),
+                form_buttons: true,
+                ..Look::default()
+            })
+        });
+        claudius_dialog::sync(&mut self.dialog, dialog, window, cx);
         let c = Colors::of(self.theme);
         let root = tag(div(), "workspace-page")
             .relative()
@@ -1389,7 +1344,7 @@ impl Render for WorkspaceScreen {
             layer(move_sessions_prompt(&p, &c, on, window, cx))
         });
         let picker = self.picker.as_ref().map(|(p, _)| layer(p.clone()));
-        let confirm = self.confirm(&c, cx);
+        let confirm = self.confirm(cx);
         root.child(body.child(column))
             .child(self.footer(&c, cx))
             .children(prompt)

@@ -15,6 +15,7 @@ base64 = "0.22"
 claudius-agent.workspace = true
 # `localeCompare` (the agents' order, the fixture's listing).
 claudius-core.workspace = true
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 # The shared Overlay frame (`components/overlays/Overlay.tsx`).
 claudius-overlays.workspace = true

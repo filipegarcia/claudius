@@ -7,7 +7,8 @@
 //! Where GPUI draws differently from the browser:
 //! - the form's three `<select>`s are a button with a list under it (the
 //!   Event list scrolls), closed by a pick or a click outside;
-//! - `confirm()` is a dialog over the page, as the Skills and MCP pages';
+//! - `confirm()` is `claudius-dialog`'s dialog over the page (the
+//!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
 //! - the browser's validation bubble on the timeout field is a line under
 //!   the form's fields;
 //! - the form's `sm:` grids are rows of equal columns (the window is
@@ -27,6 +28,8 @@ use gpui_kit::{
     SharedString, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window,
     deferred, div, px,
 };
+
+use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::HooksData;
 use crate::form::{self, AddForm, Method, Select, Texts, Toggle};
@@ -87,10 +90,11 @@ struct FormInputs {
     _subscriptions: Vec<Subscription>,
 }
 
-/// The search field and the form's fields.
+/// The search field, the form's fields and the open `confirm()`.
 struct Inputs {
     search: Entity<InputState>,
     form: Option<FormInputs>,
+    dialog: Option<PageDialog>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -386,13 +390,19 @@ impl HooksScreen {
             self.inputs = Some(Inputs {
                 search,
                 form: None,
+                dialog: None,
                 _subscriptions: vec![sub],
             });
         }
         let form = self.page().and_then(|p| p.form.clone());
+        let dialog = self
+            .page()
+            .and_then(|p| p.confirm.as_ref())
+            .map(|q| Spec::confirm(q.message.clone(), Ids::page("hooks", "confirm")));
         let Some(inputs) = self.inputs.as_mut() else {
             return;
         };
+        claudius_dialog::sync(&mut inputs.dialog, dialog, window, cx);
         let Some(form) = form else {
             inputs.form = None;
             return;
@@ -703,7 +713,7 @@ impl Render for HooksScreen {
             .min_h_0()
             .overflow_y_scroll()
             .child(inner);
-        let confirm = self.confirm(p, &c, cx);
+        let confirm = self.confirm(cx);
         root.child(header).child(bar).child(body).children(confirm)
     }
 }
@@ -1693,68 +1703,11 @@ impl HooksScreen {
             )
     }
 
-    /// The remove `confirm()`.
-    fn confirm(&self, p: &HooksPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let q = p.confirm.as_ref()?;
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(label)
-        };
-        let card = div()
-            .debug_selector(|| "hooks-confirm".into())
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(q.message.clone()))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(button("hooks-confirm-cancel", "Cancel", false).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(false), cx)),
-                    ))
-                    .child(button("hooks-confirm-ok", "OK", true).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_remove(true), cx)),
-                    )),
-            );
-        Some(
-            deferred(
-                div()
-                    .id("hooks-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+    /// The remove `confirm()` (`claudius-dialog`).
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.inputs.as_ref()?.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            this.act(|p| p.answer_remove(answer.ok()), cx)
+        }))
     }
 }

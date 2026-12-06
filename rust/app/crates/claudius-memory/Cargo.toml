@@ -15,6 +15,7 @@ claudius-agent.workspace = true
 claudius-core.workspace = true
 # `toLocaleDateString()` in the local zone (fmtModified).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 # The live `MemoryData`: the page's requests through a `Transport`.

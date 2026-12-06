@@ -1,20 +1,24 @@
 //! [`WorkspaceMenu`]: `WorkspaceContextMenu.tsx` on screen, with the
 //! switcher's handlers (rename, color, letter icon, delete) sent through a
 //! [`WorkspacesData`]. Its host draws it in a full-window layer at the
-//! right-click point and handles its [`MenuEvent`]s.
+//! right-click point and handles its [`MenuEvent`]s. Rename's
+//! `window.prompt` and Delete's `window.confirm` are `claudius-dialog`'s
+//! dialog (the browser's keys: Escape cancels, Enter confirms, Tab cycles,
+//! the name starts selected).
 
 use std::sync::Arc;
 
 use claudius_gpui_theme::{ThemeName, fonts};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, deferred, div, px,
+    AnyElement, Context, EventEmitter, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 
-use super::{Colors, a, button, h, hex, hit, icon, step, tag};
+use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
+
+use super::{Colors, a, h, hex, hit, icon, step, tag};
 use crate::data::WorkspacesData;
 use crate::menu::{Dialog, EST_HEIGHT, EST_WIDTH, MenuModel, Out, clamp};
 use crate::types::{PRESET_COLORS, WorkspaceInfo};
@@ -40,7 +44,8 @@ pub struct WorkspaceMenu {
     model: MenuModel,
     theme: ThemeName,
     focus: FocusHandle,
-    prompt: Option<(Entity<InputState>, Subscription)>,
+    /// The open rename prompt or delete confirm.
+    dialog: Option<PageDialog>,
 }
 
 impl EventEmitter<MenuEvent> for WorkspaceMenu {}
@@ -61,7 +66,7 @@ impl WorkspaceMenu {
             model: MenuModel::new(workspace, x, y, is_active, unread),
             theme,
             focus: cx.focus_handle(),
-            prompt: None,
+            dialog: None,
         }
     }
 
@@ -131,47 +136,60 @@ impl WorkspaceMenu {
 
     /// Types into the rename prompt.
     pub fn type_rename(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.ensure_prompt(window, cx);
-        if let Some((i, _)) = &self.prompt {
-            let t = text.to_owned();
-            i.update(cx, |s, cx| s.set_value(t, window, cx));
+        self.sync_dialog(window, cx);
+        if let Some(d) = &self.dialog {
+            d.set_text(text, window, cx);
         }
     }
 
     /// The rename prompt's OK: its field's text.
     pub fn submit_rename(&mut self, cx: &mut Context<Self>) {
         let text = self
-            .prompt
+            .dialog
             .as_ref()
-            .map(|(i, _)| i.read(cx).value().to_string())
+            .and_then(|d| d.text(cx))
             .unwrap_or_default();
-        self.prompt = None;
         self.act(|m| m.rename_answered(Some(&text)), cx);
     }
 
-    fn ensure_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.model.dialog != Some(Dialog::Rename) {
-            self.prompt = None;
-            return;
-        }
-        if self.prompt.is_some() {
-            return;
-        }
-        let name = self.model.workspace.name.clone();
-        let i = cx.new(|cx| InputState::new(window, cx).default_value(name));
-        let sub = cx.subscribe(&i, |this: &mut Self, _, ev: &InputEvent, cx| {
-            if let InputEvent::PressEnter { .. } = ev {
-                this.submit_rename(cx);
-            }
+    /// Opens, replaces or closes the dialog to match the model's.
+    fn sync_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let look = Look {
+            priority: Some(3),
+            form_buttons: true,
+            tight_buttons: true,
+            ..Look::default()
+        };
+        let spec = self.model.dialog.as_ref().map(|d| match d {
+            Dialog::Rename => Spec::prompt(
+                "Rename workspace",
+                self.model.workspace.name.clone(),
+                Ids {
+                    backdrop: "ws-menu-dialog".into(),
+                    card: "ws-menu-rename-prompt".into(),
+                    message: "ws-menu-rename-prompt-message".into(),
+                    input: "ws-menu-rename-input".into(),
+                    cancel: "ws-menu-rename-cancel".into(),
+                    ok: "ws-menu-rename-ok".into(),
+                },
+            )
+            .look(Look {
+                framed_input: true,
+                ..look
+            }),
+            Dialog::ConfirmDelete => Spec::confirm(
+                self.model.delete_confirm_text(),
+                Ids::page("ws-menu", "confirm"),
+            )
+            .look(look),
         });
-        i.update(cx, |s, cx| s.focus(window, cx));
-        self.prompt = Some((i, sub));
+        claudius_dialog::sync(&mut self.dialog, spec, window, cx);
     }
 }
 
 impl Render for WorkspaceMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.ensure_prompt(window, cx);
+        self.sync_dialog(window, cx);
         let c = Colors::of(self.theme);
         let m = &self.model;
         let vp = window.viewport_size();
@@ -401,7 +419,7 @@ impl Render for WorkspaceMenu {
                     )
                 })),
             );
-        let dialog = self.dialog(&c, cx);
+        let dialog = self.dialog(cx);
         div()
             .absolute()
             .top_0()
@@ -413,87 +431,17 @@ impl Render for WorkspaceMenu {
 }
 
 impl WorkspaceMenu {
-    /// `window.prompt` / `window.confirm` as a dialog over the window.
-    fn dialog(&self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let d = self.model.dialog.as_ref()?;
-        let buttons = div().flex().justify_end().gap(px(8.));
-        let (selector, message, extra, buttons) = match d {
-            Dialog::Rename => {
-                let input = self.prompt.as_ref().map(|(i, _)| {
-                    tag(div(), "ws-menu-rename-input")
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(h(c.border))
-                        .bg(h(c.panel_2))
-                        .child(Input::new(i).h(px(26.)).text_size(px(12.)))
-                        .into_any_element()
-                });
-                (
-                    "ws-menu-rename-prompt",
-                    "Rename workspace".to_owned(),
-                    input,
-                    buttons
-                        .child(
-                            button("ws-menu-rename-cancel", "Cancel", false, false, c).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.prompt = None;
-                                    this.act(|m| m.rename_answered(None), cx)
-                                }),
-                            ),
-                        )
-                        .child(
-                            button("ws-menu-rename-ok", "OK", true, false, c)
-                                .on_click(cx.listener(|this, _, _, cx| this.submit_rename(cx))),
-                        ),
-                )
-            }
-            Dialog::ConfirmDelete => (
-                "ws-menu-confirm",
-                self.model.delete_confirm_text(),
-                None,
-                buttons
-                    .child(
-                        button("ws-menu-confirm-cancel", "Cancel", false, false, c).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.act(|m| m.delete_answered(false), cx)
-                            }),
-                        ),
-                    )
-                    .child(button("ws-menu-confirm-ok", "OK", true, false, c).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|m| m.delete_answered(true), cx)),
-                    )),
-            ),
-        };
-        let card = tag(div(), selector)
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(message))
-            .children(extra)
-            .child(buttons);
-        Some(
-            deferred(
-                div()
-                    .id("ws-menu-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(3)
-            .into_any_element(),
-        )
+    /// `window.prompt` / `window.confirm` (`claudius-dialog`) over the
+    /// window.
+    fn dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(
+            self.theme,
+            cx,
+            |this: &mut Self, answer, _, cx| match answer {
+                Answer::Prompt(text) => this.act(|m| m.rename_answered(text.as_deref()), cx),
+                other => this.act(|m| m.delete_answered(other.ok()), cx),
+            },
+        ))
     }
 }

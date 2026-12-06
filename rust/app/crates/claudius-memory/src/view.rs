@@ -7,7 +7,8 @@
 //! Where GPUI draws differently from the browser:
 //! - the two `<select>`s (a memory's type) are rows of choices, as the
 //!   native MCP and Settings pages draw theirs;
-//! - `confirm()` is a dialog over the page, as the Skills page's;
+//! - `confirm()` is `claudius-dialog`'s dialog over the page (the
+//!   browser's keys: Escape cancels, Enter confirms);
 //! - the read-only inputs (a file's name) are plain text in the input's
 //!   frame; the textareas are gpui-kit's plain `Textarea` (no spell check
 //!   either way, no resize handle);
@@ -24,8 +25,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, deferred, div, px, relative,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px, relative,
 };
+
+use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::MemoryData;
 use crate::page::{CreateForm, EditForm, Field, Files, MemoryPage, Out, Section};
@@ -176,6 +179,8 @@ struct Inputs {
     areas: Vec<(Slot, Entity<TextareaState>)>,
     /// The create body's placeholder as last set.
     body_hint: &'static str,
+    /// The delete `confirm()`, while open.
+    dialog: Option<PageDialog>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -453,6 +458,7 @@ impl MemoryScreen {
                 lines,
                 areas,
                 body_hint: Slot::AutoBody.placeholder(&page),
+                dialog: None,
                 _subscriptions: subs,
             });
         }
@@ -480,6 +486,14 @@ impl MemoryScreen {
             if let Some(e) = inputs.area(Slot::AutoBody) {
                 e.update(cx, |s, cx| s.set_placeholder(hint, window, cx));
             }
+        }
+        // The delete `confirm()`, with the ids the page's own dialog had.
+        let confirm = page
+            .confirm
+            .as_ref()
+            .map(|c| Spec::confirm(c.message.clone(), Ids::page("memory", "confirm")));
+        if let Some(inputs) = self.inputs.as_mut() {
+            claudius_dialog::sync(&mut inputs.dialog, confirm, window, cx);
         }
     }
 }
@@ -715,7 +729,7 @@ impl Render for MemoryScreen {
             .child(self.claude_md_section(&p, &c, cx))
             .child(self.files_section(&p, Section::Auto, &c, cx))
             .child(self.files_section(&p, Section::Rules, &c, cx));
-        let dialog = self.confirm(&p, &c, cx);
+        let dialog = self.confirm(cx);
         root.child(header).child(body).children(dialog)
     }
 }
@@ -1887,68 +1901,12 @@ impl MemoryScreen {
         )
     }
 
-    /// The delete `confirm()`, over the page.
-    fn confirm(&self, p: &MemoryPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let d = p.confirm.as_ref()?;
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(label)
-        };
-        let card = div()
-            .debug_selector(|| "memory-confirm".into())
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(d.message.clone()))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(button("memory-confirm-cancel", "Cancel", false).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(false), cx)),
-                    ))
-                    .child(button("memory-confirm-ok", "OK", true).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(true), cx)),
-                    )),
-            );
-        Some(
-            deferred(
-                div()
-                    .id("memory-dialog")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(a(step("black"), 40.))
-                    .occlude()
-                    .child(card),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+    /// The delete `confirm()`, over the page (`claudius-dialog`).
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.inputs.as_ref()?.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            let ok = answer.ok();
+            this.act(|p| p.answer_delete(ok), cx)
+        }))
     }
 }

@@ -734,3 +734,29 @@ fn the_route_leaves_the_global_highlight_theme_alone() {
     );
     assert_eq!(editor_fill(&mut s, "rust").0, Some(paper));
 }
+
+// U35: Escape in the shared dialog is Cancel, ahead of the page's own
+// Escape (`Dismiss`).
+
+#[test]
+fn escape_cancels_the_prompt_and_the_confirm() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.click("files-rename");
+    assert!(s.drawn("files-dialog-input"));
+    s.typed("gone.txt");
+    s.keys("escape");
+    assert!(!s.drawn("files-dialog"));
+    assert!(s.data.exists("primary", "notes.txt"));
+    assert!(!s.data.exists("primary", "gone.txt"));
+    s.click("files-delete");
+    assert!(s.drawn("files-dialog"));
+    s.keys("escape");
+    assert!(!s.drawn("files-dialog"));
+    assert!(s.data.exists("primary", "notes.txt"));
+    // Enter is OK.
+    s.click("files-delete");
+    s.keys("enter");
+    assert!(!s.data.exists("primary", "notes.txt"));
+}
