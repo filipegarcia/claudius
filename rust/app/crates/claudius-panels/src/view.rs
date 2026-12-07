@@ -32,6 +32,7 @@ use std::time::Duration;
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_core::js_string::{from_units, units};
+use claudius_dialog::{Answer, Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_status::StatusLineView;
 use claudius_status::view::{PickerAnchor, Popup};
@@ -39,9 +40,10 @@ use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
+    AnchoredPositionMode, AnyElement, AppContext as _, Context, Div, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, anchored,
+    deferred, div, point, px,
 };
 
 use crate::card::{Card, ContextBar, ContextSummary};
@@ -99,6 +101,8 @@ pub struct RailPanel {
     add: Option<AddTodos>,
     cancelling: HashSet<String>,
     confirm_stop_all: bool,
+    /// Stop all's `confirm()` on screen (U35b).
+    dialog: Option<PageDialog>,
     message_wired: bool,
     ticker: Option<Task<()>>,
     ticks: usize,
@@ -156,6 +160,7 @@ impl RailPanel {
             add: None,
             cancelling: HashSet::new(),
             confirm_stop_all: false,
+            dialog: None,
             message_wired: false,
             ticker: None,
             ticks: 0,
@@ -219,6 +224,11 @@ impl RailPanel {
 
     pub fn confirming_stop_all(&self) -> bool {
         self.confirm_stop_all
+    }
+
+    /// Stop all's dialog, while it's on screen.
+    pub fn stop_all_dialog(&self) -> Option<&PageDialog> {
+        self.dialog.as_ref()
     }
 
     pub fn bound_at(&self) -> Option<f64> {
@@ -580,7 +590,7 @@ impl RailPanel {
         }
     }
 
-    /// Stop-all's button: asks first (`confirm(...)`), inline.
+    /// Stop-all's button: asks first (`confirm(...)`, the dialog).
     pub fn ask_stop_all(&mut self, cx: &mut Context<Self>) {
         let can = self
             .model
@@ -725,6 +735,8 @@ impl RailPanel {
 impl Render for RailPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
+        let ask = self.stop_all_spec();
+        claudius_dialog::sync(&mut self.dialog, ask, window, cx);
         let c = Colors::of(self.theme);
         let Some(m) = self.model.clone() else {
             return div().into_any_element();
@@ -769,9 +781,7 @@ impl Render for RailPanel {
             .bg(c.panel())
             .text_color(c.fg())
             .child(header(self, &m.header, &c, cx))
-            .when(self.confirm_stop_all, |d| {
-                d.child(stop_all_confirm(m.header.stop_all.unwrap_or(0), &c, cx))
-            })
+            .children(self.stop_all_overlay(window, cx))
             .children(m.plan.as_ref().map(|p| plan_card(p, &c, cx)))
             // `<div data-pane-name="notifications" className="px-2 pt-2">`.
             .children(self.notifications.clone().map(|v| {
@@ -929,44 +939,60 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
     .into_any_element()
 }
 
-fn stop_all_confirm(n: usize, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement {
-    let button = |name: &'static str, label: &'static str| {
-        div()
-            .id(name)
-            .debug_selector(move || name.into())
-            .rounded(px(4.))
-            .px(px(8.))
-            .py(px(2.))
-            .cursor_pointer()
-            .child(label)
-    };
-    div()
-        .debug_selector(|| "stop-all-confirm".into())
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .border_b_1()
-        .border_color(step_a("red-500", 30.))
-        .bg(step_a("red-500", 10.))
-        .px(px(12.))
-        .py(px(6.))
-        .text_size(px(11.))
-        .line_height(px(15.))
-        .text_color(step("red-200"))
-        .child(div().flex_1().min_w_0().child(rail::stop_all_question(n)))
-        .child(
-            button("stop-all-yes", "Stop all")
-                .bg(step_a("red-500", 30.))
-                .font_weight(FontWeight::MEDIUM)
-                .on_click(cx.listener(|this, _, _, cx| this.confirm_stop_all(cx))),
+/// Stop all's dialog ids: the inline strip's from before (`stop-all-confirm`,
+/// `stop-all-yes`, `stop-all-no`).
+pub fn stop_all_ids() -> Ids {
+    Ids {
+        backdrop: "stop-all-dialog".into(),
+        card: "stop-all-confirm".into(),
+        message: "stop-all-confirm-message".into(),
+        input: "stop-all-confirm-input".into(),
+        cancel: "stop-all-no".into(),
+        ok: "stop-all-yes".into(),
+    }
+}
+
+/// Stop all's dialog draws over the chat's popovers, at the pages' dialog
+/// priority.
+const STOP_ALL_PRIORITY: usize = 2;
+
+impl RailPanel {
+    /// The open ask as a dialog (`confirm(...)`, BackgroundTasksPanel.tsx:445).
+    fn stop_all_spec(&self) -> Option<Spec> {
+        let n = self.model.as_ref()?.header.stop_all?;
+        self.confirm_stop_all.then(|| {
+            Spec::confirm(rail::stop_all_question(n), stop_all_ids()).look(claudius_dialog::Look {
+                priority: None,
+                ..claudius_dialog::Look::default()
+            })
+        })
+    }
+
+    /// The open dialog: OK / Enter stops the tasks, Cancel / Escape doesn't.
+    /// Over the whole window, as the browser's `confirm()` is the tab's, not
+    /// the rail's: the pages' default card, deferred at the window's origin
+    /// with the viewport's size.
+    fn stop_all_overlay(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        let vp = window.viewport_size();
+        let card = d.render(self.theme, cx, |this: &mut RailPanel, a: Answer, _, cx| {
+            if a.ok() {
+                this.confirm_stop_all(cx);
+            } else {
+                this.cancel_stop_all(cx);
+            }
+        });
+        Some(
+            deferred(
+                anchored()
+                    .position_mode(AnchoredPositionMode::Window)
+                    .position(point(px(0.), px(0.)))
+                    .child(div().relative().w(vp.width).h(vp.height).child(card)),
+            )
+            .with_priority(STOP_ALL_PRIORITY)
+            .into_any_element(),
         )
-        .child(
-            button("stop-all-no", "Cancel")
-                .text_color(c.muted())
-                .on_click(cx.listener(|this, _, _, cx| this.cancel_stop_all(cx))),
-        )
-        .into_any_element()
+    }
 }
 
 // ------------------------------------------------------------- plan usage

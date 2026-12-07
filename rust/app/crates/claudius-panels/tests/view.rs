@@ -1008,6 +1008,78 @@ fn stop_all_asks_only_with_something_to_stop_and_stops_only_once_asked() {
     assert!(!drawn(o.cx, "stop-all-confirm"));
 }
 
+/// Stop all is the browser's `confirm()` (BackgroundTasksPanel.tsx:445), the
+/// shared modal dialog over the whole window (U35b), not an inline strip:
+/// OK (the default button) has focus on open so Space presses it, Escape
+/// cancels, Enter confirms even from Cancel, Tab moves between them, and
+/// the focus goes back where it was (here: nowhere).
+#[gpui::test]
+fn stop_all_is_the_modal_confirm_with_the_browsers_keys() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, running_work);
+    let o = open(&mut app, &chat, Prefs::new());
+    let rail = o.rail.clone();
+    let stops = |chat: &FixtureRail| requested(chat, "stop-task").len();
+    let focus = |cx: &mut VisualTestContext| {
+        let rail = rail.clone();
+        cx.update(|window, cx| {
+            let d = rail
+                .read(cx)
+                .stop_all_dialog()
+                .map(|d| d.has_focus(window, cx));
+            (d, window.focused(cx).is_some())
+        })
+    };
+    assert_eq!(focus(o.cx), (None, false));
+
+    click(o.cx, "stop-all-tasks");
+    // The pages' 420px card in the middle of the window, not the rail's.
+    let card = o.cx.debug_bounds("stop-all-confirm").expect("the card");
+    assert_eq!(f32::from(card.size.width), 420.);
+    assert_eq!(f32::from(card.center().x), 640.);
+    let backdrop = o.cx.debug_bounds("stop-all-dialog").expect("the backdrop");
+    assert_eq!(backdrop.size, size(px(1280.), px(900.)));
+    assert!(drawn(o.cx, "stop-all-confirm-message"));
+    assert_eq!(focus(o.cx), (Some(true), true), "OK has focus");
+
+    o.cx.simulate_keystrokes("escape");
+    settle(o.cx);
+    assert!(!drawn(o.cx, "stop-all-confirm"));
+    assert!(!rail.read_with(o.cx, |r, _| r.confirming_stop_all()));
+    assert_eq!(stops(&chat), 0);
+    assert_eq!(focus(o.cx), (None, false), "the focus goes back");
+
+    // OK → Tab → Cancel; Space presses Cancel.
+    click(o.cx, "stop-all-tasks");
+    o.cx.simulate_keystrokes("tab");
+    settle(o.cx);
+    assert_eq!(focus(o.cx), (Some(true), true));
+    o.cx.simulate_keystrokes("space");
+    settle(o.cx);
+    assert!(!drawn(o.cx, "stop-all-confirm"));
+    assert_eq!(stops(&chat), 0);
+
+    // Space on open presses OK: every stoppable task stops.
+    click(o.cx, "stop-all-tasks");
+    o.cx.simulate_keystrokes("space");
+    settle(o.cx);
+    assert!(!drawn(o.cx, "stop-all-confirm"));
+    assert_eq!(
+        requested(&chat, "stop-task"),
+        vec![json!({ "taskId": "a1" }), json!({ "taskId": "b1" })]
+    );
+
+    // Enter is OK, even with Cancel focused (as on macOS).
+    click(o.cx, "stop-all-tasks");
+    o.cx.simulate_keystrokes("tab");
+    o.cx.simulate_keystrokes("enter");
+    settle(o.cx);
+    assert!(!drawn(o.cx, "stop-all-confirm"));
+    assert_eq!(stops(&chat), 4);
+    assert_eq!(focus(o.cx), (None, false));
+}
+
 /// The usage card reads a minute clock (`useNowMs(60_000)`,
 /// PlanUsageCard.tsx:187): a window whose reset passed half a minute ago
 /// still shows until the minute turns (usage-windows.ts:93 drops it then).

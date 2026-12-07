@@ -384,6 +384,60 @@ fn close_all_asks_first() {
     assert_eq!(active_tab(&shell, cx), None);
 }
 
+/// "Close all tabs" is the browser's `confirm()` (ChatSurface.tsx:908) on
+/// the shared dialog (U35a): the shell's 380px card, OK (the default
+/// button) focused on open so Space presses it, Escape keeps the tabs, Tab
+/// moves to Cancel, and focus goes back where it was.
+#[test]
+fn close_all_confirm_has_the_browsers_keys() {
+    let mut app = app();
+    let (shell, cx) = builtin(&mut app);
+    let before = cx.update(|window, cx| window.focused(cx));
+    click(cx, "tabs-close-all");
+    let card = cx.debug_bounds("confirm-card").expect("the card");
+    assert_eq!(f32::from(card.size.width), 380.);
+    // Over the whole window (1440 wide), in its middle.
+    assert_eq!(f32::from(card.center().x), 720.);
+    assert!(drawn(cx, "confirm-message"));
+    assert!(drawn(cx, "confirm-no"));
+    let focused = cx.update(|window, cx| window.focused(cx));
+    assert!(focused.is_some() && focused != before, "OK has focus");
+
+    keys(cx, "escape");
+    assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
+    assert!(!drawn(cx, "confirm-card"));
+    assert_eq!(tabs(&shell, cx).len(), 6);
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), before);
+
+    // OK → Tab → Cancel; Space presses Cancel.
+    click(cx, "tabs-close-all");
+    keys(cx, "tab");
+    keys(cx, "space");
+    assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
+    assert_eq!(tabs(&shell, cx).len(), 6);
+
+    // Space on open presses OK.
+    click(cx, "tabs-close-all");
+    keys(cx, "space");
+    assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
+    assert_eq!(tabs(&shell, cx), [PINNED]);
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), before);
+}
+
+/// Enter is OK, even with Cancel focused (macOS's Return clicks the default
+/// button, not the focused one).
+#[test]
+fn close_all_confirm_enter_closes_the_tabs() {
+    let mut app = app();
+    let (shell, cx) = builtin(&mut app);
+    click(cx, "tabs-close-all");
+    keys(cx, "tab");
+    keys(cx, "enter");
+    assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
+    assert!(!drawn(cx, "confirm-card"));
+    assert_eq!(tabs(&shell, cx), [PINNED]);
+}
+
 #[test]
 fn narrow_windows_overflow_into_the_menu() {
     let mut app = app();

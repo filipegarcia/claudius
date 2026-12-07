@@ -18,10 +18,10 @@
 //!   the field, Cancel and OK without leaving it, and focus goes back to
 //!   where it was when the dialog closes.
 //!
-//! The look is the pages' own from before (a 420px card over a black/40
-//! backdrop, 13px message, 12px Cancel / OK buttons, OK in the accent); a
-//! button focused from the keyboard also gets a foreground border, the
-//! browser's focus ring (`:focus-visible`).
+//! The look is the pages' own from before (a 420px card, or [`Look::width`],
+//! over a black/40 backdrop, 13px message, 12px Cancel / OK buttons, OK in
+//! the accent); a button focused from the keyboard also gets a foreground
+//! border, the browser's focus ring (`:focus-visible`).
 //!
 //! A page keeps its pure model's pending dialog as it was. Its view holds an
 //! `Option<PageDialog>`, calls [`sync`] with the model's dialog as a [`Spec`]
@@ -158,7 +158,13 @@ pub struct Look {
     /// The buttons' line at 16px (`claudius-workspaces-ui`'s `button`, the
     /// tile menu's), not the text's own.
     pub tight_buttons: bool,
+    /// The card's width, px: [`PAGE_WIDTH`] (the pages'), or the shell's
+    /// "Close all tabs" 380.
+    pub width: u16,
 }
+
+/// The pages' card width, px ([`Look::default`]'s).
+pub const PAGE_WIDTH: u16 = 420;
 
 impl Default for Look {
     fn default() -> Look {
@@ -168,6 +174,7 @@ impl Default for Look {
             mono_input: false,
             form_buttons: false,
             tight_buttons: false,
+            width: PAGE_WIDTH,
         }
     }
 }
@@ -439,7 +446,7 @@ impl PageDialog {
             .on_action(
                 cx.listener(move |_, _: &FocusPrev, window, cx| prev.cycle(false, window, cx)),
             )
-            .w(px(420.))
+            .w(px(f32::from(look.width)))
             .p(px(16.))
             .rounded(px(8.))
             .border_1()

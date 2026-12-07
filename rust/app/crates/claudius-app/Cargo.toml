@@ -28,6 +28,8 @@ claudius-context-menu.workspace = true
 claudius-community.workspace = true
 # The Cost route (U14a).
 claudius-cost.workspace = true
+# "Close all tabs"' confirm (U35a).
+claudius-dialog.workspace = true
 # macOS file-permission priming (U18f): the first-run modal and its gate.
 claudius-file-permissions.workspace = true
 # The Assets route (U12d).

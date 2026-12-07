@@ -17,6 +17,8 @@ claudius-chat.workspace = true
 claudius-client.workspace = true
 # `now_ms`, the JS string helpers.
 claudius-core.workspace = true
+# Stop all's `confirm()` (U35b).
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 # The BashViewer's overlay frame (U28a).
 claudius-overlays.workspace = true

@@ -190,6 +190,8 @@ pub struct Shell {
     pub(crate) theme: ThemeName,
     pub(crate) overflow_open: bool,
     pub(crate) confirm: Option<Confirm>,
+    /// `confirm` on screen: `claudius-dialog`'s confirm (U35a).
+    pub(crate) confirm_dialog: Option<claudius_dialog::PageDialog>,
     /// Each tab's last measured width, px (kept while it's hidden).
     pub(crate) tab_widths: HashMap<String, f32>,
     pub(crate) strip_width: f32,
@@ -433,6 +435,7 @@ impl Shell {
             theme,
             overflow_open: false,
             confirm: None,
+            confirm_dialog: None,
             tab_widths: HashMap::new(),
             strip_width: 0.,
             hidden: Vec::new(),
@@ -568,8 +571,10 @@ impl Shell {
     /// (and the resurrected ask its shortcuts), as their `window` listeners.
     fn prompt_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // An open overlay (U10a) is modal: its field keeps the keys. So is
-        // the file-permissions modal (U18f).
+        // the file-permissions modal (U18f), and "Close all tabs"' confirm
+        // (U35a).
         if self.overlay_kind().is_some()
+            || self.confirm.is_some()
             || self.file_permissions_modal().is_some()
             || self.bash_viewer().is_some()
         {
@@ -1788,6 +1793,7 @@ impl Render for Shell {
         crate::rail_links::sync(self, cx);
         self.sync_chat_prompts(cx);
         crate::chrome::sync(self, window, cx);
+        crate::close_all::sync(self, window, cx);
         let root = div()
             .track_focus(&self.focus)
             .size_full()

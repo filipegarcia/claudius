@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec, sync};
+use claudius_dialog::{Answer, Ids, Look, PAGE_WIDTH, PageDialog, Spec, sync};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
@@ -162,6 +162,16 @@ impl Ui {
             .unwrap_or_else(|| panic!("{selector} not drawn"));
         self.cx.simulate_click(b.center(), gpui::Modifiers::none());
         self.settle();
+    }
+
+    /// The card's drawn width, px.
+    fn card_width(&mut self, selector: &str) -> f32 {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} not drawn"));
+        f32::from(b.size.width)
     }
 
     fn answers(&mut self) -> Vec<Answer> {
@@ -478,6 +488,7 @@ fn the_looks_options_draw() {
         mono_input: true,
         form_buttons: true,
         tight_buttons: true,
+        width: 380,
     };
     ui.show(Spec::prompt("Rename", "a.txt", Ids::page("files", "dialog")).look(look));
     assert!(ui.drawn("files-dialog"));
@@ -485,6 +496,36 @@ fn the_looks_options_draw() {
     assert_eq!(ui.field_selection(), (0..5, "a.txt".into()));
     ui.keys("escape");
     assert_eq!(ui.answers(), vec![Answer::Prompt(None)]);
+}
+
+/// Every page that keeps `Look::default()`'s width keeps its 420px card;
+/// the shell's "Close all tabs" asks for 380 (U35a), and the width moves
+/// only the card, not the keys.
+#[test]
+fn the_default_width_is_the_pages_420_and_a_width_option_narrows_the_card() {
+    assert_eq!(PAGE_WIDTH, 420);
+    assert_eq!(Look::default().width, PAGE_WIDTH);
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.show(Spec::confirm("Delete?", ids("confirm")));
+    assert_eq!(ui.card_width("page-confirm"), 420.);
+    ui.keys("escape");
+    let narrow = Look {
+        width: 380,
+        ..Look::default()
+    };
+    ui.show(Spec::confirm("Close all 5 tabs?", ids("confirm")).look(narrow));
+    assert_eq!(ui.card_width("page-confirm"), 380.);
+    // In the middle of the 900px window either way.
+    let b = ui.cx.debug_bounds("page-confirm").expect("the card");
+    assert_eq!(f32::from(b.center().x), 450.);
+    assert_eq!(ui.focus(), "button");
+    ui.keys("enter");
+    assert_eq!(
+        ui.answers(),
+        vec![Answer::Confirm(false), Answer::Confirm(true)]
+    );
+    assert_eq!(ui.focus(), "search");
 }
 
 #[test]

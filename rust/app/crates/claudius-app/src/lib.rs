@@ -12,6 +12,7 @@ mod card_host;
 pub mod chat;
 pub mod chat_banners;
 mod chrome;
+mod close_all;
 mod community;
 mod community_notifications;
 pub mod composer_host;

@@ -232,3 +232,47 @@ fn a_question_without_questions_toasts() {
     assert!(drawn(cx, "chat-toast"));
     assert!(!drawn(cx, "ask-user-question"));
 }
+
+/// "Close all tabs"' confirm is modal, as the browser's `confirm()` blocks
+/// the page (U35a): a key the dialog doesn't take (a digit) doesn't reach
+/// the resurrected question behind it, and does once the dialog closes.
+#[test]
+fn the_close_all_confirm_keeps_the_keys_from_the_question_behind_it() {
+    let mut app = app();
+    let lines = one_call(
+        "AskUserQuestion",
+        json!({"questions": [{
+            "question": "Which database?",
+            "header": "DB",
+            "options": [
+                {"label": "SQLite", "description": "One file"},
+                {"label": "Postgres", "description": "A server"}
+            ],
+            "multiSelect": false
+        }]}),
+        Some("User has answered your questions: \"Which database?\"=\"SQLite\"."),
+    );
+    let (shell, cx) = open(&mut app, &lines, &[]);
+    click(cx, "tool-call-answer-pill");
+    let option = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let prompts = shell.read(cx).chat_prompts(ids::DEMO)?;
+            let ask = prompts.overlays.read(cx).resurrected().cloned()?;
+            Some(ask.read(cx).form().focused_option)
+        })
+    };
+    assert_eq!(option(&shell, cx), Some(0));
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.close_all_tabs()));
+    settle(cx);
+    assert!(drawn(cx, "confirm-card"));
+    cx.simulate_keystrokes("2");
+    settle(cx);
+    assert_eq!(option(&shell, cx), Some(0), "the dialog keeps the key");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!drawn(cx, "confirm-card"));
+    assert!(drawn(cx, "ask-user-question"));
+    cx.simulate_keystrokes("2");
+    settle(cx);
+    assert_eq!(option(&shell, cx), Some(1));
+}

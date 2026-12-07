@@ -11,8 +11,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, CursorStyle, MouseDownEvent, SpringAnimation, SpringConfig};
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled, Window, WindowControlArea, assets::IconName, deferred, div, px,
+    IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled, Window,
+    WindowControlArea, assets::IconName, deferred, div, px,
 };
 
 use crate::data::TabStatus;
@@ -149,9 +149,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .when_some(this.tab_drag(), |d, drag| {
             d.child(drag_clone(this, drag, &c))
         })
-        .when_some(this.confirm(), |d, confirm| {
-            d.child(confirm_dialog(&confirm.message, &c, cx))
-        })
+        .children(crate::close_all::element(this, cx))
         .children(crate::rail_links::element(this))
         .children(crate::overlays::element(this, cx))
         .children(crate::workspaces::overlays(this))
@@ -1427,73 +1425,4 @@ fn overflow_menu(
     )
     .with_priority(1)
     .into_any_element()
-}
-
-/// "Close all tabs"' question (the React app's `confirm()`), in the window.
-fn confirm_dialog(message: &str, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
-    let button = |id: &'static str, label: &'static str, primary: bool| {
-        div()
-            .id(id)
-            .debug_selector(move || id.into())
-            .px(px(12.))
-            .py(px(6.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(c.border)
-            .text_size(px(12.))
-            .when(primary, |d| {
-                d.bg(c.accent)
-                    .text_color(Colors::white())
-                    .border_color(c.accent)
-            })
-            .when(!primary, |d| d.bg(c.panel).hover(|d| d.bg(c.panel_2)))
-            .child(label)
-    };
-    div()
-        .id("confirm")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(hsla(color::with_opacity(
-            tailwind::color("black").expect("black"),
-            40.,
-        )))
-        .occlude()
-        .child(
-            div()
-                .w(px(380.))
-                .p(px(16.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(c.border)
-                .bg(c.panel)
-                .shadow_2xl()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .child(SharedString::from(message.to_owned())),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(
-                            button("confirm-no", "Cancel", false).on_click(
-                                cx.listener(|this, _, _, cx| this.answer_confirm(false, cx)),
-                            ),
-                        )
-                        .child(
-                            button("confirm-yes", "OK", true).on_click(
-                                cx.listener(|this, _, _, cx| this.answer_confirm(true, cx)),
-                            ),
-                        ),
-                ),
-        )
-        .into_any_element()
 }

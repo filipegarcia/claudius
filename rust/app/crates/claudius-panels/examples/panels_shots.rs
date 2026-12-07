@@ -7,7 +7,8 @@
 //! to-dos, a running task and a shell, scheduled loops and the plan usage
 //! card beside a chat whose goal is set; the goal banner once achieved;
 //! the empty goal prompt with the usage card minimized; the card header's
-//! model picker before the chat knows its model. macOS only.
+//! model picker before the chat knows its model; Stop all's confirm over
+//! the window. macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -79,6 +80,8 @@ mod shots {
         prefs: &'static [(&'static str, &'static str)],
         /// The card header's click: its model picker open (U09p).
         picker: bool,
+        /// The header's Stop all: its `confirm()` open (U35b).
+        stop_all: bool,
     }
 
     fn scenes() -> Vec<Scene> {
@@ -90,6 +93,7 @@ mod shots {
                 setup: busy,
                 prefs: &[],
                 picker: false,
+                stop_all: false,
             },
             Scene {
                 name: "goal-achieved",
@@ -98,6 +102,7 @@ mod shots {
                 setup: achieved,
                 prefs: &[],
                 picker: false,
+                stop_all: false,
             },
             Scene {
                 name: "goal-empty",
@@ -106,6 +111,7 @@ mod shots {
                 setup: quiet,
                 prefs: &[("claudius.activity.plan-usage.collapsed", "1")],
                 picker: false,
+                stop_all: false,
             },
             // U09p: before the chat knows its model, the card header's
             // picker, under the header (SessionCard.tsx:311).
@@ -116,6 +122,17 @@ mod shots {
                 setup: no_model,
                 prefs: &[],
                 picker: true,
+                stop_all: false,
+            },
+            // U35b: Stop all asks with the pages' dialog, over the window.
+            Scene {
+                name: "stop-all-confirm",
+                width: 1280.,
+                height: 760.,
+                setup: busy,
+                prefs: &[],
+                picker: false,
+                stop_all: true,
             },
         ]
     }
@@ -344,6 +361,13 @@ mod shots {
             cx.update(|cx| {
                 let rail = frame.read(cx).rail.clone();
                 rail.update(cx, |r, cx| r.toggle_picker(cx));
+            });
+            draw(&mut cx, handle)?;
+        }
+        if scene.stop_all {
+            cx.update(|cx| {
+                let rail = frame.read(cx).rail.clone();
+                rail.update(cx, |r, cx| r.ask_stop_all(cx));
             });
             draw(&mut cx, handle)?;
         }
