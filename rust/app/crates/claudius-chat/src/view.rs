@@ -27,11 +27,14 @@ mod limit_panels;
 mod math_view;
 mod pill_view;
 pub mod pre_wrap;
+mod prompt_actions;
+mod working_view;
 
 pub use card_view::CardAction;
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
+pub use prompt_actions::Rewind;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -243,6 +246,29 @@ pub type ActionHandler = Box<dyn Fn(&CardAction, &mut Window, &mut App)>;
 /// ([`TranscriptView::set_on_pill_action`]).
 pub type PillActionHandler = Box<dyn Fn(&PillAction, &mut Window, &mut App)>;
 
+/// What a row's own control asks of the host (U27): `MessageList`'s and
+/// `ChatSurface`'s callbacks the native rows call out to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RowAction {
+    /// A tip's command, with its slash: `onRunCommand` (`handleSend`).
+    RunCommand(String),
+    /// × on a tip: `useTipDismissals().dismiss(id)`.
+    DismissTip(String),
+    /// A cooldown tip was shown: `recordShown(id, startupCount)`.
+    TipShown { id: String, startup_count: f64 },
+    /// The overload line's status link (`<a target="_blank">`).
+    OpenUrl(String),
+    /// A fork landed: `router.push("/?session=<id>")`.
+    Navigate(String),
+    /// The chat's toast (`showToast`): a fork that failed.
+    Toast(String),
+}
+
+/// What the host does with a row's action
+/// ([`TranscriptView::set_on_row_action`]); the window is the clicked
+/// one (`None` for what a reply or a frame does).
+pub type RowActionHandler = Box<dyn Fn(&RowAction, Option<&mut Window>, &mut App)>;
+
 /// The transcript of one session.
 pub struct TranscriptView {
     source: Arc<dyn TranscriptSource>,
@@ -296,6 +322,15 @@ pub struct TranscriptView {
     /// The window the view last drew in (the lightbox's Escape is that
     /// window's).
     window: Option<AnyWindowHandle>,
+    /// The working row's tip line (U27).
+    spin: working_view::Spin,
+    /// The prompts' Copy / Restore files / Rewind here (U27).
+    acts: prompt_actions::Acts,
+    /// The Restore files dialog's focus (the clicked button's, in the TS).
+    dialog_focus: FocusHandle,
+    on_row_action: Option<RowActionHandler>,
+    /// Every row action so far (the tests read them).
+    row_actions: Vec<RowAction>,
     _listen: Task<()>,
     _escape: Subscription,
 }
@@ -329,6 +364,10 @@ impl TranscriptView {
             let Some(view) = weak.upgrade() else { return };
             if view.read(cx).lightbox_closes_on(&ev.keystroke.key, window) {
                 view.update(cx, |v, cx| v.close_lightbox(cx));
+                cx.stop_propagation();
+            } else if view.read(cx).restore_closes_on(&ev.keystroke.key, window) {
+                // RewindFilesButton's window `keydown` (CC 2.1.326).
+                view.update(cx, |v, cx| v.close_restore(cx));
                 cx.stop_propagation();
             }
         });
@@ -375,6 +414,11 @@ impl TranscriptView {
             lightbox: None,
             lightbox_focus: cx.focus_handle(),
             window: None,
+            spin: Default::default(),
+            acts: Default::default(),
+            dialog_focus: cx.focus_handle(),
+            on_row_action: None,
+            row_actions: Vec::new(),
             _listen: listen,
             _escape: escape,
         };
@@ -522,6 +566,23 @@ impl TranscriptView {
     /// The pill actions so far, oldest first.
     pub fn pill_actions(&self) -> &[PillAction] {
         &self.pill_actions
+    }
+
+    /// Where the rows' own controls go (U27; else they are only recorded).
+    pub fn set_on_row_action(&mut self, f: RowActionHandler) {
+        self.on_row_action = Some(f);
+    }
+
+    /// The row actions so far, oldest first.
+    pub fn row_actions(&self) -> &[RowAction] {
+        &self.row_actions
+    }
+
+    fn row_action(&mut self, action: RowAction, window: Option<&mut Window>, cx: &mut App) {
+        if let Some(f) = &self.on_row_action {
+            f(&action, window, cx);
+        }
+        self.row_actions.push(action);
     }
 
     /// `showMessageTimestamps` (Settings; default on): off, a bubble's time
@@ -742,13 +803,28 @@ impl TranscriptView {
     /// doesn't fold under the reader when it finishes ("Show less" folds
     /// it).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        let (tips, session) = self.refresh_rows(cx);
+        self.drop_gone_actions();
+        self.sync_spinner(tips, cx);
+        if session {
+            cx.notify();
+        }
+    }
+
+    /// [`Self::refresh`]'s rows; whether the spinner's inputs and the
+    /// session id moved (U27: read with the rows, drawn by the view).
+    fn refresh_rows(&mut self, cx: &mut Context<Self>) -> (bool, bool) {
         let mut updated = None;
         let mut seen = None;
+        let (mut tips, mut session) = (false, false);
         let (builder, opts, transcript) = (&mut self.builder, &mut self.opts, &mut self.transcript);
+        let (spin, acts) = (&mut self.spin, &mut self.acts);
         let since = self.seen;
         self.source
             .read_since(&self.session_id, since, &mut |state, rev, changed| {
                 seen = Some(rev);
+                tips |= spin.observe(state);
+                session |= acts.observe(&state.session_id);
                 // Only the changed messages can have started streaming or a
                 // live card (U05d: a delta doesn't walk the transcript).
                 let scan = changed.messages(state.messages.len());
@@ -804,7 +880,7 @@ impl TranscriptView {
                     }
                     cx.notify();
                 }
-                return;
+                return (tips, session);
             }
             // Rows spliced in or out (U05w: an append, pills, the working
             // row) and replaced in place; the pin, the lightbox, the
@@ -827,7 +903,7 @@ impl TranscriptView {
                     self.list.remeasure_items(r..r + 1);
                 }
                 self.after_change(cx);
-                return;
+                return (tips, session);
             }
             Some(Updated::Built(old)) => old,
             None => std::mem::replace(
@@ -842,6 +918,7 @@ impl TranscriptView {
         };
         self.splice(&old.rows);
         self.after_change(cx);
+        (tips, session)
     }
 
     /// After the rows moved: the lightbox closes when its prompt left, the
@@ -1032,7 +1109,7 @@ impl TranscriptView {
             ),
             Row::User(u) => self.user(&u, &c, text, "u", cx).py(px(8.)),
             Row::Assistant(m) => self.assistant(&m, &c, text, cx).py(px(8.)),
-            Row::Working { disconnected } => working(&c, disconnected).py(px(8.)),
+            Row::Working { disconnected } => self.working(&c, disconnected, cx).py(px(8.)),
         };
         // The pinned prompt's wrapper keeps its look in the flow too
         // (`bg-background/90 border-b`, 16 px out to the list's edges).
@@ -1280,18 +1357,8 @@ impl TranscriptView {
             };
             bubble = bubble.child(el);
         }
-        if u.footer
-            && let Some(stamp) = self.stamp(u.created_at)
-        {
-            let row_key = format!("m:{}", u.uuid);
-            bubble = bubble.child(
-                div()
-                    .mt(px(4.))
-                    .flex()
-                    .justify_end()
-                    .text_color(h(c.muted))
-                    .child(self.stamp_el(&row_key, stamp, "user-stamp")),
-            );
+        if u.footer {
+            bubble = bubble.child(self.footer(u, c, kind, cx));
         }
         div()
             .debug_selector(|| "user-row".into())
@@ -2061,30 +2128,6 @@ fn centered_note(c: &Colors, text: &'static str, opacity: f32) -> Div {
         .child(text)
 }
 
-fn working(c: &Colors, disconnected: bool) -> Div {
-    let (name, ic, label) = if disconnected {
-        (
-            "WifiOff",
-            h(step("amber-300")),
-            "Disconnected — reconnecting…",
-        )
-    } else {
-        ("Loader2", h(c.accent), "Claude is working…")
-    };
-    text_px(div(), 12., 16.)
-        .debug_selector(|| "working-row".into())
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .children(icon(name, 14., ic))
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(a(c.foreground, 80.))
-                .child(label),
-        )
-}
-
 fn thinking(
     key: String,
     label: &'static str,
@@ -2150,6 +2193,7 @@ fn thinking(
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
+        self.flush_tip_records(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .debug_selector(|| "transcript".into())
@@ -2176,9 +2220,11 @@ impl Render for TranscriptView {
         let sticky = self.sticky_prompt(window, cx);
         self.md.evict();
         let lightbox = self.lightbox_view(window, cx);
+        let restore = self.restore_view(window, cx);
         root.child(list_el)
             .children(sticky)
             .children(lightbox)
+            .children(restore)
             .child(
                 div()
                     .absolute()
@@ -2260,6 +2306,8 @@ mod tests {
             body: Vec::new(),
             footer: false,
             pure_bash: false,
+            copy: None,
+            actions: false,
         }))
     }
 

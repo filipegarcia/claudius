@@ -383,10 +383,17 @@ pub struct UserRow {
     pub suggested_badge: bool,
     /// The body; empty while a peer message is collapsed.
     pub body: Vec<UserSegment>,
-    /// The footer row (time) shows.
+    /// The footer row shows (`UserMessage.tsx:167`: with the body, as
+    /// `ChatSurface` always hands `onRewind`): Copy, the time, Restore
+    /// files and Rewind here.
     pub footer: bool,
     /// Pure `!cmd` echo: no badges, no actions.
     pub pure_bash: bool,
+    /// "Copy"'s text (`text && !isPureBashEcho`): the text blocks joined.
+    pub copy: Option<Arc<str>>,
+    /// Restore files (with a session) and Rewind here show: not a pure
+    /// echo, and not still pending (U27, CC 2.1.295: no record yet).
+    pub actions: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2014,7 +2021,6 @@ fn user_row(
         }
     }
     let goal = state.goal_uuids.contains(&m.uuid);
-    let stamp = m.created_at.is_some_and(f64::is_finite);
     UserRow {
         uuid: m.uuid.clone(),
         pending: m.pending == Some(true),
@@ -2024,10 +2030,12 @@ fn user_row(
         goal_badge: goal && !pure_bash,
         suggested_badge: state.suggested_uuids.contains(&m.uuid) && !goal && !pure_bash,
         body,
-        // The footer holds the time, Copy and the rewind actions; the
-        // native one draws the time (the actions are U07's).
-        footer: show_body && stamp,
+        // `showBody && (stamp || onRewind || sessionId || …)`: `onRewind`
+        // is always there.
+        footer: show_body,
         pure_bash,
+        copy: (!text.is_empty() && !pure_bash).then(|| b.text(format!("uc:{}", m.uuid), &text)),
+        actions: !pure_bash && m.pending != Some(true),
     }
 }
 

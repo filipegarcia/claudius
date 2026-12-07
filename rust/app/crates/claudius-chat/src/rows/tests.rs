@@ -1293,3 +1293,40 @@ fn every_kind_has_its_icon_and_tone() {
         assert_eq!(kind_meta(kind), (icon, tone), "{kind:?}");
     }
 }
+
+#[test]
+fn a_prompts_footer_holds_copy_and_the_actions_unless_pending_or_an_echo() {
+    // `UserMessage.tsx:167-213` (U27): the footer shows with the body
+    // (`onRewind` is always handed), stamp or not; Copy has the joined
+    // text; the actions skip a pending prompt and a pure `!` echo.
+    let mut s = state();
+    let mut no_stamp = user("n", "plain", 1.0);
+    no_stamp.created_at = None;
+    let mut pending = user("p", "on its way", 2.0);
+    pending.pending = Some(true);
+    let mut two = user("t", "one ", 3.0);
+    two.blocks.push(B::text("two"));
+    s.messages.push(no_stamp.into());
+    s.messages.push(pending.into());
+    s.messages.push(two.into());
+    s.messages.push(
+        user(
+            "b",
+            "<bash-input>ls</bash-input><bash-stdout></bash-stdout><bash-stderr></bash-stderr>",
+            4.0,
+        )
+        .into(),
+    );
+    s.messages.push(user("e", "", 5.0).into());
+    let t = rows(&s, &opts());
+    let n = the_user(&t, "n");
+    assert!(n.footer && n.actions);
+    assert_eq!(n.copy.as_deref(), Some("plain"));
+    let p = the_user(&t, "p");
+    assert!(p.footer && !p.actions && p.copy.is_some());
+    assert_eq!(the_user(&t, "t").copy.as_deref(), Some("one two"));
+    let b = the_user(&t, "b");
+    assert!(b.footer && !b.actions && b.copy.is_none());
+    let e = the_user(&t, "e");
+    assert!(e.actions && e.copy.is_none(), "no text, no Copy");
+}

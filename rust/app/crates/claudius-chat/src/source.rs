@@ -16,11 +16,17 @@
 //! task or progress moving are [`Changed::Parts`], which the rows patch
 //! rather than rebuild ([`changed_between`] tells them apart from two
 //! states that share their messages' `Arc`s).
+//!
+//! **The rows' own requests (U27):** a prompt's "Restore files" and
+//! "Rewind here" post over the session's transport
+//! ([`TranscriptSource::fetch`]), as the components' `fetch` does.
 
 use std::sync::Arc;
 
+use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
 use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::oneshot;
 
 /// A session's transcript changed: read it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -269,7 +275,20 @@ pub trait TranscriptSource: Send + Sync + 'static {
 
     /// Change notifications, from now on. Each call is a new stream.
     fn subscribe(&self) -> UnboundedReceiver<TranscriptChange>;
+
+    /// A request of the rows' own (`RewindFilesButton`'s rewind,
+    /// `onRewind`'s fork) over the session's transport, relative to the
+    /// server's origin. `None`: the source has none (a fixture), and the
+    /// action fails as a fetch would ([`NO_TRANSPORT`]).
+    fn fetch(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
+        let _ = req;
+        None
+    }
 }
+
+/// The error a request gets from a source with no transport (`fetch`'s
+/// own rejection text in a browser that's offline).
+pub const NO_TRANSPORT: &str = "Failed to fetch";
 
 /// A fresh epoch, never handed out before in this process.
 pub fn new_epoch() -> u64 {

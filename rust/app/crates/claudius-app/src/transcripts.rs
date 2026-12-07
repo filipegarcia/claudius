@@ -26,8 +26,10 @@ use std::sync::{Arc, Mutex};
 
 use claudius_chat::source::{Changed, Revision, changed_between, new_epoch};
 use claudius_chat::{TranscriptChange, TranscriptSource};
+use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::oneshot;
 
 use crate::chat::LiveChat;
 
@@ -198,6 +200,13 @@ impl TranscriptSource for LiveTranscripts {
         let (tx, rx) = unbounded();
         self.inner.lock().unwrap().subscribers.push(tx);
         rx
+    }
+
+    /// The rows' own requests (U27: a prompt's Restore files and Rewind
+    /// here) over the mounted chat's transport, as its page's `fetch`.
+    fn fetch(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
+        let chat = self.inner.lock().unwrap().chat.clone()?;
+        Some(chat.fetch(req))
     }
 }
 

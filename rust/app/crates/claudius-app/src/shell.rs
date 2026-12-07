@@ -164,6 +164,8 @@ pub struct Shell {
     chat_views: Vec<(String, Entity<TranscriptView>)>,
     /// What the transcripts' cards read from their host (U06a).
     pub(crate) cards: crate::card_host::CardHost,
+    /// What the transcripts' working row and prompts read (U27).
+    pub(crate) row_host: crate::row_host::RowHost,
     /// Over a live chat, the mounted chat for the status line (U09a), and
     /// its view once the chat route showed it.
     live_status: Option<LiveStatus>,
@@ -396,6 +398,7 @@ impl Shell {
             live_composer,
             chat_views: Vec::new(),
             cards: Default::default(),
+            row_host: Default::default(),
             live_status,
             status_target: None,
             status_view: None,
@@ -561,10 +564,12 @@ impl Shell {
         } else {
             let source = self.transcripts.clone();
             let on_action = crate::card_host::on_action(cx.entity().downgrade(), tab.clone());
+            let on_row_action = crate::row_host::on_row_action(cx.entity().downgrade());
             let id = tab.clone();
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, id, theme, cx);
                 v.set_on_action(on_action);
+                v.set_on_row_action(on_row_action);
                 v
             });
             self.chat_views.push((tab, view.clone()));
@@ -574,6 +579,7 @@ impl Shell {
             view
         };
         crate::card_host::sync(self, &view, cx);
+        crate::row_host::sync(self, &view, cx);
     }
 
     /// The status line's view (U09a): over a live chat, made the first

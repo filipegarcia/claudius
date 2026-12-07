@@ -35,6 +35,7 @@ mod permissions;
 pub mod rail;
 mod release_notes;
 pub mod route;
+mod row_host;
 mod schedule;
 mod screens;
 pub mod sessions;
