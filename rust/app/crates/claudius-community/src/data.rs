@@ -15,6 +15,7 @@
 //! | [`CommunityData::stream`] | `EventSource(<server>/rooms/<room>/stream[?nick=])` | :480 |
 //! | [`CommunityData::presence`] | `GET /api/community/admin/rooms/<room>/presence` | :527 |
 //! | [`CommunityData::admin`] | `/api/community/admin<path>` | `adminCall` |
+//! | [`CommunityData::admin_data`] | `/api/community/admin<path>` | `adminCall` with its `data` (the AdminPanel) |
 //! | [`CommunityData::dm_conversations`] | `GET <server>/dms/conversations?for=` | use-dms.ts:140 |
 //! | [`CommunityData::dm_older`] | `GET <server>/dms/conversation?for=&with=&before=&limit=50` | use-dms.ts `loadOlder` |
 //! | [`CommunityData::dm_send`] | `POST <server>/dms` | `sendDm` |
@@ -40,6 +41,7 @@ use futures::future::{BoxFuture, FutureExt as _};
 use futures::stream::BoxStream;
 use serde_json::{Value, json};
 
+use crate::admin::AdminAnswer;
 use crate::dms::{self, ConversationSummary, Dm, DmSent, conversations_of, dms_of};
 use crate::page::{AdminReply, StreamMsg, encode};
 use crate::types::{Message, Prefs, Room, messages_of, prefs_of, rooms_of};
@@ -72,6 +74,25 @@ pub trait CommunityData: Send + Sync + 'static {
         path: &str,
         body: Option<Value>,
     ) -> BoxFuture<'static, AdminReply>;
+    /// `adminCall(method, path, body)` with the answer's data (the
+    /// AdminPanel's lists and the ban's `purgedCount`). By default
+    /// [`CommunityData::admin`]'s answer with `{}` for data.
+    fn admin_data(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> BoxFuture<'static, AdminAnswer> {
+        let f = self.admin(method, path, body);
+        async move {
+            match f.await {
+                AdminReply::Ok => AdminAnswer::Ok(json!({})),
+                AdminReply::Failed(e) => AdminAnswer::Failed(e),
+                AdminReply::Rejected => AdminAnswer::Rejected,
+            }
+        }
+        .boxed()
+    }
     /// The DM conversation list, or none (not ok, not JSON, failed: the
     /// list stays as it is).
     fn dm_conversations(&self, nick: &str) -> BoxFuture<'static, Option<Vec<ConversationSummary>>>;
@@ -274,6 +295,16 @@ pub fn read_admin(res: &Response) -> AdminReply {
         AdminReply::Ok
     } else {
         AdminReply::Failed(error_of(res))
+    }
+}
+
+/// `adminCall`'s read with its data: `r.json().catch(() => ({}))`, then
+/// `{ ok: true, data: j }` or the error.
+pub fn read_admin_data(res: &Response) -> AdminAnswer {
+    if res.ok() {
+        AdminAnswer::Ok(res_json(res).unwrap_or_else(|_| json!({})))
+    } else {
+        AdminAnswer::Failed(error_of(res))
     }
 }
 
@@ -507,6 +538,23 @@ impl CommunityData for TransportCommunityData {
             },
         );
         async move { f.await.unwrap_or(AdminReply::Rejected) }.boxed()
+    }
+
+    fn admin_data(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> BoxFuture<'static, AdminAnswer> {
+        let f = self.fetch(
+            &self.app,
+            request::admin(method, path, body.as_ref()),
+            |r| match r {
+                Ok(res) => read_admin_data(&res),
+                Err(_) => AdminAnswer::Rejected,
+            },
+        );
+        async move { f.await.unwrap_or(AdminAnswer::Rejected) }.boxed()
     }
 
     fn dm_conversations(&self, nick: &str) -> BoxFuture<'static, Option<Vec<ConversationSummary>>> {

@@ -1,0 +1,1105 @@
+//! The AdminPanel on screen (U16d): `AdminPanel.tsx`'s 360 px aside right
+//! of the members list: the header (shield, "Admin", the X), then the
+//! sections in its order: "Community state" (the kill switch), "Post as
+//! admin", "Open channel", "Room ops", "Members", "Bans", "Banned words".
+//!
+//! Where GPUI draws differently from the browser: the two `<select>`s are
+//! `claudius-select`'s drop-down; the number field is a text field whose
+//! value follows the TS's clamp (`Number(v) || 0` into 0..10000) after each
+//! change, as the controlled input does; the refresh glyph doesn't spin
+//! while the members load; the announcement box is three rows tall (its
+//! `resize-y` handle isn't drawn).
+
+use claudius_gpui_theme::fonts;
+use claudius_select::{self as select, Answer, PageSelect};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled, Subscription, Window, div, px,
+};
+
+use super::{Colors, CommunityScreen, a, h, hit, icon, tag};
+use crate::admin::{
+    AdminPanel, BanKind, Field, RoomOp, disabled_note, room_name, stats_label, stats_title,
+};
+use crate::page::{Chat, CommunityPage};
+
+/// One of the panel's text fields.
+enum FieldInput {
+    Line(Entity<InputState>),
+    Area(Entity<TextareaState>),
+}
+
+/// The panel's two selects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdminSelect {
+    /// "Post as admin"'s room.
+    Room,
+    /// The ban's kind.
+    Kind,
+}
+
+/// The panel's fields and selects, made when it mounts.
+pub(super) struct AdminInputs {
+    instance: u64,
+    fields: Vec<(Field, FieldInput)>,
+    kind: BanKind,
+    room_select: Option<PageSelect>,
+    kind_select: Option<PageSelect>,
+    open: Option<AdminSelect>,
+    _subs: Vec<Subscription>,
+}
+
+impl AdminInputs {
+    fn field(&self, f: Field) -> Option<&FieldInput> {
+        self.fields.iter().find(|(g, _)| *g == f).map(|(_, i)| i)
+    }
+}
+
+impl CommunityScreen {
+    /// Types into a panel field (tests, the screenshots), as the user would.
+    pub fn type_admin(
+        &mut self,
+        f: Field,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_inputs(window, cx);
+        if let Some(i) = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.admin.as_ref())
+            .and_then(|a| a.field(f))
+        {
+            let t = text.to_owned();
+            match i {
+                FieldInput::Line(e) => e.update(cx, |s, cx| s.set_value(t, window, cx)),
+                FieldInput::Area(e) => e.update(cx, |s, cx| s.set_value(t, window, cx)),
+            }
+        }
+        let t = text.to_owned();
+        self.act(
+            |p| {
+                p.panel_type(f, &t);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// A panel field's text as shown (tests).
+    pub fn admin_text(&self, f: Field, cx: &gpui_kit::App) -> Option<String> {
+        let i = self.inputs.as_ref()?.admin.as_ref()?.field(f)?;
+        Some(match i {
+            FieldInput::Line(e) => e.read(cx).value().to_string(),
+            FieldInput::Area(e) => e.read(cx).value().to_string(),
+        })
+    }
+
+    /// A panel select's answer: its list opened or closed, an option picked.
+    pub fn admin_select_answer(
+        &mut self,
+        which: AdminSelect,
+        answer: Answer,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ai) = self.inputs.as_mut().and_then(|i| i.admin.as_mut()) else {
+            return;
+        };
+        match answer {
+            Answer::Open => ai.open = Some(which),
+            Answer::Close | Answer::Submit => {
+                if ai.open == Some(which) {
+                    ai.open = None;
+                }
+            }
+            Answer::Pick(i) => {
+                if ai.open == Some(which) {
+                    ai.open = None;
+                }
+                match which {
+                    AdminSelect::Room => {
+                        let slug = self
+                            .page()
+                            .and_then(|p| p.chat.as_ref())
+                            .and_then(|c| c.rooms.get(i))
+                            .map(|r| r.slug.clone());
+                        if let Some(slug) = slug {
+                            self.act(|p| p.panel_pick_room(&slug), cx);
+                        }
+                    }
+                    AdminSelect::Kind => {
+                        if let Some(k) = BanKind::ALL.get(i).copied() {
+                            self.act(
+                                |p| {
+                                    p.panel_ban_kind(k);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The panel's fields follow it: made when it mounts (dropped when it
+    /// goes), each set back to the model's value when that differs (the
+    /// slug's lowercasing, the caps, the keep's clamp, a field cleared
+    /// after its call), the selects synced.
+    pub(super) fn sync_admin_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = self
+            .page()
+            .and_then(|p| p.chat.as_ref())
+            .and_then(|c| c.panel.as_ref().map(|p| (p.clone(), c.rooms.clone())));
+        let Some(inputs) = self.inputs.as_mut() else {
+            return;
+        };
+        let Some((panel, rooms)) = panel else {
+            inputs.admin = None;
+            return;
+        };
+        if inputs.admin.as_ref().map(|a| a.instance) != Some(panel.instance) {
+            let mut fields = Vec::new();
+            let mut subs = Vec::new();
+            for f in Field::ALL {
+                let placeholder = f.placeholder(panel.ban_kind);
+                let on_change = move |this: &mut Self, text: String, cx: &mut Context<Self>| {
+                    let differs = this
+                        .page()
+                        .and_then(|p| p.chat.as_ref())
+                        .and_then(|c| c.panel.as_ref())
+                        .is_some_and(|p| p.value(f) != text);
+                    if differs {
+                        this.act(
+                            |p| {
+                                p.panel_type(f, &text);
+                                Vec::new()
+                            },
+                            cx,
+                        );
+                    }
+                };
+                if f == Field::AnnounceBody {
+                    let e = cx.new(|cx| {
+                        TextareaState::new(window, cx)
+                            .rows(3)
+                            .placeholder(placeholder)
+                    });
+                    subs.push(cx.subscribe_in(
+                        &e,
+                        window,
+                        move |this: &mut Self, input, ev: &InputEvent, _, cx| {
+                            if let InputEvent::Change = ev {
+                                let text = input.read(cx).value().to_string();
+                                on_change(this, text, cx);
+                            }
+                        },
+                    ));
+                    fields.push((f, FieldInput::Area(e)));
+                } else {
+                    let e = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+                    subs.push(cx.subscribe_in(
+                        &e,
+                        window,
+                        move |this: &mut Self, input, ev: &InputEvent, _, cx| match ev {
+                            InputEvent::Change => {
+                                let text = input.read(cx).value().to_string();
+                                on_change(this, text, cx);
+                            }
+                            // `onKeyDown` Enter (AdminPanel.tsx:770).
+                            InputEvent::PressEnter { .. } if f == Field::Word => {
+                                this.act(CommunityPage::panel_word_enter, cx)
+                            }
+                            _ => {}
+                        },
+                    ));
+                    fields.push((f, FieldInput::Line(e)));
+                }
+            }
+            inputs.admin = Some(AdminInputs {
+                instance: panel.instance,
+                fields,
+                kind: panel.ban_kind,
+                room_select: None,
+                kind_select: None,
+                open: None,
+                _subs: subs,
+            });
+        }
+        let Some(ai) = inputs.admin.as_mut() else {
+            return;
+        };
+        let kind_changed = ai.kind != panel.ban_kind;
+        ai.kind = panel.ban_kind;
+        for (f, i) in &ai.fields {
+            let value = panel.value(*f);
+            match i {
+                FieldInput::Line(e) => e.update(cx, |s, cx| {
+                    if s.value().as_ref() != value {
+                        s.set_value(value, window, cx);
+                    }
+                    if kind_changed && *f == Field::BanValue {
+                        s.set_placeholder(panel.ban_kind.placeholder(), window, cx);
+                    }
+                }),
+                FieldInput::Area(e) => e.update(cx, |s, cx| {
+                    if s.value().as_ref() != value {
+                        s.set_value(value, window, cx);
+                    }
+                }),
+            }
+        }
+        let look = select::Look {
+            pad_y: 4.,
+            list_min_width: 120.,
+            priority: 2,
+            ..select::Look::default()
+        };
+        let room_spec = select::Spec::new(
+            select::Ids::new("community-admin-room"),
+            rooms
+                .iter()
+                .map(|r| SharedString::from(r.name.clone().unwrap_or_default())),
+            rooms.iter().position(|r| r.slug == panel.announce_room),
+        )
+        .open(ai.open == Some(AdminSelect::Room))
+        .look(look);
+        let kind_spec = select::Spec::new(
+            select::Ids::new("community-admin-ban-kind"),
+            BanKind::ALL.map(BanKind::as_str),
+            BanKind::ALL.iter().position(|k| *k == panel.ban_kind),
+        )
+        .open(ai.open == Some(AdminSelect::Kind))
+        .look(look);
+        select::sync(&mut ai.room_select, Some(room_spec), cx);
+        select::sync(&mut ai.kind_select, Some(kind_spec), cx);
+    }
+
+    fn admin_select(&self, which: AdminSelect, cx: &mut Context<Self>) -> AnyElement {
+        let sel = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.admin.as_ref())
+            .and_then(|a| match which {
+                AdminSelect::Room => a.room_select.as_ref(),
+                AdminSelect::Kind => a.kind_select.as_ref(),
+            });
+        match sel {
+            Some(s) => s.render(self.theme, cx, move |this: &mut Self, ans, _, cx| {
+                this.admin_select_answer(which, ans, cx)
+            }),
+            None => div().into_any_element(),
+        }
+    }
+
+    /// `rounded-md border bg-panel-2 px-2 py-1 text-xs` around a field.
+    fn admin_field(&self, f: Field, c: &Colors) -> Div {
+        let input = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.admin.as_ref())
+            .and_then(|a| a.field(f));
+        let el: AnyElement = match input {
+            Some(FieldInput::Line(e)) => Input::new(e)
+                .appearance(false)
+                .h(px(16.))
+                .text_size(px(12.))
+                .into_any_element(),
+            Some(FieldInput::Area(e)) => Textarea::new(e)
+                .appearance(false)
+                .text_size(px(12.))
+                .into_any_element(),
+            None => div().into_any_element(),
+        };
+        tag(
+            div()
+                .w_full()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel_2))
+                // (gpui-kit's field pads its text itself)
+                .py(px(4.))
+                .text_size(px(12.))
+                .text_color(h(c.foreground))
+                .when(f.mono(), |d| d.font_family(fonts::MONO)),
+            f.id(),
+        )
+        .child(el)
+    }
+
+    /// The aside (AdminPanel.tsx:348).
+    pub(super) fn admin_panel(
+        &self,
+        p: &CommunityPage,
+        chat: &Chat,
+        panel: &AdminPanel,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let panel_2 = h(c.panel_2);
+        let fg = h(c.foreground);
+        let close = hit("community-admin-close")
+            .rounded(px(4.))
+            .p(px(4.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(panel_2).text_color(fg))
+            .child(icon("X", 16., muted))
+            .tooltip(|window, cx| Tooltip::new("Close admin panel").build(window, cx))
+            .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_close, cx)));
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .border_b_1()
+            .border_color(h(c.border))
+            .px(px(16.))
+            .py(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(icon("ShieldCheck", 16., h(c.accent)))
+                    .child("Admin"),
+            )
+            .child(close);
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(24.))
+            .px(px(16.))
+            .py(px(16.))
+            .child(self.kill_switch(chat, panel, c, cx))
+            .child(self.announce(panel, c, cx))
+            .child(self.open_channel(panel, c, cx))
+            .child(self.room_ops(chat, panel, c, cx))
+            .child(self.admin_members(p, chat, panel, c, cx))
+            .child(self.bans(panel, c, cx))
+            .child(self.banned_words(panel, c, cx));
+        hit("community-admin-panel")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(360.))
+            .h_full()
+            .border_l_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .text_color(fg)
+            .child(header)
+            .child(
+                div()
+                    .id("community-admin-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
+    }
+
+    /// The Community state section (AdminPanel.tsx:367).
+    fn kill_switch(
+        &self,
+        chat: &Chat,
+        panel: &AdminPanel,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let enabled = chat.community_state.enabled;
+        let accent = h(c.accent);
+        let busy = panel.kill_busy;
+        let title = heading(
+            Some(if enabled { "Power" } else { "PowerOff" }),
+            Some(accent),
+            "Community state",
+            c,
+        );
+        let mut s = hit("community-admin-kill-switch").child(title);
+        if enabled {
+            s = s
+                .child(note(
+                    "Live. Disabling shows every connected user an offline overlay until you re-enable. They stay connected so the flip-back is instant \u{2014} no reload needed.",
+                    h(c.muted),
+                ))
+                .child(self.admin_field(Field::KillReason, c))
+                .child(
+                    button(
+                        "community-admin-disable",
+                        Some(("PowerOff", accent)),
+                        if busy {
+                            "Disabling\u{2026}"
+                        } else {
+                            "Kill switch \u{2014} disable community"
+                        },
+                        busy,
+                    )
+                    .mt(px(8.))
+                    .border_1()
+                    .border_color(accent)
+                    .bg(a(c.accent, 10.))
+                    .text_color(accent)
+                    .when(!busy, |d| {
+                        let hover = a(c.accent, 20.);
+                        d.hover(move |s| s.bg(hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(
+                                    |p| {
+                                        p.panel_ask_disable();
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            }))
+                    }),
+                );
+        } else {
+            s = s
+                .child(tag(
+                    note(&disabled_note(&chat.community_state), accent),
+                    "community-admin-disabled-note",
+                ))
+                .child(
+                    button(
+                        "community-admin-enable",
+                        Some(("Power", h(c.background))),
+                        if busy {
+                            "Re-enabling\u{2026}"
+                        } else {
+                            "Re-enable community"
+                        },
+                        busy,
+                    )
+                    .bg(accent)
+                    .text_color(h(c.background))
+                    .when(!busy, |d| {
+                        d.on_click(
+                            cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_enable, cx)),
+                        )
+                    }),
+                );
+        }
+        s.children(error(&panel.kill_err, "community-admin-kill-error", c))
+    }
+
+    /// "Post as admin" (AdminPanel.tsx:432).
+    fn announce(&self, panel: &AdminPanel, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let off = panel.announce_disabled();
+        hit("community-admin-announce")
+            .child(heading(Some("Megaphone"), None, "Post as admin", c))
+            .child(
+                div()
+                    .mb(px(8.))
+                    .child(self.admin_select(AdminSelect::Room, cx)),
+            )
+            .child(self.admin_field(Field::AnnounceBody, c))
+            .child(
+                accent_wide(
+                    "community-admin-announce-send",
+                    if panel.announce_busy {
+                        "Sending\u{2026}"
+                    } else {
+                        "Send announcement"
+                    },
+                    off,
+                    c,
+                )
+                .when(!off, |d| {
+                    d.on_click(
+                        cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_announce, cx)),
+                    )
+                }),
+            )
+            .children(error(
+                &panel.announce_err,
+                "community-admin-announce-error",
+                c,
+            ))
+    }
+
+    /// "Open channel" (AdminPanel.tsx:465).
+    fn open_channel(
+        &self,
+        panel: &AdminPanel,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let off = panel.channel_disabled();
+        let slug_err = panel
+            .slug_error()
+            .map(|e| tag(err_text(e, c), "community-admin-slug-error"));
+        hit("community-admin-create-channel")
+            .child(heading(Some("Hash"), None, "Open channel", c))
+            .child(self.admin_field(Field::Slug, c))
+            .children(slug_err)
+            .child(div().mt(px(4.)).child(self.admin_field(Field::Name, c)))
+            .child(div().mt(px(4.)).child(self.admin_field(Field::Desc, c)))
+            .child(
+                accent_wide(
+                    "community-admin-channel-create",
+                    if panel.channel_busy {
+                        "Creating\u{2026}"
+                    } else {
+                        "Open channel"
+                    },
+                    off,
+                    c,
+                )
+                .when(!off, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        this.act(CommunityPage::panel_create_channel, cx)
+                    }))
+                }),
+            )
+            .children(error(
+                &panel.channel_err,
+                "community-admin-channel-error",
+                c,
+            ))
+    }
+
+    /// "Room ops" (AdminPanel.tsx:523).
+    fn room_ops(
+        &self,
+        chat: &Chat,
+        panel: &AdminPanel,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let busy = panel.room_op_busy.is_some();
+        let name = room_name(&chat.rooms, &panel.announce_room);
+        let clear = outline(
+            "community-admin-clear",
+            Some("Eraser"),
+            if panel.room_op_busy == Some(RoomOp::Clear) {
+                "Clearing\u{2026}"
+            } else {
+                "Clear all messages"
+            },
+            busy,
+            c,
+        )
+        .when(!busy, |d| {
+            d.on_click(cx.listener(|this, _, _, cx| {
+                this.act(
+                    |p| {
+                        p.panel_ask_clear();
+                        Vec::new()
+                    },
+                    cx,
+                )
+            }))
+        });
+        let compact = outline(
+            "community-admin-compact",
+            Some("Scissors"),
+            if panel.room_op_busy == Some(RoomOp::Compact) {
+                "Compacting\u{2026}"
+            } else {
+                "Compact"
+            },
+            busy,
+            c,
+        )
+        .flex_1()
+        .when(!busy, |d| {
+            d.on_click(cx.listener(|this, _, _, cx| {
+                this.act(
+                    |p| {
+                        p.panel_ask_compact();
+                        Vec::new()
+                    },
+                    cx,
+                )
+            }))
+        });
+        hit("community-admin-room-ops")
+            .child(heading(None, None, "Room ops", c))
+            .child(room_note(
+                "Operates on ",
+                &name,
+                " (change the channel via the \u{201c}Post as admin\u{201d} selector above).",
+                c,
+            ))
+            .child(clear)
+            .child(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .gap(px(4.))
+                    .child(div().w(px(80.)).child(self.admin_field(Field::Keep, c)))
+                    .child(compact),
+            )
+            .children(error(&panel.room_op_err, "community-admin-room-error", c))
+    }
+
+    /// "Members" (AdminPanel.tsx:577).
+    fn admin_members(
+        &self,
+        p: &CommunityPage,
+        chat: &Chat,
+        panel: &AdminPanel,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let panel_2 = h(c.panel_2);
+        let fg = h(c.foreground);
+        let busy = panel.members_busy;
+        let refresh = hit("community-admin-members-refresh")
+            .ml_auto()
+            .rounded(px(4.))
+            .p(px(2.))
+            .when(busy, |d| d.opacity(0.4))
+            .child(icon("RefreshCw", 12., muted))
+            .tooltip(|window, cx| Tooltip::new("Refresh").build(window, cx))
+            .when(!busy, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(panel_2).text_color(fg))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(CommunityPage::panel_refresh_members, cx)
+                    }))
+            });
+        let name = room_name(&chat.rooms, &panel.announce_room);
+        let mut list = div().flex().flex_col().gap(px(4.));
+        if panel.members.as_ref().is_some_and(Vec::is_empty) && !busy {
+            list = list.child(tag(
+                small("Nobody connected and no posters yet.", muted),
+                "community-admin-members-empty",
+            ));
+        }
+        if panel.members.is_none() && busy {
+            list = list.child(tag(
+                small("Loading\u{2026}", muted),
+                "community-admin-members-loading",
+            ));
+        }
+        let now = p.now();
+        let tz = self.tz;
+        for m in panel.members.iter().flatten() {
+            let lurker = m.is_lurker();
+            let label = stats_label(m, now);
+            let title: SharedString = match tz {
+                Some(z) => stats_title(m, &panel.announce_room, &z),
+                None => stats_title(m, &panel.announce_room, &chrono::Local),
+            }
+            .into();
+            let online = m.online;
+            let dot = div()
+                .size(px(6.))
+                .flex_none()
+                .rounded_full()
+                .bg(if online { h(c.accent) } else { h(c.border) })
+                .id(gpui_kit::ElementId::Name(
+                    format!("community-admin-member-dot-{}", m.nick).into(),
+                ))
+                .tooltip(move |window, cx| {
+                    Tooltip::new(if online { "Online" } else { "Offline" }).build(window, cx)
+                });
+            let nick = div()
+                .min_w_0()
+                .truncate()
+                .font_family(fonts::MONO)
+                .when(lurker, |d| d.text_color(muted).italic())
+                .child(m.nick.clone());
+            let stats = hit(format!("community-admin-member-stats-{}", m.nick))
+                .font_family(fonts::MONO)
+                .text_size(px(10.))
+                .text_color(muted)
+                .child(label)
+                .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx));
+            let peer = m.nick.clone();
+            let dm_title: SharedString = format!("Direct message {}", m.nick).into();
+            let accent = h(c.accent);
+            let panel_bg = h(c.panel);
+            let dm = hit(format!("community-admin-member-dm-{}", m.nick))
+                .ml_auto()
+                .rounded(px(4.))
+                .p(px(2.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(panel_bg).text_color(accent))
+                .child(icon("MessageSquare", 12., muted))
+                .tooltip(move |window, cx| Tooltip::new(dm_title.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
+                        this.act(|p| p.open_dm(Some(t)), cx);
+                    }
+                }));
+            list = list.child(
+                row(format!("community-admin-member-{}", m.nick), c)
+                    .child(dot)
+                    .child(nick)
+                    .child(stats)
+                    .child(dm),
+            );
+        }
+        hit("community-admin-members")
+            .child(
+                div()
+                    .mb(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(icon("Users", 14., muted))
+                    .child(label_text("Members", c))
+                    .child(refresh),
+            )
+            .child(room_note(
+                "Connected users + posters in ",
+                &name,
+                ". Green dot = currently online; italic = lurking (connected but never posted). Change the room via the \u{201c}Post as admin\u{201d} selector above.",
+                c,
+            ))
+            .child(list)
+    }
+
+    /// "Bans" (AdminPanel.tsx:655).
+    fn bans(&self, panel: &AdminPanel, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let off = panel.ban_disabled();
+        let purge = panel.ban_purge;
+        let accent = h(c.accent);
+        let check = div()
+            .size(px(12.))
+            .flex_none()
+            .rounded(px(2.))
+            .border_1()
+            .border_color(if purge { accent } else { h(c.border) })
+            .when(purge, |d| {
+                d.bg(accent)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon("Check", 10., h(c.background)))
+            });
+        let purge_row = hit("community-admin-ban-purge")
+            .mt(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .cursor_pointer()
+            .text_size(px(11.))
+            .text_color(muted)
+            .child(check)
+            .child("Also delete this user\u{2019}s previous messages")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.act(
+                    |p| {
+                        p.panel_toggle_purge();
+                        Vec::new()
+                    },
+                    cx,
+                )
+            }));
+        let add = outline(
+            "community-admin-ban-add",
+            None,
+            if panel.ban_busy {
+                "Banning\u{2026}"
+            } else {
+                "Add ban"
+            },
+            off,
+            c,
+        )
+        .mt(px(8.))
+        .when(!off, |d| {
+            d.on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_add_ban, cx)))
+        });
+        let note = panel
+            .purged_note()
+            .map(|n| tag(small(&n, muted).mt(px(4.)), "community-admin-ban-purged"));
+        let mut list = div().mt(px(12.)).flex().flex_col().gap(px(4.));
+        if panel.bans.as_ref().is_some_and(Vec::is_empty) {
+            list = list.child(tag(small("No bans.", muted), "community-admin-bans-empty"));
+        }
+        for b in panel.bans.iter().flatten() {
+            let id = b.id.clone();
+            list = list.child(
+                row(format!("community-admin-ban-{}", b.id), c)
+                    .child(
+                        div()
+                            .font_family(fonts::MONO)
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(b.kind.to_uppercase()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .child(b.value.clone()),
+                    )
+                    .children(b.reason.as_ref().map(|r| {
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(format!("\u{2014} {r}"))
+                    }))
+                    .child(
+                        trash(format!("community-admin-ban-lift-{}", b.id), "Lift ban", c)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.act(|p| p.panel_lift_ban(&id), cx)
+                            })),
+                    ),
+            );
+        }
+        hit("community-admin-bans")
+            .child(heading(None, None, "Bans", c))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(76.))
+                            .child(self.admin_select(AdminSelect::Kind, cx)),
+                    )
+                    .child(div().flex_1().child(self.admin_field(Field::BanValue, c))),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .child(self.admin_field(Field::BanReason, c)),
+            )
+            .child(purge_row)
+            .child(add)
+            .children(error(&panel.ban_err, "community-admin-ban-error", c))
+            .children(note)
+            .child(list)
+    }
+
+    /// "Banned words" (AdminPanel.tsx:752).
+    fn banned_words(
+        &self,
+        panel: &AdminPanel,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let off = panel.word_disabled();
+        let add = hit("community-admin-word-add")
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .bg(h(c.accent))
+            .px(px(8.))
+            .py(px(4.))
+            .child(icon("Plus", 14., h(c.background)))
+            .tooltip(|window, cx| Tooltip::new("Add").build(window, cx))
+            .when(off, |d| d.opacity(0.4))
+            .when(!off, |d| {
+                d.cursor_pointer().on_click(
+                    cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_add_word, cx)),
+                )
+            });
+        let mut list = div().mt(px(12.)).flex().flex_col().gap(px(4.));
+        if panel.words.as_ref().is_some_and(Vec::is_empty) {
+            list = list.child(tag(
+                small("No words filtered.", muted),
+                "community-admin-words-empty",
+            ));
+        }
+        for w in panel.words.iter().flatten() {
+            let word = w.word.clone();
+            list = list.child(
+                row(format!("community-admin-word-{}", w.word), c)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .child(w.word.clone()),
+                    )
+                    .child(
+                        trash(
+                            format!("community-admin-word-remove-{}", w.word),
+                            "Remove",
+                            c,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.act(|p| p.panel_remove_word(&word), cx)
+                        })),
+                    ),
+            );
+        }
+        hit("community-admin-banned-words")
+            .child(heading(Some("Filter"), None, "Banned words", c))
+            .child(note(
+                "Case-insensitive substring match. Applies to channel posts only \u{2014} DMs aren\u{2019}t filtered.",
+                muted,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(div().flex_1().child(self.admin_field(Field::Word, c)))
+                    .child(add),
+            )
+            .children(error(&panel.word_err, "community-admin-word-error", c))
+            .child(list)
+    }
+}
+
+// ---- small pieces -------------------------------------------------------------------
+
+/// `text-xs font-medium uppercase tracking-wider text-muted`.
+fn label_text(text: &str, c: &Colors) -> Div {
+    div()
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(h(c.muted))
+        .child(text.to_uppercase())
+}
+
+/// A section's `h3`: an optional icon (muted unless colored), the label.
+fn heading(icon_name: Option<&str>, color: Option<gpui_kit::Hsla>, text: &str, c: &Colors) -> Div {
+    div()
+        .mb(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .children(icon_name.map(|n| icon(n, 14., color.unwrap_or(h(c.muted)))))
+        .child(label_text(text, c))
+}
+
+/// `mb-2 text-[10px]`.
+fn note(text: &str, color: gpui_kit::Hsla) -> Div {
+    div()
+        .mb(px(8.))
+        .text_size(px(10.))
+        .text_color(color)
+        .child(text.to_owned())
+}
+
+/// `text-[10px]` in `color`.
+fn small(text: &str, color: gpui_kit::Hsla) -> Div {
+    div()
+        .text_size(px(10.))
+        .text_color(color)
+        .child(text.to_owned())
+}
+
+/// `mt-1 text-[10px] text-accent`.
+fn err_text(text: &str, c: &Colors) -> Div {
+    small(text, h(c.accent)).mt(px(4.))
+}
+
+fn error(e: &Option<String>, selector: &str, c: &Colors) -> Option<Div> {
+    e.as_ref().map(|e| tag(err_text(e, c), selector))
+}
+
+/// A note naming the room in mono (`font-mono text-foreground`).
+fn room_note(before: &str, room: &str, after: &str, c: &Colors) -> Div {
+    let muted = h(c.muted);
+    div()
+        .mb(px(8.))
+        .text_size(px(10.))
+        .text_color(muted)
+        .child(super::rich(
+            &[(before, false), (room, true), (after, false)],
+            muted,
+        ))
+}
+
+/// A button's shape: `flex w-full items-center justify-center gap-1.5
+/// rounded-md py-1 text-xs font-medium`, `opacity-40` when disabled.
+fn button(
+    id: &str,
+    icon_of: Option<(&str, gpui_kit::Hsla)>,
+    label: &str,
+    off: bool,
+) -> Stateful<Div> {
+    hit(id)
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .rounded(px(6.))
+        .py(px(4.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .when(off, |d| d.opacity(0.4))
+        .when(!off, |d| d.cursor_pointer())
+        .children(icon_of.map(|(n, color)| icon(n, 14., color)))
+        .child(label.to_owned())
+}
+
+/// `bg-accent text-background` across the section.
+fn accent_wide(id: &str, label: &str, off: bool, c: &Colors) -> Stateful<Div> {
+    button(id, None, label, off)
+        .mt(px(8.))
+        .bg(h(c.accent))
+        .text_color(h(c.background))
+}
+
+/// `border border-border hover:bg-panel-2`.
+fn outline(id: &str, icon_name: Option<&str>, label: &str, off: bool, c: &Colors) -> Stateful<Div> {
+    let hover = h(c.panel_2);
+    let fg = h(c.foreground);
+    let b = hit(id)
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .py(px(4.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(fg)
+        .children(icon_name.map(|n| icon(n, 14., fg)))
+        .child(label.to_owned());
+    if off {
+        b.opacity(0.4)
+    } else {
+        b.cursor_pointer().hover(move |s| s.bg(hover))
+    }
+}
+
+/// A list row: `flex items-center gap-2 rounded-md border bg-panel-2 px-2
+/// py-1 text-xs`.
+fn row(id: String, c: &Colors) -> Stateful<Div> {
+    hit(id)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(h(c.panel_2))
+        .px(px(8.))
+        .py(px(4.))
+        .text_size(px(12.))
+}
+
+/// A row's trash button (`ml-auto ... hover:text-accent`).
+fn trash(id: String, title: &'static str, c: &Colors) -> Stateful<Div> {
+    let hover = h(c.panel);
+    let accent = h(c.accent);
+    hit(id)
+        .ml_auto()
+        .rounded(px(4.))
+        .p(px(2.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover).text_color(accent))
+        .child(icon("Trash2", 12., h(c.muted)))
+        .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+}

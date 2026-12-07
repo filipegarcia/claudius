@@ -1,7 +1,8 @@
 //! The fake chat server the Community live tests start on 127.0.0.1
-//! (rooms, history, the event streams, posting, the DMs): never the real
-//! one. Shared by `community_live.rs` (U16a/U16b) and
-//! `community_notifications_live.rs` (U16c).
+//! (rooms, history, the event streams, posting, the DMs, and the admin
+//! endpoints behind `X-Admin-Token`): never the real one. Shared by
+//! `community_live.rs` (U16a/U16b), `community_notifications_live.rs`
+//! (U16c) and `community_admin_live.rs` (U16d).
 
 #![allow(dead_code)]
 
@@ -23,7 +24,18 @@ pub struct Chat {
     pub dms: Vec<Value>,
     /// The DM streams: nick and sender.
     pub dm_streams: Vec<(String, mpsc::UnboundedSender<String>)>,
+    /// The `X-Admin-Token` of every `/admin/*` request, in order.
+    pub admin_tokens: Vec<String>,
+    /// The admin side (chat-server's `/admin/*`): the bans, the banned
+    /// words, the rooms opened.
+    pub bans: Vec<Value>,
+    pub words: Vec<Value>,
+    pub new_rooms: Vec<Value>,
+    pub next_ban: u64,
 }
+
+/// The token the admin endpoints take.
+pub const ADMIN_TOKEN: &str = "fake-admin-token";
 
 /// A query parameter as sent (the nicks need no decoding).
 pub fn query(target: &str, key: &str) -> Option<String> {
@@ -220,10 +232,18 @@ impl FakeChat {
         let mut first = lines.next().unwrap_or_default().split(' ');
         let method = first.next().unwrap_or_default().to_owned();
         let target = first.next().unwrap_or_default().to_owned();
-        let len: usize = lines
+        let headers: Vec<(String, String)> = lines
             .filter_map(|l| l.split_once(':'))
-            .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
-            .and_then(|(_, v)| v.trim().parse().ok())
+            .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
+            .collect();
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.clone())
+        };
+        let len: usize = header("content-length")
+            .and_then(|v| v.parse().ok())
             .unwrap_or(0);
         while buf.len() < head_end + len {
             let mut chunk = [0u8; 4096];
@@ -240,12 +260,25 @@ impl FakeChat {
             .push((method.clone(), target.clone(), body.clone()));
         let path = target.split('?').next().unwrap_or_default().to_owned();
         let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        if parts.first() == Some(&"admin") {
+            let token = header("x-admin-token").unwrap_or_default();
+            self.chat.lock().unwrap().admin_tokens.push(token.clone());
+            if token != ADMIN_TOKEN {
+                reply(&mut sock, 401, r#"{"error":"unauthorized"}"#).await;
+                return;
+            }
+            let (status, answer) = self.admin(&method, &parts[1..], &body);
+            reply(&mut sock, status, &answer.to_string()).await;
+            return;
+        }
         match (method.as_str(), parts.as_slice()) {
             ("GET", ["rooms"]) => {
-                let rooms = json!({"rooms": [
-                    {"slug": "general", "name": "#general", "description": "Anything goes", "pinnedMessageId": null},
-                    {"slug": "help", "name": "#help", "description": null, "pinnedMessageId": null},
-                ]});
+                let mut rooms = vec![
+                    json!({"slug": "general", "name": "#general", "description": "Anything goes", "pinnedMessageId": null}),
+                    json!({"slug": "help", "name": "#help", "description": null, "pinnedMessageId": null}),
+                ];
+                rooms.extend(self.chat.lock().unwrap().new_rooms.iter().cloned());
+                let rooms = json!({ "rooms": rooms });
                 reply(&mut sock, 200, &rooms.to_string()).await;
             }
             ("GET", ["rooms", room, "stream"]) => {
@@ -346,6 +379,151 @@ impl FakeChat {
                 reply(&mut sock, 200, &page.to_string()).await;
             }
             _ => reply(&mut sock, 404, r#"{"error":"not found"}"#).await,
+        }
+    }
+}
+
+impl FakeChat {
+    /// A frame to every room stream (`community_state` is system-wide).
+    fn broadcast(&self, room: Option<&str>, frame: &Value) {
+        let text = frame.to_string();
+        self.chat
+            .lock()
+            .unwrap()
+            .streams
+            .retain(|(r, tx)| room.is_some_and(|x| x != r) || tx.send(text.clone()).is_ok());
+    }
+
+    /// chat-server's `/admin/<parts>`: `(status, body)`.
+    fn admin(&self, method: &str, parts: &[&str], body: &str) -> (u16, Value) {
+        let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        let ok = json!({ "ok": true });
+        match (method, parts) {
+            ("GET", ["bans"]) => (200, json!({ "bans": self.chat.lock().unwrap().bans })),
+            ("POST", ["bans"]) => {
+                let mut c = self.chat.lock().unwrap();
+                c.next_ban += 1;
+                let ban = json!({
+                    "id": c.next_ban, "kind": v["kind"], "value": v["value"],
+                    "reason": v.get("reason").cloned().unwrap_or(Value::Null), "createdAt": 1_800_000_000_000u64,
+                });
+                c.bans.push(ban);
+                let mut purged = 0;
+                if v["purgeMessages"] == true {
+                    for m in c.messages.iter_mut() {
+                        if same(&m["nick"], v["value"].as_str().unwrap_or_default()) {
+                            m["deletedAt"] = json!(1_800_000_000_000u64);
+                            purged += 1;
+                        }
+                    }
+                }
+                (200, json!({ "ok": true, "purgedCount": purged }))
+            }
+            ("DELETE", ["bans", id]) => {
+                let mut c = self.chat.lock().unwrap();
+                let before = c.bans.len();
+                c.bans
+                    .retain(|b| !b["id"].as_u64().is_some_and(|n| id.parse() == Ok(n)));
+                if c.bans.len() == before {
+                    (404, json!({ "error": "ban not found" }))
+                } else {
+                    (200, ok)
+                }
+            }
+            ("GET", ["banned-words"]) => (200, json!({ "words": self.chat.lock().unwrap().words })),
+            ("POST", ["banned-words"]) => {
+                let mut c = self.chat.lock().unwrap();
+                if c.words.iter().any(|w| w["word"] == v["word"]) {
+                    return (409, json!({ "error": "word already listed" }));
+                }
+                c.words
+                    .push(json!({ "word": v["word"], "addedAt": 1_800_000_000_000u64 }));
+                (201, ok)
+            }
+            ("DELETE", ["banned-words", word]) => {
+                let word = word.replace("%20", " ");
+                self.chat
+                    .lock()
+                    .unwrap()
+                    .words
+                    .retain(|w| w["word"] != word.as_str());
+                (200, ok)
+            }
+            ("GET", ["rooms", room, "members"]) => {
+                let c = self.chat.lock().unwrap();
+                let mut members: Vec<Value> = Vec::new();
+                for m in c.messages.iter().filter(|m| m["roomSlug"] == *room) {
+                    let nick = m["nick"].as_str().unwrap_or_default();
+                    let at = m["createdAt"].clone();
+                    match members.iter_mut().find(|x| same(&x["nick"], nick)) {
+                        Some(x) => {
+                            x["messageCount"] = json!(x["messageCount"].as_u64().unwrap_or(0) + 1);
+                            x["lastSeen"] = at;
+                        }
+                        None => members.push(json!({
+                            "nick": nick, "online": false, "messageCount": 1,
+                            "firstSeen": at, "lastSeen": at,
+                        })),
+                    }
+                }
+                (200, json!({ "members": members }))
+            }
+            ("GET", ["rooms", _, "presence"]) => (200, json!({ "nicks": [] })),
+            ("POST", ["messages"]) => {
+                let room = v["roomSlug"].as_str().unwrap_or_default().to_owned();
+                let msg = {
+                    let mut c = self.chat.lock().unwrap();
+                    c.next += 1;
+                    let msg = json!({
+                        "id": format!("admin-{}", c.next), "roomSlug": room, "nick": "admin",
+                        "body": v["body"], "isAdmin": true,
+                        "createdAt": 1_800_000_000_000u64 + c.next, "deletedAt": null,
+                    });
+                    c.messages.push(msg.clone());
+                    msg
+                };
+                self.broadcast(Some(&room), &json!({"type": "message", "message": msg}));
+                (201, json!({ "message": msg }))
+            }
+            ("POST", ["rooms"]) => {
+                self.chat.lock().unwrap().new_rooms.push(json!({
+                    "slug": v["slug"], "name": v["name"],
+                    "description": v["description"], "pinnedMessageId": null,
+                }));
+                (201, json!({ "room": v }))
+            }
+            ("POST", ["rooms", room, op @ ("clear" | "compact")]) => {
+                let kept: Vec<Value> = {
+                    let mut c = self.chat.lock().unwrap();
+                    if *op == "clear" {
+                        c.messages.retain(|m| m["roomSlug"] != *room);
+                    }
+                    c.messages
+                        .iter()
+                        .filter(|m| m["roomSlug"] == *room)
+                        .cloned()
+                        .collect()
+                };
+                self.broadcast(
+                    Some(room),
+                    &json!({"type": "room_replaced", "roomSlug": room, "messages": kept, "pinnedMessageId": null}),
+                );
+                (200, ok)
+            }
+            ("POST", ["community", which @ ("disable" | "enable")]) => {
+                let enabled = *which == "enable";
+                let reason = if enabled {
+                    Value::Null
+                } else {
+                    v.get("reason").cloned().unwrap_or(Value::Null)
+                };
+                self.broadcast(
+                    None,
+                    &json!({"type": "community_state", "enabled": enabled, "reason": reason}),
+                );
+                (200, json!({ "ok": true, "enabled": enabled }))
+            }
+            _ => (404, json!({ "error": "not found" })),
         }
     }
 }

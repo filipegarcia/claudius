@@ -13,6 +13,7 @@ use futures::future::{BoxFuture, FutureExt as _};
 use futures::stream::{BoxStream, StreamExt as _};
 use serde_json::{Value, json};
 
+use crate::admin::AdminAnswer;
 use crate::data::CommunityData;
 use crate::dms::{ConversationSummary, Dm, DmSent};
 use crate::page::{AdminReply, StreamMsg};
@@ -43,6 +44,25 @@ struct State {
     dm_list_down: bool,
     /// A sent DM's `createdAt`.
     dm_clock: fn() -> f64,
+    /// The chat server's admin side (the AdminPanel's calls).
+    admin_db: AdminDb,
+}
+
+/// The admin endpoints' data, as the chat server keeps it: the bans, the
+/// banned words, each room's members, and the errors to answer instead.
+#[derive(Default)]
+pub struct AdminDb {
+    pub bans: Vec<Value>,
+    pub words: Vec<Value>,
+    /// Each room's `members` answer.
+    pub members: Vec<(String, Vec<Value>)>,
+    /// `(method path, error)`: answered `{error}` with a 400 instead.
+    pub errors: Vec<(String, String)>,
+    /// The paths whose fetch rejects (a network failure).
+    pub rejects: Vec<String>,
+    /// The `purgedCount` a ban answers.
+    pub purged: u64,
+    next_ban: u64,
 }
 
 /// See the module docs.
@@ -112,6 +132,7 @@ impl FixtureCommunityData {
                 dm_send_reply: None,
                 dm_list_down: false,
                 dm_clock: crate::page::now_ms,
+                admin_db: AdminDb::default(),
             })),
         }
     }
@@ -202,8 +223,167 @@ impl FixtureCommunityData {
             d[3].body.clear();
             d[3].deleted_at = Some(now - 6. * min);
             s.dms = d;
+            let db = &mut s.admin_db;
+            db.bans = vec![
+                json!({"id": 1, "kind": "nick", "value": "spammer42", "reason": "link spam", "createdAt": now - 90. * min}),
+                json!({"id": 2, "kind": "ip", "value": "203.0.113.7", "reason": null, "createdAt": now - 30. * min}),
+            ];
+            db.next_ban = 2;
+            db.words = vec![
+                json!({"word": "free crypto", "addedAt": now - 60. * min}),
+                json!({"word": "buy followers", "addedAt": now - 10. * min}),
+            ];
+            let member = |nick: &str,
+                          online: bool,
+                          count: u64,
+                          first: Option<f64>,
+                          last: Option<f64>| {
+                json!({"nick": nick, "online": online, "messageCount": count, "firstSeen": first, "lastSeen": last})
+            };
+            db.members = vec![(
+                "general".into(),
+                vec![
+                    member("linus", true, 2, Some(now - 20. * min), Some(now - 30_000.)),
+                    member("ada", true, 2, Some(now - 50. * min), Some(now - 5. * min)),
+                    member(
+                        "mod-team",
+                        false,
+                        1,
+                        Some(now - 9. * min),
+                        Some(now - 9. * min),
+                    ),
+                    member(
+                        "grace",
+                        false,
+                        14,
+                        Some(now - 6. * 86_400_000.),
+                        Some(now - 3. * 86_400_000.),
+                    ),
+                    member("lurker", true, 0, None, None),
+                ],
+            )];
         }
         f
+    }
+
+    /// The admin side's data, to set up a test.
+    pub fn admin_db(&self, f: impl FnOnce(&mut AdminDb)) -> &Self {
+        f(&mut self.state.lock().unwrap().admin_db);
+        self
+    }
+
+    /// The admin calls made so far: `method path body`.
+    pub fn admin_log(&self) -> Vec<String> {
+        self.log()
+            .into_iter()
+            .filter(|(w, _)| w == "admin")
+            .map(|(_, d)| d)
+            .collect()
+    }
+
+    /// A `community_state` frame to every open stream.
+    fn push_state(&self, enabled: bool, reason: Option<&str>) {
+        let frame = json!({"type": "community_state", "enabled": enabled, "reason": reason});
+        let rooms: Vec<String> = self
+            .state
+            .lock()
+            .unwrap()
+            .streams
+            .iter()
+            .map(|(r, _)| r.clone())
+            .collect();
+        for r in rooms {
+            self.push_frame(&r, frame.clone());
+        }
+    }
+
+    /// The chat server's `/admin<path>` answer.
+    fn admin_answer(&self, method: &str, path: &str, body: Option<&Value>) -> AdminAnswer {
+        let key = format!("{method} {path}");
+        let mut guard = self.state.lock().unwrap();
+        let state = &mut *guard;
+        let db = &mut state.admin_db;
+        let mut push = None;
+        if db.rejects.iter().any(|p| p == &key) {
+            return AdminAnswer::Rejected;
+        }
+        if let Some((_, e)) = db.errors.iter().find(|(k, _)| k == &key) {
+            return AdminAnswer::Failed(e.clone());
+        }
+        let parts: Vec<&str> = path
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches('/')
+            .split('/')
+            .collect();
+        let field = |k: &str| body.and_then(|b| b.get(k)).cloned().unwrap_or(Value::Null);
+        let ok = match (method, parts.as_slice()) {
+            ("GET", ["bans"]) => json!({ "bans": db.bans }),
+            ("POST", ["bans"]) => {
+                db.next_ban += 1;
+                db.bans.push(json!({
+                    "id": db.next_ban, "kind": field("kind"), "value": field("value"),
+                    "reason": field("reason"), "createdAt": 0,
+                }));
+                let purged = if field("purgeMessages") == json!(true) {
+                    db.purged
+                } else {
+                    0
+                };
+                json!({ "ok": true, "purgedCount": purged })
+            }
+            ("DELETE", ["bans", id]) => {
+                db.bans
+                    .retain(|b| !b["id"].as_u64().is_some_and(|n| id.parse() == Ok(n)));
+                json!({ "ok": true })
+            }
+            ("GET", ["banned-words"]) => json!({ "words": db.words }),
+            ("POST", ["banned-words"]) => {
+                db.words
+                    .push(json!({ "word": field("word"), "addedAt": 0 }));
+                json!({ "ok": true })
+            }
+            ("DELETE", ["banned-words", w]) => {
+                let w = claudius_core::js_string::decode_uri_component(w).unwrap_or_default();
+                db.words.retain(|x| x["word"] != w.as_str());
+                json!({ "ok": true })
+            }
+            ("GET", ["rooms", room, "members"]) => {
+                let list = db
+                    .members
+                    .iter()
+                    .find(|(r, _)| r == room)
+                    .map(|(_, m)| m.clone())
+                    .unwrap_or_default();
+                json!({ "members": list })
+            }
+            ("POST", ["rooms"]) => {
+                let r = room(
+                    field("slug").as_str().unwrap_or_default(),
+                    field("name").as_str().unwrap_or_default(),
+                    field("description").as_str(),
+                );
+                if let Ok(rooms) = state.rooms.as_mut() {
+                    rooms.push(r);
+                }
+                json!({ "ok": true })
+            }
+            ("POST", ["rooms", _, "clear" | "compact"]) | ("POST", ["messages"]) => {
+                json!({ "ok": true })
+            }
+            ("POST", ["community", which @ ("disable" | "enable")]) => {
+                let reason = field("reason").as_str().map(str::to_owned);
+                push = Some((*which == "enable", reason));
+                json!({ "ok": true })
+            }
+            _ => return AdminAnswer::Failed("not found".into()),
+        };
+        drop(guard);
+        if let Some((enabled, reason)) = push {
+            self.push_state(enabled, reason.as_deref());
+        }
+        AdminAnswer::Ok(ok)
     }
 
     /// [`Self::demo_at`] now.
@@ -439,6 +619,23 @@ impl CommunityData for FixtureCommunityData {
             ),
         );
         async { AdminReply::Ok }.boxed()
+    }
+
+    fn admin_data(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> BoxFuture<'static, AdminAnswer> {
+        self.note(
+            "admin",
+            format!(
+                "{method} {path} {}",
+                body.as_ref().map(|b| b.to_string()).unwrap_or_default()
+            ),
+        );
+        let answer = self.admin_answer(method, path, body.as_ref());
+        async move { answer }.boxed()
     }
 
     fn dm_conversations(&self, nick: &str) -> BoxFuture<'static, Option<Vec<ConversationSummary>>> {

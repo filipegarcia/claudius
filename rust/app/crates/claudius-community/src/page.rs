@@ -15,8 +15,9 @@
 //! The direct messages (U16b) are [`crate::dms`]: [`Chat::dms`], their
 //! effects after the room's. Seams left for the follow-ups: the community
 //! notifications (U16c) get the viewed room, the open DM peer and the nick,
-//! and fill [`crate::dms::Dms::unread_by_peer`]; the AdminPanel (U16d)
-//! [`Chat::is_admin`] and [`Chat::admin_open`].
+//! and fill [`crate::dms::Dms::unread_by_peer`]. The AdminPanel (U16d) is
+//! [`crate::admin`]: [`Chat::panel`], its effects
+//! ([`CommunityPage::panel_effects`]) after every change.
 
 use std::collections::HashSet;
 
@@ -24,6 +25,7 @@ use claudius_agent::js;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
+use crate::admin::{AdminAnswer, AdminPanel};
 use crate::dms::{ConversationSummary, Dm, DmSent, Dms, LS_CURRENT_PEER};
 use crate::types::{
     self, AUTO_BACKFILL_MIN_RECENT, CACHE_MAX_PER_ROOM, ChatEvent, CommunityState, Consent,
@@ -243,6 +245,14 @@ pub enum Req {
         path: String,
         body: Option<Value>,
     },
+    /// The AdminPanel's `/api/community/admin<path>` (`adminCall`, its
+    /// answer's data read: [`crate::admin`]).
+    Panel {
+        ticket: u64,
+        method: &'static str,
+        path: String,
+        body: Option<Value>,
+    },
 }
 
 /// An answer to a [`Req`].
@@ -266,6 +276,8 @@ pub enum Reply {
     DmOlder(u64, Result<Vec<Dm>, String>),
     DmSent(u64, DmSent),
     DmStream(u64, StreamMsg),
+    /// An AdminPanel call's answer.
+    Panel(u64, AdminAnswer),
 }
 
 /// The composer's state (Composer.tsx:24).
@@ -293,6 +305,17 @@ pub enum Dialog {
     Ban {
         nick: String,
     },
+    /// The AdminPanel's kill switch (AdminPanel.tsx:248).
+    Disable,
+    /// "Clear all messages" (AdminPanel.tsx:308).
+    Clear {
+        room: String,
+    },
+    /// "Compact" (AdminPanel.tsx:324).
+    Compact {
+        room: String,
+        keep: f64,
+    },
 }
 
 impl Dialog {
@@ -301,6 +324,14 @@ impl Dialog {
             Dialog::Alert(m) => m.clone(),
             Dialog::Ban { nick } => format!(
                 "Ban \"{nick}\" (nick + last-known IP) and delete all their previous messages?"
+            ),
+            Dialog::Disable => crate::admin::DISABLE_CONFIRM.to_owned(),
+            Dialog::Clear { room } => {
+                format!("Hard-delete EVERY message in #{room}? This is irreversible.")
+            }
+            Dialog::Compact { room, keep } => format!(
+                "Trim #{room} to the most recent {} messages? Older history will be permanently deleted.",
+                js::number_to_string(*keep)
             ),
         }
     }
@@ -326,12 +357,17 @@ pub struct Chat {
     pub community_state: CommunityState,
     pub composer: Composer,
     pub nick_modal: NickModal,
-    /// The shield toggle (the AdminPanel is U16d's).
+    /// The shield toggle.
     pub admin_open: bool,
+    /// The AdminPanel (U16d), mounted while `admin_open && is_admin`
+    /// ([`CommunityPage::panel_effects`]).
+    pub panel: Option<AdminPanel>,
     pub dialog: Option<Dialog>,
     /// `useDMs` (U16b), the DM thread's and the New DM modal's state.
     pub dms: Dms,
-    rooms_ticket: u64,
+    pub(crate) rooms_ticket: u64,
+    /// The presence answers taken (each a new `members` array).
+    pub(crate) presence_answers: u64,
     older_ticket: Option<(u64, String)>,
     /// `autoBackfilledRoomsRef`.
     auto_backfilled: HashSet<String>,
@@ -559,6 +595,8 @@ impl CommunityPage {
             composer: Composer::default(),
             nick_modal: NickModal::default(),
             admin_open: false,
+            panel: None,
+            presence_answers: 0,
             dialog: None,
             dms: Dms::new(self.local.current_peer.as_deref()),
             rooms_ticket,
@@ -945,6 +983,19 @@ impl CommunityPage {
         Some(target.to_owned())
     }
 
+    /// `refreshRooms()`: the rooms fetched again (the one in flight
+    /// aborted).
+    pub(crate) fn refresh_rooms(&mut self) -> Vec<Req> {
+        let ticket = self.ticket();
+        match self.chat.as_mut() {
+            Some(c) if c.configured => {
+                c.rooms_ticket = ticket;
+                vec![Req::Rooms { ticket }]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The shield button.
     pub fn toggle_admin(&mut self) {
         if let Some(c) = self.chat.as_mut() {
@@ -1025,6 +1076,9 @@ impl CommunityPage {
                     "purgeMessages": true,
                 });
                 self.admin_call(AdminAction::Ban, "POST", "/bans".into(), Some(body))
+            }
+            d @ (Dialog::Disable | Dialog::Clear { .. } | Dialog::Compact { .. }) if ok => {
+                self.panel_confirmed(d)
             }
             _ => Vec::new(),
         }
@@ -1131,6 +1185,7 @@ impl CommunityPage {
                     && let Some(n) = nicks
                 {
                     c.members = n;
+                    c.presence_answers += 1;
                 }
                 Vec::new()
             }
@@ -1138,6 +1193,7 @@ impl CommunityPage {
             Reply::DmOlder(ticket, r) => self.dm_older(ticket, r),
             Reply::DmSent(ticket, r) => self.dm_sent(ticket, r),
             Reply::DmStream(stream, msg) => self.dm_stream(stream, msg),
+            Reply::Panel(ticket, r) => self.panel_reply(ticket, r),
             Reply::Admin(ticket, r) => {
                 let Some(c) = self.chat.as_mut() else {
                     return Vec::new();

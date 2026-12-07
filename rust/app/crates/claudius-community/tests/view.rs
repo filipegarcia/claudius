@@ -443,8 +443,14 @@ fn the_admin_view() {
     ui.settle();
     assert!(ui.drawn("community-dialog"));
     ui.click("community-confirm-ok");
+    // (the open AdminPanel's own fetches are GETs)
+    let posts: Vec<String> = ui
+        .logged("admin")
+        .into_iter()
+        .filter(|l| !l.starts_with("GET "))
+        .collect();
     assert_eq!(
-        ui.logged("admin"),
+        posts,
         [r#"POST /bans {"kind":"nick","value":"ada","purgeMessages":true}"#]
     );
     assert!(!ui.drawn("community-dialog"));

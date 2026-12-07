@@ -6,12 +6,13 @@
 //! the kill-switch banner and the admin's members list; and the direct
 //! messages (U16b: `use-dms.ts`, `DMThread`, `NewDMModal`); the community
 //! notifications (U16c: `use-community-notifications.ts`, the app-wide
-//! provider). The AdminPanel (U16d) is left to its task (see [`page`]'s
-//! seams).
+//! provider); and the AdminPanel (U16d: `AdminPanel.tsx` over the hook's
+//! admin calls).
 //!
 //! - [`types`]: the wire types and the pure helpers.
 //! - [`page`]: the page as a model ([`page::CommunityPage`]).
 //! - [`dms`]: the direct messages, part of that model.
+//! - [`admin`]: the AdminPanel, part of that model.
 //! - [`notify`]: the community notifications as a model (the unread
 //!   counts, the watermarks, the fanout, the toasts), and [`notifier`]:
 //!   the app-wide owner that runs it ([`notifier::CommunityNotifier`]).
@@ -19,6 +20,7 @@
 //! - [`fixture`]: the data from memory.
 //! - [`view`]: the page on screen ([`view::CommunityScreen`]).
 
+pub mod admin;
 pub mod data;
 pub mod dms;
 pub mod fixture;

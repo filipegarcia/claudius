@@ -52,7 +52,10 @@ use gpui_kit::{
     Task, TextRun, Window, div, font, px, relative,
 };
 
+mod admin;
 mod dms;
+
+pub use admin::AdminSelect;
 
 use crate::data::CommunityData;
 use crate::notify::CacheOp;
@@ -110,6 +113,8 @@ struct Inputs {
     /// The New DM modal's fields, while it's open.
     new_dm: Option<NewDmInputs>,
     dialog: Option<PageDialog>,
+    /// The AdminPanel's fields and selects, while it's mounted.
+    admin: Option<admin::AdminInputs>,
     _subs: Vec<Subscription>,
 }
 
@@ -295,7 +300,9 @@ impl CommunityScreen {
         let Some(m) = self.mounted.as_mut() else {
             return;
         };
-        let out = f(&mut m.page);
+        let mut out = f(&mut m.page);
+        // The AdminPanel's effects after every change (a re-render).
+        out.extend(m.page.panel_effects());
         self.run(out, cx);
         cx.notify();
     }
@@ -475,6 +482,18 @@ impl CommunityScreen {
                         .boxed(),
                     cx,
                 ),
+                Req::Panel {
+                    ticket,
+                    method,
+                    path,
+                    body,
+                } => self.spawn_reply(
+                    generation,
+                    data.admin_data(method, &path, body)
+                        .map(move |r| Reply::Panel(ticket, r))
+                        .boxed(),
+                    cx,
+                ),
             }
         }
     }
@@ -608,7 +627,8 @@ impl CommunityScreen {
         };
         let dialog = chat.dialog.as_ref().map(|d| match d {
             Dialog::Alert(_) => Spec::alert(d.message(), Ids::page("community", "alert")),
-            Dialog::Ban { .. } => Spec::confirm(d.message(), Ids::page("community", "confirm")),
+            // A message's ban, and the AdminPanel's three confirms.
+            _ => Spec::confirm(d.message(), Ids::page("community", "confirm")),
         });
         if self.inputs.is_none() {
             let composer = cx.new(|cx| {
@@ -709,6 +729,7 @@ impl CommunityScreen {
                 dm_placeholder: String::new(),
                 new_dm: None,
                 dialog: None,
+                admin: None,
                 _subs: vec![s1, s2, s3],
             });
         }
@@ -739,6 +760,7 @@ impl CommunityScreen {
         });
         claudius_dialog::sync(&mut inputs.dialog, dialog, window, cx);
         self.sync_dm_inputs(window, cx);
+        self.sync_admin_inputs(window, cx);
     }
 
     /// The DM thread's box follows the page (cleared after a send, its
@@ -1172,6 +1194,12 @@ impl CommunityScreen {
             self.main_column(p, chat, c, window, cx).into_any_element()
         };
         let members = chat.is_admin.then(|| self.members(p, chat, c, cx));
+        // `adminOpen && community.isAdmin` (CommunityChat.tsx:507).
+        let admin = chat
+            .panel
+            .as_ref()
+            .filter(|_| chat.admin_open && chat.is_admin)
+            .map(|panel| self.admin_panel(p, chat, panel, c, cx));
         let new_dm = chat
             .dms
             .new_dm
@@ -1198,6 +1226,7 @@ impl CommunityScreen {
             .child(rail)
             .child(main)
             .children(members)
+            .children(admin)
             .children(new_dm)
             .children(modal)
             .children(dialog)

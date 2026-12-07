@@ -1,6 +1,6 @@
 [package]
 name = "claudius-community"
-description = "The Community page (U16a): app/community/page.tsx's consent router over components/community/CommunityChat.tsx and lib/client/use-community.ts (rooms, the per-room event stream, the message cache, the composer, the nickname picker, the pinned banner and the admin's members list) as a model over the CommunityData trait and its GPUI view"
+description = "The Community page (U16a): app/community/page.tsx's consent router over components/community/CommunityChat.tsx and lib/client/use-community.ts (rooms, the per-room event stream, the message cache, the composer, the nickname picker, the pinned banner and the admin's members list), the AdminPanel (U16d), as a model over the CommunityData trait and its GPUI view"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,6 +19,8 @@ claudius-agent.workspace = true
 # `encodeURIComponent`.
 claudius-core.workspace = true
 claudius-dialog.workspace = true
+# The AdminPanel's two `<select>`s.
+claudius-select.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 # The live `CommunityData`: the app's routes through a `Transport`, the chat
