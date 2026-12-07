@@ -29,6 +29,7 @@ members = [
     "crates/claudius-permissions",
     "crates/claudius-prompts",
     "crates/claudius-schedule",
+    "crates/claudius-select",
     "crates/claudius-release-notes",
     "crates/claudius-settings",
     "crates/claudius-skills",
@@ -65,6 +66,8 @@ claudius-dialog = { path = "crates/claudius-dialog" }
 # macOS file-permission priming (U18f): the scan, the marker, the first-run
 # modal and its gate.
 claudius-file-permissions = { path = "crates/claudius-file-permissions" }
+# The pages' in-window <select> (U37).
+claudius-select = { path = "crates/claudius-select" }
 # The Doctor page (U14d): the /api/doctor checks, Re-run and the per-check Fix.
 claudius-doctor = { path = "crates/claudius-doctor" }
 # The Release notes page (U14e): the bundled release history.

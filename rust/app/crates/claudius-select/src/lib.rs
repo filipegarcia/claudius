@@ -1,0 +1,580 @@
+//! One in-window `<select>` for the native pages (U37), as U35's
+//! `claudius-dialog` is for `alert()` / `confirm()` / `prompt()`. The React
+//! pages use the browser's drop-down; the native pages each drew their own
+//! (a button with a list, a row of chips) with the mouse only. This one has
+//! Chromium's keys on macOS, after the HTML Standard's `select` element (a
+//! drop-down box whose options the user picks from) and Blink's
+//! `MenuListSelectType` / `TypeAhead` ([`keys`], [`type_ahead`]):
+//!
+//! - a press on the trigger, **Space**, **Up** / **Down**, **Alt+Up** /
+//!   **Alt+Down** or **F4** opens the list; **Enter** on the closed select
+//!   submits its form, as on macOS (`PopsMenuByReturnKey() == false`);
+//! - in the list, **Up** / **Down** move, **Home** / **End** jump to the ends,
+//!   typing finds an option by its text, **Enter** (or Space, or a click)
+//!   picks, **Escape** or a press outside closes without picking, Tab closes
+//!   and moves on; the mouse over an option makes it the active one;
+//! - typing on the closed select picks what type-ahead finds;
+//! - focus stays on (or goes back to) the trigger; the list scrolls to keep
+//!   the active option in view; the trigger shows the selected option.
+//!
+//! A page keeps its value (and, if it has one, its open state) in its own
+//! model. Its view holds an `Option<PageSelect>` per select, calls [`sync`]
+//! with a [`Spec`] (the options, the selected one, whether the list is open)
+//! at the top of `render`, draws [`PageSelect::render`] and maps each
+//! [`Answer`] onto its model: [`Answer::Open`] / [`Answer::Close`] onto its
+//! open state, [`Answer::Pick`] onto its `onChange` (which closes the list),
+//! [`Answer::Submit`] onto its form's submit.
+//!
+//! The look is the Hooks page's from before (U13e): `rounded-md border
+//! bg-panel-2 px-2 py-1.5 text-xs` with a chevron, the list under it on
+//! `panel` with a shadow, the selected option in the accent, the active one
+//! on `panel-2`. The TS selects say `focus:outline-none`, so a focused
+//! trigger draws no ring.
+
+pub mod keys;
+pub mod type_ahead;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens};
+use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, Context, Div, ElementId, FocusHandle, Global, Hsla, InteractiveElement as _,
+    IntoElement, KeyBinding, KeyDownEvent, MouseButton, ParentElement as _, ScrollHandle,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, deferred, div, px,
+};
+
+pub use keys::{Answer, Core, Key, Outcome};
+
+gpui_kit::actions!(
+    page_select,
+    [
+        Up, Down, AltUp, AltDown, F4, Home, End, Enter, Space, Escape, Tab
+    ]
+);
+
+/// The trigger's key context.
+pub const CONTEXT: &str = "PageSelect";
+
+/// Whether [`bind`] ran in this app.
+struct Bound;
+
+impl Global for Bound {}
+
+/// The select's keys. [`sync`] calls it when a select first shows, so
+/// neither the app nor a page has to; binding twice is a no-op.
+pub fn bind(cx: &mut App) {
+    if cx.has_global::<Bound>() {
+        return;
+    }
+    cx.set_global(Bound);
+    let ctx = Some(CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("up", Up, ctx),
+        KeyBinding::new("down", Down, ctx),
+        KeyBinding::new("alt-up", AltUp, ctx),
+        KeyBinding::new("alt-down", AltDown, ctx),
+        KeyBinding::new("f4", F4, ctx),
+        KeyBinding::new("home", Home, ctx),
+        KeyBinding::new("end", End, ctx),
+        KeyBinding::new("enter", Enter, ctx),
+        KeyBinding::new("space", Space, ctx),
+        KeyBinding::new("escape", Escape, ctx),
+        KeyBinding::new("tab", Tab, ctx),
+        KeyBinding::new("shift-tab", Tab, ctx),
+    ]);
+}
+
+/// The test selectors (and element ids) of a select's parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ids {
+    /// The trigger (the closed select).
+    pub trigger: SharedString,
+    /// The open list.
+    pub list: SharedString,
+    /// An option is `<option>-<its text>`.
+    pub option: SharedString,
+}
+
+impl Ids {
+    /// `<trigger>`, `<trigger>-list`, `<trigger>-option-<text>`: the Hooks
+    /// page's ids from before (`hook-form-event-option-Stop`).
+    pub fn new(trigger: impl Into<SharedString>) -> Ids {
+        let trigger = trigger.into();
+        Ids {
+            list: format!("{trigger}-list").into(),
+            option: format!("{trigger}-option").into(),
+            trigger,
+        }
+    }
+
+    /// Options as `<prefix>-<text>` (the Memory page's chips' ids, kept:
+    /// `auto-create-type-feedback`).
+    pub fn options(mut self, prefix: impl Into<SharedString>) -> Ids {
+        self.option = prefix.into();
+        self
+    }
+
+    /// An option's selector.
+    pub fn option(&self, label: &str) -> String {
+        format!("{}-{label}", self.option)
+    }
+}
+
+/// The few ways the pages' selects look different.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// The trigger's and the list's text in the mono font.
+    pub mono: bool,
+    /// The trigger's padding (`px-2 py-1.5`); the options' text lines up
+    /// with the trigger's.
+    pub pad_x: f32,
+    pub pad_y: f32,
+    /// The trigger's height (`None`: its padding and text's), to line up
+    /// with a page's own fields.
+    pub height: Option<f32>,
+    /// The list's least width (it is the trigger's at least).
+    pub list_min_width: f32,
+    /// The list's height before it scrolls.
+    pub list_max_height: f32,
+    /// The list is drawn `deferred` at this priority.
+    pub priority: usize,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            mono: false,
+            pad_x: 8.,
+            pad_y: 6.,
+            height: None,
+            list_min_width: 160.,
+            list_max_height: 280.,
+            priority: 1,
+        }
+    }
+}
+
+/// A select to show: the page's value in this crate's terms. [`sync`]
+/// keeps the select's own state (its focus, the active option, type-ahead)
+/// across frames.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spec {
+    pub ids: Ids,
+    /// The options' text, in order.
+    pub options: Vec<SharedString>,
+    /// The selected option (`None`: none, the trigger is empty).
+    pub selected: Option<usize>,
+    /// Whether the list is open (the page's state).
+    pub open: bool,
+    pub look: Look,
+}
+
+impl Spec {
+    pub fn new(
+        ids: Ids,
+        options: impl IntoIterator<Item = impl Into<SharedString>>,
+        selected: Option<usize>,
+    ) -> Spec {
+        Spec {
+            ids,
+            options: options.into_iter().map(Into::into).collect(),
+            selected,
+            open: false,
+            look: Look::default(),
+        }
+    }
+
+    pub fn open(mut self, open: bool) -> Spec {
+        self.open = open;
+        self
+    }
+
+    pub fn look(mut self, look: Look) -> Spec {
+        self.look = look;
+        self
+    }
+
+    /// The selected option's text.
+    pub fn text(&self) -> SharedString {
+        self.selected
+            .and_then(|i| self.options.get(i))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+/// What the listeners share: the spec as last synced, the active option,
+/// the type-ahead session.
+#[derive(Default)]
+struct State {
+    core: Core,
+    open: bool,
+    selected: Option<usize>,
+    labels: Vec<SharedString>,
+    /// A press outside just closed the list: the same press on the trigger
+    /// must not open it again. Cleared by the next [`sync`].
+    pressed_out: bool,
+    /// The option the list last scrolled to.
+    scrolled_to: Option<usize>,
+}
+
+impl State {
+    fn key(&mut self, key: Key, now: std::time::Instant) -> Outcome {
+        self.core
+            .key(key, now, self.open, self.selected, &self.labels)
+    }
+}
+
+/// A select on a page: the view's half of the page's value.
+pub struct PageSelect {
+    spec: Spec,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    state: Rc<RefCell<State>>,
+}
+
+impl PageSelect {
+    fn new(cx: &mut App) -> PageSelect {
+        bind(cx);
+        PageSelect {
+            spec: Spec::new(Ids::new(""), Vec::<SharedString>::new(), None),
+            focus: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
+            state: Rc::default(),
+        }
+    }
+
+    fn update(&mut self, spec: Spec) {
+        let mut s = self.state.borrow_mut();
+        if spec.open && !s.open {
+            s.core.opened(spec.selected);
+            s.scrolled_to = None;
+        }
+        s.open = spec.open;
+        s.selected = spec.selected;
+        s.labels = spec.options.clone();
+        s.core.active = s.core.active.min(spec.options.len().saturating_sub(1));
+        s.pressed_out = false;
+        drop(s);
+        self.spec = spec;
+    }
+
+    pub fn spec(&self) -> &Spec {
+        &self.spec
+    }
+
+    /// The trigger's focus handle.
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    /// Whether the trigger has focus.
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
+    /// Focus the trigger (a page's Tab order, the tests).
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// The active option of the open list.
+    pub fn active(&self) -> usize {
+        self.state.borrow().core.active
+    }
+
+    /// The scroll handle of the open list (where it scrolled to).
+    pub fn scroll_handle(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
+    /// The trigger and, while open, its list. `on_answer` gets every
+    /// [`Answer`]: the mouse's and the keys'.
+    pub fn render<V: 'static>(
+        &self,
+        theme: ThemeName,
+        cx: &mut Context<V>,
+        on_answer: impl Fn(&mut V, Answer, &mut Window, &mut Context<V>) + 'static,
+    ) -> AnyElement {
+        let on_answer: OnAnswer<V> = Rc::new(on_answer);
+        let c = Colors::of(theme);
+        let Spec {
+            ids,
+            options,
+            selected,
+            open,
+            look,
+        } = &self.spec;
+        let (open, selected, look) = (*open, *selected, *look);
+        let key = |k: Key| {
+            let state = self.state.clone();
+            let on_answer = on_answer.clone();
+            move |view: &mut V, window: &mut Window, cx: &mut Context<V>| {
+                let now = cx.background_executor().now();
+                let out = state.borrow_mut().key(k, now);
+                if out.propagate {
+                    cx.propagate();
+                } else {
+                    cx.stop_propagation();
+                }
+                if let Some(a) = out.answer {
+                    on_answer(view, a, window, cx);
+                }
+                cx.notify();
+            }
+        };
+        macro_rules! action {
+            ($el:expr, $action:ty, $key:expr) => {{
+                let f = key($key);
+                $el.on_action(cx.listener(move |view, _: &$action, window, cx| f(view, window, cx)))
+            }};
+        }
+        let typed = {
+            let state = self.state.clone();
+            let on_answer = on_answer.clone();
+            move |view: &mut V, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<V>| {
+                let Some(ch) = printable(e) else {
+                    return;
+                };
+                let now = cx.background_executor().now();
+                let out = state.borrow_mut().key(Key::Char(ch), now);
+                cx.stop_propagation();
+                if let Some(a) = out.answer {
+                    on_answer(view, a, window, cx);
+                }
+                cx.notify();
+            }
+        };
+        let press = {
+            let state = self.state.clone();
+            let on_answer = on_answer.clone();
+            let focus = self.focus.clone();
+            move |view: &mut V, window: &mut Window, cx: &mut Context<V>| {
+                let answer = {
+                    let mut s = state.borrow_mut();
+                    if std::mem::take(&mut s.pressed_out) {
+                        None
+                    } else if s.open {
+                        Some(Answer::Close)
+                    } else {
+                        Some(Answer::Open)
+                    }
+                };
+                window.focus(&focus, cx);
+                if let Some(a) = answer {
+                    on_answer(view, a, window, cx);
+                }
+            }
+        };
+        let muted = h(c.muted);
+        let mut trigger = hit(&ids.trigger)
+            .track_focus(&self.focus)
+            .key_context(CONTEXT)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(4.))
+            .w_full()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel_2))
+            .px(px(look.pad_x))
+            .py(px(look.pad_y))
+            .when_some(look.height, |d, hh| d.h(px(hh)))
+            .text_size(px(12.))
+            .when(look.mono, |d| d.font_family(fonts::MONO))
+            .cursor_pointer()
+            .child(div().min_w_0().truncate().child(self.spec.text()))
+            .child(icon("ChevronDown", 12., muted))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _, window, cx| press(view, window, cx)),
+            )
+            .on_key_down(
+                cx.listener(move |view, e: &KeyDownEvent, window, cx| typed(view, e, window, cx)),
+            );
+        trigger = action!(trigger, Up, Key::Up);
+        trigger = action!(trigger, Down, Key::Down);
+        trigger = action!(trigger, AltUp, Key::AltUp);
+        trigger = action!(trigger, AltDown, Key::AltDown);
+        trigger = action!(trigger, F4, Key::F4);
+        trigger = action!(trigger, Home, Key::Home);
+        trigger = action!(trigger, End, Key::End);
+        trigger = action!(trigger, Enter, Key::Enter);
+        trigger = action!(trigger, Space, Key::Space);
+        trigger = action!(trigger, Escape, Key::Escape);
+        trigger = action!(trigger, Tab, Key::Tab);
+        let mut root = div().relative().w_full().child(trigger);
+        if open {
+            root = root.child(self.list(ids, options, selected, look, &c, &on_answer, cx));
+        }
+        root.into_any_element()
+    }
+
+    /// The open list, under the trigger and over the page.
+    #[allow(clippy::too_many_arguments)]
+    fn list<V: 'static>(
+        &self,
+        ids: &Ids,
+        options: &[SharedString],
+        selected: Option<usize>,
+        look: Look,
+        c: &Colors,
+        on_answer: &OnAnswer<V>,
+        cx: &mut Context<V>,
+    ) -> AnyElement {
+        let active = {
+            let mut s = self.state.borrow_mut();
+            let active = s.core.active;
+            if s.scrolled_to != Some(active) {
+                self.scroll.scroll_to_item(active);
+                s.scrolled_to = Some(active);
+            }
+            active
+        };
+        let panel_2 = h(c.panel_2);
+        let sel = ids.list.to_string();
+        let mut list = div()
+            .id(ElementId::Name(ids.list.clone()))
+            .debug_selector(move || sel.clone())
+            .track_scroll(&self.scroll)
+            .occlude()
+            .absolute()
+            .left_0()
+            .top_full()
+            .mt(px(4.))
+            .w_full()
+            .min_w(px(look.list_min_width))
+            .max_h(px(look.list_max_height))
+            .overflow_y_scroll()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .shadow_2xl()
+            .py(px(4.))
+            .text_size(px(12.))
+            .when(look.mono, |d| d.font_family(fonts::MONO));
+        for (i, label) in options.iter().enumerate() {
+            let hover = self.state.clone();
+            let click = (self.state.clone(), on_answer.clone(), self.focus.clone());
+            list = list.child(
+                hit(&SharedString::from(ids.option(label)))
+                    .px(px(look.pad_x))
+                    .py(px(4.))
+                    .cursor_pointer()
+                    .when(i == active, |d| d.bg(panel_2))
+                    .when(Some(i) == selected, |d| d.text_color(h(c.accent)))
+                    .child(label.clone())
+                    .on_mouse_move(cx.listener(move |_, _, _, cx| {
+                        let mut s = hover.borrow_mut();
+                        if s.core.active != i {
+                            s.core.active = i;
+                            // The mouse moved it: no scrolling to it.
+                            s.scrolled_to = Some(i);
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        let (state, on_answer, focus) = &click;
+                        let answer = {
+                            let s = state.borrow();
+                            s.core.pick(i, s.selected, &s.labels)
+                        };
+                        window.focus(focus, cx);
+                        on_answer(view, answer, window, cx);
+                    })),
+            );
+        }
+        let out = (self.state.clone(), on_answer.clone());
+        let list = list.on_mouse_down_out(cx.listener(move |view, _, window, cx| {
+            let (state, on_answer) = &out;
+            {
+                let mut s = state.borrow_mut();
+                if !s.open {
+                    return;
+                }
+                s.pressed_out = true;
+            }
+            on_answer(view, Answer::Close, window, cx);
+        }));
+        deferred(list)
+            .with_priority(look.priority)
+            .into_any_element()
+    }
+}
+
+/// The page's answer handler, shared by every listener.
+type OnAnswer<V> = Rc<dyn Fn(&mut V, Answer, &mut Window, &mut Context<V>)>;
+
+/// Show, update or drop `slot`'s select to match `want`. A page calls it
+/// at the top of `render` (or wherever it syncs its fields), once per
+/// select; `None` drops it (its form closed).
+pub fn sync(slot: &mut Option<PageSelect>, want: Option<Spec>, cx: &mut App) {
+    let Some(want) = want else {
+        *slot = None;
+        return;
+    };
+    slot.get_or_insert_with(|| PageSelect::new(cx)).update(want);
+}
+
+/// A typed character type-ahead takes: printable, without Control, Alt
+/// (Option) or Command (Blink's `TypeAhead::ShouldHandleKeyboardEvent`).
+fn printable(e: &KeyDownEvent) -> Option<char> {
+    let m = &e.keystroke.modifiers;
+    if m.control || m.alt || m.platform || m.function {
+        return None;
+    }
+    let text = e.keystroke.key_char.as_deref()?;
+    let mut chars = text.chars();
+    let ch = chars.next()?;
+    (chars.next().is_none() && !ch.is_control()).then_some(ch)
+}
+
+/// The palette colours the select uses.
+struct Colors {
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+fn hit(id: &SharedString) -> Stateful<Div> {
+    let sel = id.to_string();
+    div()
+        .id(ElementId::Name(id.clone()))
+        .debug_selector(move || sel.clone())
+}

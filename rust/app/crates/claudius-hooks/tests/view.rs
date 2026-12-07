@@ -3,8 +3,9 @@
 //! mount, opened by a click) and their groups and badges, the matcher
 //! hint, the scope buttons and the Workspace / Account toggle, the search
 //! and its empty result, `disableAllHooks`, remove with its confirm, the add
-//! form (its checks, the Event and Handler type selects, the hints, the
-//! POST, "Saving…"), loading, the error, the Chat link and the unmount.
+//! form (its checks, the Event and Handler type selects with the browser's
+//! keys, the hints, the POST, "Saving…"), loading, the error, the Chat link
+//! and the unmount.
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -17,7 +18,7 @@ use claudius_hooks::data::Reply;
 use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate};
 use claudius_hooks::form::Select;
 use claudius_hooks::page::HooksPage;
-use claudius_hooks::types::{HandlerType, SettingsScope};
+use claudius_hooks::types::{HOOK_EVENTS, HandlerType, SettingsScope};
 use claudius_hooks::view::{Field, HooksEvent, HooksScreen};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
@@ -88,6 +89,19 @@ impl Ui {
             });
         }
         self.cx.run_until_parked();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// Past the type-ahead session (a second).
+    fn pause(&mut self) {
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(1100));
+        self.settle();
     }
 
     fn drawn(&mut self, selector: &str) -> bool {
@@ -421,6 +435,62 @@ fn a_select_closes_on_a_press_outside_or_on_its_button() {
     // And the next press on the button opens it.
     ui.click("hook-form-event");
     assert!(ui.drawn("hook-form-event-list"));
+}
+
+#[test]
+fn the_selects_take_the_browsers_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    let form = |ui: &mut Ui| {
+        ui.page(|p| {
+            let f = p.form.as_ref().unwrap();
+            (f.event, f.handler, f.open_select)
+        })
+    };
+    // A press opens the Event list (and focuses it); Escape closes it
+    // without picking, and the form stays.
+    ui.click("hook-form-event");
+    assert!(ui.drawn("hook-form-event-list"));
+    ui.keys("escape");
+    assert!(!ui.drawn("hook-form-event-list"));
+    assert_eq!(form(&mut ui), ("PostToolUse", HandlerType::Command, None));
+    assert!(ui.drawn("hook-form"));
+    // Down opens it (macOS); Down moves; Enter picks.
+    ui.keys("down");
+    assert_eq!(form(&mut ui).2, Some(Select::Event));
+    ui.keys("down down enter");
+    assert_eq!(form(&mut ui), ("PostToolBatch", HandlerType::Command, None));
+    assert!(!ui.drawn("hook-form-event-list"));
+    // Typing on the closed select picks by type-ahead.
+    ui.keys("s");
+    assert_eq!(form(&mut ui).0, "SessionStart");
+    ui.pause();
+    // Space opens; End goes to the last; Enter picks it.
+    ui.keys("space end enter");
+    assert_eq!(form(&mut ui).0, HOOK_EVENTS[HOOK_EVENTS.len() - 1].name);
+    ui.keys("space home enter");
+    assert_eq!(form(&mut ui).0, "PreToolUse");
+    // The Handler type: type-ahead in the open list, Enter.
+    ui.click("hook-form-type");
+    ui.keys("h");
+    assert_eq!(form(&mut ui).1, HandlerType::Command, "typing only moves");
+    ui.keys("enter");
+    assert_eq!(form(&mut ui), ("PreToolUse", HandlerType::Http, None));
+    assert!(ui.drawn("hook-form-method"));
+    // Enter on the closed select submits the form.
+    ui.keys("enter");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().error.clone()),
+        Some("url required".into())
+    );
+    // The Method select: a click, Down, Enter.
+    ui.click("hook-form-method");
+    ui.keys("down enter");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().method),
+        claudius_hooks::form::Method::Get
+    );
 }
 
 #[test]

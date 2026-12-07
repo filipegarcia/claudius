@@ -1,0 +1,363 @@
+//! The select's rules without a window: Blink's type-ahead
+//! (`type_ahead.cc`) and what each key does open and closed (Chromium on
+//! macOS; see the crate docs).
+
+use std::time::{Duration, Instant};
+
+use claudius_select::keys::{Answer, Core, Key, Outcome};
+use claudius_select::type_ahead::{TIMEOUT, TypeAhead};
+use claudius_select::{Ids, Spec};
+
+const EVENTS: [&str; 7] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+    "SessionStart",
+    "Stop",
+    "SubagentStop",
+];
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+// ---- type-ahead ------------------------------------------------------------
+
+#[test]
+fn a_first_character_finds_the_next_option_after_the_selected_one() {
+    let t0 = Instant::now();
+    let mut t = TypeAhead::default();
+    // From PreToolUse (0), "p" starts one past it: PostToolUse.
+    assert_eq!(t.handle('p', t0, Some(0), &EVENTS), Some(1));
+    // From nothing selected, the search starts at 1 too (Blink: `selected
+    // < 0 ? 0 : selected` plus the offset).
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('p', t0, None, &EVENTS), Some(1));
+    // And wraps.
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('p', t0, Some(4), &EVENTS), Some(0));
+}
+
+#[test]
+fn more_characters_match_a_prefix_from_the_selected_option() {
+    let t0 = Instant::now();
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('s', t0, Some(0), &EVENTS), Some(4));
+    // "su": from SessionStart itself (offset 0 past the first character).
+    assert_eq!(t.handle('u', t0 + ms(100), Some(4), &EVENTS), Some(6));
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('s', t0, Some(4), &EVENTS), Some(5));
+    // "se" from Stop: SessionStart again (wrapping).
+    assert_eq!(t.handle('e', t0 + ms(100), Some(5), &EVENTS), Some(4));
+    // The selected option itself matches once the buffer has two.
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('p', t0, Some(1), &EVENTS), Some(2));
+    assert_eq!(t.handle('o', t0 + ms(10), Some(2), &EVENTS), Some(2));
+    assert_eq!(t.handle('s', t0 + ms(20), Some(2), &EVENTS), Some(2));
+    assert_eq!(t.handle('t', t0 + ms(30), Some(2), &EVENTS), Some(2));
+    assert_eq!(t.handle('x', t0 + ms(40), Some(2), &EVENTS), None);
+}
+
+#[test]
+fn the_same_first_character_cycles() {
+    let t0 = Instant::now();
+    let mut t = TypeAhead::default();
+    let mut at = Some(0);
+    let mut seen = Vec::new();
+    for n in 0..5 {
+        at = t.handle('p', t0 + ms(100 * n), at, &EVENTS);
+        seen.push(at.unwrap());
+    }
+    assert_eq!(seen, vec![1, 2, 3, 0, 1]);
+    // A different character after the cycle is a prefix of the buffer
+    // "pppppo": nothing matches.
+    assert_eq!(t.handle('o', t0 + ms(600), at, &EVENTS), None);
+}
+
+#[test]
+fn the_first_character_again_after_more_is_a_prefix_not_a_cycle() {
+    // "ab" then "a": the buffer "aba" (Blink resets the repeating
+    // character once the buffer holds two), not a cycle on "a".
+    let t0 = Instant::now();
+    let labels = ["aba", "abb", "ac"];
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('a', t0, None, &labels), Some(1));
+    assert_eq!(t.handle('b', t0 + ms(10), Some(1), &labels), Some(1));
+    assert_eq!(t.handle('a', t0 + ms(20), Some(1), &labels), Some(0));
+}
+
+#[test]
+fn a_pause_longer_than_a_second_starts_over() {
+    let t0 = Instant::now();
+    let mut t = TypeAhead::default();
+    assert!(!t.has_active_session(t0));
+    assert_eq!(t.handle('s', t0, Some(0), &EVENTS), Some(4));
+    assert!(t.has_active_session(t0 + TIMEOUT));
+    assert!(!t.has_active_session(t0 + TIMEOUT + ms(1)));
+    // Within the second: "st" (Stop, from SessionStart itself).
+    assert_eq!(t.handle('t', t0 + TIMEOUT, Some(4), &EVENTS), Some(5));
+    // After it: "u" alone, not "stu".
+    assert_eq!(
+        t.handle('u', t0 + TIMEOUT * 2 + ms(1), Some(5), &EVENTS),
+        None
+    );
+    assert_eq!(
+        t.handle('s', t0 + TIMEOUT * 4, Some(5), &EVENTS),
+        Some(6),
+        "a fresh 's' from Stop"
+    );
+    t.reset();
+    assert!(!t.has_active_session(t0 + TIMEOUT * 4));
+    // A clock that went back is ignored.
+    let mut t = TypeAhead::default();
+    t.handle('s', t0 + ms(500), Some(0), &EVENTS);
+    assert_eq!(t.handle('t', t0, Some(4), &EVENTS), None);
+    assert!(!t.has_active_session(t0));
+}
+
+#[test]
+fn matching_ignores_case_accents_and_leading_space() {
+    let t0 = Instant::now();
+    let labels = ["  \u{a0}alpha", "\u{c9}cole", "eau", "Zed"];
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('A', t0, Some(3), &labels), Some(0));
+    let mut t = TypeAhead::default();
+    // "e" from Zed (3) wraps to 0: "École" (1) is the first one.
+    assert_eq!(t.handle('e', t0, Some(3), &labels), Some(1));
+    assert_eq!(t.handle('a', t0 + ms(10), Some(1), &labels), Some(2));
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('\u{e9}', t0, Some(1), &labels), Some(2));
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('z', t0, Some(3), &labels), Some(3), "itself, last");
+    let empty: [&str; 0] = [];
+    let mut t = TypeAhead::default();
+    assert_eq!(t.handle('a', t0, None, &empty), None);
+    assert!(t.has_active_session(t0));
+}
+
+// ---- keys --------------------------------------------------------------------
+
+const TYPES: [&str; 4] = ["user", "feedback", "project", "reference"];
+
+fn handled() -> Outcome {
+    Outcome {
+        answer: None,
+        propagate: false,
+    }
+}
+
+fn answer(a: Answer) -> Outcome {
+    Outcome {
+        answer: Some(a),
+        propagate: false,
+    }
+}
+
+fn ignored() -> Outcome {
+    Outcome {
+        answer: None,
+        propagate: true,
+    }
+}
+
+#[test]
+fn closed_keys_open_submit_or_go_to_the_page() {
+    let t0 = Instant::now();
+    let mut c = Core::default();
+    for k in [
+        Key::Up,
+        Key::Down,
+        Key::AltUp,
+        Key::AltDown,
+        Key::F4,
+        Key::Space,
+    ] {
+        assert_eq!(
+            c.key(k, t0, false, Some(1), &TYPES),
+            answer(Answer::Open),
+            "{k:?}"
+        );
+    }
+    assert_eq!(
+        c.key(Key::Enter, t0, false, Some(1), &TYPES),
+        answer(Answer::Submit)
+    );
+    for k in [Key::Home, Key::End, Key::Escape, Key::Tab] {
+        assert_eq!(c.key(k, t0, false, Some(1), &TYPES), ignored(), "{k:?}");
+    }
+}
+
+#[test]
+fn closed_typing_picks_and_space_in_a_session_is_typed() {
+    let t0 = Instant::now();
+    let mut c = Core::default();
+    assert_eq!(
+        c.key(Key::Char('p'), t0, false, Some(0), &TYPES),
+        answer(Answer::Pick(2))
+    );
+    // The selected one again: no change.
+    let mut c = Core::default();
+    assert_eq!(c.key(Key::Char('u'), t0, false, Some(0), &TYPES), handled());
+    // Nothing found.
+    assert_eq!(
+        c.key(Key::Char('x'), t0 + ms(2000), false, Some(0), &TYPES),
+        handled()
+    );
+    // Space within the session is a typed space: "a b" finds "a b".
+    let labels = ["a", "a b", "b"];
+    let mut c = Core::default();
+    assert_eq!(
+        c.key(Key::Char('a'), t0, false, Some(2), &labels),
+        answer(Answer::Pick(0))
+    );
+    assert_eq!(
+        c.key(Key::Space, t0 + ms(100), false, Some(0), &labels),
+        answer(Answer::Pick(1))
+    );
+    assert_eq!(
+        c.key(Key::Char('b'), t0 + ms(200), false, Some(1), &labels),
+        handled()
+    );
+    // After the session, Space opens again.
+    assert_eq!(
+        c.key(Key::Space, t0 + ms(1300), false, Some(1), &labels),
+        answer(Answer::Open)
+    );
+}
+
+#[test]
+fn open_keys_move_the_active_option_and_stop_at_the_ends() {
+    let t0 = Instant::now();
+    let mut c = Core::default();
+    c.opened(Some(1));
+    assert_eq!(c.active, 1);
+    assert_eq!(c.key(Key::Down, t0, true, Some(1), &TYPES), handled());
+    assert_eq!(c.active, 2);
+    c.key(Key::AltDown, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 3);
+    c.key(Key::Down, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 3, "stops at the last");
+    c.key(Key::Up, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 2);
+    c.key(Key::AltUp, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 1);
+    c.key(Key::Home, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 0);
+    c.key(Key::Up, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 0, "stops at the first");
+    c.key(Key::End, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 3);
+    assert_eq!(c.key(Key::F4, t0, true, Some(1), &TYPES), handled());
+    assert_eq!(c.active, 3);
+    c.opened(None);
+    assert_eq!(c.active, 0, "nothing selected: the first");
+}
+
+#[test]
+fn open_enter_space_escape_and_tab() {
+    let t0 = Instant::now();
+    let mut c = Core::default();
+    c.opened(Some(1));
+    // Enter on the selected one: no change.
+    assert_eq!(
+        c.key(Key::Enter, t0, true, Some(1), &TYPES),
+        answer(Answer::Close)
+    );
+    c.active = 3;
+    assert_eq!(
+        c.key(Key::Enter, t0, true, Some(1), &TYPES),
+        answer(Answer::Pick(3))
+    );
+    assert_eq!(
+        c.key(Key::Space, t0, true, Some(1), &TYPES),
+        answer(Answer::Pick(3))
+    );
+    assert_eq!(
+        c.key(Key::Escape, t0, true, Some(1), &TYPES),
+        answer(Answer::Close)
+    );
+    assert_eq!(
+        c.key(Key::Tab, t0, true, Some(1), &TYPES),
+        Outcome {
+            answer: Some(Answer::Close),
+            propagate: true
+        }
+    );
+    assert_eq!(c.active, 3, "none of them moved it");
+}
+
+#[test]
+fn open_typing_moves_the_active_option_without_picking() {
+    let t0 = Instant::now();
+    let mut c = Core::default();
+    c.opened(Some(0));
+    assert_eq!(c.key(Key::Char('r'), t0, true, Some(0), &TYPES), handled());
+    assert_eq!(c.active, 3);
+    // Type-ahead searches from the active option, not the selected one.
+    assert_eq!(
+        c.key(Key::Char('p'), t0 + ms(2000), true, Some(0), &TYPES),
+        handled()
+    );
+    assert_eq!(c.active, 2);
+    // Nothing found: it stays.
+    c.key(Key::Char('x'), t0 + ms(4000), true, Some(0), &TYPES);
+    assert_eq!(c.active, 2);
+    // Space within the session is typed ("a b" from "a").
+    let labels = ["a", "a b", "b"];
+    let mut c = Core::default();
+    c.opened(Some(2));
+    c.key(Key::Char('a'), t0, true, Some(2), &labels);
+    assert_eq!(c.active, 0);
+    assert_eq!(
+        c.key(Key::Space, t0 + ms(100), true, Some(2), &labels),
+        handled()
+    );
+    assert_eq!(c.active, 1);
+    // Out of the session, Space picks.
+    assert_eq!(
+        c.key(Key::Space, t0 + ms(1500), true, Some(2), &labels),
+        answer(Answer::Pick(1))
+    );
+}
+
+#[test]
+fn a_pick_out_of_range_or_of_the_selected_option_closes() {
+    let c = Core::default();
+    assert_eq!(c.pick(2, Some(1), &TYPES), Answer::Pick(2));
+    assert_eq!(c.pick(1, Some(1), &TYPES), Answer::Close);
+    assert_eq!(c.pick(4, Some(1), &TYPES), Answer::Close);
+    assert_eq!(c.pick(0, None, &TYPES), Answer::Pick(0));
+    // An empty list: the keys don't panic.
+    let empty: [&str; 0] = [];
+    let mut c = Core::default();
+    c.opened(None);
+    let t0 = Instant::now();
+    for k in [Key::Down, Key::Up, Key::End, Key::Home] {
+        c.key(k, t0, true, None, &empty);
+        assert_eq!(c.active, 0);
+    }
+    assert_eq!(
+        c.key(Key::Enter, t0, true, None, &empty),
+        answer(Answer::Close)
+    );
+}
+
+// ---- the spec --------------------------------------------------------------
+
+#[test]
+fn ids_and_the_triggers_text() {
+    let i = Ids::new("hook-form-event");
+    assert_eq!(i.trigger.as_ref(), "hook-form-event");
+    assert_eq!(i.list.as_ref(), "hook-form-event-list");
+    assert_eq!(i.option("Stop"), "hook-form-event-option-Stop");
+    let i = Ids::new("auto-create-type").options("auto-create-type");
+    assert_eq!(i.option("feedback"), "auto-create-type-feedback");
+    assert_eq!(i.list.as_ref(), "auto-create-type-list");
+    let s = Spec::new(Ids::new("x"), TYPES, Some(2));
+    assert_eq!(s.text().as_ref(), "project");
+    assert!(!s.open);
+    assert!(s.clone().open(true).open);
+    assert_eq!(Spec::new(Ids::new("x"), TYPES, None).text().as_ref(), "");
+    assert_eq!(Spec::new(Ids::new("x"), TYPES, Some(9)).text().as_ref(), "");
+}

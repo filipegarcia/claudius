@@ -1445,6 +1445,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-select",
  "claudius-theme",
  "claudius-transport",
  "futures",
@@ -1511,6 +1512,7 @@ dependencies = [
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
+ "claudius-select",
  "claudius-theme",
  "claudius-transport",
  "futures",
@@ -1694,6 +1696,19 @@ dependencies = [
  "image",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "claudius-select"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "unicode-normalization",
 ]
 
 [[package]]

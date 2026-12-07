@@ -4,7 +4,8 @@
 //! refusal) and the read-only notices, the resolved view, the scope
 //! toggle, the auto-memory and rule files (open, edit, save, create with
 //! its derived filename, the rule name hint, delete and its confirm), the
-//! search, and the Chat link. macOS (the CoreText text system).
+//! type selects with the browser's keys, the search, and the Chat link.
+//! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -16,7 +17,7 @@ use claudius_memory::data::{Kind, NewFile, Patch, Reply};
 use claudius_memory::fixture::{Call, DEMO_CWD, FixtureMemoryData, Gate};
 use claudius_memory::page::{MemoryPage, Section};
 use claudius_memory::types::{IaScope, MemoryType, RuleScope, Scope};
-use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot};
+use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot, TypeSelect};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -118,6 +119,16 @@ impl Ui {
             screen.update(cx, |s, cx| s.type_into(slot, &text, window, cx));
         });
         self.settle();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    fn type_open(&mut self) -> Option<TypeSelect> {
+        let screen = self.screen.clone();
+        self.cx.read(|cx| screen.read(cx).type_open())
     }
 
     fn field(&mut self, slot: Slot) -> Option<String> {
@@ -412,7 +423,7 @@ fn a_memory_file_opens_edits_and_saves() {
         "auto-edit-filename",
         "auto-edit-name",
         "memory-modified",
-        "auto-edit-type-user",
+        "auto-edit-type",
         "auto-edit-description",
         "auto-edit-body",
         "auto-edit-delete",
@@ -420,6 +431,7 @@ fn a_memory_file_opens_edits_and_saves() {
     ] {
         assert!(ui.drawn(k), "{k}");
     }
+    ui.click("auto-edit-type");
     ui.click("auto-edit-type-reference");
     ui.type_into(Slot::AutoEditBody, "Rust and GPUI.\n");
     ui.data.clear_calls();
@@ -489,6 +501,7 @@ fn creating_a_memory_derives_its_filename_and_opens_it() {
     let mut ui = open(&mut app, FixtureMemoryData::demo());
     ui.click("auto-add");
     assert!(ui.drawn("auto-create"));
+    ui.click("auto-create-type");
     ui.click("auto-create-type-feedback");
     ui.type_into(Slot::AutoName, "Code review");
     ui.type_into(Slot::AutoDescription, "inline suggestions");
@@ -528,6 +541,7 @@ fn creating_a_memory_derives_its_filename_and_opens_it() {
     // The same name again: 409 in the form.
     ui.click("auto-add");
     ui.type_into(Slot::AutoName, "Code review");
+    ui.click("auto-create-type");
     ui.click("auto-create-type-feedback");
     ui.type_into(Slot::AutoDescription, "again");
     ui.click("auto-create-submit");
@@ -539,6 +553,82 @@ fn creating_a_memory_derives_its_filename_and_opens_it() {
     );
     ui.click("auto-create-cancel");
     assert!(!ui.drawn("auto-create"));
+}
+
+#[test]
+fn the_type_selects_take_the_browsers_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.click("auto-add");
+    let create_type = |ui: &mut Ui| ui.page(|p| p.auto.create.as_ref().unwrap().type_);
+    // A press opens the list on the selected type; Escape closes it.
+    ui.click("auto-create-type");
+    assert_eq!(ui.type_open(), Some(TypeSelect::Create));
+    assert!(ui.drawn("auto-create-type-list"));
+    for t in ["user", "feedback", "project", "reference"] {
+        assert!(ui.drawn(&format!("auto-create-type-{t}")), "{t}");
+    }
+    // As tall as the Name field next to it, and on its line.
+    let trigger = ui.cx.debug_bounds("auto-create-type").unwrap();
+    let name = ui.cx.debug_bounds("auto-create-name").unwrap();
+    assert_eq!(
+        (trigger.top(), trigger.size.height),
+        (name.top(), name.size.height)
+    );
+    ui.keys("escape");
+    assert_eq!(ui.type_open(), None);
+    assert!(!ui.drawn("auto-create-type-list"));
+    assert!(ui.drawn("auto-create"), "the form stays");
+    // Down opens it; Down Down Enter picks `project`; the filename follows.
+    ui.keys("down down down enter");
+    assert_eq!(create_type(&mut ui), MemoryType::Project);
+    assert_eq!(ui.type_open(), None);
+    ui.type_into(Slot::AutoName, "Roadmap");
+    assert_eq!(
+        ui.page(|p| p.auto.create.as_ref().unwrap().filename.clone()),
+        "project_roadmap.md"
+    );
+    // Typing on the closed select picks.
+    ui.click("auto-create-type");
+    ui.keys("escape r");
+    assert_eq!(create_type(&mut ui), MemoryType::Reference);
+    // Enter on it submits the form.
+    ui.type_into(Slot::AutoDescription, "where things live");
+    ui.data.clear_calls();
+    ui.keys("enter");
+    assert!(matches!(
+        ui.data.calls().first(),
+        Some(Call::Create {
+            file: NewFile::Memory {
+                type_: MemoryType::Reference,
+                ..
+            },
+            ..
+        })
+    ));
+    // The edit form's: End, Enter.
+    ui.click("auto-row-user_role.md");
+    ui.click("auto-edit-type");
+    assert_eq!(ui.type_open(), Some(TypeSelect::Edit));
+    ui.keys("end enter");
+    assert_eq!(
+        ui.page(|p| p.auto.edit.as_ref().unwrap().type_),
+        MemoryType::Reference
+    );
+    // An open list whose form goes away (no press outside: the model)
+    // is closed with it.
+    ui.click("auto-edit-type");
+    assert_eq!(ui.type_open(), Some(TypeSelect::Edit));
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(|p| p.select_file(Section::Auto, "MEMORY.md"), cx)
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.type_open(), None);
+    ui.click("auto-row-user_role.md");
+    assert!(!ui.drawn("auto-edit-type-list"));
 }
 
 #[test]

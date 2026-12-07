@@ -16,6 +16,8 @@ claudius-agent.workspace = true
 claudius-core.workspace = true
 claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
+# The form's three `<select>`s (U37).
+claudius-select.workspace = true
 claudius-theme.workspace = true
 # The live `HooksData`: the page's requests through a `Transport`.
 claudius-transport.workspace = true

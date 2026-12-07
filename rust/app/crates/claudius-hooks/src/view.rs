@@ -5,8 +5,10 @@
 //! [`HooksPage`]'s, and this carries out its [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the form's three `<select>`s are a button with a list under it (the
-//!   Event list scrolls), closed by a pick or a click outside;
+//! - the form's three `<select>`s are `claudius-select`'s drop-down (U37:
+//!   Chromium's macOS keys; the list opens under the trigger, not over it as
+//!   macOS's native menu does); the model's `open_select` says which list
+//!   is open;
 //! - `confirm()` is `claudius-dialog`'s dialog over the page (the
 //!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
 //! - the browser's validation bubble on the timeout field is a line under
@@ -24,12 +26,12 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window,
-    deferred, div, px,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_select::{self as select, Answer, PageSelect};
 
 use crate::data::HooksData;
 use crate::form::{self, AddForm, Method, Select, Texts, Toggle};
@@ -37,11 +39,6 @@ use crate::page::{HooksPage, Out};
 use crate::types::{
     self, HOOK_EVENTS, HandlerType, HookEventSpec, IaScope, OnFailureIgnored, PieceKind,
 };
-
-/// A select option's pick.
-type Pick = Box<dyn Fn(&mut AddForm)>;
-/// A select option: its label, whether it is the value, its pick.
-type Choice = (String, bool, Pick);
 
 /// What the screen asks its host for.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,7 +84,22 @@ struct FormInputs {
     if_rule: Entity<InputState>,
     /// The placeholders that follow the form's choices, as last set.
     placeholders: (&'static str, &'static str, &'static str, &'static str),
+    /// The Event, Handler type and Method selects (the Method one only
+    /// while the handler is `http`).
+    event: Option<PageSelect>,
+    handler: Option<PageSelect>,
+    method: Option<PageSelect>,
     _subscriptions: Vec<Subscription>,
+}
+
+impl FormInputs {
+    fn select(&self, s: Select) -> Option<&PageSelect> {
+        match s {
+            Select::Event => self.event.as_ref(),
+            Select::Type => self.handler.as_ref(),
+            Select::Method => self.method.as_ref(),
+        }
+    }
 }
 
 /// The search field, the form's fields and the open `confirm()`.
@@ -105,9 +117,6 @@ pub struct HooksScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
-    /// The select whose list a mouse-down outside it just closed (the same
-    /// press on its button must not open it again); cleared each frame.
-    downed_out: Option<Select>,
 }
 
 impl EventEmitter<HooksEvent> for HooksScreen {}
@@ -120,7 +129,6 @@ impl HooksScreen {
             mounted: None,
             generation: 0,
             inputs: None,
-            downed_out: None,
         }
     }
 
@@ -345,24 +353,54 @@ impl HooksScreen {
         self.act(|p| p.submit(&texts), cx);
     }
 
-    /// A select's button: opens or closes its list, unless the same press
-    /// just closed it from outside.
-    fn press_select(&mut self, s: Select, cx: &mut Context<Self>) {
-        if self.downed_out.take() == Some(s) {
-            return;
+    /// Focus a form select's trigger (the keyboard's way in; the tests' and
+    /// the screenshots' hook).
+    pub fn focus_select(&self, s: Select, window: &mut Window, cx: &mut App) {
+        let select = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.form.as_ref())
+            .and_then(|f| f.select(s));
+        if let Some(sel) = select {
+            sel.focus(window, cx);
         }
-        self.form_act(|f| f.toggle_select(s), cx);
     }
 
-    /// A mouse-down outside the open list closes it.
-    fn down_out(&mut self, s: Select, cx: &mut Context<Self>) {
-        let open = self
-            .page()
-            .and_then(|p| p.form.as_ref())
-            .and_then(|f| f.open_select);
-        if open == Some(s) {
-            self.downed_out = Some(s);
-            self.form_act(|f| f.open_select = None, cx);
+    /// A select's answer on the form: its list opened or closed, an
+    /// option picked (the `<select>`'s `onChange`, which closes the list),
+    /// or Enter on the closed select (the form's implicit submission).
+    fn select_answer(&mut self, s: Select, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => self.form_act(|f| f.open_select = Some(s), cx),
+            Answer::Close => self.form_act(
+                |f| {
+                    if f.open_select == Some(s) {
+                        f.open_select = None;
+                    }
+                },
+                cx,
+            ),
+            Answer::Pick(i) => self.form_act(
+                |f| match s {
+                    Select::Event => {
+                        if let Some(e) = HOOK_EVENTS.get(i) {
+                            f.set_event(e.name);
+                        }
+                    }
+                    Select::Type => {
+                        if let Some(t) = HandlerType::options(f.event).get(i) {
+                            f.set_handler(*t);
+                        }
+                    }
+                    Select::Method => {
+                        if let Some(m) = Method::ALL.get(i) {
+                            f.set_method(*m);
+                        }
+                    }
+                },
+                cx,
+            ),
+            Answer::Submit => self.submit(cx),
         }
     }
 
@@ -460,13 +498,19 @@ impl HooksScreen {
                 timeout,
                 if_rule,
                 placeholders,
+                event: None,
+                handler: None,
+                method: None,
                 _subscriptions: subscriptions,
             });
-            return;
         }
         let Some(f) = inputs.form.as_mut() else {
             return;
         };
+        let [event, handler, method] = select_specs(&form);
+        select::sync(&mut f.event, event, cx);
+        select::sync(&mut f.handler, handler, cx);
+        select::sync(&mut f.method, method, cx);
         if f.placeholders != placeholders {
             let (m, p, md, t) = placeholders;
             f.matcher
@@ -480,6 +524,40 @@ impl HooksScreen {
             f.placeholders = placeholders;
         }
     }
+}
+
+/// The form's three selects as the model has them: the Event select
+/// (page.tsx:542, every `HOOK_EVENTS` name), the Handler type (page.tsx:569,
+/// `agent` only where it can run) and, for an `http` handler, the Method
+/// (page.tsx:615); each open when `open_select` says so.
+fn select_specs(f: &AddForm) -> [Option<select::Spec>; 3] {
+    let spec = |s: Select, options: Vec<&'static str>, at: Option<usize>| {
+        select::Spec::new(
+            select::Ids::new(format!("hook-form-{}", s.id())),
+            options,
+            at,
+        )
+        .open(f.open_select == Some(s))
+    };
+    let events: Vec<&'static str> = HOOK_EVENTS.iter().map(|e| e.name).collect();
+    let at = events.iter().position(|e| *e == f.event);
+    let event = spec(Select::Event, events, at);
+    let types_ = HandlerType::options(f.event);
+    let at = types_.iter().position(|t| *t == f.handler);
+    let handler = spec(
+        Select::Type,
+        types_.iter().map(|t| t.as_str()).collect(),
+        at,
+    );
+    let method = (f.handler == HandlerType::Http).then(|| {
+        let at = Method::ALL.iter().position(|m| *m == f.method);
+        spec(
+            Select::Method,
+            Method::ALL.iter().map(|m| m.as_str()).collect(),
+            at,
+        )
+    });
+    [Some(event), Some(handler), method]
 }
 
 /// The placeholders that follow the form's choices: the matcher's (the
@@ -643,7 +721,6 @@ fn warn_badge(text: String) -> Div {
 
 impl Render for HooksScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.downed_out = None;
         self.ensure_inputs(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
@@ -1228,85 +1305,19 @@ impl HooksScreen {
             .child(handlers)
     }
 
-    /// A `<select>`: its button and, when open, its list.
-    #[allow(clippy::too_many_arguments)]
-    fn select(
-        &self,
-        which: Select,
-        current: &str,
-        options: Vec<Choice>,
-        open: bool,
-        mono: bool,
-        c: &Colors,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-        let muted = h(c.muted);
-        let id = which.id();
-        let button = hit(format!("hook-form-{id}"))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(4.))
-            .w_full()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(panel_2)
-            .px(px(8.))
-            .py(px(6.))
-            .text_size(px(12.))
-            .when(mono, |d| d.font_family(fonts::MONO))
-            .cursor_pointer()
-            .child(div().min_w_0().truncate().child(current.to_owned()))
-            .child(icon("ChevronDown", 12., muted))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| this.press_select(which, cx)),
-            );
-        let mut d = div().relative().w_full().child(button);
-        if open {
-            let mut list = div()
-                .id(ElementId::Name(format!("hook-form-{id}-list").into()))
-                .debug_selector(move || format!("hook-form-{id}-list"))
-                .occlude()
-                .absolute()
-                .left_0()
-                .top_full()
-                .mt(px(4.))
-                .w_full()
-                .min_w(px(160.))
-                .max_h(px(280.))
-                .overflow_y_scroll()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .bg(panel)
-                .shadow_2xl()
-                .py(px(4.))
-                .text_size(px(12.))
-                .when(mono, |d| d.font_family(fonts::MONO));
-            for (label, selected, pick) in options {
-                let sel = format!("hook-form-{id}-option-{label}");
-                list = list.child(
-                    hit(sel)
-                        .px(px(8.))
-                        .py(px(4.))
-                        .cursor_pointer()
-                        .when(selected, |d| d.bg(panel_2).text_color(h(c.accent)))
-                        .hover(move |d| d.bg(panel_2))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| this.form_act(&pick, cx))),
-                );
-            }
-            d = d.child(
-                deferred(list.on_mouse_down_out(
-                    cx.listener(move |this, _, _, cx| this.down_out(which, cx)),
-                ))
-                .with_priority(1),
-            );
+    /// A `<select>`: `claudius-select`'s trigger and, when open, its list.
+    fn select(&self, which: Select, cx: &mut Context<Self>) -> AnyElement {
+        let select = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.form.as_ref())
+            .and_then(|f| f.select(which));
+        match select {
+            Some(sel) => sel.render(self.theme, cx, move |this: &mut Self, a, _, cx| {
+                this.select_answer(which, a, cx)
+            }),
+            None => div().into_any_element(),
         }
-        d
     }
 
     /// A `ToggleField` (page.tsx:806).
@@ -1353,39 +1364,8 @@ impl HooksScreen {
                 .child(Textarea::new(input).text_size(px(12.)))
         };
         let code = |s: &str| div().font_family(fonts::MONO).child(s.to_owned());
-        // The Event select (page.tsx:542).
-        let events: Vec<Choice> = HOOK_EVENTS
-            .iter()
-            .map(|s| {
-                let name = s.name;
-                (
-                    name.to_owned(),
-                    f.event == name,
-                    Box::new(move |f: &mut AddForm| f.set_event(name)) as Pick,
-                )
-            })
-            .collect();
-        let types_: Vec<Choice> = HandlerType::options(f.event)
-            .into_iter()
-            .map(|t| {
-                (
-                    t.as_str().to_owned(),
-                    f.handler == t,
-                    Box::new(move |f: &mut AddForm| f.set_handler(t)) as Pick,
-                )
-            })
-            .collect();
-        let open = f.open_select;
         let type_field = {
-            let mut d = div().flex().flex_col().child(self.select(
-                Select::Type,
-                f.handler.as_str(),
-                types_,
-                open == Some(Select::Type),
-                false,
-                c,
-                cx,
-            ));
+            let mut d = div().flex().flex_col().child(self.select(Select::Type, cx));
             if !types::agent_handler_allowed(f.event) {
                 d = d.child(
                     div()
@@ -1411,19 +1391,8 @@ impl HooksScreen {
             .flex()
             .items_start()
             .gap(px(8.))
-            .child(field(
-                "Event",
-                self.select(
-                    Select::Event,
-                    f.event,
-                    events,
-                    open == Some(Select::Event),
-                    false,
-                    c,
-                    cx,
-                ),
-                c,
-            ))
+            // The Event select (page.tsx:542).
+            .child(field("Event", self.select(Select::Event, cx), c))
             .child(field(
                 "Matcher (string, pipe-list, or regex)",
                 line("matcher", &i.matcher, true),
@@ -1436,48 +1405,28 @@ impl HooksScreen {
                     .mt(px(8.))
                     .child(field("Command", line("command", &i.command, true), c))
             }
-            HandlerType::Http => {
-                let methods: Vec<Choice> = Method::ALL
-                    .into_iter()
-                    .map(|m| {
-                        (
-                            m.as_str().to_owned(),
-                            f.method == m,
-                            Box::new(move |f: &mut AddForm| f.set_method(m)) as Pick,
-                        )
-                    })
-                    .collect();
-                div()
-                    .mt(px(8.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(8.))
-                            .child(field("URL", line("url", &i.url, true), c))
-                            .child(div().flex_none().w(px(96.)).child(field(
-                                "Method",
-                                self.select(
-                                    Select::Method,
-                                    f.method.as_str(),
-                                    methods,
-                                    open == Some(Select::Method),
-                                    false,
-                                    c,
-                                    cx,
-                                ),
-                                c,
-                            ))),
-                    )
-                    .child(field(
-                        "Headers (JSON)",
-                        area("headers", &i.headers, true),
-                        c,
-                    ))
-            }
+            HandlerType::Http => div()
+                .mt(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .child(field("URL", line("url", &i.url, true), c))
+                        .child(div().flex_none().w(px(96.)).child(field(
+                            "Method",
+                            self.select(Select::Method, cx),
+                            c,
+                        ))),
+                )
+                .child(field(
+                    "Headers (JSON)",
+                    area("headers", &i.headers, true),
+                    c,
+                )),
             HandlerType::Prompt | HandlerType::Agent => {
                 let agent = f.handler == HandlerType::Agent;
                 div()

@@ -3,8 +3,9 @@
 //! no Screen Recording grant): the project CLAUDE.md with a memory file
 //! open, a dirty draft, the resolved view, the account side, the AGENTS.md
 //! fallback, the read-only notices and a refused save, the create forms
-//! (and their errors), a rule open, the unparseable memory file, the
-//! search, the delete confirm, and the empty, loading and error states.
+//! (and their errors, and the type select's list open, U37), a rule open,
+//! the unparseable memory file, the search, the delete confirm, and the
+//! empty, loading and error states.
 //!
 //! `cargo run -p claudius-memory --example memory_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-memory-<scene>.png` at 2x. macOS only.
@@ -30,7 +31,8 @@ mod shots {
     use claudius_memory::fixture::{DEMO_CWD, FixtureMemoryData, Gate, missing, present};
     use claudius_memory::page::{MemoryPage, Out, Section};
     use claudius_memory::types::{IaScope, MemoryType, RuleScope, Scope};
-    use claudius_memory::view::{MemoryScreen, Slot};
+    use claudius_memory::view::{MemoryScreen, Slot, TypeSelect};
+    use claudius_select::Answer;
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
         WindowBounds, WindowOptions, px, size,
@@ -168,6 +170,20 @@ mod shots {
                     }),
                     typed(Slot::AutoName, "Code review style"),
                     typed(Slot::AutoDescription, "Prefer inline suggestions"),
+                ],
+            },
+            // The create form's type list, open.
+            Scene {
+                name: "create-memory-type-list",
+                data: FixtureMemoryData::demo,
+                steps: vec![
+                    page(|p| {
+                        p.toggle_create(Section::Auto);
+                        p.set_create_type(MemoryType::Feedback);
+                        Vec::new()
+                    }),
+                    typed(Slot::AutoName, "Code review style"),
+                    step(|s, _, cx| s.select_answer(TypeSelect::Create, Answer::Open, cx)),
                 ],
             },
             Scene {

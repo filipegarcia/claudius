@@ -183,6 +183,8 @@ fn the_memory_page_runs_over_the_in_process_engine() {
 
     // ── auto-memory: create, edit, delete
     click(cx, "auto-add");
+    // The type select (U37): open it, pick.
+    click(cx, "auto-create-type");
     click(cx, "auto-create-type-project");
     type_into(cx, &shell, Slot::AutoName, "Release plan");
     type_into(cx, &shell, Slot::AutoDescription, "2.4 ships on the 12th");
@@ -216,6 +218,7 @@ fn the_memory_page_runs_over_the_in_process_engine() {
     assert_eq!(e.body, "Freeze on the 10th.\n");
     assert!(cx.debug_bounds("memory-modified").is_some());
 
+    click(cx, "auto-edit-type");
     click(cx, "auto-edit-type-reference");
     type_into(cx, &shell, Slot::AutoEditBody, "Freeze on the 11th.\n");
     click(cx, "auto-edit-save");

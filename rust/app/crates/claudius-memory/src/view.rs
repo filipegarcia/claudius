@@ -5,8 +5,11 @@
 //! [`MemoryPage`]'s, and this carries out its [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the two `<select>`s (a memory's type) are rows of choices, as the
-//!   native MCP and Settings pages draw theirs;
+//! - the two `<select>`s (a memory's type) are `claudius-select`'s
+//!   drop-down (U37: Chromium's macOS keys; the list opens under the
+//!   trigger, not over it as macOS's native menu does); which list is open
+//!   is the view's ([`MemoryScreen::select_answer`]), as it is the
+//!   browser's;
 //! - `confirm()` is `claudius-dialog`'s dialog over the page (the
 //!   browser's keys: Escape cancels, Enter confirms);
 //! - the read-only inputs (a file's name) are plain text in the input's
@@ -29,6 +32,7 @@ use gpui_kit::{
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_select::{self as select, Answer, PageSelect};
 
 use crate::data::MemoryData;
 use crate::page::{CreateForm, EditForm, Field, Files, MemoryPage, Out, Section};
@@ -41,6 +45,25 @@ use crate::types::{
 pub enum MemoryEvent {
     /// `<Link href>` (the header's "Chat").
     Navigate(String),
+}
+
+/// The memory-type `<select>`s: the create form's (page.tsx:478) and the
+/// edit form's (page.tsx:683).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TypeSelect {
+    Create,
+    Edit,
+}
+
+impl TypeSelect {
+    /// The trigger's id; the options keep the chips' ids from before
+    /// (`auto-create-type-feedback`).
+    fn id(self) -> &'static str {
+        match self {
+            TypeSelect::Create => "auto-create-type",
+            TypeSelect::Edit => "auto-edit-type",
+        }
+    }
 }
 
 /// The page's text fields.
@@ -181,6 +204,9 @@ struct Inputs {
     body_hint: &'static str,
     /// The delete `confirm()`, while open.
     dialog: Option<PageDialog>,
+    /// The type selects, while their forms show.
+    create_type: Option<PageSelect>,
+    edit_type: Option<PageSelect>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -207,6 +233,9 @@ pub struct MemoryScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
+    /// The type select whose list is open (the browser's state, not the
+    /// page's).
+    type_open: Option<TypeSelect>,
 }
 
 impl EventEmitter<MemoryEvent> for MemoryScreen {}
@@ -219,6 +248,7 @@ impl MemoryScreen {
             mounted: None,
             generation: 0,
             inputs: None,
+            type_open: None,
         }
     }
 
@@ -413,6 +443,52 @@ impl MemoryScreen {
         self.act(|p| slot.submit(p), cx);
     }
 
+    /// A type select's answer: its list opened or closed, a type picked
+    /// (the `<select>`'s `onChange`; the list closes), or Enter on the
+    /// closed select (its form's implicit submission).
+    pub fn select_answer(&mut self, which: TypeSelect, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => {
+                self.type_open = Some(which);
+                cx.notify();
+            }
+            Answer::Close => {
+                if self.type_open == Some(which) {
+                    self.type_open = None;
+                }
+                cx.notify();
+            }
+            Answer::Pick(i) => {
+                if self.type_open == Some(which) {
+                    self.type_open = None;
+                }
+                let Some(t) = MemoryType::ALL.get(i).copied() else {
+                    cx.notify();
+                    return;
+                };
+                self.update_page(
+                    |p| match which {
+                        TypeSelect::Create => p.set_create_type(t),
+                        TypeSelect::Edit => p.set_edit_type(t),
+                    },
+                    cx,
+                );
+            }
+            Answer::Submit => self.act(
+                |p| match which {
+                    TypeSelect::Create => p.submit_create(Section::Auto),
+                    TypeSelect::Edit => p.submit_edit(Section::Auto),
+                },
+                cx,
+            ),
+        }
+    }
+
+    /// The type select whose list is open.
+    pub fn type_open(&self) -> Option<TypeSelect> {
+        self.type_open
+    }
+
     /// The text fields, made on the first frame of a mount; each follows
     /// the model's text (a re-seed, a derived filename, a closed form).
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -459,6 +535,8 @@ impl MemoryScreen {
                 areas,
                 body_hint: Slot::AutoBody.placeholder(&page),
                 dialog: None,
+                create_type: None,
+                edit_type: None,
                 _subscriptions: subs,
             });
         }
@@ -495,7 +573,51 @@ impl MemoryScreen {
         if let Some(inputs) = self.inputs.as_mut() {
             claudius_dialog::sync(&mut inputs.dialog, confirm, window, cx);
         }
+        // The type selects, while their forms show (the edit form's only
+        // over a parsed file).
+        let create = page.auto.create.as_ref().map(|c| c.type_);
+        let edit = page
+            .auto
+            .edit
+            .as_ref()
+            .filter(|e| e.parsed.is_some())
+            .map(|e| e.type_);
+        let open = self.type_open;
+        if open.is_some_and(|w| match w {
+            TypeSelect::Create => create.is_none(),
+            TypeSelect::Edit => edit.is_none(),
+        }) {
+            self.type_open = None;
+        }
+        let open = self.type_open;
+        if let Some(inputs) = self.inputs.as_mut() {
+            let spec =
+                |w: TypeSelect, t: Option<MemoryType>| t.map(|t| type_spec(w, t, open == Some(w)));
+            select::sync(
+                &mut inputs.create_type,
+                spec(TypeSelect::Create, create),
+                cx,
+            );
+            select::sync(&mut inputs.edit_type, spec(TypeSelect::Edit, edit), cx);
+        }
     }
+}
+
+/// A type select: `user`, `feedback`, `project`, `reference` (page.tsx:483),
+/// as tall as the page's fields next to it, its text where theirs starts
+/// (the TS's are all `px-2 py-1.5 text-xs`; the native `frame` around
+/// gpui-kit's `Input` is 42px tall, its text 18px in).
+fn type_spec(which: TypeSelect, value: MemoryType, open: bool) -> select::Spec {
+    let ids = select::Ids::new(which.id()).options(which.id());
+    let options = MemoryType::ALL.map(|t| t.as_str());
+    let at = MemoryType::ALL.iter().position(|t| *t == value);
+    select::Spec::new(ids, options, at)
+        .open(open)
+        .look(select::Look {
+            pad_x: 17.,
+            height: Some(42.),
+            ..select::Look::default()
+        })
 }
 
 // ---- colors and small pieces ------------------------------------------------
@@ -1476,47 +1598,19 @@ impl MemoryScreen {
         }
     }
 
-    /// The type `<select>` as a row of choices.
-    fn type_choices(
-        &self,
-        selector: &'static str,
-        value: MemoryType,
-        set: fn(&mut MemoryPage, MemoryType),
-        c: &Colors,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let muted = h(c.muted);
-        let fg = h(c.foreground);
-        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-        let mut row = div()
-            .flex()
-            .flex_wrap()
-            .gap(px(2.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(panel_2)
-            .p(px(2.))
-            .text_size(px(11.));
-        for t in MemoryType::ALL {
-            let on = t == value;
-            row = row.child(
-                hit(format!("{selector}-{}", t.as_str()))
-                    .rounded(px(4.))
-                    .px(px(5.))
-                    .py(px(2.))
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(panel).text_color(fg).shadow_sm())
-                    .when(!on, |d| {
-                        d.text_color(muted).hover(move |d| d.text_color(fg))
-                    })
-                    .child(t.as_str())
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.update_page(|p| set(p, t), cx)),
-                    ),
-            );
+    /// A type `<select>`: `claudius-select`'s trigger and, when open, its
+    /// list.
+    fn type_select(&self, which: TypeSelect, cx: &mut Context<Self>) -> AnyElement {
+        let select = self.inputs.as_ref().and_then(|i| match which {
+            TypeSelect::Create => i.create_type.as_ref(),
+            TypeSelect::Edit => i.edit_type.as_ref(),
+        });
+        match select {
+            Some(sel) => sel.render(self.theme, cx, move |this: &mut Self, a, _, cx| {
+                this.select_answer(which, a, cx)
+            }),
+            None => div().into_any_element(),
         }
-        row
     }
 
     fn line_input(&self, slot: Slot, selector: String, mono: bool, amber: bool, c: &Colors) -> Div {
@@ -1581,15 +1675,13 @@ impl MemoryScreen {
                         div()
                             .flex()
                             .gap(px(8.))
-                            .child(div().flex_1().min_w_0().child(label("Type", c)).child(
-                                self.type_choices(
-                                    "auto-create-type",
-                                    form.type_,
-                                    MemoryPage::set_create_type,
-                                    c,
-                                    cx,
-                                ),
-                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(label("Type", c))
+                                    .child(self.type_select(TypeSelect::Create, cx)),
+                            )
                             .child(div().flex_1().min_w_0().child(label("Name", c)).child(
                                 self.line_input(
                                     Slot::AutoName,
@@ -1800,13 +1892,7 @@ impl MemoryScreen {
                     div()
                         .mt(px(8.))
                         .child(label("Type", c))
-                        .child(self.type_choices(
-                            "auto-edit-type",
-                            e.type_,
-                            MemoryPage::set_edit_type,
-                            c,
-                            cx,
-                        )),
+                        .child(self.type_select(TypeSelect::Edit, cx)),
                 )
                 .child(
                     div()

@@ -5,7 +5,9 @@
 //! agent hook that won't run, a legacy agent hook, an ignored `onFailure`),
 //! the local and user scopes, the search and its empty result, the add form
 //! for each handler type (with its hints and a refused submit), the Event
-//! list open, the remove confirm, and the empty, loading and error states.
+//! list open, the Handler type list opened from the keyboard with the
+//! active option moved (U37) and the Event list after End, the remove
+//! confirm, and the empty, loading and error states.
 //!
 //! `cargo run -p claudius-hooks --example hooks_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-hooks-<scene>.png` at 2x. macOS only.
@@ -45,6 +47,8 @@ mod shots {
         data: fn() -> FixtureHooksData,
         height: f32,
         steps: Vec<Step>,
+        /// Typed after the steps (the select's keys).
+        keys: &'static [&'static str],
     }
 
     fn step(
@@ -87,6 +91,7 @@ mod shots {
             data: FixtureHooksData::demo,
             height: 760.,
             steps,
+            keys: &[],
         }
     }
 
@@ -181,6 +186,29 @@ mod shots {
                 "add-event-list",
                 vec![add(|f| f.toggle_select(Select::Event))],
             ),
+            // The Handler type list opened from the keyboard, Down twice:
+            // the active option (`prompt`) apart from the selected one.
+            Scene {
+                keys: &["space", "down", "down"],
+                ..scene(
+                    "add-type-keys",
+                    vec![
+                        add(|_| {}),
+                        step(|s, w, cx| s.focus_select(Select::Type, w, cx)),
+                    ],
+                )
+            },
+            // The Event list after End: scrolled to the last event.
+            Scene {
+                keys: &["down", "end"],
+                ..scene(
+                    "add-event-end",
+                    vec![
+                        add(|_| {}),
+                        step(|s, w, cx| s.focus_select(Select::Event, w, cx)),
+                    ],
+                )
+            },
             Scene {
                 data: || {
                     let f = FixtureHooksData::demo();
@@ -272,6 +300,12 @@ mod shots {
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {
                 screen.update(cx, |s, cx| f(s, window, cx))
+            })?;
+            draw(&mut cx, handle)?;
+        }
+        for key in scene.keys {
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).expect("a key"), cx);
             })?;
             draw(&mut cx, handle)?;
         }
