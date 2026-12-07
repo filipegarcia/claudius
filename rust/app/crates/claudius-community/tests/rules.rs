@@ -8,6 +8,7 @@
 use bytes::Bytes;
 use chrono::FixedOffset;
 use claudius_community::data::{self, request};
+use claudius_community::dms::LS_CURRENT_PEER;
 use claudius_community::page::{
     AdminReply, CommunityPage, Dialog, LS_CONSENT, LS_CURRENT_ROOM, LS_LEGACY_ADMIN_TOKEN, LS_NICK,
     Local, Reply, Req, RoomCache, StreamMsg, read_cache, write_cache,
@@ -673,6 +674,21 @@ fn frame(v: Value) -> StreamMsg {
 fn the_chat_mounts_with_its_requests_in_the_hooks_order() {
     let (p, out) = mount(yes(Some("ada")));
     let (stream, room, nick) = stream_of(&out).unwrap();
+    // `useDMs`' effects after `useCommunity`'s (U16b).
+    let dm_list = out
+        .iter()
+        .find_map(|r| match r {
+            Req::DmConversations { ticket, .. } => Some(*ticket),
+            _ => None,
+        })
+        .unwrap();
+    let dm_stream = out
+        .iter()
+        .find_map(|r| match r {
+            Req::OpenDmStream { stream, .. } => Some(*stream),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!(
         out,
         [
@@ -688,6 +704,15 @@ fn the_chat_mounts_with_its_requests_in_the_hooks_order() {
                 nick: nick.clone()
             },
             Req::PersistCache,
+            Req::DmConversations {
+                ticket: dm_list,
+                nick: "ada".into()
+            },
+            store(LS_CURRENT_PEER, None),
+            Req::OpenDmStream {
+                stream: dm_stream,
+                nick: "ada".into()
+            },
         ]
     );
     assert_eq!((room.as_str(), nick.as_deref()), ("general", Some("ada")));

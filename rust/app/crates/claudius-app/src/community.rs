@@ -5,8 +5,8 @@
 //! nick, the last room and the message cache), and told each frame whether
 //! the route shows it (leaving the route unmounts the page and closes its
 //! stream; coming back mounts it again). Its `localStorage` writes go to the
-//! shell's store, its links to the browser; a clicked nickname is U16b's
-//! direct-message thread (nothing yet).
+//! shell's store, its links to the browser. The direct messages (U16b)
+//! live inside the screen: a clicked nickname opens its thread there.
 
 use std::sync::Arc;
 
@@ -59,8 +59,6 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
                         None => this.store.remove(key),
                     },
                     CommunityEvent::External(url) => cx.open_url(url),
-                    // The DM thread is U16b's.
-                    CommunityEvent::DirectMessage(_) => {}
                 },
             );
             shell.community.screen = Some((screen.clone(), sub));

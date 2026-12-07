@@ -12,7 +12,10 @@
 //!   header (room, description, the nick and "change", the admin's
 //!   shield), the kill-switch banner, the pinned banner, the message list
 //!   (Load older, the rows, "No messages yet. Say hi."), the composer, the
-//!   admin's Members list, and the nickname picker over it all.
+//!   admin's Members list, and the nickname picker over it all;
+//! - the direct messages (U16b): the conversation list under "Direct
+//!   messages" and its "+", the DM thread in place of the room's column
+//!   (header, Load older, the rows, the composer) and the New DM modal.
 //!
 //! Where GPUI draws differently from the browser:
 //! - the page has no SideNav of its own: the shell's rail is around it;
@@ -20,7 +23,9 @@
 //! - the message list sticks to the bottom unless scrolled up past 80 px
 //!   (the TS's ResizeObserver pinning), read after each wheel scroll;
 //! - the hydrating spinner doesn't spin; hover-only controls (a message's
-//!   moderation buttons) show on the row's hover as `group-hover` does.
+//!   moderation buttons) show on the row's hover as `group-hover` does;
+//! - the DM thread's and the New DM modal's boxes are fixed at 1 and 3
+//!   rows (the modal's `resize-y` handle isn't drawn).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +45,8 @@ use gpui_kit::{
     Task, TextRun, Window, div, font, px, relative,
 };
 
+mod dms;
+
 use crate::data::CommunityData;
 use crate::page::{
     Chat, CommunityPage, Dialog, LS_MESSAGES, Local, PERSIST_DEBOUNCE_MS, PRESENCE_POLL_MS, Reply,
@@ -52,8 +59,6 @@ use crate::types::{self, Consent, Message, Segment};
 pub enum CommunityEvent {
     /// `localStorage.setItem` (`Some`) / `removeItem` (`None`).
     Store { key: String, value: Option<String> },
-    /// A nickname clicked: the DM thread to open (U16b's).
-    DirectMessage(String),
     /// A link in a message (a new browser tab in the TS).
     External(String),
 }
@@ -70,7 +75,21 @@ struct Inputs {
     /// The composer's placeholder as last set.
     placeholder: &'static str,
     nick: Entity<InputState>,
+    /// The DM thread's box and its placeholder as last set.
+    dm: Entity<TextareaState>,
+    dm_placeholder: String,
+    /// The New DM modal's fields, while it's open.
+    new_dm: Option<NewDmInputs>,
     dialog: Option<PageDialog>,
+    _subs: Vec<Subscription>,
+}
+
+/// The New DM modal's "To" and "Message", made when it opens.
+struct NewDmInputs {
+    /// The opening they belong to.
+    instance: u64,
+    peer: Entity<InputState>,
+    body: Entity<TextareaState>,
     _subs: Vec<Subscription>,
 }
 
@@ -85,12 +104,20 @@ pub struct CommunityScreen {
     stream: Option<Task<()>>,
     presence: Option<Task<()>>,
     persist: Option<Task<()>>,
+    /// The DM stream's task.
+    dm_stream: Option<Task<()>>,
     inputs: Option<Inputs>,
     scroll: ScrollHandle,
     /// The list's scroll intent: stick to the bottom.
     follow: bool,
     /// Re-read the intent on the next frame (after a wheel scroll).
     check_intent: bool,
+    /// The DM thread's list: its scroll, intent and re-read flag.
+    dm_scroll: ScrollHandle,
+    dm_follow: bool,
+    dm_check_intent: bool,
+    /// A DM thread showed on the last frame (a new one starts at the bottom).
+    dm_thread_shown: bool,
     clock: fn() -> f64,
     /// The zone for the timestamps (`None`: the machine's).
     tz: Option<FixedOffset>,
@@ -111,10 +138,15 @@ impl CommunityScreen {
             stream: None,
             presence: None,
             persist: None,
+            dm_stream: None,
             inputs: None,
             scroll: ScrollHandle::new(),
             follow: true,
             check_intent: false,
+            dm_scroll: ScrollHandle::new(),
+            dm_follow: true,
+            dm_check_intent: false,
+            dm_thread_shown: false,
             clock: crate::page::now_ms,
             tz: None,
         }
@@ -156,6 +188,7 @@ impl CommunityScreen {
                 }
                 self.stream = None;
                 self.presence = None;
+                self.dm_stream = None;
                 self.inputs = None;
                 // The pending cache write still lands (the TS's timer is
                 // module-level).
@@ -163,14 +196,17 @@ impl CommunityScreen {
             }
             (true, false) => {
                 self.generation += 1;
-                let (mut page, out) =
-                    CommunityPage::mount(&self.data.server_url(), self.local.clone());
-                page.set_clock(self.clock);
+                let (page, out) = CommunityPage::mount_with_clock(
+                    &self.data.server_url(),
+                    self.local.clone(),
+                    self.clock,
+                );
                 self.mounted = Some(Mounted {
                     page,
                     generation: self.generation,
                 });
                 self.follow = true;
+                self.dm_follow = true;
                 self.run(out, cx);
                 cx.notify();
             }
@@ -316,6 +352,55 @@ impl CommunityScreen {
                     }));
                 }
                 Req::StopPresence => self.presence = None,
+                Req::DmConversations { ticket, nick } => self.spawn_reply(
+                    generation,
+                    data.dm_conversations(&nick)
+                        .map(move |l| Reply::DmConversations(ticket, l))
+                        .boxed(),
+                    cx,
+                ),
+                Req::DmOlder {
+                    ticket,
+                    nick,
+                    peer,
+                    before,
+                } => self.spawn_reply(
+                    generation,
+                    data.dm_older(&nick, &peer, before)
+                        .map(move |r| Reply::DmOlder(ticket, r))
+                        .boxed(),
+                    cx,
+                ),
+                Req::DmSend {
+                    ticket,
+                    from,
+                    to,
+                    body,
+                } => self.spawn_reply(
+                    generation,
+                    data.dm_send(&from, &to, &body)
+                        .map(move |r| Reply::DmSent(ticket, r))
+                        .boxed(),
+                    cx,
+                ),
+                Req::OpenDmStream { stream, nick } => {
+                    // The old one closes as its task drops.
+                    self.dm_stream = None;
+                    let mut s = data.dm_stream(&nick);
+                    self.dm_stream = Some(cx.spawn(async move |this, cx| {
+                        while let Some(msg) = s.next().await {
+                            let alive = this
+                                .update(cx, |this, cx| {
+                                    this.reply(generation, Reply::DmStream(stream, msg), cx)
+                                })
+                                .is_ok();
+                            if !alive {
+                                break;
+                            }
+                        }
+                    }));
+                }
+                Req::CloseDmStream => self.dm_stream = None,
                 Req::Admin {
                     ticket,
                     method,
@@ -381,6 +466,70 @@ impl CommunityScreen {
         {
             i.nick.update(cx, |s, cx| s.set_value(want, window, cx));
         }
+    }
+
+    /// Types into the DM thread's box.
+    pub fn type_dm(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        if let Some(i) = &self.inputs {
+            let t = text.to_owned();
+            i.dm.update(cx, |s, cx| s.set_value(t, window, cx));
+        }
+        let t = text.to_owned();
+        self.act(
+            |p| {
+                p.type_dm(&t);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// Enter in the DM thread's box.
+    pub fn press_dm_enter(&mut self, cx: &mut Context<Self>) {
+        self.act(CommunityPage::send_dm, cx);
+    }
+
+    /// Fills the New DM modal's fields (it must be open).
+    pub fn type_new_dm(
+        &mut self,
+        peer: &str,
+        body: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_inputs(window, cx);
+        if let Some(n) = self.inputs.as_ref().and_then(|i| i.new_dm.as_ref()) {
+            let (pe, bo) = (peer.to_owned(), body.to_owned());
+            n.peer.update(cx, |s, cx| s.set_value(pe, window, cx));
+            n.body.update(cx, |s, cx| s.set_value(bo, window, cx));
+        }
+        let (pe, bo) = (peer.to_owned(), body.to_owned());
+        self.act(
+            |p| {
+                p.type_new_dm_peer(&pe);
+                p.type_new_dm_body(&bo);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// The DM thread's box as shown (tests).
+    pub fn dm_text(&self, cx: &App) -> Option<String> {
+        self.inputs
+            .as_ref()
+            .map(|i| i.dm.read(cx).value().to_string())
+    }
+
+    /// Whether the New DM modal's "To" field has the focus (tests).
+    pub fn new_dm_peer_focused(&self, window: &Window, cx: &App) -> bool {
+        self.inputs
+            .as_ref()
+            .and_then(|i| i.new_dm.as_ref())
+            .is_some_and(|n| {
+                gpui_kit::Focusable::focus_handle(n.peer.read(cx), cx).is_focused(window)
+            })
     }
 
     /// The composer's text as shown (tests).
@@ -461,12 +610,44 @@ impl CommunityScreen {
                     _ => {}
                 },
             );
+            let dm = cx.new(|cx| TextareaState::new(window, cx).rows(1).submit_on_enter(true));
+            let s3 = cx.subscribe_in(
+                &dm,
+                window,
+                |this: &mut Self, input, ev: &InputEvent, _, cx| match ev {
+                    InputEvent::Change => {
+                        let text = input.read(cx).value().to_string();
+                        let differs = this
+                            .page()
+                            .and_then(|p| p.dms())
+                            .and_then(|d| d.thread.as_ref())
+                            .is_some_and(|t| t.draft != text);
+                        if differs {
+                            this.act(
+                                |p| {
+                                    p.type_dm(&text);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                    }
+                    // Enter, not Shift+Enter (DMThread.tsx:144).
+                    InputEvent::PressEnter { shift: false, .. } => {
+                        this.act(CommunityPage::send_dm, cx)
+                    }
+                    _ => {}
+                },
+            );
             self.inputs = Some(Inputs {
                 composer,
                 placeholder: "",
                 nick,
+                dm,
+                dm_placeholder: String::new(),
+                new_dm: None,
                 dialog: None,
-                _subs: vec![s1, s2],
+                _subs: vec![s1, s2, s3],
             });
         }
         // The composer follows the page: cleared after a send, its
@@ -495,6 +676,100 @@ impl CommunityScreen {
             s.set_disabled(!enabled, cx);
         });
         claudius_dialog::sync(&mut inputs.dialog, dialog, window, cx);
+        self.sync_dm_inputs(window, cx);
+    }
+
+    /// The DM thread's box follows the page (cleared after a send, its
+    /// placeholder, `disabled`); the New DM modal's fields come and go
+    /// with it, the "To" field focused (`autoFocus`).
+    fn sync_dm_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (draft, placeholder, enabled, modal) = {
+            let Some(p) = self.page() else {
+                return;
+            };
+            let Some(d) = p.dms() else {
+                return;
+            };
+            (
+                d.thread.as_ref().map(|t| t.draft.clone()),
+                p.dm_placeholder(),
+                p.dms_configured(),
+                d.new_dm.as_ref().map(|m| m.instance),
+            )
+        };
+        let Some(inputs) = self.inputs.as_mut() else {
+            return;
+        };
+        let placeholder_changed = inputs.dm_placeholder != placeholder;
+        if placeholder_changed {
+            inputs.dm_placeholder = placeholder.clone();
+        }
+        inputs.dm.update(cx, |s, cx| {
+            let value = draft.unwrap_or_default();
+            if s.value().as_ref() != value {
+                s.set_value(value, window, cx);
+            }
+            if placeholder_changed {
+                s.set_placeholder(placeholder, window, cx);
+            }
+            s.set_disabled(!enabled, cx);
+        });
+        match modal {
+            None => inputs.new_dm = None,
+            Some(instance) if inputs.new_dm.as_ref().map(|n| n.instance) != Some(instance) => {
+                let peer = cx.new(|cx| InputState::new(window, cx).placeholder("nickname"));
+                let body = cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .rows(3)
+                        .placeholder("Say hi\u{2026}")
+                });
+                let s1 = cx.subscribe_in(
+                    &peer,
+                    window,
+                    |this: &mut Self, input, ev: &InputEvent, _, cx| {
+                        if let InputEvent::Change = ev {
+                            let text = input.read(cx).value().to_string();
+                            this.act(
+                                |p| {
+                                    p.type_new_dm_peer(&text);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                    },
+                );
+                let s2 = cx.subscribe_in(
+                    &body,
+                    window,
+                    |this: &mut Self, input, ev: &InputEvent, _, cx| match ev {
+                        InputEvent::Change => {
+                            let text = input.read(cx).value().to_string();
+                            this.act(
+                                |p| {
+                                    p.type_new_dm_body(&text);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                        // Cmd/Ctrl+Enter (NewDMModal.tsx:101).
+                        InputEvent::PressEnter {
+                            secondary: true, ..
+                        } => this.act(CommunityPage::submit_new_dm, cx),
+                        _ => {}
+                    },
+                );
+                peer.update(cx, |s, cx| s.focus(window, cx));
+                inputs.new_dm = Some(NewDmInputs {
+                    instance,
+                    peer,
+                    body,
+                    _subs: vec![s1, s2],
+                });
+            }
+            Some(_) => {}
+        }
     }
 }
 
@@ -815,9 +1090,24 @@ impl CommunityScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let rail = self.rail(chat, c, cx);
-        let main = self.main_column(p, chat, c, window, cx);
+        let rail = self.rail(p, chat, c, cx);
+        // The DM thread replaces the room's column (CommunityChat.tsx:342).
+        let thread = chat.dms.thread.is_some();
+        if thread && !self.dm_thread_shown {
+            self.dm_follow = true;
+        }
+        self.dm_thread_shown = thread;
+        let main = if thread {
+            self.dm_thread(p, chat, c, cx).into_any_element()
+        } else {
+            self.main_column(p, chat, c, window, cx).into_any_element()
+        };
         let members = chat.is_admin.then(|| self.members(p, chat, c, cx));
+        let new_dm = chat
+            .dms
+            .new_dm
+            .as_ref()
+            .map(|m| self.new_dm_modal(m, c, cx));
         let modal = p.nick().is_none().then(|| self.nick_modal(chat, c, cx));
         let theme = self.theme;
         let dialog = self
@@ -839,19 +1129,21 @@ impl CommunityScreen {
             .child(rail)
             .child(main)
             .children(members)
+            .children(new_dm)
             .children(modal)
             .children(dialog)
             .into_any_element()
     }
 
     /// The left aside: Rooms, Direct messages, the opt-out.
-    fn rail(&self, chat: &Chat, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn rail(&self, p: &CommunityPage, chat: &Chat, c: &Colors, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let panel_2 = h(c.panel_2);
         let mut rooms = div().flex().flex_col().gap(px(2.)).p(px(8.));
         for r in &chat.rooms {
-            let active = r.slug == chat.current_room;
+            // No room is current while a DM thread shows.
+            let active = r.slug == chat.current_room && chat.dms.thread.is_none();
             let slug = r.slug.clone();
             let row = hit(format!("community-room-{}", r.slug))
                 .flex()
@@ -943,25 +1235,9 @@ impl CommunityScreen {
                     .px(px(12.))
                     .pb(px(4.))
                     .child(section_label("Direct messages", c))
-                    // The new-DM button: U16b's (drawn disabled until then).
-                    .child(
-                        hit("community-dm-new")
-                            .rounded(px(4.))
-                            .p(px(2.))
-                            .opacity(0.4)
-                            .child(icon("MessageSquarePlus", 14., muted)),
-                    ),
+                    .child(self.new_dm_button(p, c, cx)),
             )
-            .child(
-                tag(div().px(px(8.)).pb(px(8.)), "community-dm-list").child(
-                    div()
-                        .px(px(8.))
-                        .py(px(4.))
-                        .text_size(px(10.))
-                        .text_color(muted)
-                        .child("No DMs yet. Start one with the \u{201c}+\u{201d} above."),
-                ),
-            )
+            .child(self.dm_list(chat, c, cx))
             .child(
                 div()
                     .mt_auto()
@@ -1151,7 +1427,7 @@ impl CommunityScreen {
             .child(nick.to_owned())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
-                    cx.emit(CommunityEvent::DirectMessage(t));
+                    this.act(|p| p.open_dm(Some(t)), cx);
                 }
             }))
     }
@@ -1613,7 +1889,7 @@ impl CommunityScreen {
                     .child(div().min_w_0().truncate().child(nick.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
-                            cx.emit(CommunityEvent::DirectMessage(t));
+                            this.act(|p| p.open_dm(Some(t)), cx);
                         }
                     }))
             };

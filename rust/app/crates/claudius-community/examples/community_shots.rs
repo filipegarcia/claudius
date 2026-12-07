@@ -3,7 +3,9 @@
 //! prompt, the opted-out screen, "not configured", the chat (a member's
 //! and an admin's view, with the pinned banner, the kill-switch banner and
 //! the members list), the nickname picker with its error, a send error,
-//! an empty room and the rooms error.
+//! an empty room and the rooms error; and the direct messages (U16b): a
+//! thread with a draft, the list with an unread badge, an empty thread, a
+//! DM send error and the New DM modal with its error.
 //!
 //! `cargo run -p claudius-community --example community_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-community-<scene>.png` at 2x. macOS only.
@@ -25,6 +27,7 @@ mod shots {
 
     use chrono::FixedOffset;
     use claudius_community::CommunityData;
+    use claudius_community::dms::DmSent;
     use claudius_community::fixture::FixtureCommunityData;
     use claudius_community::page::{CommunityPage, Local, Req};
     use claudius_community::types::{Consent, Prefs};
@@ -81,8 +84,64 @@ mod shots {
         }
     }
 
+    fn with_peer(peer: &str) -> Local {
+        Local {
+            current_peer: Some(peer.into()),
+            ..opted_in()
+        }
+    }
+
     fn scenes() -> Vec<Scene> {
         vec![
+            Scene {
+                name: "dm-thread",
+                data: demo,
+                local: || with_peer("grace"),
+                steps: vec![step(|s, w, cx| s.type_dm("Bringing coffee", w, cx))],
+            },
+            Scene {
+                name: "dm-list-unread",
+                data: demo,
+                local: opted_in,
+                steps: vec![page(|p| {
+                    if let Some(c) = p.chat.as_mut() {
+                        c.dms.unread_by_peer.insert("grace".into(), 2);
+                    }
+                    Vec::new()
+                })],
+            },
+            Scene {
+                name: "dm-empty",
+                data: demo,
+                local: || with_peer("margaret"),
+                steps: vec![],
+            },
+            Scene {
+                name: "dm-send-error",
+                data: || {
+                    let f = demo();
+                    f.set_dm_send_reply(Some(DmSent::Failed("slow down".into())));
+                    f
+                },
+                local: || with_peer("grace"),
+                steps: vec![
+                    step(|s, w, cx| s.type_dm("one more thing", w, cx)),
+                    step(|s, _, cx| s.press_dm_enter(cx)),
+                ],
+            },
+            Scene {
+                name: "dm-new",
+                data: demo,
+                local: opted_in,
+                steps: vec![
+                    page(|p| {
+                        p.open_new_dm();
+                        Vec::new()
+                    }),
+                    step(|s, w, cx| s.type_new_dm("Linus", "Note to self", w, cx)),
+                    page(CommunityPage::submit_new_dm),
+                ],
+            },
             Scene {
                 name: "consent",
                 data: demo,

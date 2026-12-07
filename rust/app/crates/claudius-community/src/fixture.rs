@@ -2,7 +2,10 @@
 //! tests, the screenshots and the app without an engine. Rooms and
 //! messages live in a `Mutex`; a stream opens with a `replay` of its room
 //! and then carries what [`FixtureCommunityData::push`] and a send add; the
-//! prefs and the admin check answer what was set.
+//! prefs and the admin check answer what was set. The DMs work as the chat
+//! server's (`chat-server/src/db.ts`): the conversation list newest first,
+//! a thread page oldest first, a sent DM to both nicks' streams (which
+//! replay nothing).
 
 use std::sync::{Arc, Mutex};
 
@@ -11,6 +14,7 @@ use futures::stream::{BoxStream, StreamExt as _};
 use serde_json::{Value, json};
 
 use crate::data::CommunityData;
+use crate::dms::{ConversationSummary, Dm, DmSent};
 use crate::page::{AdminReply, StreamMsg};
 use crate::types::{Message, Prefs, Room};
 
@@ -29,6 +33,16 @@ struct State {
     /// A stream doesn't open (stays connecting) when set.
     offline: bool,
     next_id: u64,
+    /// Every DM, in insertion order.
+    dms: Vec<Dm>,
+    /// The DM streams open: nick and sender.
+    dm_streams: Vec<(String, tokio::sync::mpsc::UnboundedSender<StreamMsg>)>,
+    /// What a DM send answers instead of storing it.
+    dm_send_reply: Option<DmSent>,
+    /// The conversation list answers nothing (a failed fetch) when set.
+    dm_list_down: bool,
+    /// A sent DM's `createdAt`.
+    dm_clock: fn() -> f64,
 }
 
 /// See the module docs.
@@ -49,6 +63,23 @@ pub fn msg(id: &str, room: &str, nick: &str, body: &str, created_at: f64) -> Mes
         created_at,
         deleted_at: None,
     }
+}
+
+/// A DM of the fixture's.
+pub fn dm(id: &str, from: &str, to: &str, body: &str, created_at: f64) -> Dm {
+    Dm {
+        id: id.into(),
+        from_nick: from.into(),
+        to_nick: to.into(),
+        body: body.into(),
+        created_at,
+        deleted_at: None,
+    }
+}
+
+/// `LOWER(a) = LOWER(b)`.
+fn same(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 /// A room of the fixture's.
@@ -76,6 +107,11 @@ impl FixtureCommunityData {
                 send_error: None,
                 offline: false,
                 next_id: 1,
+                dms: Vec::new(),
+                dm_streams: Vec::new(),
+                dm_send_reply: None,
+                dm_list_down: false,
+                dm_clock: crate::page::now_ms,
             })),
         }
     }
@@ -139,6 +175,33 @@ impl FixtureCommunityData {
             m[4].deleted_at = Some(now - 4. * min);
             s.messages = m;
             s.presence = vec!["linus".into(), "ada".into(), "grace".into()];
+            let mut d = vec![
+                dm(
+                    "d1",
+                    "grace",
+                    "linus",
+                    "Saw your post about the native build \u{2014} want to pair on it?",
+                    now - 38. * min,
+                ),
+                dm(
+                    "d2",
+                    "linus",
+                    "grace",
+                    "Sure! Tomorrow morning works.",
+                    now - 31. * min,
+                ),
+                dm(
+                    "d3",
+                    "grace",
+                    "linus",
+                    "Great. Notes: https://claudius.network/pairing",
+                    now - 12. * min,
+                ),
+                dm("d4", "ada", "linus", "oops, wrong window", now - 7. * min),
+            ];
+            d[3].body.clear();
+            d[3].deleted_at = Some(now - 6. * min);
+            s.dms = d;
         }
         f
     }
@@ -186,6 +249,48 @@ impl FixtureCommunityData {
     /// Streams stay connecting (no `open`).
     pub fn set_offline(&self, offline: bool) -> &Self {
         self.with(|s| s.offline = offline)
+    }
+
+    /// The DMs the server holds.
+    pub fn set_dms(&self, dms: Vec<Dm>) -> &Self {
+        self.with(|s| s.dms = dms)
+    }
+
+    /// What a DM send answers instead of storing it (`None`: stored).
+    pub fn set_dm_send_reply(&self, r: Option<DmSent>) -> &Self {
+        self.with(|s| s.dm_send_reply = r)
+    }
+
+    /// A sent DM's `createdAt` (the server's clock).
+    pub fn set_dm_clock(&self, clock: fn() -> f64) -> &Self {
+        self.with(|s| s.dm_clock = clock)
+    }
+
+    /// The conversation list fails (`None`) when set.
+    pub fn set_dm_list_down(&self, down: bool) -> &Self {
+        self.with(|s| s.dm_list_down = down)
+    }
+
+    /// Sends `msg` to the open DM streams of `nick`.
+    pub fn push_dm(&self, nick: &str, msg: StreamMsg) {
+        let s = self.state.lock().unwrap();
+        for (n, tx) in &s.dm_streams {
+            if same(n, nick) {
+                let _ = tx.send(msg.clone());
+            }
+        }
+    }
+
+    /// A DM frame (`{type, ...}`) to `nick`'s DM streams.
+    pub fn push_dm_frame(&self, nick: &str, frame: Value) {
+        self.push_dm(nick, StreamMsg::Message(frame.to_string()));
+    }
+
+    /// The DM streams open now (dropped ones pruned): their nicks.
+    pub fn open_dm_streams(&self) -> Vec<String> {
+        let mut s = self.state.lock().unwrap();
+        s.dm_streams.retain(|(_, tx)| !tx.is_closed());
+        s.dm_streams.iter().map(|(n, _)| n.clone()).collect()
     }
 
     /// Sends `msg` to the open streams of `room`.
@@ -334,5 +439,97 @@ impl CommunityData for FixtureCommunityData {
             ),
         );
         async { AdminReply::Ok }.boxed()
+    }
+
+    fn dm_conversations(&self, nick: &str) -> BoxFuture<'static, Option<Vec<ConversationSummary>>> {
+        self.note("dm_conversations", nick.to_owned());
+        let s = self.state.lock().unwrap();
+        if s.dm_list_down {
+            return async { None }.boxed();
+        }
+        // `listConversationsFor`: one row per peer (its latest DM, the later
+        // insert on a tie), newest first.
+        let mut rows: Vec<(usize, ConversationSummary)> = Vec::new();
+        for (i, m) in s.dms.iter().enumerate() {
+            if !same(&m.from_nick, nick) && !same(&m.to_nick, nick) {
+                continue;
+            }
+            let peer = if same(&m.from_nick, nick) {
+                &m.to_nick
+            } else {
+                &m.from_nick
+            };
+            let row = ConversationSummary {
+                peer_nick: peer.clone(),
+                last_message: m.clone(),
+            };
+            match rows.iter_mut().find(|(_, r)| same(&r.peer_nick, peer)) {
+                Some(r) if m.created_at >= r.1.last_message.created_at => *r = (i, row),
+                Some(_) => {}
+                None => rows.push((i, row)),
+            }
+        }
+        rows.sort_by(|(ia, a), (ib, b)| {
+            b.last_message
+                .created_at
+                .total_cmp(&a.last_message.created_at)
+                .then(ib.cmp(ia))
+        });
+        let list = rows.into_iter().map(|(_, r)| r).collect();
+        async move { Some(list) }.boxed()
+    }
+
+    fn dm_older(
+        &self,
+        nick: &str,
+        peer: &str,
+        before: f64,
+    ) -> BoxFuture<'static, Result<Vec<Dm>, String>> {
+        self.note("dm_older", format!("{nick} {peer} {before}"));
+        let s = self.state.lock().unwrap();
+        let mut page: Vec<Dm> = s
+            .dms
+            .iter()
+            .filter(|m| {
+                m.created_at < before
+                    && ((same(&m.from_nick, nick) && same(&m.to_nick, peer))
+                        || (same(&m.from_nick, peer) && same(&m.to_nick, nick)))
+            })
+            .cloned()
+            .collect();
+        let skip = page.len().saturating_sub(50);
+        page.drain(..skip);
+        async move { Ok(page) }.boxed()
+    }
+
+    fn dm_send(&self, from: &str, to: &str, body: &str) -> BoxFuture<'static, DmSent> {
+        self.note("dm_send", format!("{from} {to} {body}"));
+        let mut s = self.state.lock().unwrap();
+        if let Some(r) = s.dm_send_reply.clone() {
+            return async move { r }.boxed();
+        }
+        let id = format!("dm-sent-{}", s.next_id);
+        s.next_id += 1;
+        let m = dm(&id, from, to, body, (s.dm_clock)());
+        s.dms.push(m.clone());
+        let frame = json!({ "type": "dm", "message": m.to_json() }).to_string();
+        for (n, tx) in &s.dm_streams {
+            if same(n, from) || same(n, to) {
+                let _ = tx.send(StreamMsg::Message(frame.clone()));
+            }
+        }
+        async { DmSent::Ok }.boxed()
+    }
+
+    fn dm_stream(&self, nick: &str) -> BoxStream<'static, StreamMsg> {
+        self.note("dm_stream", nick.to_owned());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut s = self.state.lock().unwrap();
+        if !s.offline {
+            let _ = tx.send(StreamMsg::Open);
+        }
+        s.dm_streams.push((nick.to_owned(), tx));
+        let mut rx = rx;
+        futures::stream::poll_fn(move |cx| rx.poll_recv(cx)).boxed()
     }
 }

@@ -15,6 +15,10 @@
 //! | [`CommunityData::stream`] | `EventSource(<server>/rooms/<room>/stream[?nick=])` | :480 |
 //! | [`CommunityData::presence`] | `GET /api/community/admin/rooms/<room>/presence` | :527 |
 //! | [`CommunityData::admin`] | `/api/community/admin<path>` | `adminCall` |
+//! | [`CommunityData::dm_conversations`] | `GET <server>/dms/conversations?for=` | use-dms.ts:140 |
+//! | [`CommunityData::dm_older`] | `GET <server>/dms/conversation?for=&with=&before=&limit=50` | use-dms.ts `loadOlder` |
+//! | [`CommunityData::dm_send`] | `POST <server>/dms` | `sendDm` |
+//! | [`CommunityData::dm_stream`] | `EventSource(<server>/dms/stream?for=)` | use-dms.ts:294 |
 //!
 //! [`TransportCommunityData`] sends the app's through its [`Transport`] and
 //! the chat server's through [`ChatHttp`] (reqwest on rustls, so the
@@ -36,6 +40,7 @@ use futures::future::{BoxFuture, FutureExt as _};
 use futures::stream::BoxStream;
 use serde_json::{Value, json};
 
+use crate::dms::{self, ConversationSummary, Dm, DmSent, conversations_of, dms_of};
 use crate::page::{AdminReply, StreamMsg, encode};
 use crate::types::{Message, Prefs, Room, messages_of, prefs_of, rooms_of};
 
@@ -67,6 +72,20 @@ pub trait CommunityData: Send + Sync + 'static {
         path: &str,
         body: Option<Value>,
     ) -> BoxFuture<'static, AdminReply>;
+    /// The DM conversation list, or none (not ok, not JSON, failed: the
+    /// list stays as it is).
+    fn dm_conversations(&self, nick: &str) -> BoxFuture<'static, Option<Vec<ConversationSummary>>>;
+    /// One thread page before `before`, or `loadOlder`'s error.
+    fn dm_older(
+        &self,
+        nick: &str,
+        peer: &str,
+        before: f64,
+    ) -> BoxFuture<'static, Result<Vec<Dm>, String>>;
+    /// `sendDm(to, body)` from `from`.
+    fn dm_send(&self, from: &str, to: &str, body: &str) -> BoxFuture<'static, DmSent>;
+    /// The nick's DM stream, as [`CommunityData::stream`].
+    fn dm_stream(&self, nick: &str) -> BoxStream<'static, StreamMsg>;
 }
 
 /// `getCommunityClient()` for the native app, which is the desktop app
@@ -255,6 +274,38 @@ pub fn read_admin(res: &Response) -> AdminReply {
         AdminReply::Ok
     } else {
         AdminReply::Failed(error_of(res))
+    }
+}
+
+/// The DM list's read (use-dms.ts:146): nothing unless ok and JSON, then
+/// [`conversations_of`].
+pub fn read_dm_conversations(res: &Response) -> Option<Vec<ConversationSummary>> {
+    if !res.ok() {
+        return None;
+    }
+    conversations_of(&res_json(res).ok()?)
+}
+
+/// The DM `loadOlder`'s read (use-dms.ts:231): the error of a non-ok
+/// answer, else `data.messages` (a missing array is the `TypeError` its
+/// `.length` throws).
+pub fn read_dm_older(res: &Response) -> Result<Vec<Dm>, String> {
+    if !res.ok() {
+        return Err(error_of(res));
+    }
+    let v = res_json(res)?;
+    match v.get("messages") {
+        Some(Value::Array(_)) => Ok(dms_of(v.get("messages"))),
+        _ => Err("Cannot read properties of undefined (reading 'length')".into()),
+    }
+}
+
+/// `sendDm`'s read (use-dms.ts:351).
+pub fn read_dm_send(res: &Response) -> DmSent {
+    if res.ok() {
+        DmSent::Ok
+    } else {
+        DmSent::Failed(error_of(res))
     }
 }
 
@@ -456,6 +507,54 @@ impl CommunityData for TransportCommunityData {
             },
         );
         async move { f.await.unwrap_or(AdminReply::Rejected) }.boxed()
+    }
+
+    fn dm_conversations(&self, nick: &str) -> BoxFuture<'static, Option<Vec<ConversationSummary>>> {
+        let req = Request::get(dms::url::conversations(
+            &self.server_url,
+            nick,
+            &self.client,
+        ));
+        let f = self.fetch(&self.chat, req, |r| {
+            r.ok().and_then(|res| read_dm_conversations(&res))
+        });
+        async move { f.await.flatten() }.boxed()
+    }
+
+    fn dm_older(
+        &self,
+        nick: &str,
+        peer: &str,
+        before: f64,
+    ) -> BoxFuture<'static, Result<Vec<Dm>, String>> {
+        let req = Request::get(dms::url::conversation(
+            &self.server_url,
+            nick,
+            peer,
+            before,
+            &self.client,
+        ));
+        let f = self.fetch(&self.chat, req, |r| match r {
+            Ok(res) => read_dm_older(&res),
+            Err(e) => Err(rejection_message(&e)),
+        });
+        async move { f.await.unwrap_or_else(|| Err("aborted".into())) }.boxed()
+    }
+
+    fn dm_send(&self, from: &str, to: &str, body: &str) -> BoxFuture<'static, DmSent> {
+        let req = Request::post(dms::url::send(&self.server_url, &self.client))
+            .header("Content-Type", "application/json")
+            .body(dms::url::send_body(from, to, body));
+        let f = self.fetch(&self.chat, req, |r| match r {
+            Ok(res) => read_dm_send(&res),
+            Err(_) => DmSent::Rejected,
+        });
+        async move { f.await.unwrap_or(DmSent::Rejected) }.boxed()
+    }
+
+    fn dm_stream(&self, nick: &str) -> BoxStream<'static, StreamMsg> {
+        let url = dms::url::stream(&self.server_url, nick, &self.client);
+        stream_over(&self.chat, &self.rt, url)
     }
 }
 

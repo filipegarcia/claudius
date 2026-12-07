@@ -6,6 +6,10 @@
 //! replay over the stream, the nickname written as `communityNick` and the
 //! stream reopened under it, a post coming back through the stream, a
 //! stream drop and its reconnect, and "Disconnect" writing the opt-out.
+//! The direct messages (U16b) over the fake server's `/dms` endpoints: the
+//! conversation list, a thread's first page, a send echoed through the
+//! per-nick DM stream, an incoming DM, the New DM modal's server error and
+//! a sent first message opening its thread, the open peer in the store.
 //! Every chat-server URL carries the `?client=` id. macOS (the CoreText
 //! text system). One test: one world per process.
 
@@ -46,6 +50,25 @@ struct Chat {
     messages: Vec<Value>,
     streams: Vec<(String, mpsc::UnboundedSender<String>)>,
     next: u64,
+    /// The DMs, in insertion order.
+    dms: Vec<Value>,
+    /// The DM streams: nick and sender.
+    dm_streams: Vec<(String, mpsc::UnboundedSender<String>)>,
+}
+
+/// A query parameter as sent (the nicks need no decoding).
+fn query(target: &str, key: &str) -> Option<String> {
+    let q = target.split_once('?')?.1;
+    q.split('&').find_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        (k == key).then(|| v.to_owned())
+    })
+}
+
+/// `LOWER(a) = LOWER(b)` over JSON strings.
+fn same(a: &Value, b: &str) -> bool {
+    a.as_str()
+        .is_some_and(|a| a.to_lowercase() == b.to_lowercase())
 }
 
 #[derive(Clone)]
@@ -71,6 +94,11 @@ impl FakeChat {
                     "createdAt": 1_700_000_000_000u64 + i as u64 * 1000, "deletedAt": null,
                 }));
             }
+            c.dms.push(json!({
+                "id": "dm-seed", "fromNick": "grace", "toNick": "ada-lovelace",
+                "body": "Welcome! Ping me with questions.",
+                "createdAt": 1_700_000_005_000u64, "deletedAt": null,
+            }));
         }
         let fake = FakeChat { url, chat };
         let f = fake.clone();
@@ -112,6 +140,67 @@ impl FakeChat {
             "id": id, "roomSlug": room, "nick": nick, "body": body, "isAdmin": false,
             "createdAt": at, "deletedAt": null,
         }));
+    }
+
+    /// A DM from `from` to `to`, stored and sent to both nicks' streams.
+    fn post_dm(&self, from: &str, to: &str, body: &str) -> Value {
+        let mut c = self.chat.lock().unwrap();
+        c.next += 1;
+        let msg = json!({
+            "id": format!("dm-live-{}", c.next), "fromNick": from, "toNick": to,
+            // In the past, so a thread's first page (`before` now) has it.
+            "body": body, "createdAt": 1_700_000_100_000u64 + c.next, "deletedAt": null,
+        });
+        c.dms.push(msg.clone());
+        let frame = json!({"type": "dm", "message": msg}).to_string();
+        c.dm_streams.retain(|(n, tx)| {
+            let to_them = n.eq_ignore_ascii_case(from) || n.eq_ignore_ascii_case(to);
+            !to_them || tx.send(frame.clone()).is_ok()
+        });
+        msg
+    }
+
+    /// `listConversationsFor(nick)`: each peer's latest DM, newest first.
+    fn conversations(&self, nick: &str) -> Value {
+        let c = self.chat.lock().unwrap();
+        let mut rows: Vec<(String, Value)> = Vec::new();
+        for m in c.dms.iter().rev() {
+            let peer = if same(&m["fromNick"], nick) {
+                &m["toNick"]
+            } else if same(&m["toNick"], nick) {
+                &m["fromNick"]
+            } else {
+                continue;
+            };
+            let peer = peer.as_str().unwrap_or_default().to_owned();
+            if !rows.iter().any(|(p, _)| p.eq_ignore_ascii_case(&peer)) {
+                rows.push((peer, m.clone()));
+            }
+        }
+        rows.sort_by_key(|(_, m)| std::cmp::Reverse(m["createdAt"].as_u64()));
+        let list: Vec<Value> = rows
+            .into_iter()
+            .map(|(p, m)| json!({"peerNick": p, "lastMessage": m}))
+            .collect();
+        json!({ "conversations": list })
+    }
+
+    /// `conversationBefore`: the last `limit` before `before`, oldest first.
+    fn conversation(&self, nick: &str, peer: &str, before: f64, limit: usize) -> Value {
+        let c = self.chat.lock().unwrap();
+        let mut page: Vec<Value> = c
+            .dms
+            .iter()
+            .filter(|m| {
+                m["createdAt"].as_f64().is_some_and(|t| t < before)
+                    && ((same(&m["fromNick"], nick) && same(&m["toNick"], peer))
+                        || (same(&m["fromNick"], peer) && same(&m["toNick"], nick)))
+            })
+            .cloned()
+            .collect();
+        let skip = page.len().saturating_sub(limit);
+        page.drain(..skip);
+        json!({ "messages": page })
     }
 
     fn room_frames(&self, room: &str) -> Vec<Value> {
@@ -219,6 +308,56 @@ impl FakeChat {
                     msg
                 };
                 reply(&mut sock, 201, &json!({ "message": msg }).to_string()).await;
+            }
+            ("POST", ["dms"]) => {
+                let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                let (from, to, text) = (
+                    v["from"].as_str().unwrap_or_default(),
+                    v["to"].as_str().unwrap_or_default(),
+                    v["body"].as_str().unwrap_or_default(),
+                );
+                if to.eq_ignore_ascii_case("banned-bob") {
+                    reply(&mut sock, 403, r#"{"error":"nick banned"}"#).await;
+                    return;
+                }
+                let msg = self.post_dm(from, to, text);
+                reply(
+                    &mut sock,
+                    200,
+                    &json!({"ok": true, "message": msg}).to_string(),
+                )
+                .await;
+            }
+            ("GET", ["dms", "stream"]) => {
+                let nick = query(&target, "for").unwrap_or_default();
+                let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+                self.chat.lock().unwrap().dm_streams.push((nick, tx));
+                let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\nconnection: close\r\n\r\nretry: 200\n\n";
+                if sock.write_all(head.as_bytes()).await.is_err() {
+                    return;
+                }
+                while let Some(data) = rx.recv().await {
+                    let frame = format!("data: {data}\n\n");
+                    if sock.write_all(frame.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            }
+            ("GET", ["dms", "conversations"]) => {
+                let nick = query(&target, "for").unwrap_or_default();
+                reply(&mut sock, 200, &self.conversations(&nick).to_string()).await;
+            }
+            ("GET", ["dms", "conversation"]) => {
+                let nick = query(&target, "for").unwrap_or_default();
+                let peer = query(&target, "with").unwrap_or_default();
+                let before = query(&target, "before")
+                    .and_then(|b| b.parse().ok())
+                    .unwrap_or(f64::INFINITY);
+                let limit = query(&target, "limit")
+                    .and_then(|l| l.parse().ok())
+                    .unwrap_or(50);
+                let page = self.conversation(&nick, &peer, before, limit);
+                reply(&mut sock, 200, &page.to_string()).await;
             }
             _ => reply(&mut sock, 404, r#"{"error":"not found"}"#).await,
         }
@@ -441,6 +580,118 @@ fn the_community_page_runs_over_the_engine_and_a_local_chat_server() {
         .then_some(())
     });
 
+    // ── direct messages (U16b): the list, the per-nick stream
+    wait(cx, &shell, "the DM list", |cx, p| {
+        let d = p?.dms()?;
+        (d.connected
+            && d.conversations.len() == 1
+            && cx.debug_bounds("community-dm-conv-grace").is_some())
+        .then_some(())
+    });
+    assert!(
+        fake.requests("GET", "/dms/conversations")
+            .iter()
+            .all(|(p, _)| p == &format!("/dms/conversations?for=ada-lovelace&client={enc_client}"))
+    );
+    assert_eq!(
+        fake.requests("GET", "/dms/stream")[0].0,
+        format!("/dms/stream?for=ada-lovelace&client={enc_client}")
+    );
+    // A row opens its thread: the first page.
+    click(cx, "community-dm-conv-grace");
+    wait(cx, &shell, "grace's thread", |cx, p| {
+        let d = p?.dms()?;
+        (d.current_peer.as_deref() == Some("grace")
+            && !d.has_more
+            && cx.debug_bounds("community-dm-dm-seed").is_some())
+        .then_some(())
+    });
+    let page = fake.requests("GET", "/dms/conversation?");
+    assert_eq!(page.len(), 1, "{page:?}");
+    assert!(
+        page[0]
+            .0
+            .starts_with("/dms/conversation?for=ada-lovelace&with=grace&before="),
+        "{}",
+        page[0].0
+    );
+    assert!(
+        page[0]
+            .0
+            .ends_with(&format!("&limit=50&client={enc_client}"))
+    );
+    assert!(cx.debug_bounds("community-room-name").is_none());
+    // A reply: posted, back through the DM stream, the box empty.
+    cx.update(|window, cx| screen.update(cx, |s, cx| s.type_dm(" thanks grace! ", window, cx)));
+    settle(cx);
+    click(cx, "community-dm-send");
+    wait(cx, &shell, "the DM echo", |cx, p| {
+        let d = p?.dms()?;
+        let t = d.thread.as_ref()?;
+        (d.messages.iter().any(|m| m.body == "thanks grace!")
+            && t.draft.is_empty()
+            && !t.sending
+            && cx.debug_bounds("community-dm-dm-live-3").is_some())
+        .then_some(())
+    });
+    assert_eq!(
+        fake.requests("POST", "/dms"),
+        [(
+            format!("/dms?client={enc_client}"),
+            r#"{"from":"ada-lovelace","to":"grace","body":"thanks grace!"}"#.to_owned()
+        )]
+    );
+    // grace answers: it lands in the thread, the list follows.
+    fake.post_dm("grace", "ada-lovelace", "anytime");
+    wait(cx, &shell, "the incoming DM", |cx, p| {
+        let d = p?.dms()?;
+        (d.messages.iter().any(|m| m.body == "anytime")
+            && d.conversations
+                .first()
+                .is_some_and(|c| c.last_message.body == "anytime")
+            && cx.debug_bounds("community-dm-dm-live-4").is_some())
+        .then_some(())
+    });
+    // The New DM modal: the server's refusal, then a first message.
+    click(cx, "community-dm-new");
+    assert!(cx.debug_bounds("community-new-dm-modal").is_some());
+    cx.update(|window, cx| {
+        screen.update(cx, |s, cx| {
+            s.type_new_dm("banned-bob", "hello?", window, cx)
+        })
+    });
+    settle(cx);
+    click(cx, "community-new-dm-send");
+    wait(cx, &shell, "the refusal", |cx, p| {
+        let m = p?.dms()?.new_dm.clone()?;
+        (m.err.as_deref() == Some("nick banned")
+            && !m.busy
+            && cx.debug_bounds("community-new-dm-error").is_some())
+        .then_some(())
+    });
+    cx.update(|window, cx| {
+        screen.update(cx, |s, cx| s.type_new_dm("linus", "hey linus", window, cx))
+    });
+    settle(cx);
+    click(cx, "community-new-dm-send");
+    wait(cx, &shell, "linus's thread", |cx, p| {
+        let d = p?.dms()?;
+        (d.new_dm.is_none()
+            && d.current_peer.as_deref() == Some("linus")
+            // (the echo races the POST's answer: when the answer wins, the
+            // peer change reopens the stream and the echo, and its list
+            // refresh, are lost, as in the TS; the first page has it)
+            && d.messages.iter().any(|m| m.body == "hey linus")
+            && cx.debug_bounds("community-new-dm-modal").is_none())
+        .then_some(())
+    });
+    // Every DM stream was for the nick, with the client id.
+    assert!(
+        fake.requests("GET", "/dms/stream")
+            .iter()
+            .all(|(p, _)| p == &format!("/dms/stream?for=ada-lovelace&client={enc_client}"))
+    );
+
     // ── Disconnect: the opt-out in the settings, the opted-out screen
     click(cx, "community-opt-out");
     wait(cx, &shell, "the opted-out screen", |cx, p| {
@@ -467,6 +718,7 @@ fn the_community_page_runs_over_the_engine_and_a_local_chat_server() {
     assert_eq!(stored["claudius.community.consent"], "no");
     assert_eq!(stored["claudius.community.nick"], "ada-lovelace");
     assert_eq!(stored["claudius.community.currentRoom"], "help");
+    assert_eq!(stored["claudius.community.currentPeer"], "linus");
     let cache: Value =
         serde_json::from_str(stored["claudius.community.messages"].as_str().unwrap()).unwrap();
     let cached: Vec<&str> = cache["general"]["messages"]

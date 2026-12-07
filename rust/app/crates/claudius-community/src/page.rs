@@ -12,10 +12,11 @@
 //! per room and nick, use-community.ts:464), the admin's presence polling
 //! (:522), the cache mirror (:508) and the one-shot auto backfill (:641).
 //!
-//! Seams left for the follow-ups: the direct messages (U16b) get
-//! [`Chat::select_nick`]'s peer, the community notifications (U16c) the
-//! viewed room and the nick, the AdminPanel (U16d) [`Chat::is_admin`] and
-//! [`Chat::admin_open`].
+//! The direct messages (U16b) are [`crate::dms`]: [`Chat::dms`], their
+//! effects after the room's. Seams left for the follow-ups: the community
+//! notifications (U16c) get the viewed room, the open DM peer and the nick,
+//! and fill [`crate::dms::Dms::unread_by_peer`]; the AdminPanel (U16d)
+//! [`Chat::is_admin`] and [`Chat::admin_open`].
 
 use std::collections::HashSet;
 
@@ -23,6 +24,7 @@ use claudius_agent::js;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
+use crate::dms::{ConversationSummary, Dm, DmSent, Dms, LS_CURRENT_PEER};
 use crate::types::{
     self, AUTO_BACKFILL_MIN_RECENT, CACHE_MAX_PER_ROOM, ChatEvent, CommunityState, Consent,
     MAX_BODY_LEN, Message, NICK_ERROR, PAGE_SIZE, Prefs, Room, is_valid_nick, message_of,
@@ -61,6 +63,8 @@ pub struct Local {
     pub nick: Option<String>,
     /// `LS_CURRENT_ROOM`, as stored.
     pub current_room: Option<String>,
+    /// `LS_CURRENT_PEER` (use-dms.ts:58), as stored.
+    pub current_peer: Option<String>,
     /// The per-room cache (`getMessagesCache()`).
     pub cache: IndexMap<String, RoomCache>,
 }
@@ -72,6 +76,7 @@ impl Local {
             consent: Consent::parse(get(LS_CONSENT).as_deref()),
             nick: get(LS_NICK),
             current_room: get(LS_CURRENT_ROOM),
+            current_peer: get(LS_CURRENT_PEER),
             cache: get(LS_MESSAGES)
                 .map(|raw| read_cache(&raw))
                 .unwrap_or_default(),
@@ -209,6 +214,28 @@ pub enum Req {
     StartPresence { poll: u64, room: String },
     /// `clearInterval`.
     StopPresence,
+    /// `GET <server>/dms/conversations?for=<nick>` (aborting the one in
+    /// flight).
+    DmConversations { ticket: u64, nick: String },
+    /// `GET <server>/dms/conversation?for=&with=&before=&limit=50`.
+    DmOlder {
+        ticket: u64,
+        nick: String,
+        peer: String,
+        before: f64,
+    },
+    /// `POST <server>/dms {from, to, body}`.
+    DmSend {
+        ticket: u64,
+        from: String,
+        to: String,
+        body: String,
+    },
+    /// `new EventSource(<server>/dms/stream?for=<nick>)`, replacing the
+    /// open one (closed first).
+    OpenDmStream { stream: u64, nick: String },
+    /// The DM stream's `es.close()`.
+    CloseDmStream,
     /// `/api/community/admin<path>` (`adminCall`).
     Admin {
         ticket: u64,
@@ -234,6 +261,11 @@ pub enum Reply {
     /// A presence answer's `nicks` (`None`: not ok, not an array, failed).
     Presence(u64, Option<Vec<String>>),
     Admin(u64, AdminReply),
+    /// The conversation list (`None`: leave it as it is).
+    DmConversations(u64, Option<Vec<ConversationSummary>>),
+    DmOlder(u64, Result<Vec<Dm>, String>),
+    DmSent(u64, DmSent),
+    DmStream(u64, StreamMsg),
 }
 
 /// The composer's state (Composer.tsx:24).
@@ -297,6 +329,8 @@ pub struct Chat {
     /// The shield toggle (the AdminPanel is U16d's).
     pub admin_open: bool,
     pub dialog: Option<Dialog>,
+    /// `useDMs` (U16b), the DM thread's and the New DM modal's state.
+    pub dms: Dms,
     rooms_ticket: u64,
     older_ticket: Option<(u64, String)>,
     /// `autoBackfilledRoomsRef`.
@@ -350,7 +384,7 @@ pub struct CommunityPage {
     /// `useCommunityConsent`'s `hydrated`.
     pub hydrated: bool,
     pub chat: Option<Chat>,
-    tickets: u64,
+    pub(crate) tickets: u64,
     clock: fn() -> f64,
     /// The cache as last mirrored, to skip writes that change nothing.
     mirrored: bool,
@@ -367,13 +401,23 @@ impl CommunityPage {
     /// The page mounted over the store's values: the consent GET, the
     /// legacy token's removal, and the chat when already opted in.
     pub fn mount(server_url: &str, local: Local) -> (CommunityPage, Vec<Req>) {
+        Self::mount_with_clock(server_url, local, now_ms)
+    }
+
+    /// [`Self::mount`] with `Date.now()` from `clock` from the start (a
+    /// stored DM peer's first page is asked for on mount).
+    pub fn mount_with_clock(
+        server_url: &str,
+        local: Local,
+        clock: fn() -> f64,
+    ) -> (CommunityPage, Vec<Req>) {
         let mut page = CommunityPage {
             server_url: server_url.to_owned(),
             local,
             hydrated: false,
             chat: None,
             tickets: 0,
-            clock: now_ms,
+            clock,
             mirrored: false,
         };
         let mut out = vec![
@@ -516,6 +560,7 @@ impl CommunityPage {
             nick_modal: NickModal::default(),
             admin_open: false,
             dialog: None,
+            dms: Dms::new(self.local.current_peer.as_deref()),
             rooms_ticket,
             older_ticket: None,
             auto_backfilled: HashSet::new(),
@@ -542,9 +587,17 @@ impl CommunityPage {
 
     // ---- the chat's effects ----------------------------------------------------
 
-    /// The effects whose dependencies changed, in the hook's order: the
-    /// stream, the cache mirror, the presence poll, the auto backfill.
+    /// The effects whose dependencies changed: `useCommunity`'s, then
+    /// `useDMs`' ([`crate::dms`]).
     pub fn effects(&mut self) -> Vec<Req> {
+        let mut out = self.room_effects();
+        out.extend(self.dm_effects());
+        out
+    }
+
+    /// `useCommunity`'s effects, in the hook's order: the stream, the cache
+    /// mirror, the presence poll, the auto backfill.
+    fn room_effects(&mut self) -> Vec<Req> {
         let mut out = Vec::new();
         let nick = self.local.nick.clone().filter(|n| !n.is_empty());
         let stream_id = self.ticket();
@@ -691,14 +744,16 @@ impl CommunityPage {
 
     // ---- rooms ---------------------------------------------------------------------
 
-    /// A room clicked (`setCurrentRoom`, with the render-time reset of
-    /// :354): the old room's view into the cache, the new one's out of it.
+    /// A room clicked: any open DM thread closes (CommunityChat.tsx:244),
+    /// then `setCurrentRoom` (with the render-time reset of :354): the old
+    /// room's view into the cache, the new one's out of it.
     pub fn select_room(&mut self, slug: &str) -> Vec<Req> {
+        let mut out = self.open_dm(None);
         let Some(c) = self.chat.as_mut() else {
-            return Vec::new();
+            return out;
         };
         if c.current_room == slug {
-            return Vec::new();
+            return out;
         }
         self.local.cache.insert(
             c.current_room.clone(),
@@ -720,10 +775,11 @@ impl CommunityPage {
         c.loading_older = false;
         c.older_ticket = None;
         c.members.clear();
-        let mut out = vec![Req::Store {
+        self.local.current_room = Some(slug.to_owned());
+        out.push(Req::Store {
             key: LS_CURRENT_ROOM,
             value: Some(slug.to_owned()),
-        }];
+        });
         out.extend(self.effects());
         out
     }
@@ -874,8 +930,8 @@ impl CommunityPage {
     // ---- DMs and moderation ---------------------------------------------------------
 
     /// `handleSelectNick(peer)` (CommunityChat.tsx:156): the peer a DM
-    /// thread would open with, unless it's empty or the user's own nick
-    /// (U16b opens it).
+    /// thread opens with ([`CommunityPage::open_dm`]), unless it's empty or
+    /// the user's own nick.
     pub fn select_nick(&self, peer: &str) -> Option<String> {
         let target = js::trim(peer);
         if target.is_empty() {
@@ -1078,6 +1134,10 @@ impl CommunityPage {
                 }
                 Vec::new()
             }
+            Reply::DmConversations(ticket, list) => self.dm_conversations(ticket, list),
+            Reply::DmOlder(ticket, r) => self.dm_older(ticket, r),
+            Reply::DmSent(ticket, r) => self.dm_sent(ticket, r),
+            Reply::DmStream(stream, msg) => self.dm_stream(stream, msg),
             Reply::Admin(ticket, r) => {
                 let Some(c) = self.chat.as_mut() else {
                     return Vec::new();
@@ -1103,6 +1163,9 @@ fn close_reqs(c: &Chat) -> Vec<Req> {
     }
     if c.presence.is_some() {
         out.push(Req::StopPresence);
+    }
+    if c.dms.stream_open() {
+        out.push(Req::CloseDmStream);
     }
     out
 }
