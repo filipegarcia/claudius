@@ -1390,11 +1390,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Deliberate differences (U19d): App Translocation, a read-only `/Volumes` bundle and no bundle at all give `manual-download` before anything downloads (the TS finds out at apply or after the quit); the zip keeps its asset name, is written as `.part`, renamed once verified and deleted after unpacking; a failure or a cancel deletes everything the run wrote (the TS leaves a partial zip); a download larger than the manifest's `size`, or ending at another size, fails; a repeated percent isn't sent again; exactly one `.app`, a real directory (the TS takes whichever `readdir` lists first); `ditto` and `xattr` have timeouts; transport reasons use U19c's `net::ERR_*` names, in the reason only.
 - Mirrored TS quirks (U19d): an empty or missing `sha512` skips the check; a `size` of 0 means no size; progress never reaches 100; `xattr`'s exit status is ignored; the manual-download URL is always github.com's `releases/latest`, even with a dev feed; the URL uses `target.tag` (the TS's `info.tag ?? info.targetVersion`).
 
-**Native UI tests (U21; researched)**
+**Native UI tests (U21; the status doc built, U21c)**
 - Headless only: GPUI's test platform has no real window, accessibility tree, `NSMenu`, input methods, OS drag and drop, system clipboard or multi-window behaviour. An out-of-process macOS accessibility driver is deferred (U21a, U21m).
 - The Playwright suite isn't ported one to one: the high-value flows get driver-based `tests/flow_*.rs` (U21d–U21i); component tests count as enough for the rest. `rust/parity/native-ui-status.md` will track every spec, checked by `native_ui_status.rs` (U21c). Only 188 of the 452 spec test ids exist natively.
 - gpui-kit's `test` module (queries by element id, AccessKit role and label) needs its `test-support` feature, which doesn't resolve offline (optional `gpui-fast*` crates); U21b checks online, else U22c's probe.
 - 43 specs added since the 2026-11-23 run have never run on the Rust backend (U21a).
+- Status (U21c, `rust/parity/native-ui-status.md`): 273 specs, covered 160, partial 48, gap 14 (12 settings-catalog keys → U21i; the new-tab button position and the workspace shortcut chips → U21h), todo 25, backend 6, web-only 20. Unbuilt: the plan previews' chat size (U21c2), the hook-stderr preview (U21c3).
 
 **Native UI accessibility (U22)**
 - gpui-pre 0.3.12 has AccessKit built in, but the app exposes only the text fields and math (`claudius-chat` `math_view.rs`) to VoiceOver, and Tab reaches only text fields, `claudius-select` and `claudius-dialog`. The toolkit is built (`claudius-a11y`, U22c); the rest is U22d–U22m.
@@ -1634,6 +1635,8 @@ CI: `.github/workflows/rust.yml` runs the same three commands on ubuntu + macOS 
 `scripts/route-coverage.sh` re-run, or the `route_coverage` test goes red.
 
 Native UI (`rust/app/`): every new clickable element is `.pressable(..)` or a gpui-base control; the `claudius-a11y` ratchet (`tests/ratchet.rs`) fails when a crate's raw `.on_click(` count rises, and a new crate with clicks needs a row. Accessibility assertions use its probe: `node_of`, or `.a11y()` with `probe::enable()` and `probe::find`.
+
+`rust/parity/native-ui-status.md`: one row per Playwright spec with its native test(s) and status. `cargo test -p claudius-app --test native_ui_status` (from `rust/app`) keeps it current; it is the native UI's `route_coverage`. A new or removed spec, a renamed test file or `::fn`, an unnamed `tests/flow_*.rs`, or a closed `todo:<id>` turns it red: update the row in the same change.
 
 The fake CLI (`claudius-fake-claude`) is driven by the prompt text:
 - `tool:X` → permission request

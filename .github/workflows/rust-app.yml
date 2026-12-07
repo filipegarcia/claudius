@@ -22,6 +22,8 @@
 #   - bun.lock                       without node_modules the drift tests
 #                                    check the lucide-react and Shiki theme
 #                                    versions the lockfile pins
+#   - tests/e2e/**,                  native_ui_status.rs (U21c) checks one row per
+#     rust/parity/native-ui-status.md  Playwright spec in the status doc
 #
 # No system packages are needed; the macOS runner image has the Metal SDK.
 name: rust-app
@@ -38,6 +40,8 @@ on:
       - "app/**/*.tsx"
       - "bun.lock"
       - ".github/workflows/rust-app.yml"
+      - "tests/e2e/**"
+      - "rust/parity/native-ui-status.md"
   pull_request:
     paths:
       - "rust/app/**"
@@ -48,6 +52,8 @@ on:
       - "app/**/*.tsx"
       - "bun.lock"
       - ".github/workflows/rust-app.yml"
+      - "tests/e2e/**"
+      - "rust/parity/native-ui-status.md"
 
 # Cancel stale runs when a new commit lands on the same ref.
 concurrency:
