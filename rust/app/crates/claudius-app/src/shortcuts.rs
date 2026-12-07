@@ -93,6 +93,8 @@ gpui_kit::actions!(
         CycleAppearance,
         ToggleCommandPalette,
         ToggleCheatsheet,
+        OpenWorkspace,
+        ToggleSidebar,
     ]
 );
 
@@ -380,6 +382,21 @@ pub fn shortcuts() -> Vec<Shortcut> {
             b(t, f, f, "Slash"),
             ToggleCheatsheet
         ),
+        // The menu bar's (U18a): File → Open Workspace… opens
+        // the new-workspace form; View → Toggle Sidebar does nothing,
+        // as in the TS (`crate::menu_bar::on_actions`).
+        shortcut!(
+            "app.openWorkspace",
+            "Open Workspace\u{2026}",
+            b(t, f, f, "KeyO"),
+            OpenWorkspace
+        ),
+        shortcut!(
+            "nav.toggleSidebar",
+            "Toggle sidebar",
+            b(t, f, f, "KeyB"),
+            ToggleSidebar
+        ),
         Shortcut {
             id: "nav.findSession",
             label: "Find session",
@@ -422,9 +439,9 @@ pub fn binding_of(id: &str, overrides: &Overrides) -> Option<Binding> {
 }
 
 /// Whether the app handles the registry action, so a new chord takes
-/// effect. The rest (the Electron menu's window and view items, Open
-/// Workspace and Quit, the sidebar toggle, the title focus) have no native
-/// handler yet.
+/// effect. The rest (the Electron menu's window and view items, Quit, the
+/// title focus) aren't rebindable: the menu bar's fixed chords (U18a) are
+/// menu.ts's literal ones, and the title focus has no native handler yet.
 pub fn rebindable(id: &str) -> bool {
     shortcuts().iter().any(|s| s.id == id)
 }
@@ -738,6 +755,8 @@ pub fn apply(overrides: Overrides, cx: &mut App) {
     cx.clear_key_bindings();
     cx.bind_keys(kept);
     cx.set_global(ActiveKeymap { overrides, anchor });
+    // The menu's key equivalents come from the keymap (U18a).
+    crate::menu_bar::refresh(cx);
 }
 
 /// The overrides the keymap is under (none before [`bind`]).

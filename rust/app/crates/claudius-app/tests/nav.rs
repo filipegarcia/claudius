@@ -282,9 +282,10 @@ fn the_registry_defaults() {
             assert!(seen.insert(k.clone()), "{k} is bound twice");
         }
     }
-    // 68, the palette's ⌘K and the cheatsheet's ⌘/ (U10a), and the
-    // Sessions page's ⌘F (`nav.findSession`, in its context).
-    assert_eq!(seen.len(), 71);
+    // 68, the palette's ⌘K and the cheatsheet's ⌘/ (U10a), the
+    // Sessions page's ⌘F (`nav.findSession`, in its context), and the menu
+    // bar's ⌘O (Open Workspace…) and ⌘B (Toggle Sidebar, U18a).
+    assert_eq!(seen.len(), 73);
 }
 
 #[test]

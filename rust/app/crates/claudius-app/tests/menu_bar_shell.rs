@@ -1,0 +1,466 @@
+//! The menu bar (U18a) in a headless GPUI shell over the bundled fixture:
+//! the menus `init` installs, each item's action doing what its keyboard
+//! shortcut does (the menu path is `App::dispatch_action`, as GPUI's
+//! `on_app_menu_action`), the key equivalents GPUI would show (each
+//! action's first binding in the keymap) following a user override, the
+//! quit chord and its HUD, the links, What's New, About and the window
+//! items. The menu bar itself can't be drawn headless (it's AppKit's).
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::menu_bar::{
+    self, AboutApp, AboutClaudius, Command, GITHUB_URL, ISSUES_URL, Minimize, OpenGitHub,
+    QUIT_WARNING_MS, Quit, ReportIssue, ResetZoom, ToggleFullscreen, WhatsNew, ZoomIn, ZoomOut,
+    ZoomWindow, model,
+};
+use claudius_app::route::{Route, WorkspacePage};
+use claudius_app::shell::{Appearance, Shell};
+use claudius_app::shortcuts::{self, Binding, NewTab, Overrides};
+use claudius_gpui_theme::ThemeName;
+use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
+use gpui::{
+    Action, Entity, Focusable as _, Keystroke, TestAppContext, TestDispatcher, VisualTestContext,
+    px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+const W1: &str = "wks_3f2a9c81d0e4";
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    cx
+}
+
+fn open(app: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        Shell::new(data, Appearance::Fixed(ThemeName::Dark), window, cx)
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    shell.update(cx, |s, cx| {
+        s.set_workspaces_data(Arc::new(FixtureWorkspacesData::demo()), cx)
+    });
+    settle(cx);
+    (shell, cx)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+fn keys(cx: &mut VisualTestContext, keystrokes: &str) {
+    cx.simulate_keystrokes(keystrokes);
+    settle(cx);
+}
+
+/// A menu item's click: GPUI's `on_app_menu_action` is
+/// `cx.dispatch_action(action)`, to the active window.
+fn click(cx: &mut VisualTestContext, action: &dyn Action) {
+    cx.update(|window, _| window.activate_window());
+    cx.cx.update(|cx| {
+        assert!(cx.active_window().is_some(), "a window is active");
+        cx.dispatch_action(action);
+    });
+    settle(cx);
+}
+
+/// What the shell shows, with the tabs a test opened named `new`.
+#[derive(Debug, PartialEq)]
+struct Snap {
+    route: Route,
+    tabs: Vec<String>,
+    active: Option<String>,
+    overlay: Option<String>,
+    form: bool,
+}
+
+fn snap(shell: &Entity<Shell>, cx: &mut VisualTestContext, known: &[String]) -> Snap {
+    cx.read(|cx| {
+        let s = shell.read(cx);
+        let st = s.state();
+        let name = |t: &str| {
+            if known.iter().any(|k| k == t) {
+                t.to_owned()
+            } else {
+                "new".to_owned()
+            }
+        };
+        let strip = st.strip(W1);
+        Snap {
+            route: st.route().clone(),
+            tabs: strip.map_or(Vec::new(), |s| s.tabs().iter().map(|t| name(t)).collect()),
+            active: strip.and_then(|s| s.active()).map(name),
+            overlay: s.overlay_kind().map(|k| format!("{k:?}")),
+            form: s.workspace_form().is_some(),
+        }
+    })
+}
+
+fn tabs(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.read(|cx| shell.read(cx).state().strip(W1).unwrap().tabs().to_vec())
+}
+
+#[test]
+fn init_installs_the_menu_bar() {
+    let mut app = app();
+    let (_shell, cx) = open(&mut app);
+    let menus = cx.cx.update(|cx| cx.get_menus()).expect("menus are set");
+    let names: Vec<String> = menus.iter().map(|m| m.name.to_string()).collect();
+    assert_eq!(
+        names,
+        ["Claudius", "File", "Edit", "View", "Tab", "Window", "Help"]
+    );
+    // The items GPUI got, in the model's order (the window list is
+    // macOS's; Services is its submenu).
+    let want = model(true, &Overrides::default());
+    for (m, w) in menus.iter().zip(&want) {
+        let got: Vec<String> = m
+            .items
+            .iter()
+            .map(|i| match i {
+                gpui::OwnedMenuItem::Separator => "-".to_owned(),
+                gpui::OwnedMenuItem::Submenu(s) => format!("sub {}", s.name),
+                gpui::OwnedMenuItem::SystemMenu(s) => format!("os {}", s.name),
+                gpui::OwnedMenuItem::Action { name, disabled, .. } => {
+                    format!("{name}{}", if *disabled { " (off)" } else { "" })
+                }
+            })
+            .collect();
+        let expected: Vec<String> = w
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                menu_bar::Entry::Separator => Some("-".to_owned()),
+                menu_bar::Entry::Item(i) if i.command == Command::WindowList => None,
+                menu_bar::Entry::Item(i) if i.command == Command::Services => {
+                    Some(format!("os {}", i.label))
+                }
+                menu_bar::Entry::Item(i) => Some(format!(
+                    "{}{}",
+                    i.label,
+                    if i.enabled { "" } else { " (off)" }
+                )),
+            })
+            .collect();
+        assert_eq!(got, expected, "{}", m.name);
+    }
+}
+
+/// Each registry item's click does what its chord does, from the same
+/// start (tab 2 active, a closed tab to reopen).
+#[test]
+fn each_shortcut_item_does_what_its_chord_does() {
+    let items: Vec<(String, &'static str, String)> = model(true, &Overrides::default())
+        .iter()
+        .flat_map(|m| m.items().cloned().collect::<Vec<_>>())
+        .filter_map(|i| match i.command {
+            Command::Shortcut(id) => Some((i.label, id, i.accel?.keystroke())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(items.len(), 19);
+    let changes = [
+        "app.preferences",
+        "tab.new",
+        "app.openWorkspace",
+        "tab.reopen",
+        "tab.close",
+        "nav.commandPalette",
+        "nav.cheatsheet",
+        "tab.next",
+        "tab.prev",
+        "tab.go1",
+        "tab.go3",
+        "tab.go4",
+        "tab.go5",
+        "tab.last",
+    ];
+    for (label, id, chord) in items {
+        let run = |via_menu: bool| {
+            let mut app = app();
+            let (shell, cx) = open(&mut app);
+            let known = tabs(&shell, cx);
+            keys(cx, "cmd-4");
+            keys(cx, "cmd-w");
+            keys(cx, "cmd-2");
+            let before = snap(&shell, cx, &known);
+            if via_menu {
+                let action = menu_bar::shortcut_action(id).expect("a bound action");
+                click(cx, action.as_ref());
+            } else {
+                keys(cx, &chord);
+            }
+            (before, snap(&shell, cx, &known))
+        };
+        let (before, by_menu) = run(true);
+        let (_, by_key) = run(false);
+        assert_eq!(by_menu, by_key, "{label} ({id}, {chord})");
+        assert_eq!(
+            by_menu != before,
+            changes.contains(&id),
+            "{label}: {before:?} -> {by_menu:?}"
+        );
+    }
+}
+
+#[test]
+fn open_workspace_opens_the_new_workspace_form() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app);
+    click(cx, &shortcuts::OpenWorkspace);
+    assert!(cx.read(|cx| shell.read(cx).workspace_form().is_some()));
+}
+
+/// GPUI shows an item's key equivalent from the keymap: each action's
+/// first binding. They are the model's accelerators, and an override
+/// moves the shortcut items' with the chord that fires.
+#[test]
+fn the_key_equivalents_are_the_model_s_and_follow_overrides() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app);
+    let first = |cx: &mut VisualTestContext, action: &dyn Action| {
+        cx.cx.update(|cx| {
+            cx.key_bindings()
+                .borrow()
+                .bindings_for_action(action)
+                .next()
+                .map(|b| {
+                    let k = &b.keystrokes()[0];
+                    (*k.modifiers(), k.key().to_owned())
+                })
+        })
+    };
+    let parsed = |s: &str| {
+        // `Keystroke::parse` wants a `&'static str`.
+        let k = Keystroke::parse(Box::leak(s.to_owned().into_boxed_str())).unwrap();
+        (k.modifiers, k.key)
+    };
+    let check = |cx: &mut VisualTestContext, o: &Overrides| {
+        for m in model(true, o) {
+            for i in m.items() {
+                let Some(action) = i.command.action() else {
+                    continue;
+                };
+                let want = i.accel.as_ref().map(|a| parsed(&a.keystroke()));
+                assert_eq!(first(cx, action.as_ref()), want, "{}", i.label);
+            }
+        }
+    };
+    check(cx, &Overrides::default());
+    let installs = |cx: &mut VisualTestContext| cx.cx.update(|cx| menu_bar::installs(cx));
+    let before = installs(cx);
+    assert!(before >= 1);
+
+    let mut o = Overrides::default();
+    o.set(
+        "tab.new",
+        Some(Binding {
+            cmd: true,
+            alt: false,
+            shift: true,
+            code: Some("KeyN"),
+        }),
+    );
+    o.set("nav.cheatsheet", None);
+    cx.update(|_, cx| shortcuts::apply(o.clone(), cx));
+    settle(cx);
+    check(cx, &o);
+    assert_eq!(first(cx, &NewTab), Some(parsed("cmd-shift-n")));
+    // The menu was set again (GPUI reads the keymap then), and the new
+    // chord is the one that fires.
+    assert_eq!(installs(cx), before + 1);
+    assert!(cx.cx.update(|cx| cx.get_menus()).is_some());
+    let before = tabs(&shell, cx).len();
+    keys(cx, "cmd-t");
+    assert_eq!(tabs(&shell, cx).len(), before);
+    keys(cx, "cmd-shift-n");
+    assert_eq!(tabs(&shell, cx).len(), before + 1);
+}
+
+/// One press of a chord the menu and the keymap share fires once: the
+/// window's keymap has it (GPUI hands the menu only what the window
+/// doesn't handle).
+#[test]
+fn a_shared_chord_fires_once() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app);
+    let before = tabs(&shell, cx).len();
+    keys(cx, "cmd-t");
+    assert_eq!(tabs(&shell, cx).len(), before + 1);
+    keys(cx, "cmd-k");
+    assert!(cx.read(|cx| shell.read(cx).command_palette().is_some()));
+    // ⌘⌥H is nav.hooks' and Hide Others': the shortcut wins (the test
+    // platform's hide_other_apps would panic).
+    keys(cx, "escape");
+    keys(cx, "cmd-alt-h");
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).state().route().clone()),
+        Route::page(W1, WorkspacePage::Hooks)
+    );
+}
+
+#[test]
+fn quit_is_a_double_press_with_a_hud() {
+    let mut app = app();
+    let (_shell, cx) = open(&mut app);
+    let hud = |cx: &mut VisualTestContext| cx.cx.update(|cx| menu_bar::quit_hud_shown(cx));
+    let quits = |cx: &mut VisualTestContext| cx.cx.update(|cx| menu_bar::quit_requests(cx));
+    // The first press warns.
+    click(cx, &Quit);
+    assert!(hud(cx));
+    assert!(cx.debug_bounds("quit-warning-toast").is_some());
+    assert_eq!(quits(cx), 0);
+    // A second inside the window quits.
+    cx.executor()
+        .advance_clock(Duration::from_millis(QUIT_WARNING_MS - 1));
+    keys(cx, "cmd-q");
+    assert_eq!(quits(cx), 1);
+    assert!(!hud(cx));
+    // The HUD hides on its own after the window, and a later press warns
+    // again instead of quitting.
+    keys(cx, "cmd-q");
+    assert!(hud(cx));
+    cx.executor()
+        .advance_clock(Duration::from_millis(QUIT_WARNING_MS));
+    settle(cx);
+    assert!(!hud(cx));
+    assert!(cx.debug_bounds("quit-warning-toast").is_none());
+    cx.executor().advance_clock(Duration::from_millis(200));
+    click(cx, &Quit);
+    assert_eq!(quits(cx), 1);
+    assert!(hud(cx));
+}
+
+#[test]
+fn help_opens_the_links_the_release_notes_and_about() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app);
+    click(cx, &OpenGitHub);
+    assert_eq!(cx.opened_url().as_deref(), Some(GITHUB_URL));
+    click(cx, &ReportIssue);
+    assert_eq!(cx.opened_url().as_deref(), Some(ISSUES_URL));
+    click(cx, &WhatsNew);
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).state().route().clone()),
+        Route::ReleaseNotes
+    );
+    for about in [&AboutClaudius as &dyn Action, &AboutApp] {
+        assert!(!cx.has_pending_prompt());
+        click(cx, about);
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer("OK");
+        settle(cx);
+    }
+    assert_eq!(menu_bar::about_detail(), "Version 0.3.327.0");
+}
+
+#[test]
+fn the_window_items_reach_the_window() {
+    let mut app = app();
+    let (_shell, cx) = open(&mut app);
+    let full = |cx: &mut VisualTestContext| cx.update(|window, _| window.is_fullscreen());
+    assert!(!full(cx));
+    click(cx, &ToggleFullscreen);
+    assert!(full(cx));
+    keys(cx, "ctrl-cmd-f");
+    assert!(!full(cx));
+    // Minimize and Zoom are the window's (the test window can't do them);
+    // the zoom items have no handler, so GPUI greys them out.
+    let available = |cx: &mut VisualTestContext, a: &dyn Action| {
+        cx.update(|w, cx| w.is_action_available(a, cx))
+    };
+    assert!(available(cx, &Minimize));
+    assert!(available(cx, &ZoomWindow));
+    for zoom in [&ResetZoom as &dyn Action, &ZoomIn, &ZoomOut] {
+        assert!(!available(cx, zoom));
+    }
+}
+
+/// The Edit items act on the focused field, as the chords do.
+#[test]
+fn the_edit_items_reach_the_focused_field() {
+    use claudius_chat::TranscriptSource;
+    use claudius_chat::fixture::FixtureTranscripts;
+    use claudius_composer::fixture::FixtureComposer;
+    use gpui_kit::component::input::MoveHome;
+    let mut app = app();
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let src = FixtureTranscripts::builtin();
+    let fx = FixtureComposer::builtin(src.clone(), None);
+    let transcripts: Arc<dyn TranscriptSource> = src;
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        Shell::with_transcripts(
+            data,
+            transcripts,
+            Appearance::Fixed(ThemeName::Dark),
+            window,
+            cx,
+        )
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    shell.update(cx, |s, cx| s.set_composer_target(fx, cx));
+    settle(cx);
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        let f = c.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+    let text = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let c = shell.read(cx).composer().unwrap();
+            c.read(cx).editor().read(cx).value().to_string()
+        })
+    };
+    let item = |c: Command| c.action().expect("an action");
+    let available = |cx: &mut VisualTestContext, a: &dyn Action| {
+        cx.update(|w, cx| w.is_action_available(a, cx))
+    };
+    for c in [
+        Command::Undo,
+        Command::Redo,
+        Command::Cut,
+        Command::Copy,
+        Command::Paste,
+        Command::PasteAndMatchStyle,
+        Command::Delete,
+        Command::SelectAll,
+    ] {
+        assert!(available(cx, item(c).as_ref()), "{c:?}");
+    }
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted".into()));
+    click(cx, item(Command::PasteAndMatchStyle).as_ref());
+    assert_eq!(text(cx), "pasted");
+    click(cx, item(Command::SelectAll).as_ref());
+    click(cx, item(Command::Cut).as_ref());
+    assert_eq!(text(cx), "");
+    click(cx, item(Command::Paste).as_ref());
+    click(cx, item(Command::Paste).as_ref());
+    assert_eq!(text(cx), "pastedpasted");
+    // Delete deletes forward from the caret.
+    cx.update(|window, cx| window.dispatch_action(Box::new(MoveHome), cx));
+    settle(cx);
+    click(cx, item(Command::Delete).as_ref());
+    assert_eq!(text(cx), "astedpasted");
+    click(cx, item(Command::SelectAll).as_ref());
+    click(cx, item(Command::Delete).as_ref());
+    assert_eq!(text(cx), "");
+}

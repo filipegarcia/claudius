@@ -1732,7 +1732,10 @@ impl Render for Shell {
             .size_full()
             .on_key_down(cx.listener(Self::prompt_key))
             .on_key_down(cx.listener(crate::chrome::on_key));
-        on_actions(root, cx).child(crate::ui::shell(self, window, cx))
+        let root = crate::menu_bar::on_actions(root, cx);
+        on_actions(root, cx)
+            .child(crate::ui::shell(self, window, cx))
+            .children(crate::menu_bar::quit_hud(self.theme, cx))
     }
 }
 

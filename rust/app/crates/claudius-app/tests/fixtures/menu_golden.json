@@ -1,0 +1,2016 @@
+{
+  "mac": [
+    {
+      "label": "Claudius",
+      "submenu": [
+        {
+          "role": "about"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Settings\u2026",
+          "accelerator": "Cmd+,",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.preferences"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "services"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "hide"
+        },
+        {
+          "role": "hideOthers"
+        },
+        {
+          "role": "unhide"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Quit Claudius",
+          "accelerator": "Cmd+Q",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.quitWarning"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&File",
+      "submenu": [
+        {
+          "label": "New Tab",
+          "accelerator": "CommandOrControl+T",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.new"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Open Workspace\u2026",
+          "accelerator": "CommandOrControl+O",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.openWorkspace"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Reopen Closed Tab",
+          "accelerator": "CommandOrControl+Shift+T",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.reopen"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Close Tab",
+          "accelerator": "CommandOrControl+W",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.close"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Edit",
+      "submenu": [
+        {
+          "role": "undo"
+        },
+        {
+          "role": "redo"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "cut"
+        },
+        {
+          "role": "copy"
+        },
+        {
+          "role": "paste"
+        },
+        {
+          "role": "pasteAndMatchStyle"
+        },
+        {
+          "role": "delete"
+        },
+        {
+          "role": "selectAll"
+        }
+      ]
+    },
+    {
+      "label": "&View",
+      "submenu": [
+        {
+          "label": "Reload",
+          "accelerator": "CommandOrControl+R",
+          "click": [
+            {
+              "webContents": "reload"
+            }
+          ]
+        },
+        {
+          "label": "Force Reload",
+          "accelerator": "CommandOrControl+Shift+R",
+          "click": [
+            {
+              "webContents": "reloadIgnoringCache"
+            }
+          ]
+        },
+        {
+          "label": "Toggle Developer Tools",
+          "accelerator": "Alt+Cmd+I",
+          "click": [
+            {
+              "webContents": "toggleDevTools"
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "resetZoom",
+          "accelerator": "CommandOrControl+0"
+        },
+        {
+          "role": "zoomIn",
+          "accelerator": "CommandOrControl+="
+        },
+        {
+          "role": "zoomOut",
+          "accelerator": "CommandOrControl+-"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "togglefullscreen"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Command Palette\u2026",
+          "accelerator": "CommandOrControl+K",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.commandPalette"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Toggle Sidebar",
+          "accelerator": "CommandOrControl+B",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.toggleSidebar"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Keyboard Shortcuts",
+          "accelerator": "CommandOrControl+/",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.cheatsheet"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Tab",
+      "submenu": [
+        {
+          "label": "Next Tab",
+          "accelerator": "CommandOrControl+Alt+Right",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.next"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Previous Tab",
+          "accelerator": "CommandOrControl+Alt+Left",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.prev"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Go to Tab 1",
+          "accelerator": "CommandOrControl+1",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go1"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 2",
+          "accelerator": "CommandOrControl+2",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go2"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 3",
+          "accelerator": "CommandOrControl+3",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go3"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 4",
+          "accelerator": "CommandOrControl+4",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go4"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 5",
+          "accelerator": "CommandOrControl+5",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go5"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 6",
+          "accelerator": "CommandOrControl+6",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go6"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 7",
+          "accelerator": "CommandOrControl+7",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go7"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 8",
+          "accelerator": "CommandOrControl+8",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go8"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Last Tab",
+          "accelerator": "CommandOrControl+9",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.last"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Window",
+      "submenu": [
+        {
+          "role": "minimize",
+          "accelerator": "CommandOrControl+M"
+        },
+        {
+          "role": "zoom"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "front"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "window"
+        }
+      ]
+    },
+    {
+      "role": "help",
+      "label": "&Help",
+      "submenu": [
+        {
+          "label": "What's New in Claudius",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.whatsNew"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Claudius on GitHub",
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius"
+            }
+          ]
+        },
+        {
+          "label": "Report an issue",
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius/issues/new"
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "About Claudius",
+          "click": [
+            {
+              "dialog": {
+                "type": "info",
+                "title": "About Claudius",
+                "message": "Claudius",
+                "buttons": [
+                  "OK"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "linux": [
+    {
+      "label": "&File",
+      "submenu": [
+        {
+          "label": "New Tab",
+          "accelerator": "CommandOrControl+T",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.new"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Open Workspace\u2026",
+          "accelerator": "CommandOrControl+O",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.openWorkspace"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Reopen Closed Tab",
+          "accelerator": "CommandOrControl+Shift+T",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.reopen"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Close Tab",
+          "accelerator": "CommandOrControl+W",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.close"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Settings",
+          "accelerator": "Ctrl+,",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.preferences"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Quit Claudius",
+          "accelerator": "Ctrl+Q",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.quitWarning"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Edit",
+      "submenu": [
+        {
+          "role": "undo"
+        },
+        {
+          "role": "redo"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "cut"
+        },
+        {
+          "role": "copy"
+        },
+        {
+          "role": "paste"
+        },
+        {
+          "role": "delete"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "selectAll"
+        }
+      ]
+    },
+    {
+      "label": "&View",
+      "submenu": [
+        {
+          "label": "Reload",
+          "accelerator": "CommandOrControl+R",
+          "click": [
+            {
+              "webContents": "reload"
+            }
+          ]
+        },
+        {
+          "label": "Force Reload",
+          "accelerator": "CommandOrControl+Shift+R",
+          "click": [
+            {
+              "webContents": "reloadIgnoringCache"
+            }
+          ]
+        },
+        {
+          "label": "Toggle Developer Tools",
+          "accelerator": "Ctrl+Shift+I",
+          "click": [
+            {
+              "webContents": "toggleDevTools"
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "resetZoom",
+          "accelerator": "CommandOrControl+0"
+        },
+        {
+          "role": "zoomIn",
+          "accelerator": "CommandOrControl+="
+        },
+        {
+          "role": "zoomOut",
+          "accelerator": "CommandOrControl+-"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "togglefullscreen"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Command Palette\u2026",
+          "accelerator": "CommandOrControl+K",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.commandPalette"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Toggle Sidebar",
+          "accelerator": "CommandOrControl+B",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.toggleSidebar"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Keyboard Shortcuts",
+          "accelerator": "CommandOrControl+/",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.cheatsheet"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Tab",
+      "submenu": [
+        {
+          "label": "Next Tab",
+          "accelerator": "CommandOrControl+Alt+Right",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.next"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Previous Tab",
+          "accelerator": "CommandOrControl+Alt+Left",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.prev"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Go to Tab 1",
+          "accelerator": "CommandOrControl+1",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go1"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 2",
+          "accelerator": "CommandOrControl+2",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go2"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 3",
+          "accelerator": "CommandOrControl+3",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go3"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 4",
+          "accelerator": "CommandOrControl+4",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go4"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 5",
+          "accelerator": "CommandOrControl+5",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go5"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 6",
+          "accelerator": "CommandOrControl+6",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go6"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 7",
+          "accelerator": "CommandOrControl+7",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go7"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 8",
+          "accelerator": "CommandOrControl+8",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go8"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Last Tab",
+          "accelerator": "CommandOrControl+9",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.last"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Window",
+      "submenu": [
+        {
+          "role": "minimize",
+          "accelerator": "CommandOrControl+M"
+        },
+        {
+          "role": "close",
+          "accelerator": "Alt+F4"
+        }
+      ]
+    },
+    {
+      "role": "help",
+      "label": "&Help",
+      "submenu": [
+        {
+          "label": "What's New in Claudius",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.whatsNew"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Claudius on GitHub",
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius"
+            }
+          ]
+        },
+        {
+          "label": "Report an issue",
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius/issues/new"
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "About Claudius",
+          "click": [
+            {
+              "dialog": {
+                "type": "info",
+                "title": "About Claudius",
+                "message": "Claudius",
+                "buttons": [
+                  "OK"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "macRemapped": [
+    {
+      "label": "Claudius",
+      "submenu": [
+        {
+          "role": "about"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Settings\u2026",
+          "accelerator": "Cmd+,",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.preferences"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "services"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "hide"
+        },
+        {
+          "role": "hideOthers"
+        },
+        {
+          "role": "unhide"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Quit Claudius",
+          "accelerator": "Cmd+Q",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.quitWarning"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&File",
+      "submenu": [
+        {
+          "label": "New Tab",
+          "accelerator": "CommandOrControl+Shift+N",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.new"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Open Workspace\u2026",
+          "accelerator": "CommandOrControl+O",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.openWorkspace"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Reopen Closed Tab",
+          "accelerator": "CommandOrControl+Shift+T",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.reopen"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Close Tab",
+          "accelerator": "CommandOrControl+W",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.close"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Edit",
+      "submenu": [
+        {
+          "role": "undo"
+        },
+        {
+          "role": "redo"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "cut"
+        },
+        {
+          "role": "copy"
+        },
+        {
+          "role": "paste"
+        },
+        {
+          "role": "pasteAndMatchStyle"
+        },
+        {
+          "role": "delete"
+        },
+        {
+          "role": "selectAll"
+        }
+      ]
+    },
+    {
+      "label": "&View",
+      "submenu": [
+        {
+          "label": "Reload",
+          "accelerator": "CommandOrControl+R",
+          "click": [
+            {
+              "webContents": "reload"
+            }
+          ]
+        },
+        {
+          "label": "Force Reload",
+          "accelerator": "CommandOrControl+Shift+R",
+          "click": [
+            {
+              "webContents": "reloadIgnoringCache"
+            }
+          ]
+        },
+        {
+          "label": "Toggle Developer Tools",
+          "accelerator": "Alt+Cmd+I",
+          "click": [
+            {
+              "webContents": "toggleDevTools"
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "resetZoom",
+          "accelerator": "CommandOrControl+0"
+        },
+        {
+          "role": "zoomIn",
+          "accelerator": "CommandOrControl+="
+        },
+        {
+          "role": "zoomOut",
+          "accelerator": "CommandOrControl+-"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "togglefullscreen"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Command Palette\u2026",
+          "accelerator": "CommandOrControl+Alt+P",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.commandPalette"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Toggle Sidebar",
+          "accelerator": "CommandOrControl+B",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.toggleSidebar"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Keyboard Shortcuts",
+          "accelerator": "CommandOrControl+/",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.cheatsheet"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Tab",
+      "submenu": [
+        {
+          "label": "Next Tab",
+          "accelerator": "Alt+]",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.next"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Previous Tab",
+          "accelerator": "CommandOrControl+Alt+Left",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.prev"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Go to Tab 1",
+          "accelerator": "CommandOrControl+1",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go1"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 2",
+          "accelerator": "CommandOrControl+2",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go2"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 3",
+          "accelerator": "CommandOrControl+3",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go3"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 4",
+          "accelerator": "CommandOrControl+4",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go4"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 5",
+          "accelerator": "CommandOrControl+5",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go5"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 6",
+          "accelerator": "CommandOrControl+6",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go6"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 7",
+          "accelerator": "CommandOrControl+7",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go7"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 8",
+          "accelerator": "CommandOrControl+8",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go8"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Last Tab",
+          "accelerator": "CommandOrControl+9",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.last"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Window",
+      "submenu": [
+        {
+          "role": "minimize",
+          "accelerator": "CommandOrControl+M"
+        },
+        {
+          "role": "zoom"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "front"
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "role": "window"
+        }
+      ]
+    },
+    {
+      "role": "help",
+      "label": "&Help",
+      "submenu": [
+        {
+          "label": "What's New in Claudius",
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.whatsNew"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "Claudius on GitHub",
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius"
+            }
+          ]
+        },
+        {
+          "label": "Report an issue",
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius/issues/new"
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "label": "About Claudius",
+          "click": [
+            {
+              "dialog": {
+                "type": "info",
+                "title": "About Claudius",
+                "message": "Claudius",
+                "buttons": [
+                  "OK"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "macDisplayOnly": [
+    {
+      "label": "Claudius",
+      "registerAccelerator": false,
+      "submenu": [
+        {
+          "role": "about",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "label": "Settings\u2026",
+          "accelerator": "Cmd+,",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.preferences"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "role": "services",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "role": "hide",
+          "registerAccelerator": false
+        },
+        {
+          "role": "hideOthers",
+          "registerAccelerator": false
+        },
+        {
+          "role": "unhide",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "label": "Quit Claudius",
+          "accelerator": "Cmd+Q",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.quitWarning"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&File",
+      "registerAccelerator": false,
+      "submenu": [
+        {
+          "label": "New Tab",
+          "accelerator": "CommandOrControl+T",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.new"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Open Workspace\u2026",
+          "accelerator": "CommandOrControl+O",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.openWorkspace"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Reopen Closed Tab",
+          "accelerator": "CommandOrControl+Shift+T",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.reopen"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "label": "Close Tab",
+          "accelerator": "CommandOrControl+W",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.close"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Edit",
+      "registerAccelerator": false,
+      "submenu": [
+        {
+          "role": "undo",
+          "registerAccelerator": false
+        },
+        {
+          "role": "redo",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "role": "cut",
+          "registerAccelerator": false
+        },
+        {
+          "role": "copy",
+          "registerAccelerator": false
+        },
+        {
+          "role": "paste",
+          "registerAccelerator": false
+        },
+        {
+          "role": "pasteAndMatchStyle",
+          "registerAccelerator": false
+        },
+        {
+          "role": "delete",
+          "registerAccelerator": false
+        },
+        {
+          "role": "selectAll",
+          "registerAccelerator": false
+        }
+      ]
+    },
+    {
+      "label": "&View",
+      "registerAccelerator": false,
+      "submenu": [
+        {
+          "label": "Reload",
+          "accelerator": "CommandOrControl+R",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "webContents": "reload"
+            }
+          ]
+        },
+        {
+          "label": "Force Reload",
+          "accelerator": "CommandOrControl+Shift+R",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "webContents": "reloadIgnoringCache"
+            }
+          ]
+        },
+        {
+          "label": "Toggle Developer Tools",
+          "accelerator": "Alt+Cmd+I",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "webContents": "toggleDevTools"
+            }
+          ]
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "role": "resetZoom",
+          "accelerator": "CommandOrControl+0",
+          "registerAccelerator": false
+        },
+        {
+          "role": "zoomIn",
+          "accelerator": "CommandOrControl+=",
+          "registerAccelerator": false
+        },
+        {
+          "role": "zoomOut",
+          "accelerator": "CommandOrControl+-",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "role": "togglefullscreen",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "label": "Command Palette\u2026",
+          "accelerator": "CommandOrControl+K",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.commandPalette"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Toggle Sidebar",
+          "accelerator": "CommandOrControl+B",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.toggleSidebar"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Keyboard Shortcuts",
+          "accelerator": "CommandOrControl+/",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "nav.cheatsheet"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Tab",
+      "registerAccelerator": false,
+      "submenu": [
+        {
+          "label": "Next Tab",
+          "accelerator": "CommandOrControl+Alt+Right",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.next"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Previous Tab",
+          "accelerator": "CommandOrControl+Alt+Left",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.prev"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "label": "Go to Tab 1",
+          "accelerator": "CommandOrControl+1",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go1"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 2",
+          "accelerator": "CommandOrControl+2",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go2"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 3",
+          "accelerator": "CommandOrControl+3",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go3"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 4",
+          "accelerator": "CommandOrControl+4",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go4"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 5",
+          "accelerator": "CommandOrControl+5",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go5"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 6",
+          "accelerator": "CommandOrControl+6",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go6"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 7",
+          "accelerator": "CommandOrControl+7",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go7"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Go to Tab 8",
+          "accelerator": "CommandOrControl+8",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.go8"
+              ]
+            }
+          ]
+        },
+        {
+          "label": "Last Tab",
+          "accelerator": "CommandOrControl+9",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "tab.last"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "&Window",
+      "registerAccelerator": false,
+      "submenu": [
+        {
+          "role": "minimize",
+          "accelerator": "CommandOrControl+M",
+          "registerAccelerator": false
+        },
+        {
+          "role": "zoom",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "role": "front",
+          "registerAccelerator": false
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "role": "window",
+          "registerAccelerator": false
+        }
+      ]
+    },
+    {
+      "role": "help",
+      "label": "&Help",
+      "registerAccelerator": false,
+      "submenu": [
+        {
+          "label": "What's New in Claudius",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "send": [
+                "menu:action",
+                "app.whatsNew"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "label": "Claudius on GitHub",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius"
+            }
+          ]
+        },
+        {
+          "label": "Report an issue",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "openExternal": "https://github.com/filipegarcia/claudius/issues/new"
+            }
+          ]
+        },
+        {
+          "type": "separator",
+          "registerAccelerator": false
+        },
+        {
+          "label": "About Claudius",
+          "registerAccelerator": false,
+          "click": [
+            {
+              "dialog": {
+                "type": "info",
+                "title": "About Claudius",
+                "message": "Claudius",
+                "buttons": [
+                  "OK"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "menuAcceleratorIds": [
+    "app.preferences",
+    "app.openWorkspace",
+    "tab.new",
+    "tab.close",
+    "tab.reopen",
+    "tab.last",
+    "tab.next",
+    "tab.prev",
+    "tab.go1",
+    "tab.go2",
+    "tab.go3",
+    "tab.go4",
+    "tab.go5",
+    "tab.go6",
+    "tab.go7",
+    "tab.go8",
+    "nav.commandPalette",
+    "nav.toggleSidebar",
+    "nav.cheatsheet"
+  ],
+  "syncedDefaults": {
+    "app.preferences": "CommandOrControl+,",
+    "app.openWorkspace": "CommandOrControl+O",
+    "tab.new": "CommandOrControl+T",
+    "tab.close": "CommandOrControl+W",
+    "tab.reopen": "CommandOrControl+Shift+T",
+    "tab.last": "CommandOrControl+9",
+    "tab.next": "CommandOrControl+Alt+Right",
+    "tab.prev": "CommandOrControl+Alt+Left",
+    "tab.go1": "CommandOrControl+1",
+    "tab.go2": "CommandOrControl+2",
+    "tab.go3": "CommandOrControl+3",
+    "tab.go4": "CommandOrControl+4",
+    "tab.go5": "CommandOrControl+5",
+    "tab.go6": "CommandOrControl+6",
+    "tab.go7": "CommandOrControl+7",
+    "tab.go8": "CommandOrControl+8",
+    "nav.commandPalette": "CommandOrControl+K",
+    "nav.toggleSidebar": "CommandOrControl+B",
+    "nav.cheatsheet": "CommandOrControl+/"
+  },
+  "remap": {
+    "tab.new": "CommandOrControl+Shift+N",
+    "nav.commandPalette": "CommandOrControl+Alt+P",
+    "tab.next": "Alt+]"
+  },
+  "quitChord": [
+    [
+      {
+        "at": 0,
+        "did": [
+          {
+            "send": [
+              "menu:action",
+              "app.quitWarning"
+            ]
+          }
+        ]
+      },
+      {
+        "at": 1000,
+        "did": [
+          {
+            "app": "quit"
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "at": 0,
+        "did": [
+          {
+            "send": [
+              "menu:action",
+              "app.quitWarning"
+            ]
+          }
+        ]
+      },
+      {
+        "at": 2500,
+        "did": [
+          {
+            "app": "quit"
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "at": 0,
+        "did": [
+          {
+            "send": [
+              "menu:action",
+              "app.quitWarning"
+            ]
+          }
+        ]
+      },
+      {
+        "at": 2501,
+        "did": [
+          {
+            "send": [
+              "menu:action",
+              "app.quitWarning"
+            ]
+          }
+        ]
+      },
+      {
+        "at": 3000,
+        "did": [
+          {
+            "app": "quit"
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "at": 0,
+        "did": [
+          {
+            "send": [
+              "menu:action",
+              "app.quitWarning"
+            ]
+          }
+        ]
+      },
+      {
+        "at": 2600,
+        "did": [
+          {
+            "send": [
+              "menu:action",
+              "app.quitWarning"
+            ]
+          }
+        ]
+      },
+      {
+        "at": 9000,
+        "did": [
+          {
+            "send": [
+              "menu:action",
+              "app.quitWarning"
+            ]
+          }
+        ]
+      }
+    ]
+  ]
+}

@@ -26,6 +26,7 @@ pub mod limits;
 pub mod live;
 mod mcp;
 mod memory;
+pub mod menu_bar;
 pub mod motion;
 pub mod nav;
 mod notifications;
@@ -65,9 +66,12 @@ pub use ui::VERSION_DISPLAY;
 pub fn init(theme: ThemeName, cx: &mut App) {
     gpui_kit::init(cx);
     claudius_gpui_theme::init(theme, cx);
+    // The menu bar's own chords go first: a shortcut on the same chord wins.
+    menu_bar::bind(cx);
     shortcuts::bind(cx);
     sessions::view::bind(cx);
     claudius_files::view::bind(cx);
     claudius_git::view::bind(cx);
     claudius_overlays::bind(cx);
+    menu_bar::install(cx);
 }
