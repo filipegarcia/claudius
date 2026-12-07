@@ -7,8 +7,7 @@
 //! `git/diff`), coalesced as `createCoalescedRunner` does; a new
 //! [`DiffOverlayView::set_refresh_token`] (the session's edits,
 //! `diffRefreshToken`) refreshes the list and the open diff in place.
-//!
-//! Not drawn: the rows' `title` tooltips.
+//! Each file row has the TS's `title` tooltip (`{label} — {status}`).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -26,7 +25,7 @@ use gpui_kit::{
 
 use super::OverlayEvent;
 use super::frame::Overlay;
-use super::style::{Colors, a, h, step, tagged};
+use super::style::{Colors, a, h, step, tagged, tooltip};
 use crate::diff::{
     Body, DiffModel, EMPTY, Fetch, LOADING, LOADING_DIFF, MAX_HEIGHT_VH, NOT_REPO, Pane, SUBTITLE,
     TITLE, UNAVAILABLE, WIDTH,
@@ -203,6 +202,7 @@ impl DiffOverlayView {
                     d.text_color(h(c.muted)).hover(|d| d.bg(h(c.panel_2)))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.select(&path, mode, cx)))
+                .tooltip(tooltip(r.title))
                 .child(
                     div()
                         .flex_none()

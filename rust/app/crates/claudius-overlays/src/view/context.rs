@@ -1,27 +1,33 @@
 //! [`ContextOverlayView`]: `ContextOverlay.tsx` on screen, in the
 //! [`Overlay`] frame (760 wide): loading, the error, or the exceeded
-//! banner, the header line, the stacked bar and the sections.
+//! banner (one paragraph of styled text, [`banner_spans`]), the header
+//! line, the stacked bar and the sections, with the TS's `title` tooltips
+//! (the bar's segments and free space, the custom agents' and skills' rows,
+//! the "unused 7d" badge, the skills' plugin name).
 //!
-//! Not drawn: the bar segments' and rows' `title` tooltips, the free
-//! space's diagonal stripes (a flat fill), and the `gridRows` mosaic (off in
-//! the TS too, `RENDER_GRID = false`).
+//! Not drawn: the free space's diagonal stripes (a flat fill), and the
+//! `gridRows` mosaic (off in the TS too, `RENDER_GRID = false`) with its
+//! cells' tooltips.
 
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px, relative,
+    AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, TextLayout, Window, div, px,
+    relative,
 };
 
 use super::OverlayEvent;
 use super::frame::{Overlay, caps};
-use super::style::{Colors, a, h, icon, step, tagged};
+use super::style::{Colors, a, h, icon, step, tagged, tooltip};
 use crate::context::{
-    ContextData, ContextModel, MCP_INSTRUCTIONS_NOTE, SKILLS_NOTE, SKILLS_NOTE_WEEKLY, TITLE,
-    WIDTH, fmt_tokens, paint,
+    BannerRun, ContextData, ContextModel, MCP_INSTRUCTIONS_NOTE, SKILLS_NOTE, SKILLS_NOTE_WEEKLY,
+    TITLE, UNUSED_TITLE, WIDTH, fmt_tokens, paint,
 };
 use crate::data::OverlayData;
 use crate::frame::FrameProps;
@@ -29,10 +35,53 @@ use crate::frame::FrameProps;
 /// Tailwind's `sm` breakpoint: the categories in two columns from here.
 const SM: f32 = 640.;
 
+/// `opacity-80`, as a highlight's `fade_out` (the color's alpha × 0.8).
+pub const DIM_FADE: f32 = 0.2;
+
+/// The exceeded banner's paragraph as one `StyledText` takes it: the text,
+/// a highlight per run (`font-medium` → weight 500, `opacity-80` →
+/// [`DIM_FADE`]) and the `font-mono` runs' family. The size and the color
+/// are the banner's, inherited.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BannerSpans {
+    pub text: String,
+    pub highlights: Vec<(Range<usize>, HighlightStyle)>,
+    pub families: Vec<(Range<usize>, SharedString)>,
+}
+
+/// [`BannerSpans`] of the banner's runs.
+pub fn banner_spans(runs: &[BannerRun]) -> BannerSpans {
+    let mut text = String::new();
+    let mut highlights = Vec::new();
+    let mut families = Vec::new();
+    for r in runs {
+        let range = text.len()..text.len() + r.text.len();
+        text.push_str(&r.text);
+        highlights.push((
+            range.clone(),
+            HighlightStyle {
+                font_weight: r.medium.then_some(FontWeight::MEDIUM),
+                fade_out: r.dim.then_some(DIM_FADE),
+                ..Default::default()
+            },
+        ));
+        if r.mono {
+            families.push((range, SharedString::new_static(fonts::MONO)));
+        }
+    }
+    BannerSpans {
+        text,
+        highlights,
+        families,
+    }
+}
+
 pub struct ContextOverlayView {
     model: ContextModel,
     colors: Colors,
     focus: FocusHandle,
+    /// The exceeded banner's text layout, from the last render.
+    exceeded: Option<TextLayout>,
 }
 
 impl EventEmitter<OverlayEvent> for ContextOverlayView {}
@@ -62,11 +111,18 @@ impl ContextOverlayView {
             model: ContextModel::new(),
             colors: Colors::of(theme),
             focus: cx.focus_handle(),
+            exceeded: None,
         }
     }
 
     pub fn model(&self) -> &ContextModel {
         &self.model
+    }
+
+    /// The exceeded banner's paragraph as last laid out (`None` without
+    /// the banner).
+    pub fn exceeded_layout(&self) -> Option<TextLayout> {
+        self.exceeded.clone()
     }
 
     pub fn focus(&self, _cx: &App) -> FocusHandle {
@@ -89,9 +145,10 @@ impl ContextOverlayView {
         cx.emit(OverlayEvent::Close);
     }
 
-    fn row(&self, sel: &'static str) -> gpui_kit::Div {
+    fn row(&self, sel: impl Into<String>) -> gpui_kit::Div {
+        let sel: String = sel.into();
         div()
-            .debug_selector(move || sel.into())
+            .debug_selector(move || sel)
             .flex()
             .items_baseline()
             .justify_between()
@@ -160,10 +217,15 @@ impl ContextOverlayView {
             .into_any_element()
     }
 
-    fn exceeded(&self, d: &ContextData) -> Option<AnyElement> {
-        let headline = d.exceeded_headline()?;
-        let mono = |t: &'static str| div().font_family(fonts::MONO).child(t);
-        Some(
+    /// The banner: the icon, then the paragraph as one `StyledText`, so it
+    /// wraps as the TS's inline `<span>`s do.
+    fn exceeded(&self, d: &ContextData) -> Option<(AnyElement, TextLayout)> {
+        let spans = banner_spans(&d.exceeded_runs()?);
+        let text = StyledText::new(spans.text)
+            .with_highlights(spans.highlights)
+            .with_font_family_overrides(spans.families);
+        let layout = text.layout().clone();
+        Some((
             div()
                 .debug_selector(|| "context-overlay-exceeded".into())
                 .flex()
@@ -184,37 +246,31 @@ impl ContextOverlayView {
                 )
                 .child(
                     div()
-                        .flex()
-                        .flex_wrap()
-                        .child(div().font_weight(FontWeight::MEDIUM).child(headline))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .opacity(0.8)
-                                .child("\u{a0}\u{2014} over the model's context limit. Run\u{a0}")
-                                .child(mono("/compact"))
-                                .child("\u{a0}to summarize, or\u{a0}")
-                                .child(mono("/clear"))
-                                .child("\u{a0}to start fresh, to continue."),
-                        ),
+                        .debug_selector(|| "context-overlay-exceeded-text".into())
+                        .flex_1()
+                        .min_w_0()
+                        .child(text),
                 )
                 .into_any_element(),
-        )
+            layout,
+        ))
     }
 
     fn bar(&self, d: &ContextData) -> AnyElement {
         let c = self.colors;
         let bar = d.bar();
-        let segments = bar.segments.iter().map(|s| {
+        let segments = bar.segments.iter().enumerate().map(|(ix, s)| {
             let key = format!("context-bar-segment-{}", s.key);
             div()
+                .id(("context-bar-segment", ix))
                 .debug_selector(move || key)
                 .h_full()
                 .flex_none()
                 .w(relative(s.share as f32))
                 .bg(h(paint(&s.color, &s.name)))
+                .tooltip(tooltip(s.title.clone()))
         });
+        let free_title = bar.free_title.clone();
         div()
             .debug_selector(|| "context-bar".into())
             .rounded(px(6.))
@@ -234,11 +290,11 @@ impl ContextOverlayView {
                     .children(segments)
                     .when(bar.free, |d| {
                         d.child(
-                            div()
-                                .debug_selector(|| "context-bar-free".into())
+                            tagged("context-bar-free")
                                 .h_full()
                                 .flex_1()
-                                .bg(gpui_kit::white().opacity(if c.dark { 0.02 } else { 0. })),
+                                .bg(gpui_kit::white().opacity(if c.dark { 0.02 } else { 0. }))
+                                .tooltip(tooltip(free_title)),
                         )
                     }),
             )
@@ -272,7 +328,8 @@ impl ContextOverlayView {
             .into_any_element()
     }
 
-    fn data(&self, d: &ContextData, two: bool) -> AnyElement {
+    /// The data's body, and the exceeded banner's text layout.
+    fn data(&self, d: &ContextData, two: bool) -> (AnyElement, Option<TextLayout>) {
         let c = self.colors;
         let (used, rest) = d.header_used();
         let header = div()
@@ -423,13 +480,20 @@ impl ContextOverlayView {
             let rows = d
                 .sorted_agents()
                 .into_iter()
-                .map(|ag| {
+                .enumerate()
+                .map(|(ix, ag)| {
                     let plugin = ag
                         .plugin_id
                         .as_ref()
                         .map(|p| format!(" ({p})"))
                         .unwrap_or_default();
-                    self.row("agent-cost-row")
+                    self.row(format!("agent-cost-row-{}", ag.agent_type))
+                        .id(("agent-cost-row", ix))
+                        // `title={a.path}`: none without a path (or an
+                        // empty one).
+                        .when_some(ag.path.filter(|p| !p.is_empty()), |d, p| {
+                            d.tooltip(tooltip(p))
+                        })
                         .child(self.name_cell(ag.agent_type))
                         .child(self.meta_cell(format!(
                             "{}{plugin} \u{b7} {}",
@@ -453,14 +517,34 @@ impl ContextOverlayView {
             }
             let rows = rows
                 .into_iter()
-                .map(|r| {
+                .enumerate()
+                .map(|(ix, r)| {
                     let s = r.skill;
-                    let plugin = s
-                        .plugin_name
-                        .as_ref()
-                        .map(|p| format!(" ({p})"))
-                        .unwrap_or_default();
-                    self.row("skill-cost-row")
+                    // `{s.pluginName && <span title={s.pluginId}> (…)</span>}`.
+                    let plugin = s.plugin_name.as_ref().filter(|p| !p.is_empty()).map(|p| {
+                        div()
+                            .id(("skill-plugin-name", ix))
+                            .debug_selector({
+                                let sel = format!("skill-plugin-name-{}", s.name);
+                                move || sel
+                            })
+                            .child(format!(" ({p})"))
+                            .when_some(s.plugin_id.clone().filter(|i| !i.is_empty()), |d, i| {
+                                d.tooltip(tooltip(i))
+                            })
+                    });
+                    let meta = div()
+                        .flex()
+                        .flex_none()
+                        .text_color(h(c.muted))
+                        .child(s.source.clone())
+                        .children(plugin)
+                        .child(format!(" \u{b7} {}", fmt_tokens(s.tokens)));
+                    self.row(format!("skill-cost-row-{}", s.name))
+                        .id(("skill-cost-row", ix))
+                        .when_some(s.path.clone().filter(|p| !p.is_empty()), |d, p| {
+                            d.tooltip(tooltip(p))
+                        })
                         .child(
                             div()
                                 .flex()
@@ -471,6 +555,7 @@ impl ContextOverlayView {
                                 .when(r.unused, |d| {
                                     d.child(
                                         div()
+                                            .id(("skill-unused-badge", ix))
                                             .debug_selector(|| "skill-unused-badge".into())
                                             .flex_none()
                                             .rounded(px(4.))
@@ -479,15 +564,12 @@ impl ContextOverlayView {
                                             .text_size(px(9.))
                                             .line_height(px(12.))
                                             .text_color(h(step("amber-400")))
+                                            .tooltip(tooltip(UNUSED_TITLE))
                                             .child("UNUSED 7D"),
                                     )
                                 }),
                         )
-                        .child(self.meta_cell(format!(
-                            "{}{plugin} \u{b7} {}",
-                            s.source,
-                            fmt_tokens(s.tokens)
-                        )))
+                        .child(meta)
                         .into_any_element()
                 })
                 .collect();
@@ -512,17 +594,19 @@ impl ContextOverlayView {
                 rows,
             ));
         }
-        div()
+        let (banner, layout) = self.exceeded(d).unzip();
+        let body = div()
             .debug_selector(|| "context-overlay-data".into())
             .flex()
             .flex_col()
             .gap(px(20.))
             .px(px(16.))
             .py(px(16.))
-            .children(self.exceeded(d))
+            .children(banner)
             .child(div().child(header).child(self.bar(d)))
             .children(sections)
-            .into_any_element()
+            .into_any_element();
+        (body, layout)
     }
 }
 
@@ -545,6 +629,14 @@ impl Render for ContextOverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = self.colors;
         let two = f32::from(window.viewport_size().width) >= SM;
+        let (data, layout) = match &self.model.data {
+            Some(d) => {
+                let (body, layout) = self.data(d, two);
+                (Some(body), layout)
+            }
+            None => (None, None),
+        };
+        self.exceeded = layout;
         let m = &self.model;
         let body = tagged("context-overlay-content")
             .flex()
@@ -563,7 +655,7 @@ impl Render for ContextOverlayView {
                     h(step("red-400")),
                 ))
             })
-            .when_some(m.data.as_ref(), |d, data| d.child(self.data(data, two)));
+            .children(data);
         let this = cx.entity().downgrade();
         let on_close = Rc::new(move |_: &mut Window, cx: &mut App| {
             this.update(cx, |v, cx| v.close(cx)).ok();

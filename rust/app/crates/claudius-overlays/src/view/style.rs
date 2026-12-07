@@ -4,7 +4,11 @@
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::{Div, Hsla, InteractiveElement as _, SharedString, Stateful, Styled as _, div, px};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::{
+    AnyView, App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, Styled as _, Window, div, px,
+};
 
 /// The palette colors the overlays use.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,4 +61,28 @@ pub fn tagged(id: impl Into<SharedString>) -> Stateful<Div> {
     let id: SharedString = id.into();
     let sel = id.to_string();
     div().id(id).debug_selector(move || sel)
+}
+
+/// A `title` tooltip: gpui-component's `Tooltip` with the text, as the
+/// pages' `tooltip` helpers build it, in a view whose test selector is
+/// `tooltip: {text}` (so a view test can see which tooltip a hover opened).
+pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text: SharedString = text.into();
+    move |window, cx| {
+        let tip = Tooltip::new(text.clone()).build(window, cx);
+        let text = text.clone();
+        cx.new(|_| Tip { text, tip }).into()
+    }
+}
+
+struct Tip {
+    text: SharedString,
+    tip: AnyView,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sel = format!("tooltip: {}", self.text);
+        div().debug_selector(move || sel).child(self.tip.clone())
+    }
 }

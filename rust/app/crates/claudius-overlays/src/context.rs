@@ -21,6 +21,65 @@ pub const SKILLS_NOTE_WEEKLY: &str = " Skills unused in the last 7 days are flag
 /// The MCP instructions section's note (ContextOverlay.tsx:300).
 pub const MCP_INSTRUCTIONS_NOTE: &str =
     "Each server's estimated share of the \u{201c}MCP instructions\u{201d} row, sorted by cost.";
+/// The "unused 7d" badge's `title` (ContextOverlay.tsx:370).
+pub const UNUSED_TITLE: &str = "Not invoked in the last 7 days \u{2014} a prune candidate";
+
+/// `Number.prototype.toLocaleString()` in en-US (`Intl.NumberFormat`'s
+/// defaults, as the bar's tooltips print the token counts): the shortest
+/// decimal that round-trips (what ICU starts from), rounded half away from
+/// zero to at most three fraction digits, trailing zeros dropped, the whole
+/// part in groups of three with `,`; `NaN`, `∞`, and a `-` on any negative
+/// (`-0` too).
+pub fn locale_number(n: f64) -> String {
+    if n.is_nan() {
+        return "NaN".into();
+    }
+    let sign = if n.is_sign_negative() { "-" } else { "" };
+    let a = n.abs();
+    if a.is_infinite() {
+        return format!("{sign}\u{221e}");
+    }
+    // Rust's `Display` for `f64` is the shortest round-trip, never in
+    // exponent form.
+    let shortest = format!("{a}");
+    let (int, frac) = shortest.split_once('.').unwrap_or((&shortest, ""));
+    let mut digits: Vec<u8> = int.bytes().chain(frac.bytes().take(3)).collect();
+    let mut scale = frac.len().min(3);
+    if frac.len() > 3 && frac.as_bytes()[3] >= b'5' {
+        // Half away from zero: carry the one up.
+        let mut i = digits.len();
+        loop {
+            if i == 0 {
+                digits.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            if digits[i] == b'9' {
+                digits[i] = b'0';
+            } else {
+                digits[i] += 1;
+                break;
+            }
+        }
+    }
+    while scale > 0 && digits.last() == Some(&b'0') {
+        digits.pop();
+        scale -= 1;
+    }
+    let (int, frac) = digits.split_at(digits.len() - scale);
+    let mut out = String::from(sign);
+    for (i, d) in int.iter().enumerate() {
+        if i > 0 && (int.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(char::from(*d));
+    }
+    if !frac.is_empty() {
+        out.push('.');
+        out.extend(frac.iter().map(|d| char::from(*d)));
+    }
+    out
+}
 
 /// `Number.prototype.toFixed(digits)`: the exact value rounded to `digits`
 /// places, a tie going to the larger magnitude (Rust's `{:.N}` rounds a
@@ -370,6 +429,34 @@ impl ContextData {
         })
     }
 
+    /// The exceeded banner's paragraph (ContextOverlay.tsx:201-210), one
+    /// run per inline `<span>`: the `font-medium` headline, the `{" "}`
+    /// after it, then the `opacity-80` sentence with its two `font-mono`
+    /// commands.
+    pub fn exceeded_runs(&self) -> Option<Vec<BannerRun>> {
+        let headline = self.exceeded_headline()?;
+        let run = |text: &str, medium: bool, dim: bool, mono: bool| BannerRun {
+            text: text.to_owned(),
+            medium,
+            dim,
+            mono,
+        };
+        Some(vec![
+            run(&headline, true, false, false),
+            run(" ", false, false, false),
+            run(
+                "\u{2014} over the model's context limit. Run ",
+                false,
+                true,
+                false,
+            ),
+            run("/compact", false, true, true),
+            run(" to summarize, or ", false, true, false),
+            run("/clear", false, true, true),
+            run(" to start fresh, to continue.", false, true, false),
+        ])
+    }
+
     /// The stacked bar (ContextOverlay.tsx:430).
     pub fn bar(&self) -> Bar {
         let denom = self.max_tokens.max(self.total_tokens).max(1.);
@@ -395,6 +482,13 @@ impl ContextData {
                     name: c.name.clone(),
                     color: c.css_color(),
                     share,
+                    // ContextOverlay.tsx:460.
+                    title: format!(
+                        "{} \u{b7} {} tok ({}% of used)",
+                        c.name,
+                        locale_number(c.tokens),
+                        js::number(js_round(c.tokens / self.total_tokens.max(1.) * 100.))
+                    ),
                 })
             })
             .collect();
@@ -402,6 +496,8 @@ impl ContextData {
         Bar {
             segments,
             free: free_tokens > 0.,
+            // ContextOverlay.tsx:468.
+            free_title: format!("Free space \u{b7} {} tok", locale_number(free_tokens)),
             used_pct: format!("{pct}%"),
             used_line: format!(
                 " used \u{b7} {} / {} tokens",
@@ -468,6 +564,18 @@ impl ContextData {
     }
 }
 
+/// One run of the exceeded banner's paragraph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BannerRun {
+    pub text: String,
+    /// `font-medium`.
+    pub medium: bool,
+    /// Inside the `opacity-80` span.
+    pub dim: bool,
+    /// `font-mono`.
+    pub mono: bool,
+}
+
 /// A skills row and its badge.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SkillRow {
@@ -498,6 +606,8 @@ pub struct Segment {
     pub color: String,
     /// The share of the bar's width, 0..=1.
     pub share: f64,
+    /// Its `title`: `{name} · {tokens} tok ({n}% of used)`.
+    pub title: String,
 }
 
 /// `StackedBar`'s content.
@@ -506,6 +616,8 @@ pub struct Bar {
     pub segments: Vec<Segment>,
     /// The striped free-space filler.
     pub free: bool,
+    /// The filler's `title`: `Free space · {free} tok`.
+    pub free_title: String,
     /// `{Math.round(used * 100)}%`.
     pub used_pct: String,
     /// ` used · {total} / {max} tokens`.

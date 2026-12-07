@@ -2,7 +2,9 @@
 //! fixtures, light and dark, drawn offscreen by gpui's headless Metal
 //! renderer: the context overlay (full, over the window, loading, an
 //! error), the skills overlay, the diff overlay on a file and with no
-//! changes.
+//! changes; and a `title` tooltip open in each (U10b1a: a bar segment, a
+//! skill's toggle, a renamed file's row), the pointer resting on it past
+//! the tooltip delay.
 //!
 //! `cargo run -p claudius-overlays --example u10b1_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-<scene>.png` at 2x. macOS only.
@@ -21,6 +23,7 @@ fn main() {
 mod shots {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
+    use std::time::Duration;
 
     use claudius_git::changes::DiffMode;
     use claudius_git::data::GitData;
@@ -32,8 +35,8 @@ mod shots {
     use claudius_overlays::skills::SkillsModel;
     use claudius_overlays::{ContextOverlayView, DiffOverlayView, SkillsOverlayView};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Render,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Modifiers,
+        MouseMoveEvent, PlatformInput, Render, WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
     use serde_json::json;
@@ -47,6 +50,9 @@ mod shots {
         Skills,
         Diff,
         DiffEmpty,
+        ContextTooltip,
+        SkillsTooltip,
+        DiffTooltip,
     }
 
     impl Scene {
@@ -59,6 +65,20 @@ mod shots {
                 Scene::Skills => "skills",
                 Scene::Diff => "diff",
                 Scene::DiffEmpty => "diff-empty",
+                Scene::ContextTooltip => "context-tooltip",
+                Scene::SkillsTooltip => "skills-tooltip",
+                Scene::DiffTooltip => "diff-tooltip",
+            }
+        }
+
+        /// Where the pointer rests (window points, 1100 × 820): the
+        /// "Messages" segment, pdf's toggle, the renamed file's row.
+        fn hover(self) -> Option<(f32, f32)> {
+            match self {
+                Scene::ContextTooltip => Some((276., 215.)),
+                Scene::SkillsTooltip => Some((242., 214.5)),
+                Scene::DiffTooltip => Some((220., 203.5)),
+                _ => None,
             }
         }
     }
@@ -128,10 +148,11 @@ mod shots {
             Scene::Context
             | Scene::ContextExceeded
             | Scene::ContextLoading
-            | Scene::ContextError => open(&mut cx, move |cx| {
+            | Scene::ContextError
+            | Scene::ContextTooltip => open(&mut cx, move |cx| {
                 ContextOverlayView::new(Some("s1".into()), Some(data), theme, cx)
             })?,
-            Scene::Skills => {
+            Scene::Skills | Scene::SkillsTooltip => {
                 let model = SkillsModel::new(
                     vec![
                         "general-purpose".into(),
@@ -151,7 +172,7 @@ mod shots {
                     SkillsOverlayView::new(model, Some("s1".into()), Some(data), theme, cx)
                 })?
             }
-            Scene::Diff | Scene::DiffEmpty => {
+            Scene::Diff | Scene::DiffEmpty | Scene::DiffTooltip => {
                 let git = FixtureGitData::demo();
                 git.put_diff("lib/server/git.ts", DiffMode::Staged, DIFF);
                 if matches!(scene, Scene::DiffEmpty) {
@@ -167,6 +188,24 @@ mod shots {
             }
         };
         draw(&mut cx, handle)?;
+        if let Some((x, y)) = scene.hover() {
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: point(px(x), px(y)),
+                        pressed_button: None,
+                        modifiers: Modifiers::none(),
+                    }),
+                    cx,
+                );
+            })?;
+            draw(&mut cx, handle)?;
+            // The tooltip delay (500 ms), then its 150 ms fade-in.
+            cx.advance_clock(Duration::from_millis(600));
+            draw(&mut cx, handle)?;
+            cx.advance_clock(Duration::from_millis(300));
+            draw(&mut cx, handle)?;
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-{}.png", theme.id(), scene.name()));
         image.save(&path)?;
@@ -188,6 +227,9 @@ mod shots {
                 Scene::Skills,
                 Scene::Diff,
                 Scene::DiffEmpty,
+                Scene::ContextTooltip,
+                Scene::SkillsTooltip,
+                Scene::DiffTooltip,
             ] {
                 let path = shoot(theme, scene, &out)?;
                 println!("{}", path.display());

@@ -88,7 +88,7 @@ impl OverlayData for FixtureOverlayData {
 }
 
 /// A full `/context` reply: every section, the free-space row, the
-/// weekly signal.
+/// weekly signal, the agents' and skills' paths (their tooltips).
 pub fn demo_context() -> Value {
     json!({
         "categories": [
@@ -118,8 +118,8 @@ pub fn demo_context() -> Value {
             { "serverName": "github", "tokens": 960 }
         ],
         "agents": [
-            { "agentType": "reviewer", "source": "projectSettings", "tokens": 310 },
-            { "agentType": "planner", "source": "plugin", "pluginId": "tools@market", "tokens": 1205 }
+            { "agentType": "reviewer", "source": "projectSettings", "path": "/repo/.claude/agents/reviewer.md", "tokens": 310 },
+            { "agentType": "planner", "source": "plugin", "pluginId": "tools@market", "path": "/Users/demo/.claude/plugins/tools/agents/planner.md", "tokens": 1205 }
         ],
         "deferredBuiltinTools": [
             { "name": "NotebookEdit", "tokens": 620, "isLoaded": false }
@@ -129,9 +129,9 @@ pub fn demo_context() -> Value {
             "includedSkills": 3,
             "tokens": 2400,
             "skillFrontmatter": [
-                { "name": "pdf", "source": "userSettings", "tokens": 480 },
-                { "name": "release", "source": "projectSettings", "tokens": 1250 },
-                { "name": "lint", "source": "plugin", "tokens": 670, "pluginName": "devtools", "pluginId": "devtools@market" }
+                { "name": "pdf", "source": "userSettings", "tokens": 480, "path": "/Users/demo/.claude/skills/pdf/SKILL.md" },
+                { "name": "release", "source": "projectSettings", "tokens": 1250, "path": "/repo/.claude/skills/release/SKILL.md" },
+                { "name": "lint", "source": "plugin", "tokens": 670, "pluginName": "devtools", "pluginId": "devtools@market", "path": "/Users/demo/.claude/plugins/devtools/skills/lint/SKILL.md" }
             ]
         },
         "weeklyUsedSkills": ["Release"]

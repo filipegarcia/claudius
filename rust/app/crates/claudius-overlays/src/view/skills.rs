@@ -1,9 +1,8 @@
 //! [`SkillsOverlayView`]: `SkillsOverlay.tsx` on screen, in the [`Overlay`]
 //! frame (680 wide): the skills (each with its on/off toggle, source and
 //! token cost), the agents and the slash commands, in three columns (one
-//! under 768px, `md:grid-cols-3`).
-//!
-//! Not drawn: the toggles' `title` tooltips.
+//! under 768px, `md:grid-cols-3`). Each toggle has the TS's `title`
+//! tooltip (on, off, or no workspace yet), disabled or not.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,7 +16,7 @@ use gpui_kit::{
 
 use super::OverlayEvent;
 use super::frame::{Overlay, caps};
-use super::style::{Colors, a, h, icon, step, tagged};
+use super::style::{Colors, a, h, icon, step, tagged, tooltip};
 use crate::data::OverlayData;
 use crate::frame::FrameProps;
 use crate::skills::{NONE, SUBTITLE, SkillsModel, TITLE, TOGGLE_NOTE, WIDTH, column_heading};
@@ -204,6 +203,7 @@ impl SkillsOverlayView {
                     let name = r.name.clone();
                     let toggle = tagged(format!("skills-overlay-toggle-{}", r.name))
                         .flex_none()
+                        .tooltip(tooltip(r.title.clone()))
                         .when(r.disabled, |d| d.opacity(0.5))
                         .when(!r.disabled, |d| {
                             d.cursor_pointer()
