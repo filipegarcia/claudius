@@ -197,6 +197,7 @@ const RUNTIME_READS = new Map([
 const NO_TS_READS = new Map([
   ["date-parse-golden.mjs", "node 22's own Date.parse"],
   ["json-parse-golden.mjs", "V8's own JSON.parse errors"],
+  ["self-update-golden.mjs", "electron/ipc's release-counter.ts, self-replace-mac.ts and updater.ts only"],
 ]);
 
 const entries = new Map();

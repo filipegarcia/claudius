@@ -1,0 +1,104 @@
+//! The native app's self-updater (U19). This crate holds its pure halves
+//! (U19b), ported from the Electron main process:
+//!
+//! - [`release`]: `electron/ipc/release-counter.ts`, the `vX.Y.Z.N` release
+//!   tags, their labels and the same-version re-release check;
+//! - [`mac`]: `electron/ipc/self-replace-mac.ts`, the zip pick, the asset
+//!   URL, the bundle root, the sha512 digest and the swap script;
+//! - [`updater`]: `electron/ipc/updater.ts`'s pure exports, the error
+//!   classifiers, the post-quit swap check and the arming decision;
+//! - [`status`]: `ClaudiusUpdaterStatus` (`lib/shared/electron.d.ts`).
+//!
+//! Each takes its inputs as parameters (the TS reads `process.platform`,
+//! `process.arch` or Electron's `app`); [`node_platform`] and [`node_arch`]
+//! name the running OS and CPU as Node does. No network, no file swapping
+//! and no process spawning here: those are U19c-U19e.
+//!
+//! JS numbers stay `f64` where the TS does arithmetic or comparisons on them
+//! (release counters, epoch milliseconds, inodes), so a counter past 2^53 or
+//! `Infinity` behaves as it does in the TS; [`js_number`] prints them as
+//! `String(n)` does.
+
+pub mod mac;
+pub mod release;
+pub mod status;
+pub mod updater;
+
+pub use mac::{
+    OPEN_BIN, ReleaseFile, SwapScript, app_bundle_from_exec_path, pick_mac_zip, release_asset_url,
+    sha512_base64,
+};
+pub use release::{
+    ParsedReleaseTag, Rerelease, RereleaseCheck, build_label, detect_same_version_rerelease,
+    parse_release_tag, release_label,
+};
+pub use status::UpdaterStatus;
+pub use updater::{
+    Arming, InstalledRelease, PendingUpdate, RELEASE_OWNER, RELEASE_REPO, RELEASES_URL, STALE_MS,
+    SwapCheck, classify_updater_error, detect_post_quit_swap_failure, is_benign_no_feed_error,
+    is_missing_release_manifest, is_transient_network_error, updater_arming,
+};
+
+/// `process.platform` for the running OS: Rust's `macos` / `windows` are
+/// Node's `darwin` / `win32`; the rest share their names.
+pub fn node_platform() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    }
+}
+
+/// `process.arch` for a Rust target arch (`std::env::consts::ARCH`):
+/// `aarch64` is `arm64`, `x86_64` is `x64`, `x86` is `ia32`, and so on. A
+/// name that is already Node's (or unknown to both) comes back unchanged, so
+/// mapping twice is harmless.
+pub fn node_arch(arch: &str) -> &str {
+    match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        "x86" => "ia32",
+        "powerpc" => "ppc",
+        "powerpc64" => "ppc64",
+        "loongarch64" => "loong64",
+        other => other,
+    }
+}
+
+/// `process.arch` of this build.
+pub fn current_arch() -> &'static str {
+    node_arch(std::env::consts::ARCH)
+}
+
+/// `String(n)` for a JS number: integers below 1e21 in full, larger ones
+/// with an exponent (`1e+21`), `Infinity`, `NaN`.
+pub fn js_number(n: f64) -> String {
+    if n.is_nan() {
+        return "NaN".into();
+    }
+    if n.is_infinite() {
+        return if n > 0. { "Infinity" } else { "-Infinity" }.into();
+    }
+    if n == 0. {
+        return "0".into();
+    }
+    if n.abs() >= 1e21 || n.abs() < 1e-6 {
+        let s = format!("{n:e}");
+        return match s.split_once('e') {
+            Some((m, e)) if !e.starts_with('-') => format!("{m}e+{e}"),
+            _ => s,
+        };
+    }
+    format!("{n}")
+}
+
+/// JS whitespace (what `String.prototype.trim` strips): Unicode
+/// `White_Space` minus U+0085, plus U+FEFF.
+pub(crate) fn is_js_whitespace(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
+}
+
+/// `String.prototype.trim`.
+pub(crate) fn js_trim(s: &str) -> &str {
+    s.trim_matches(is_js_whitespace)
+}

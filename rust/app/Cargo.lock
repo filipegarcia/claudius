@@ -1730,6 +1730,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudius-self-update"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "claudius-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+]
+
+[[package]]
 name = "claudius-server"
 version = "0.1.0"
 dependencies = [

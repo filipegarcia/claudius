@@ -1,0 +1,3345 @@
+{
+  "parseReleaseTag": [
+    {
+      "tag": "v0.3.289.1",
+      "parsed": {
+        "version": "0.3.289",
+        "release": "1"
+      }
+    },
+    {
+      "tag": "0.3.289.12",
+      "parsed": {
+        "version": "0.3.289",
+        "release": "12"
+      }
+    },
+    {
+      "tag": "v0.3.290",
+      "parsed": {
+        "version": "0.3.290",
+        "release": null
+      }
+    },
+    {
+      "tag": "",
+      "parsed": null
+    },
+    {
+      "tag": "latest",
+      "parsed": null
+    },
+    {
+      "tag": "v0.3",
+      "parsed": null
+    },
+    {
+      "tag": "v0.3.289-beta.1",
+      "parsed": null
+    },
+    {
+      "tag": "v0.3.289.1.2",
+      "parsed": null
+    },
+    {
+      "tag": null,
+      "parsed": null
+    },
+    {
+      "tag": "  v1.2.3.4  ",
+      "parsed": {
+        "version": "1.2.3",
+        "release": "4"
+      }
+    },
+    {
+      "tag": "\tv1.2.3\n",
+      "parsed": {
+        "version": "1.2.3",
+        "release": null
+      }
+    },
+    {
+      "tag": "\u00a0v1.2.3\u00a0",
+      "parsed": {
+        "version": "1.2.3",
+        "release": null
+      }
+    },
+    {
+      "tag": "\ufeffv1.2.3",
+      "parsed": {
+        "version": "1.2.3",
+        "release": null
+      }
+    },
+    {
+      "tag": "\u2028v1.2.3\u3000",
+      "parsed": {
+        "version": "1.2.3",
+        "release": null
+      }
+    },
+    {
+      "tag": "\u0085v1.2.3",
+      "parsed": null
+    },
+    {
+      "tag": "V1.2.3",
+      "parsed": null
+    },
+    {
+      "tag": "vv1.2.3",
+      "parsed": null
+    },
+    {
+      "tag": "v1.2.3.007",
+      "parsed": {
+        "version": "1.2.3",
+        "release": "7"
+      }
+    },
+    {
+      "tag": "v01.002.0003.4",
+      "parsed": {
+        "version": "01.002.0003",
+        "release": "4"
+      }
+    },
+    {
+      "tag": "v1.2.3.99999999999999999999",
+      "parsed": {
+        "version": "1.2.3",
+        "release": "100000000000000000000"
+      }
+    },
+    {
+      "tag": "v1.2.3.9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+      "parsed": {
+        "version": "1.2.3",
+        "release": "Infinity"
+      }
+    },
+    {
+      "tag": "v1.2.3.",
+      "parsed": null
+    },
+    {
+      "tag": "v1.2.3.-1",
+      "parsed": null
+    },
+    {
+      "tag": "v1.2.3.+1",
+      "parsed": null
+    },
+    {
+      "tag": "v1.2.3.1e3",
+      "parsed": null
+    },
+    {
+      "tag": "v\u0661.2.3",
+      "parsed": null
+    },
+    {
+      "tag": "v1.2.3\n.4",
+      "parsed": null
+    },
+    {
+      "tag": "v 1.2.3",
+      "parsed": null
+    },
+    {
+      "tag": ".1.2.3",
+      "parsed": null
+    },
+    {
+      "tag": "1..2.3",
+      "parsed": null
+    }
+  ],
+  "buildLabel": [
+    {
+      "version": "0.3.289",
+      "release": 1,
+      "label": "0.3.289.1"
+    },
+    {
+      "version": "0.3.289",
+      "release": null,
+      "label": "0.3.289"
+    },
+    {
+      "version": "0.3.289",
+      "release": 0,
+      "label": "0.3.289.0"
+    },
+    {
+      "version": "1.2.3",
+      "release": 1e+21,
+      "label": "1.2.3.1e+21"
+    },
+    {
+      "version": "1.2.3",
+      "release": 123456789012345680000,
+      "label": "1.2.3.123456789012345680000"
+    },
+    {
+      "version": "1.2.3",
+      "release": 9007199254740994,
+      "label": "1.2.3.9007199254740994"
+    },
+    {
+      "version": "x",
+      "release": 1.5,
+      "label": "x.1.5"
+    },
+    {
+      "version": "",
+      "release": 7,
+      "label": ".7"
+    }
+  ],
+  "releaseLabel": [
+    {
+      "version": "0.3.290",
+      "tag": "v0.3.290.0",
+      "label": "0.3.290.0"
+    },
+    {
+      "version": "0.3.290",
+      "tag": "v0.3.289.4",
+      "label": "0.3.290"
+    },
+    {
+      "version": "0.3.290",
+      "tag": null,
+      "label": "0.3.290"
+    },
+    {
+      "version": "0.3.290",
+      "tag": "v0.3.290",
+      "label": "0.3.290"
+    },
+    {
+      "version": "0.3.290",
+      "tag": "garbage",
+      "label": "0.3.290"
+    },
+    {
+      "version": "0.3.290",
+      "tag": " v0.3.290.7 ",
+      "label": "0.3.290.7"
+    },
+    {
+      "version": "0.3.290",
+      "tag": "0.3.290.7",
+      "label": "0.3.290.7"
+    },
+    {
+      "version": "0.3.290",
+      "tag": "v0.3.290.007",
+      "label": "0.3.290.7"
+    },
+    {
+      "version": "0.3.290",
+      "tag": "",
+      "label": "0.3.290"
+    },
+    {
+      "version": "v0.3.290",
+      "tag": "v0.3.290.1",
+      "label": "v0.3.290"
+    }
+  ],
+  "detectSameVersionRerelease": [
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": null
+      },
+      "result": {
+        "tag": "v0.3.289.1",
+        "version": "0.3.289",
+        "release": "1",
+        "label": "0.3.289.1"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 1,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 2,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": null,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.290",
+        "latestTag": "v0.3.290.0",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.288.5",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": -1,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": null,
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": null,
+        "latestTag": "v0.3.289.1",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": {
+          "tag": "v0.3.289.1",
+          "version": "0.3.289"
+        }
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.2",
+        "installed": {
+          "tag": "v0.3.289.1",
+          "version": "0.3.289"
+        }
+      },
+      "result": {
+        "tag": "v0.3.289.2",
+        "version": "0.3.289",
+        "release": "2",
+        "label": "0.3.289.2"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": {
+          "tag": "v0.3.289.1",
+          "version": "0.3.288"
+        }
+      },
+      "result": {
+        "tag": "v0.3.289.1",
+        "version": "0.3.289",
+        "release": "1",
+        "label": "0.3.289.1"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": {
+          "tag": "v0.3.289.0",
+          "version": "0.3.289"
+        }
+      },
+      "result": {
+        "tag": "v0.3.289.1",
+        "version": "0.3.289",
+        "release": "1",
+        "label": "0.3.289.1"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.01",
+        "installed": null
+      },
+      "result": {
+        "tag": "v0.3.289.01",
+        "version": "0.3.289",
+        "release": "1",
+        "label": "0.3.289.1"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": " v0.3.289.3 ",
+        "installed": null
+      },
+      "result": {
+        "tag": " v0.3.289.3 ",
+        "version": "0.3.289",
+        "release": "3",
+        "label": "0.3.289.3"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "0.3.289.4",
+        "installed": null
+      },
+      "result": {
+        "tag": "0.3.289.4",
+        "version": "0.3.289",
+        "release": "4",
+        "label": "0.3.289.4"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.0",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0.5,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.1",
+        "installed": null
+      },
+      "result": {
+        "tag": "v0.3.289.1",
+        "version": "0.3.289",
+        "release": "1",
+        "label": "0.3.289.1"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.99999999999999999999",
+        "installed": null
+      },
+      "result": {
+        "tag": "v0.3.289.99999999999999999999",
+        "version": "0.3.289",
+        "release": "100000000000000000000",
+        "label": "0.3.289.100000000000000000000"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+        "installed": null
+      },
+      "result": {
+        "tag": "v0.3.289.9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+        "version": "0.3.289",
+        "release": "Infinity",
+        "label": "0.3.289.Infinity"
+      }
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.289",
+        "currentRelease": 100000000000000000000,
+        "latestVersion": "0.3.289",
+        "latestTag": "v0.3.289.100000000000000000001",
+        "installed": null
+      },
+      "result": null
+    },
+    {
+      "input": {
+        "currentVersion": "0.3.290",
+        "currentRelease": 0,
+        "latestVersion": "0.3.290",
+        "latestTag": "v0.3.289.9",
+        "installed": null
+      },
+      "result": null
+    }
+  ],
+  "pickMacZip": [
+    {
+      "files": [
+        {
+          "url": "Claudius-1.2.3-mac-arm64.zip",
+          "sha512": "a",
+          "size": 1
+        },
+        {
+          "url": "Claudius-1.2.3-mac-x64.zip",
+          "sha512": "b",
+          "size": 2
+        },
+        {
+          "url": "Claudius-1.2.3-mac-arm64.dmg",
+          "sha512": "c",
+          "size": 3
+        }
+      ],
+      "picked": {
+        "arm64": 0,
+        "x64": 1,
+        "ia32": 0,
+        "arm": 0,
+        "": 0
+      }
+    },
+    {
+      "files": [
+        {
+          "url": "Claudius_1.2.3_arm64.zip"
+        },
+        {
+          "url": "Claudius_1.2.3_x64.zip"
+        }
+      ],
+      "picked": {
+        "arm64": 0,
+        "x64": 1,
+        "ia32": 0,
+        "arm": 0,
+        "": 0
+      }
+    },
+    {
+      "files": [
+        {
+          "url": "Claudius.dmg"
+        }
+      ],
+      "picked": {
+        "arm64": null,
+        "x64": null,
+        "ia32": null,
+        "arm": null,
+        "": null
+      }
+    },
+    {
+      "files": [],
+      "picked": {
+        "arm64": null,
+        "x64": null,
+        "ia32": null,
+        "arm": null,
+        "": null
+      }
+    },
+    {
+      "files": [
+        {
+          "url": "Claudius-1.2.3-mac-universal.zip"
+        },
+        {
+          "url": "Claudius-1.2.3-mac-x64.ZIP"
+        },
+        {
+          "url": "Claudius-1.2.3-mac-x64.zip.blockmap"
+        }
+      ],
+      "picked": {
+        "arm64": 0,
+        "x64": 0,
+        "ia32": 0,
+        "arm": 0,
+        "": 0
+      }
+    },
+    {
+      "files": [
+        {
+          "url": "Claudius-1.2.3-mac-x64-arm64.zip"
+        },
+        {
+          "url": "Claudius-1.2.3-arm64.x64.zip"
+        }
+      ],
+      "picked": {
+        "arm64": 0,
+        "x64": 0,
+        "ia32": 0,
+        "arm": 0,
+        "": 0
+      }
+    },
+    {
+      "files": [
+        {
+          "url": "Claudius-1.2.3-mac-arm.zip"
+        },
+        {
+          "url": "Claudius-1.2.3-mac-arm64.zip"
+        }
+      ],
+      "picked": {
+        "arm64": 1,
+        "x64": 0,
+        "ia32": 0,
+        "arm": 0,
+        "": 0
+      }
+    },
+    {
+      "files": [
+        {
+          "url": "latest-mac.yml"
+        },
+        {
+          "url": "Claudius-1.2.3-mac-x64.zip"
+        },
+        {
+          "url": "Claudius-1.2.3-mac-arm64.zip"
+        }
+      ],
+      "picked": {
+        "arm64": 2,
+        "x64": 1,
+        "ia32": 1,
+        "arm": 1,
+        "": 1
+      }
+    },
+    {
+      "files": [
+        {
+          "url": "Claudius-1.2.3-mac-arm64e.zip"
+        },
+        {
+          "url": "Claudius-1.2.3-mac-arm64.zip"
+        },
+        {
+          "url": "Claudius_x64e.zip"
+        },
+        {
+          "url": "Claudius_x64.zip"
+        }
+      ],
+      "picked": {
+        "arm64": 1,
+        "x64": 3,
+        "ia32": 0,
+        "arm": 0,
+        "": 0
+      }
+    }
+  ],
+  "releaseAssetUrl": [
+    {
+      "owner": "filipegarcia",
+      "repo": "claudius",
+      "versionOrTag": "1.2.3",
+      "filename": "Claudius-1.2.3-mac-arm64.zip",
+      "url": "https://github.com/filipegarcia/claudius/releases/download/v1.2.3/Claudius-1.2.3-mac-arm64.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v2.0.0",
+      "filename": "a.zip",
+      "url": "https://github.com/o/r/releases/download/v2.0.0/a.zip"
+    },
+    {
+      "owner": "filipegarcia",
+      "repo": "claudius",
+      "versionOrTag": "v0.3.268.4",
+      "filename": "Claudius-0.3.268-mac-arm64.zip",
+      "url": "https://github.com/filipegarcia/claudius/releases/download/v0.3.268.4/Claudius-0.3.268-mac-arm64.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "V1.2.3",
+      "filename": "a.zip",
+      "url": "https://github.com/o/r/releases/download/vV1.2.3/a.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "",
+      "filename": "a.zip",
+      "url": "https://github.com/o/r/releases/download/v/a.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v1.2.3+build/7",
+      "filename": "Claudius 1.2.3 (arm64).zip",
+      "url": "https://github.com/o/r/releases/download/v1.2.3%2Bbuild%2F7/Claudius%201.2.3%20(arm64).zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v1.0.0",
+      "filename": "a#b?c&d=e;f,g:h@i$j.zip",
+      "url": "https://github.com/o/r/releases/download/v1.0.0/a%23b%3Fc%26d%3De%3Bf%2Cg%3Ah%40i%24j.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v1.0.0",
+      "filename": "100% done!~*'().zip",
+      "url": "https://github.com/o/r/releases/download/v1.0.0/100%25%20done!~*'().zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v1.0.0",
+      "filename": "na\u00efve-\u00e9t\u00e9.zip",
+      "url": "https://github.com/o/r/releases/download/v1.0.0/na%C3%AFve-%C3%A9t%C3%A9.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v1.0.0",
+      "filename": "\ud83d\ude80 rocket.zip",
+      "url": "https://github.com/o/r/releases/download/v1.0.0/%F0%9F%9A%80%20rocket.zip"
+    },
+    {
+      "owner": "o w",
+      "repo": "r/x",
+      "versionOrTag": "v1",
+      "filename": "[a]{b}|c^d`e<f>g\\h.zip",
+      "url": "https://github.com/o w/r/x/releases/download/v1/%5Ba%5D%7Bb%7D%7Cc%5Ed%60e%3Cf%3Eg%5Ch.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v1",
+      "filename": "tab\there\nnewline.zip",
+      "url": "https://github.com/o/r/releases/download/v1/tab%09here%0Anewline.zip"
+    },
+    {
+      "owner": "o",
+      "repo": "r",
+      "versionOrTag": "v\u00e9",
+      "filename": "\u0000.zip",
+      "url": "https://github.com/o/r/releases/download/v%C3%A9/%00.zip"
+    }
+  ],
+  "appBundleFromExecPath": [
+    {
+      "execPath": "/Applications/Claudius.app/Contents/MacOS/Claudius",
+      "bundle": "/Applications/Claudius.app"
+    },
+    {
+      "execPath": "/Users/x/Applications/Claudius.app/Contents/MacOS/Claudius",
+      "bundle": "/Users/x/Applications/Claudius.app"
+    },
+    {
+      "execPath": "/usr/local/bin/electron",
+      "bundle": null
+    },
+    {
+      "execPath": "/Volumes/My Disk/Claudius Beta.app/Contents/MacOS/Claudius",
+      "bundle": "/Volumes/My Disk/Claudius Beta.app"
+    },
+    {
+      "execPath": "/a.app/b.app/Contents/MacOS/x",
+      "bundle": "/a.app"
+    },
+    {
+      "execPath": "/x/Claudius.app",
+      "bundle": null
+    },
+    {
+      "execPath": ".app/",
+      "bundle": ".app"
+    },
+    {
+      "execPath": "/tmp/Foo.APP/Contents/MacOS/Foo",
+      "bundle": null
+    },
+    {
+      "execPath": "/Users/jos\u00e9/\ud83d\ude80.app/Contents/MacOS/x",
+      "bundle": "/Users/jos\u00e9/\ud83d\ude80.app"
+    },
+    {
+      "execPath": "",
+      "bundle": null
+    },
+    {
+      "execPath": "/tmp/x.apps/y.app/Contents",
+      "bundle": "/tmp/x.apps/y.app"
+    }
+  ],
+  "sha512Base64": [
+    {
+      "hex": "",
+      "digest": "z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=="
+    },
+    {
+      "hex": "636c617564697573",
+      "digest": "PPpqaHOHwcJx83KX/WEdm+8UYtaOYa8jLl8gvAzkoBDDEdKK1Ti6WmRCdxoZlhJOVEH4RMIeJ7dkoTr3RgDlIg=="
+    },
+    {
+      "hex": "6e61c3af766520f09f9a80",
+      "digest": "t6yZ+GhYoyBC/wgSWogK9KW/oizKec838A8z42BvbsCgjM9tpB0rrDBIrxCnBmGZB9H6RVcIB1b1Fr2OAxczQA=="
+    },
+    {
+      "hex": "61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "digest": "Z7pVNaRuP4bb++2Mu68BJcdu1Un/iwueA+DIjPkPpjT6exK0fXe2lN5Iis6NmmWWfclt9ZlyfTKSqNnUR3Cclw=="
+    },
+    {
+      "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "digest": "HnuAvI7cVSyP7rJ4DhEUd+W8cEZfrBp3sps1mAw/DOSgNqbJRiA2gkvVaAHmKvfp/rpcIu2KWvh3v33hF9ysbQ=="
+    }
+  ],
+  "buildSwapScript": [
+    {
+      "pid": 4242,
+      "newApp": "/tmp/claudius-update-1.2.3/Claudius.app",
+      "targetApp": "/Applications/Claudius.app",
+      "logPath": "/Users/x/Library/Application Support/Claudius/self-replace.log",
+      "script": "#!/bin/bash\nexec >>'/Users/x/Library/Application Support/Claudius/self-replace.log' 2>&1\necho \"[swap] $(date) starting\"\nPID=4242\nNEW='/tmp/claudius-update-1.2.3/Claudius.app'\nTARGET='/Applications/Claudius.app'\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    },
+    {
+      "pid": 1,
+      "newApp": "/tmp/it's here/Claudius.app",
+      "targetApp": "/Applications/Claudius.app",
+      "logPath": "/tmp/log",
+      "script": "#!/bin/bash\nexec >>'/tmp/log' 2>&1\necho \"[swap] $(date) starting\"\nPID=1\nNEW='/tmp/it'\\''s here/Claudius.app'\nTARGET='/Applications/Claudius.app'\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    },
+    {
+      "pid": 77,
+      "newApp": "/Users/o'brien/My Apps/Claudius.app",
+      "targetApp": "/Applications/Claudius 'Beta'.app",
+      "logPath": "/tmp/''/log",
+      "script": "#!/bin/bash\nexec >>'/tmp/'\\'''\\''/log' 2>&1\necho \"[swap] $(date) starting\"\nPID=77\nNEW='/Users/o'\\''brien/My Apps/Claudius.app'\nTARGET='/Applications/Claudius '\\''Beta'\\''.app'\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    },
+    {
+      "pid": 8,
+      "newApp": "/tmp/$(rm -rf ~)/Claudius.app",
+      "targetApp": "/tmp/`id`/Claudius.app",
+      "logPath": "/tmp/a\"b\\c;d&e|f/log",
+      "script": "#!/bin/bash\nexec >>'/tmp/a\"b\\c;d&e|f/log' 2>&1\necho \"[swap] $(date) starting\"\nPID=8\nNEW='/tmp/$(rm -rf ~)/Claudius.app'\nTARGET='/tmp/`id`/Claudius.app'\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    },
+    {
+      "pid": 9,
+      "newApp": "/tmp/new\nline/Claudius.app",
+      "targetApp": "/Applications/C.app",
+      "logPath": "/tmp/l\tog",
+      "script": "#!/bin/bash\nexec >>'/tmp/l\tog' 2>&1\necho \"[swap] $(date) starting\"\nPID=9\nNEW='/tmp/new\nline/Claudius.app'\nTARGET='/Applications/C.app'\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    },
+    {
+      "pid": 10,
+      "newApp": "/Users/jos\u00e9/\ud83d\ude80/Claudius.app",
+      "targetApp": "/Applications/Claudius \u2264.app",
+      "logPath": "/tmp/log",
+      "script": "#!/bin/bash\nexec >>'/tmp/log' 2>&1\necho \"[swap] $(date) starting\"\nPID=10\nNEW='/Users/jos\u00e9/\ud83d\ude80/Claudius.app'\nTARGET='/Applications/Claudius \u2264.app'\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    },
+    {
+      "pid": 0,
+      "newApp": "",
+      "targetApp": "",
+      "logPath": "",
+      "script": "#!/bin/bash\nexec >>'' 2>&1\necho \"[swap] $(date) starting\"\nPID=0\nNEW=''\nTARGET=''\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    },
+    {
+      "pid": 2147483647,
+      "newApp": "'",
+      "targetApp": "''",
+      "logPath": "'\\''",
+      "script": "#!/bin/bash\nexec >>''\\''\\'\\'''\\''' 2>&1\necho \"[swap] $(date) starting\"\nPID=2147483647\nNEW=''\\'''\nTARGET=''\\'''\\'''\nSTAGE=\"$TARGET.new\"\n# Wait (\u226420s) for the old app to exit so the bundle isn't busy.\nfor i in $(seq 1 100); do kill -0 \"$PID\" 2>/dev/null || break; sleep 0.2; done\nsleep 0.3\nrm -rf \"$STAGE\"\n/usr/bin/ditto \"$NEW\" \"$STAGE\" || { echo \"[swap] ditto failed\"; /usr/bin/open \"$TARGET\"; exit 1; }\n/usr/bin/xattr -cr \"$STAGE\" 2>/dev/null || true\nrm -rf \"$TARGET\"\nmv \"$STAGE\" \"$TARGET\" || { echo \"[swap] mv failed\"; exit 1; }\n/usr/bin/xattr -cr \"$TARGET\" 2>/dev/null || true\necho \"[swap] swapped; relaunching\"\n/usr/bin/open \"$TARGET\""
+    }
+  ],
+  "classify": [
+    {
+      "message": "Cannot parse releases feed: Error: Unable to find latest version on GitHub (https://github.com/filipegarcia/claudius/releases/latest), please ensure a production release exists: Error: net::ERR_NETWORK_CHANGED at SimpleURLLoaderWrapper.<anonymous> (node:electron/js2c/browser_init:2:81181)",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "Cannot parse releases feed: Error: Unable to find latest version on GitHub (https://github.com/filipegarcia/claudius/releases/latest), please ensure a production release exists: Error: net::ERR_NETWORK_CHANGED at SimpleURLLoaderWrapper.<anonymous> (node:electron/js2c/browser_init:2:81181)"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "Cannot parse releases feed: Error: Unable to find latest version on GitHub (https://github.com/filipegarcia/claudius/releases/latest), please ensure a production release exists: Error: net::ERR_NETWORK_CHANGED at SimpleURLLoaderWrapper.<anonymous> (node:electron/js2c/browser_init:2:81181)"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "Cannot parse releases feed: Error: Unable to find latest version on GitHub (https://github.com/filipegarcia/claudius/releases/latest), please ensure a production release exists: Error: net::ERR_NETWORK_CHANGED at SimpleURLLoaderWrapper.<anonymous> (node:electron/js2c/browser_init:2:81181)"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_INTERNET_DISCONNECTED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_INTERNET_DISCONNECTED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_INTERNET_DISCONNECTED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_INTERNET_DISCONNECTED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_NAME_NOT_RESOLVED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_NOT_RESOLVED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_NOT_RESOLVED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_NOT_RESOLVED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_CONNECTION_RESET",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_RESET"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_RESET"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_RESET"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_CONNECTION_TIMED_OUT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_TIMED_OUT"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_TIMED_OUT"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_TIMED_OUT"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_PROXY_CONNECTION_FAILED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_PROXY_CONNECTION_FAILED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_PROXY_CONNECTION_FAILED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_PROXY_CONNECTION_FAILED"
+        }
+      }
+    },
+    {
+      "message": "getaddrinfo ENOTFOUND github.com",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "getaddrinfo ENOTFOUND github.com"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "getaddrinfo ENOTFOUND github.com"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "getaddrinfo ENOTFOUND github.com"
+        }
+      }
+    },
+    {
+      "message": "connect ECONNREFUSED 140.82.121.4:443",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "connect ECONNREFUSED 140.82.121.4:443"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "connect ECONNREFUSED 140.82.121.4:443"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "connect ECONNREFUSED 140.82.121.4:443"
+        }
+      }
+    },
+    {
+      "message": "socket hang up",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "socket hang up"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "socket hang up"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "socket hang up"
+        }
+      }
+    },
+    {
+      "message": "EPERM: operation not permitted, rename '/Applications/Claudius.app'",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "EPERM: operation not permitted, rename '/Applications/Claudius.app'"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "EPERM: operation not permitted, rename '/Applications/Claudius.app'"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "EPERM: operation not permitted, rename '/Applications/Claudius.app'"
+        }
+      }
+    },
+    {
+      "message": "update archive is corrupt",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "update archive is corrupt"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "update archive is corrupt"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "update archive is corrupt"
+        }
+      }
+    },
+    {
+      "message": "EACCES: permission denied",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "EACCES: permission denied"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "EACCES: permission denied"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "EACCES: permission denied"
+        }
+      }
+    },
+    {
+      "message": "Could not move update bundle: Operation not permitted",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "Could not move update bundle: Operation not permitted"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "Could not move update bundle: Operation not permitted"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "Could not move update bundle: Operation not permitted"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_NAME_NOT_RESOLVED github.com",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_NOT_RESOLVED github.com"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_NOT_RESOLVED github.com"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_NOT_RESOLVED github.com"
+        }
+      }
+    },
+    {
+      "message": "Cannot find latest-mac.yml in the latest release artifacts (https://github.com/filipegarcia/claudius/releases/download/v0.3.268.2/latest-mac.yml): HttpError: 404 ",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "Cannot find latest-mac.yml in the latest release artifacts (https://github.com/filipegarcia/claudius/releases/download/v0.3.268.2/latest-mac.yml): HttpError: 404 "
+        },
+        "linux": {
+          "kind": "error",
+          "message": "Cannot find latest-mac.yml in the latest release artifacts (https://github.com/filipegarcia/claudius/releases/download/v0.3.268.2/latest-mac.yml): HttpError: 404 "
+        },
+        "win32": {
+          "kind": "error",
+          "message": "Cannot find latest-mac.yml in the latest release artifacts (https://github.com/filipegarcia/claudius/releases/download/v0.3.268.2/latest-mac.yml): HttpError: 404 "
+        }
+      }
+    },
+    {
+      "message": "HttpError: 404 Not Found",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "HttpError: 404 Not Found"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "HttpError: 404 Not Found"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "HttpError: 404 Not Found"
+        }
+      }
+    },
+    {
+      "message": "ENOENT: no such file or directory, open '/x/Resources/app-update.yml'",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": true,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "ENOENT: no such file or directory, open '/x/Resources/app-update.yml'"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "ENOENT: no such file or directory, open '/x/Resources/app-update.yml'"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "ENOENT: no such file or directory, open '/x/Resources/app-update.yml'"
+        }
+      }
+    },
+    {
+      "message": "EPERMISSION denied",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "EPERMISSION denied"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "EPERMISSION denied"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "EPERMISSION denied"
+        }
+      }
+    },
+    {
+      "message": "xEPERM",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "xEPERM"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "xEPERM"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "xEPERM"
+        }
+      }
+    },
+    {
+      "message": "eperm",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "eperm"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "eperm"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "eperm"
+        }
+      }
+    },
+    {
+      "message": "\u00e9EPERM",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "\u00e9EPERM"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "\u00e9EPERM"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "\u00e9EPERM"
+        }
+      }
+    },
+    {
+      "message": "EPERM\u00e9",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "EPERM\u00e9"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "EPERM\u00e9"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "EPERM\u00e9"
+        }
+      }
+    },
+    {
+      "message": "\u212aEPERM",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "\u212aEPERM"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "\u212aEPERM"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "\u212aEPERM"
+        }
+      }
+    },
+    {
+      "message": "EPERM\u0130",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "EPERM\u0130"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "EPERM\u0130"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "EPERM\u0130"
+        }
+      }
+    },
+    {
+      "message": "_EPERM",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "_EPERM"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "_EPERM"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "_EPERM"
+        }
+      }
+    },
+    {
+      "message": "EPERM_",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "EPERM_"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "EPERM_"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "EPERM_"
+        }
+      }
+    },
+    {
+      "message": "1EACCES",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "1EACCES"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "1EACCES"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "1EACCES"
+        }
+      }
+    },
+    {
+      "message": "permitted",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "permitted"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "permitted"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "permitted"
+        }
+      }
+    },
+    {
+      "message": "NOT PERMITTED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "NOT PERMITTED"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "NOT PERMITTED"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "NOT PERMITTED"
+        }
+      }
+    },
+    {
+      "message": "notpermitted",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "notpermitted"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "notpermitted"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "notpermitted"
+        }
+      }
+    },
+    {
+      "message": "Denied By MDM Policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "Denied By MDM Policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "Denied By MDM Policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "Denied By MDM Policy"
+        }
+      }
+    },
+    {
+      "message": "denied by  policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "denied by  policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by  policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by  policy"
+        }
+      }
+    },
+    {
+      "message": "denied by policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "denied by policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by policy"
+        }
+      }
+    },
+    {
+      "message": "denied by x\ny policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "denied by x\ny policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by x\ny policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by x\ny policy"
+        }
+      }
+    },
+    {
+      "message": "denied by x\ry policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "denied by x\ry policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by x\ry policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by x\ry policy"
+        }
+      }
+    },
+    {
+      "message": "denied by x\u2028y policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "denied by x\u2028y policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by x\u2028y policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by x\u2028y policy"
+        }
+      }
+    },
+    {
+      "message": "denied by x\u2029y policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "denied by x\u2029y policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by x\u2029y policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by x\u2029y policy"
+        }
+      }
+    },
+    {
+      "message": "denied by x\u0085y policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "denied by x\u0085y policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by x\u0085y policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by x\u0085y policy"
+        }
+      }
+    },
+    {
+      "message": "denied by \ud83d\ude80 policy",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "denied by \ud83d\ude80 policy"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "denied by \ud83d\ude80 policy"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "denied by \ud83d\ude80 policy"
+        }
+      }
+    },
+    {
+      "message": "app management",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "app management"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "app management"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "app management"
+        }
+      }
+    },
+    {
+      "message": "APP MANAGEMENT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "APP MANAGEMENT"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "APP MANAGEMENT"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "APP MANAGEMENT"
+        }
+      }
+    },
+    {
+      "message": "App\u00a0Management",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "App\u00a0Management"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "App\u00a0Management"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "App\u00a0Management"
+        }
+      }
+    },
+    {
+      "message": "Cannot find x\u2028y in the latest release",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "Cannot find x\u2028y in the latest release"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "Cannot find x\u2028y in the latest release"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "Cannot find x\u2028y in the latest release"
+        }
+      }
+    },
+    {
+      "message": "cannot find  in the latest release",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "cannot find  in the latest release"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "cannot find  in the latest release"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "cannot find  in the latest release"
+        }
+      }
+    },
+    {
+      "message": "CANNOT FIND latest-linux.yml IN THE LATEST RELEASE",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "CANNOT FIND latest-linux.yml IN THE LATEST RELEASE"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "CANNOT FIND latest-linux.yml IN THE LATEST RELEASE"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "CANNOT FIND latest-linux.yml IN THE LATEST RELEASE"
+        }
+      }
+    },
+    {
+      "message": "cannot find foo\nin the latest release",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "cannot find foo\nin the latest release"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "cannot find foo\nin the latest release"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "cannot find foo\nin the latest release"
+        }
+      }
+    },
+    {
+      "message": "latest-win.yml",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "latest-win.yml"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "latest-win.yml"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "latest-win.yml"
+        }
+      }
+    },
+    {
+      "message": "latest-mac.yaml",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "latest-mac.yaml"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "latest-mac.yaml"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "latest-mac.yaml"
+        }
+      }
+    },
+    {
+      "message": "latest-macXyml",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "latest-macXyml"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "latest-macXyml"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "latest-macXyml"
+        }
+      }
+    },
+    {
+      "message": "LATEST-MAC.YML",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "LATEST-MAC.YML"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "LATEST-MAC.YML"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "LATEST-MAC.YML"
+        }
+      }
+    },
+    {
+      "message": "HttpError: 4040",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "HttpError: 4040"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "HttpError: 4040"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "HttpError: 4040"
+        }
+      }
+    },
+    {
+      "message": "httperror: 404",
+      "isMissingReleaseManifest": true,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "httperror: 404"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "httperror: 404"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "httperror: 404"
+        }
+      }
+    },
+    {
+      "message": "HttpError:  404",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "HttpError:  404"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "HttpError:  404"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "HttpError:  404"
+        }
+      }
+    },
+    {
+      "message": "net::err_network_changed",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::err_network_changed"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::err_network_changed"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::err_network_changed"
+        }
+      }
+    },
+    {
+      "message": "NET::ERR_TIMED_OUT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "NET::ERR_TIMED_OUT"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "NET::ERR_TIMED_OUT"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "NET::ERR_TIMED_OUT"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_CONNECTION_CLOSED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_CLOSED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_CLOSED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_CLOSED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_CONNECTION_ABORTED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_ABORTED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_ABORTED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_ABORTED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_CONNECTION_REFUSED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_REFUSED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_REFUSED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_REFUSED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_CONNECTION_FAILED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "net::ERR_CONNECTION_FAILED"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "net::ERR_CONNECTION_FAILED"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "net::ERR_CONNECTION_FAILED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_NETWORK_IO_SUSPENDED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_NETWORK_IO_SUSPENDED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_NETWORK_IO_SUSPENDED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_NETWORK_IO_SUSPENDED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_ADDRESS_UNREACHABLE",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_ADDRESS_UNREACHABLE"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_ADDRESS_UNREACHABLE"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_ADDRESS_UNREACHABLE"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_NAME_RESOLUTION_FAILED",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_RESOLUTION_FAILED"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_RESOLUTION_FAILED"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_NAME_RESOLUTION_FAILED"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_TIMED_OUTX",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_TIMED_OUTX"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_TIMED_OUTX"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_TIMED_OUTX"
+        }
+      }
+    },
+    {
+      "message": "net:ERR_TIMED_OUT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "net:ERR_TIMED_OUT"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "net:ERR_TIMED_OUT"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "net:ERR_TIMED_OUT"
+        }
+      }
+    },
+    {
+      "message": "ETIMEDOUTS",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "ETIMEDOUTS"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "ETIMEDOUTS"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "ETIMEDOUTS"
+        }
+      }
+    },
+    {
+      "message": "ETIMEDOUT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "ETIMEDOUT"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "ETIMEDOUT"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "ETIMEDOUT"
+        }
+      }
+    },
+    {
+      "message": "EAI_AGAIN",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "EAI_AGAIN"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "EAI_AGAIN"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "EAI_AGAIN"
+        }
+      }
+    },
+    {
+      "message": "eai_again: x",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "eai_again: x"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "eai_again: x"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "eai_again: x"
+        }
+      }
+    },
+    {
+      "message": "1ENOTFOUND",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "1ENOTFOUND"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "1ENOTFOUND"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "1ENOTFOUND"
+        }
+      }
+    },
+    {
+      "message": "-ENOTFOUND-",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "-ENOTFOUND-"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "-ENOTFOUND-"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "-ENOTFOUND-"
+        }
+      }
+    },
+    {
+      "message": "ENETDOWN",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "ENETDOWN"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "ENETDOWN"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "ENETDOWN"
+        }
+      }
+    },
+    {
+      "message": "ENETUNREACH",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "ENETUNREACH"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "ENETUNREACH"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "ENETUNREACH"
+        }
+      }
+    },
+    {
+      "message": "EHOSTUNREACH",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "EHOSTUNREACH"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "EHOSTUNREACH"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "EHOSTUNREACH"
+        }
+      }
+    },
+    {
+      "message": "ECONNRESET",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "ECONNRESET"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "ECONNRESET"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "ECONNRESET"
+        }
+      }
+    },
+    {
+      "message": "getaddrinfo",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "getaddrinfo"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "getaddrinfo"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "getaddrinfo"
+        }
+      }
+    },
+    {
+      "message": "GETADDRINFO",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "GETADDRINFO"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "GETADDRINFO"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "GETADDRINFO"
+        }
+      }
+    },
+    {
+      "message": "Socket Hang Up",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "Socket Hang Up"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "Socket Hang Up"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "Socket Hang Up"
+        }
+      }
+    },
+    {
+      "message": "soc\u212aet hang up",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "soc\u212aet hang up"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "soc\u212aet hang up"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "soc\u212aet hang up"
+        }
+      }
+    },
+    {
+      "message": "\u017focket hang up",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "\u017focket hang up"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "\u017focket hang up"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "\u017focket hang up"
+        }
+      }
+    },
+    {
+      "message": "NETWORK TIMEOUT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "NETWORK TIMEOUT"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "NETWORK TIMEOUT"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "NETWORK TIMEOUT"
+        }
+      }
+    },
+    {
+      "message": "Request Timed Out",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "Request Timed Out"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "Request Timed Out"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "Request Timed Out"
+        }
+      }
+    },
+    {
+      "message": "request  timed out",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "request  timed out"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "request  timed out"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "request  timed out"
+        }
+      }
+    },
+    {
+      "message": "ENOENT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": true,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "ENOENT"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "ENOENT"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "ENOENT"
+        }
+      }
+    },
+    {
+      "message": "enoent",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": true,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "enoent"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "enoent"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "enoent"
+        }
+      }
+    },
+    {
+      "message": "app-update.yml",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": true,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "app-update.yml"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "app-update.yml"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "app-update.yml"
+        }
+      }
+    },
+    {
+      "message": "app-updateXyml",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "app-updateXyml"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "app-updateXyml"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "app-updateXyml"
+        }
+      }
+    },
+    {
+      "message": "APP-UPDATE.YML",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": true,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "APP-UPDATE.YML"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "APP-UPDATE.YML"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "APP-UPDATE.YML"
+        }
+      }
+    },
+    {
+      "message": "",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": ""
+        },
+        "linux": {
+          "kind": "error",
+          "message": ""
+        },
+        "win32": {
+          "kind": "error",
+          "message": ""
+        }
+      }
+    },
+    {
+      "message": "\u0130",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "\u0130"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "\u0130"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "\u0130"
+        }
+      }
+    },
+    {
+      "message": "unknown updater error",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "unknown updater error"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "unknown updater error"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "unknown updater error"
+        }
+      }
+    },
+    {
+      "message": "EPERM: net::ERR_TIMED_OUT",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "EPERM: net::ERR_TIMED_OUT"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "EPERM: net::ERR_TIMED_OUT"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "EPERM: net::ERR_TIMED_OUT"
+        }
+      }
+    },
+    {
+      "message": "\u00e9ENOTFOUND",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "\u00e9ENOTFOUND"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "\u00e9ENOTFOUND"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "\u00e9ENOTFOUND"
+        }
+      }
+    },
+    {
+      "message": "ECONNRESET\u00e9",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "ECONNRESET\u00e9"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "ECONNRESET\u00e9"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "ECONNRESET\u00e9"
+        }
+      }
+    },
+    {
+      "message": "\u00e9EACCES",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "\u00e9EACCES"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "\u00e9EACCES"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "\u00e9EACCES"
+        }
+      }
+    },
+    {
+      "message": "EACCES\u00e9",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "blocked-app-management",
+          "message": "EACCES\u00e9"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "EACCES\u00e9"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "EACCES\u00e9"
+        }
+      }
+    },
+    {
+      "message": "HttpError: 403",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "HttpError: 403"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "HttpError: 403"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "HttpError: 403"
+        }
+      }
+    },
+    {
+      "message": "HttpError: 4",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": false,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "error",
+          "message": "HttpError: 4"
+        },
+        "linux": {
+          "kind": "error",
+          "message": "HttpError: 4"
+        },
+        "win32": {
+          "kind": "error",
+          "message": "HttpError: 4"
+        }
+      }
+    },
+    {
+      "message": "net::ERR_CONNECTION_RESETX",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_RESETX"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_RESETX"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "net::ERR_CONNECTION_RESETX"
+        }
+      }
+    },
+    {
+      "message": "xnet::err_timed_out",
+      "isMissingReleaseManifest": false,
+      "isTransientNetworkError": true,
+      "isBenignNoFeedError": false,
+      "classifyUpdaterError": {
+        "darwin": {
+          "kind": "offline",
+          "message": "xnet::err_timed_out"
+        },
+        "linux": {
+          "kind": "offline",
+          "message": "xnet::err_timed_out"
+        },
+        "win32": {
+          "kind": "offline",
+          "message": "xnet::err_timed_out"
+        }
+      }
+    }
+  ],
+  "updaterArming": [
+    {
+      "isPackaged": false,
+      "hasConfig": false,
+      "arming": {
+        "arm": false,
+        "useFallbackFeed": false
+      }
+    },
+    {
+      "isPackaged": false,
+      "hasConfig": true,
+      "arming": {
+        "arm": false,
+        "useFallbackFeed": false
+      }
+    },
+    {
+      "isPackaged": true,
+      "hasConfig": false,
+      "arming": {
+        "arm": true,
+        "useFallbackFeed": true
+      }
+    },
+    {
+      "isPackaged": true,
+      "hasConfig": true,
+      "arming": {
+        "arm": true,
+        "useFallbackFeed": false
+      }
+    }
+  ],
+  "detectPostQuitSwapFailure": [
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 1.1.0 but the running version is still 1.0.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.1.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": null
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1698704000000
+        }
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "win32",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": false,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "linux",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": false,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "currentBundleIno": 42,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 1,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000,
+          "bundleIno": 42
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 0.3.289.1 but the running version is still 0.3.289.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 1,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 1,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "currentBundleIno": 99,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 1,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000,
+          "bundleIno": 42
+        }
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 1,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1698790400000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 1.1.0 but the running version is still 1.0.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1698790399999
+        }
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1700000005000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 1.1.0 but the running version is still 1.0.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.290",
+          "targetRelease": 2,
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 0.3.290.2 but the running version is still 0.3.289.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.290",
+          "targetRelease": 2,
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 0.3.290.2 but the running version is still 0.3.289. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 5,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.290",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 0.3.290 but the running version is still 0.3.289. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 1,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000,
+          "bundleIno": 42
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 0.3.289.1 but the running version is still 0.3.289.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "currentBundleIno": 42,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 1,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 0.3.289.1 but the running version is still 0.3.289.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "1.1.0",
+          "attemptedAt": 1699999999000.5
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 1.1.0 but the running version is still 1.0.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 1e+21,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius 0.3.289.1e+21 but the running version is still 0.3.289.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "0.3.289",
+        "currentRelease": 0,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "0.3.289",
+          "targetRelease": 0,
+          "targetTag": "v0.3.289.1",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": null
+    },
+    {
+      "input": {
+        "platform": "darwin",
+        "currentVersion": "1.0.0",
+        "currentRelease": null,
+        "currentBundleIno": null,
+        "now": 1700000000000,
+        "pending": {
+          "targetVersion": "",
+          "attemptedAt": 1699999999000
+        }
+      },
+      "consumed": true,
+      "result": {
+        "kind": "blocked-app-management",
+        "message": "Attempted to install Claudius  but the running version is still 1.0.0. The most common cause on macOS is App Management blocking the bundle replacement."
+      }
+    }
+  ]
+}

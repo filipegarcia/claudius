@@ -1,0 +1,19 @@
+[package]
+name = "claudius-self-update"
+description = "The native app's self-updater (U19), its pure halves (U19b): electron/ipc/release-counter.ts (release tags and labels, the same-version re-release check), self-replace-mac.ts (the zip pick, the asset URL, the bundle root, sha512, the swap script) and updater.ts's pure exports (error classification, the post-quit swap check, arming), and the ClaudiusUpdaterStatus union. No gpui, no network, no process spawning."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The digest form electron-updater records in `latest-mac.yml`.
+base64 = "0.22"
+# `encodeURIComponent` (`js_string::encode_uri_component`).
+claudius-core.workspace = true
+# updater.ts's fixed classifier patterns (never request data).
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.11"
