@@ -1251,10 +1251,13 @@ impl Shell {
                 .map(|w| w.root_path.clone())
                 .unwrap_or_default()
         });
+        // U29c: the page re-probes `/api/models` each time it's shown.
+        let shown = matches!(self.state.route(), Route::Settings);
         screen.update(cx, |s, cx| {
             if let Some(cwd) = cwd {
                 s.set_cwd(cwd, cx);
             }
+            s.set_shown(shown, cx);
             s.set_shortcut_overrides(overrides, cx);
             s.set_theme(theme, cx);
             s.set_current_theme(current, cx);

@@ -161,10 +161,12 @@ pub fn read_save(res: &Response) -> Result<(), String> {
     Err(error.unwrap_or_else(|| format!("the settings route answered {}", res.status)))
 }
 
-/// Reads the route's `{ scope, settings }` answer: its `settings`.
+/// Reads the route's `{ scope, settings }` answer: its `settings`. A
+/// failure reads `HTTP <status>`, as `useSettings` words it (useSettings.ts:27)
+/// for the header.
 pub fn read_settings(res: &Response) -> Result<Value, String> {
     if !res.ok() {
-        return Err(format!("the settings route answered {}", res.status));
+        return Err(format!("HTTP {}", res.status));
     }
     let text = res.text();
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);

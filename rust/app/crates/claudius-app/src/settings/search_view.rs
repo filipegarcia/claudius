@@ -1,6 +1,7 @@
 //! The page's header with the "Search settings" box (page.tsx:265), and the
 //! "Filtered by …" banner (page.tsx:356). The box filters as it's typed in;
-//! its × and the banner's "Clear filter" empty it.
+//! its × and the banner's "Clear filter" empty it. Raw JSON mode hides the
+//! box (page.tsx:269); the header's buttons are `raw_view`'s.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -45,7 +46,9 @@ impl SettingsScreen {
         self.set_query("", window, cx);
     }
 
-    /// "Settings", then the search box with its × while it holds text.
+    /// "Settings", "loading…" and the read error, then the search box with
+    /// its × while it holds text (a spacer in Raw JSON mode), then Refresh,
+    /// the mode toggle and Save (page.tsx:254-326).
     pub(super) fn header(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let mut search = div()
             .debug_selector(|| "settings-search".into())
@@ -76,17 +79,32 @@ impl SettingsScreen {
                     .on_click(cx.listener(|this, _, window, cx| this.clear_query(window, cx))),
             );
         }
+        // As tall as the search box, so the header keeps its height in Raw
+        // JSON mode (the React header is `h-9` either way).
+        let middle = div()
+            .flex_1()
+            .min_h(px(26.))
+            .flex()
+            .justify_center()
+            .px(px(12.));
         div()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(px(12.))
             .child(
                 div()
+                    .flex_none()
                     .text_size(px(18.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Settings"),
             )
-            .child(search)
+            .children(self.header_status(c))
+            .child(if self.show_raw {
+                middle
+            } else {
+                middle.child(search)
+            })
+            .child(self.header_actions(c, cx))
     }
 
     /// "Filtered by “q” — other settings are hidden. [Clear filter]".

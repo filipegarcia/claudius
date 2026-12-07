@@ -6,18 +6,21 @@
 //! Enter; Save sends only the keys that changed (U33, CC 2.1.323). The
 //! "Search settings" box filters the sections (`search_view`), the SDK
 //! catalog sections follow "Chat" (`catalog_view`), and "Backup & restore"
-//! imports through the import's dialog (`backup_view`).
+//! imports through the import's dialog (`backup_view`). The header's
+//! Refresh, "Raw JSON" ⇄ "Form" and Save are `raw_view` (U29a); "Other"'s
+//! rows, their × and the add-key row are `other_view` (U29b).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::catalog;
+use claudius_settings::other::NewKeyType;
 use claudius_settings::save::{Baselines, SavePlan};
 use claudius_settings::search::{MemoryRows, ModelUiRows, Visibility};
 use claudius_settings::{Scope, SettingsData};
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -30,6 +33,8 @@ use crate::ui::Colors;
 
 mod backup_view;
 mod catalog_view;
+mod other_view;
+mod raw_view;
 mod search_view;
 mod shortcuts_card;
 
@@ -244,11 +249,11 @@ const THEME_PREVIEWS: [(&str, &str); 7] = [
 /// One scope's answer: its settings, or the message the page shows.
 type Loaded = (Scope, Result<Value, String>);
 
-/// What an editor's text becomes on Enter: a string as typed, or JSON.
+/// What an editor's text becomes on Enter: the text, read by the field's
+/// commit ("Other"'s JSON values edit in their own text boxes, U29b).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EditKind {
     Text,
-    Json,
 }
 
 /// A setting's editor, and the subscription that keeps it alive.
@@ -317,6 +322,35 @@ pub struct SettingsScreen {
     backup_notice: Option<String>,
     /// The advisor field's `/api/models` probe: `(authoritative, fableAccess)`.
     advisor_access: (bool, bool),
+    /// "Raw JSON" ⇄ "Form" (U29a, page.tsx:69): while set, the active
+    /// scope's file shows as one text box in place of the form sections.
+    show_raw: bool,
+    /// The Raw JSON boxes' subscriptions: typing marks the scope dirty.
+    raw_subscriptions: HashMap<Scope, Subscription>,
+    /// The scopes whose Raw JSON text was typed in since it was seeded: an
+    /// unsaved edit, as a draft is (page.tsx:557).
+    raw_dirty: HashSet<Scope>,
+    /// The scopes a Refresh asked to re-seed even over an unsaved edit
+    /// (`forceReseed`, page.tsx:84); an edit there drops the ask.
+    force_reseed: HashSet<Scope>,
+    /// Reads in flight: the header's "loading…" (`useSettings().loading`).
+    reads_in_flight: usize,
+    /// Each scope's last failed read, in the header until it reads again
+    /// (`useSettings().error`).
+    read_errors: HashMap<Scope, String>,
+    /// Saves in flight: Save reads "Saving…" and is disabled (page.tsx:321).
+    saves_in_flight: usize,
+    /// "Other" (U29b): the JSON rows' text boxes and their parse errors.
+    json_rows: HashMap<(Scope, String), other_view::JsonRow>,
+    /// "Other": the add row's type, per scope ("string" until picked).
+    new_key_types: HashMap<Scope, NewKeyType>,
+    /// U29c: whether the page is the route showing (the shell says).
+    shown: bool,
+    /// U29c: whether the advisor field drew on the last frame: it probes
+    /// `/api/models` each time it appears (the React field's mount).
+    advisor_mounted: bool,
+    /// U29c: the newest probe's number; an older answer is dropped.
+    advisor_probe: u64,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -356,9 +390,20 @@ impl SettingsScreen {
             import: backup_view::ImportState::default(),
             backup_notice: None,
             advisor_access: (false, false),
+            show_raw: false,
+            raw_subscriptions: HashMap::new(),
+            raw_dirty: HashSet::new(),
+            force_reseed: HashSet::new(),
+            reads_in_flight: 0,
+            read_errors: HashMap::new(),
+            saves_in_flight: 0,
+            json_rows: HashMap::new(),
+            new_key_types: HashMap::new(),
+            shown: true,
+            advisor_mounted: false,
+            advisor_probe: 0,
         };
         screen.reload(cx);
-        screen.probe_advisor(cx);
         screen
     }
 
@@ -380,7 +425,9 @@ impl SettingsScreen {
         for scope in [Scope::Project, Scope::Local] {
             self.drafts.remove(&scope);
             self.baselines.forget(scope);
-            self.raw.remove(&scope);
+            self.drop_raw(scope);
+            self.force_reseed.remove(&scope);
+            self.read_errors.remove(&scope);
             self.drop_editors(scope, "");
             self.loaded.retain(|(s, _)| *s != scope);
         }
@@ -401,9 +448,10 @@ impl SettingsScreen {
     }
 
     /// What the page shows for its query (desktop: the link-target and
-    /// file-permissions sections are in).
+    /// file-permissions sections are in). Raw JSON mode ignores the query
+    /// (page.tsx:184).
     pub fn visibility(&self) -> Visibility {
-        claudius_settings::search::visibility(&self.query, false, true)
+        claudius_settings::search::visibility(&self.query, self.show_raw, true)
     }
 
     /// The import's progress, while its dialog is open.
@@ -450,14 +498,18 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    /// The advisor field's probe, once.
+    /// The advisor field's probe (U29c: each time the field appears, as
+    /// the React field's effect runs on each mount, page.tsx:2608). Only
+    /// the newest probe's answer counts (the effect's `cancelled`).
     fn probe_advisor(&mut self, cx: &mut Context<Self>) {
+        self.advisor_probe += 1;
+        let probe = self.advisor_probe;
         let fut = self.data.advisor_access();
         cx.spawn(async move |this, cx| {
             // A failed probe offers no Fable row (page.tsx:2625).
             let access = fut.await.unwrap_or((false, false));
             this.update(cx, |this, cx| {
-                if this.advisor_access != access {
+                if this.advisor_probe == probe && this.advisor_access != access {
                     this.advisor_access = access;
                     cx.notify();
                 }
@@ -570,9 +622,11 @@ impl SettingsScreen {
     fn read_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let cwd = self.cwd.clone();
         let fut = self.data.settings(scope, &cwd);
+        self.reads_in_flight += 1;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
+                this.reads_in_flight = this.reads_in_flight.saturating_sub(1);
                 // A read for a workspace the page has left is stale.
                 if this.cwd == cwd {
                     this.read_landed(scope, reply);
@@ -584,20 +638,53 @@ impl SettingsScreen {
         .detach();
     }
 
-    /// A read of `scope` landed: the page shows it, and it seeds the
-    /// baseline unless an edit is in progress (page.tsx:117). A changed
-    /// file re-seeds the scope's editors and its raw text.
+    /// A read of `scope` landed (page.tsx:115). A file that differs from
+    /// what the page shows re-seeds the scope (its baseline, its editors and
+    /// its Raw JSON text, and drops the unsaved edit) unless an edit is in
+    /// progress that no Refresh asked to drop; the baseline is seeded on
+    /// every read while nothing is being edited. A failed read keeps what
+    /// the page shows and puts the error in the header
+    /// (`useSettings`, useSettings.ts:35).
     fn read_landed(&mut self, scope: Scope, reply: Result<Value, String>) {
-        let before = self.settings_of(scope);
-        if let Ok(value) = &reply {
-            let dirty = self.drafts.contains_key(&scope);
-            self.baselines.read(scope, value, dirty);
-            if !dirty && before.as_ref().is_some_and(|b| b != value) {
-                self.drop_editors(scope, "");
-                self.raw.remove(&scope);
+        let value = match reply {
+            Ok(value) => value,
+            Err(message) => {
+                self.read_errors.insert(scope, message);
+                return;
             }
+        };
+        self.read_errors.remove(&scope);
+        let before = self.settings_of(scope);
+        let dirty = self.is_dirty(scope);
+        let forced = self.force_reseed.contains(&scope);
+        let reseed = claudius_settings::header::reseeds(before.as_ref(), &value, dirty, forced);
+        if reseed {
+            self.force_reseed.remove(&scope);
+            self.drafts.remove(&scope);
+            self.drop_editors(scope, "");
+            self.drop_raw(scope);
+            self.json_rows.retain(|(s, _), _| *s != scope);
+            self.new_key_types.remove(&scope);
         }
-        self.apply(scope, reply);
+        self.baselines.read(scope, &value, dirty && !reseed);
+        self.apply(scope, Ok(value));
+    }
+
+    /// Whether `scope` has an unsaved edit: a draft, or typed Raw JSON
+    /// (the page's `dirty`).
+    pub fn is_dirty(&self, scope: Scope) -> bool {
+        self.drafts.contains_key(&scope) || self.raw_dirty.contains(&scope)
+    }
+
+    /// Drops `scope`'s Raw JSON box (made again, from the file, on the next
+    /// frame), its typed state and its refusal.
+    fn drop_raw(&mut self, scope: Scope) {
+        self.raw.remove(&scope);
+        self.raw_subscriptions.remove(&scope);
+        self.raw_dirty.remove(&scope);
+        if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
+            self.raw_error = None;
+        }
     }
 
     /// "Download bundle": fetches the backup and saves it under `~/Downloads`.
@@ -635,6 +722,7 @@ impl SettingsScreen {
         }
         let plan = self.baselines.plan(scope, &next);
         self.drafts.remove(&scope);
+        self.raw_dirty.remove(&scope);
         self.apply(scope, Ok(next.clone()));
         let SavePlan::Patch(patch) = plan else {
             cx.notify();
@@ -642,9 +730,11 @@ impl SettingsScreen {
         };
         let fut = self.data.save_patch(scope, &self.cwd, patch);
         let cwd = self.cwd.clone();
+        self.saves_in_flight += 1;
         cx.spawn(async move |this, cx| {
             let reply = fut.await;
             this.update(cx, |this, cx| {
+                this.saves_in_flight = this.saves_in_flight.saturating_sub(1);
                 if this.cwd != cwd {
                     // The page moved to another workspace meanwhile.
                     return;
@@ -674,30 +764,20 @@ impl SettingsScreen {
             .or_else(|| self.settings_of(scope))
     }
 
-    /// Replaces `scope`'s draft; nothing is written until Save.
+    /// Replaces `scope`'s draft; nothing is written until Save. A fresh
+    /// edit supersedes a Refresh whose read never differed (page.tsx:174).
     fn edit(&mut self, scope: Scope, next: Value, cx: &mut Context<Self>) {
         self.notice = None;
         self.drafts.insert(scope, next);
+        self.force_reseed.remove(&scope);
         cx.notify();
-    }
-
-    /// Writes `scope`'s draft to its file.
-    fn save_draft(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        if let Some(next) = self.drafts.get(&scope).cloned() {
-            self.save(scope, next, cx);
-        }
-    }
-
-    /// Flips the boolean `key` of `scope`'s draft.
-    fn toggle(&mut self, scope: Scope, key: String, cx: &mut Context<Self>) {
-        if let Some(next) = self.draft_of(scope).and_then(|s| flip_bool(&s, &key)) {
-            self.edit(scope, next, cx);
-        }
     }
 
     /// Sets the string `key` of `scope`'s draft to `text`.
     fn commit_text(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
-        if self.commit_catalog_text(scope, key, text, cx) {
+        if self.commit_catalog_text(scope, key, text, cx)
+            || self.commit_other_text(scope, key, text, cx)
+        {
             return;
         }
         if key == "rateLimitWarning.custom" {
@@ -800,14 +880,19 @@ impl SettingsScreen {
     /// Saves the file from its raw editor (page.tsx:135): the text must be
     /// JSON (`JSON.parse`'s message otherwise) and an object ("Settings must
     /// be a JSON object"), else nothing is saved and the refusal shows under
-    /// the editor.
+    /// the editor. The form's fields are made again from what was saved
+    /// (the React page re-seeds them from the read-back).
     pub fn save_raw(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let Some(input) = self.raw.get(&scope).cloned() else {
             return;
         };
         let text = input.read(cx).value().to_string();
         match claudius_settings::save::parse_raw(&text) {
-            Ok(value) => self.save(scope, value, cx),
+            Ok(value) => {
+                self.drop_editors(scope, "");
+                self.json_rows.retain(|(s, _), _| *s != scope);
+                self.save(scope, value, cx);
+            }
             Err(message) => {
                 self.raw_error = Some((scope, message));
                 cx.notify();
@@ -815,24 +900,8 @@ impl SettingsScreen {
         }
     }
 
-    /// Sets `key` of `scope`'s draft to the JSON `text`; text that isn't JSON
-    /// is refused with a notice and the draft stays as it was.
-    fn commit_json(&mut self, scope: Scope, key: &str, text: &str, cx: &mut Context<Self>) {
-        match parse_json_edit(text) {
-            Ok(value) => {
-                if let Some(next) = self.draft_of(scope).and_then(|s| set_key(&s, key, value)) {
-                    self.edit(scope, next, cx);
-                }
-            }
-            Err(message) => {
-                self.notice = Some(format!("{key}: {message}"));
-                cx.notify();
-            }
-        }
-    }
-
     /// `scope`'s file as last read or saved (not the unsaved draft);
-    /// `None` until it loaded, or when its read failed.
+    /// `None` until it loaded (a failed read keeps the last one).
     pub fn saved(&self, scope: Scope) -> Option<&Value> {
         self.loaded
             .iter()
@@ -909,7 +978,6 @@ impl SettingsScreen {
                     let text = input.read(cx).value().to_string();
                     match kind {
                         EditKind::Text => this.commit_text(scope, &owned_key, &text, cx),
-                        EditKind::Json => this.commit_json(scope, &owned_key, &text, cx),
                     }
                 }
                 InputEvent::Change if owned_key.starts_with("acw:") => cx.notify(),
@@ -1129,14 +1197,6 @@ pub fn set_string(settings: &Value, key: &str, text: &str) -> Option<Value> {
     Some(Value::Object(next))
 }
 
-/// `key: value` rows for the top-level keys of a settings object.
-fn entries(value: &Value) -> Vec<(String, Value)> {
-    match value.as_object() {
-        Some(map) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
-        None => Vec::new(),
-    }
-}
-
 fn scope_label(scope: Scope) -> &'static str {
     match scope {
         Scope::User => "User",
@@ -1153,100 +1213,9 @@ fn scope_title(scope: Scope) -> &'static str {
     }
 }
 
-/// One row: a toggle for a boolean, an editor for a string, the compact
-/// JSON otherwise.
-fn setting_row(
-    scope: Scope,
-    index: usize,
-    key: String,
-    value: Value,
-    editor: Option<Entity<InputState>>,
-    c: &Colors,
-    cx: &mut Context<SettingsScreen>,
-) -> Stateful<Div> {
-    let is_toggle = value.is_boolean();
-    let key_for_click = key.clone();
-    let mut row = div()
-        .id(("setting", index * 16 + scope as usize))
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .text_size(px(12.))
-        .child(
-            div()
-                .w(px(180.))
-                .flex_none()
-                .text_color(c.muted)
-                .child(SharedString::from(key)),
-        );
-    row = match (&value, editor) {
-        (v, Some(input)) if !v.is_boolean() => row.child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .child(Input::new(&input).h(px(24.)).text_size(px(12.))),
-        ),
-        _ => {
-            let shown = match &value {
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
-            row.child(
-                div()
-                    .min_w_0()
-                    .text_color(c.foreground)
-                    .child(SharedString::from(shown)),
-            )
-        }
-    };
-    if is_toggle {
-        row = row
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.toggle(scope, key_for_click.clone(), cx);
-            }));
-    }
-    row
-}
-
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The string editors exist before the rows that draw them.
-        let mut editable: Vec<(Scope, String, EditKind, String)> = Vec::new();
-        for (scope, reply) in &self.loaded {
-            if let Ok(value) = reply {
-                for (key, v) in entries(value) {
-                    match v {
-                        Value::Bool(_) => {}
-                        Value::String(text) => {
-                            editable.push((*scope, key, EditKind::Text, text));
-                        }
-                        other => {
-                            editable.push((*scope, key, EditKind::Json, other.to_string()));
-                        }
-                    }
-                }
-            }
-        }
-        for (scope, key, kind, text) in editable {
-            self.editor_for(scope, &key, kind, &text, window, cx);
-        }
-        for scope in Scope::ALL {
-            let Some(Ok(value)) = self
-                .loaded
-                .iter()
-                .find(|(s, _)| *s == scope)
-                .map(|(_, r)| r.clone())
-            else {
-                continue;
-            };
-            if let std::collections::hash_map::Entry::Vacant(slot) = self.raw.entry(scope) {
-                let pretty = serde_json::to_string_pretty(&value).unwrap_or_default();
-                let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 28));
-                input.update(cx, |s, cx| s.set_value(pretty, window, cx));
-                slot.insert(input);
-            }
-        }
+        self.ensure_raw_editors(window, cx);
         self.ensure_search(window, cx);
         let vis = self.visibility();
 
@@ -1269,25 +1238,6 @@ impl Render for SettingsScreen {
         }
         page = page.child(self.scope_tabs(cx));
         let scope = self.active;
-        if self.drafts.contains_key(&scope) {
-            page = page.child(
-                div()
-                    .id("save-draft")
-                    .debug_selector(|| "save-draft".into())
-                    .self_start()
-                    .px(px(12.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(c.accent)
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .child("Save")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.save_draft(scope, cx);
-                    })),
-            );
-        }
         if vis.filtered() {
             page = page.child(self.filter_banner(&c, cx));
         }
@@ -1295,10 +1245,23 @@ impl Render for SettingsScreen {
             page = page.child(dialog);
         }
         let Some(draft) = self.draft_of(scope) else {
+            self.advisor_mounted = false;
             page = page.child(card_plain(&c).child("Loading…"));
-            page = page.child(self.raw_section(&c, cx));
             return page;
         };
+        // U29c: the advisor field probes `/api/models` each time it
+        // appears: the page shown, the form showing (not Raw JSON) and the
+        // search keeping it, as the React field's effect runs on each mount.
+        let advisor_shown = self.shown
+            && !self.show_raw
+            && vis
+                .catalog
+                .iter()
+                .any(|(_, metas)| metas.iter().any(|m| m.key == "advisorModel"));
+        if advisor_shown && !self.advisor_mounted {
+            self.probe_advisor(cx);
+        }
+        self.advisor_mounted = advisor_shown;
         // The text fields of "Model & UI" are editors like any other value.
         let model_text = draft
             .get("model")
@@ -1396,6 +1359,9 @@ impl Render for SettingsScreen {
             .flat_map(|(_, metas)| metas.iter().copied())
             .collect();
         self.catalog_editors(scope, &draft, &catalog_metas, window, cx);
+        if vis.other && !self.show_raw {
+            self.other_editors(scope, &draft, window, cx);
+        }
 
         // The sections, in the React page's order, as the search keeps them.
         if vis.editor {
@@ -1444,6 +1410,11 @@ impl Render for SettingsScreen {
         if vis.file_permissions {
             page = page.child(self.file_permissions_section(&c, cx));
         }
+        // Raw JSON mode: the active scope's file as text, in place of the
+        // form's sections (page.tsx:550).
+        if self.show_raw {
+            return page.child(self.raw_section(&c));
+        }
         if vis.model_ui.any() {
             page = page.child(self.model_ui_section(scope, &draft, vis.model_ui, &c, cx));
         }
@@ -1466,42 +1437,7 @@ impl Render for SettingsScreen {
 
         // "Other": the keys neither a section nor the catalog owns.
         if vis.other {
-            let rows = catalog::other_entries(&draft);
-            let body =
-                if rows.is_empty() {
-                    div()
-                        .text_color(c.muted)
-                        .text_size(px(11.))
-                        .child("No other keys.")
-                        .into_any_element()
-                } else {
-                    let editors: Vec<Option<Entity<InputState>>> = rows
-                        .iter()
-                        .map(|(k, _)| {
-                            self.editors
-                                .get(&(scope, k.clone()))
-                                .map(|e| e.input.clone())
-                        })
-                        .collect();
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .children(rows.into_iter().zip(editors).enumerate().map(
-                            |(i, ((k, v), editor))| setting_row(scope, i, k, v, editor, &c, cx),
-                        ))
-                        .into_any_element()
-                };
-            page = page.child(
-                card_plain(&c)
-                    .debug_selector(|| "settings-other".into())
-                    .child(section_title(
-                        "Other",
-                        Some("Every other key in this file, editable. Booleans become toggles, scalars become inputs, and objects/arrays get a JSON editor."),
-                        &c,
-                    ))
-                    .child(body),
-            );
+            page = page.child(self.other_section(scope, &draft, &c, cx));
         }
         if vis.no_matches() {
             page = page.child(
@@ -1519,11 +1455,6 @@ impl Render for SettingsScreen {
                         self.query
                     ))),
             );
-        }
-        // Raw JSON is its own mode in the React page, where the search box
-        // is hidden; here it sits under the form, out of a filtered page.
-        if vis.q.is_empty() {
-            page = page.child(self.raw_section(&c, cx));
         }
         page
     }
@@ -2897,76 +2828,6 @@ impl SettingsScreen {
                     ),
             )
             .child(buttons)
-    }
-
-    /// The React page's "Raw JSON": each scope's file as text, saved whole.
-    fn raw_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let mut section = div()
-            .w(px(640.))
-            .max_w_full()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Raw JSON"),
-            );
-        for scope in Scope::ALL {
-            let Some(input) = self.raw.get(&scope).cloned() else {
-                continue;
-            };
-            let error = self
-                .raw_error
-                .as_ref()
-                .filter(|(s, _)| *s == scope)
-                .map(|(_, e)| e.clone());
-            section = section.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(c.muted)
-                            .child(scope_title(scope)),
-                    )
-                    .child(Textarea::new(&input).text_size(px(12.)))
-                    .children(error.map(|e| {
-                        div()
-                            .debug_selector(|| "settings-raw-error".into())
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(catalog_view::tint("red-500", 0.3))
-                            .bg(catalog_view::tint("red-500", 0.1))
-                            .px(px(8.))
-                            .py(px(4.))
-                            .text_size(px(11.))
-                            .text_color(Colors::step("red-300"))
-                            .child(SharedString::from(e))
-                    }))
-                    .child(
-                        div()
-                            .id(("save-raw", scope as usize))
-                            .debug_selector(move || format!("save-raw-{}", scope.as_str()))
-                            .self_start()
-                            .px(px(10.))
-                            .py(px(4.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(c.border)
-                            .text_size(px(12.))
-                            .cursor_pointer()
-                            .child("Save JSON")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.save_raw(scope, cx);
-                            })),
-                    ),
-            );
-        }
-        section
     }
 }
 

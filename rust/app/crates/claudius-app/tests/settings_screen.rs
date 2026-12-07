@@ -2,12 +2,14 @@
 //! (`TestAppContext`, CoreText) over in-memory settings: the search box,
 //! the SDK catalog fields, saves that send only what changed, the Raw JSON
 //! refusal, following the active workspace, "Choose file…" and the
-//! import's dialog. macOS (the CoreText text system).
+//! import's dialog; and U29a-c: the header's Refresh, Raw JSON ⇄ Form and
+//! Save, "Other"'s rows, × and add-key row, and the advisor's probe on
+//! each showing. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use claudius_app::data::ShellData;
@@ -19,6 +21,7 @@ use claudius_core::settings_patch::{SettingsPatch, apply_settings_patch};
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::fixture::FixtureSettingsData;
 use claudius_settings::import::ImportProgress;
+use claudius_settings::other::NewKeyType;
 use claudius_settings::{Scope, SettingsData, SettingsFuture};
 use futures::FutureExt as _;
 use gpui::{
@@ -158,6 +161,15 @@ struct PerCwd {
     /// While set, reads wait until [`PerCwd::release`].
     hold: AtomicBool,
     held: Mutex<Vec<futures::channel::oneshot::Sender<()>>>,
+    /// While set, reads fail with this message.
+    read_fail: Mutex<Option<String>>,
+    /// The `/api/models` probes made, what they answer next (`(false,
+    /// false)` once it runs out) and, while `probe_hold` is set, the
+    /// probes waiting for [`PerCwd::release_probes`].
+    probes: AtomicUsize,
+    probe_script: Mutex<VecDeque<(bool, bool)>>,
+    probe_hold: AtomicBool,
+    probes_held: Mutex<Vec<futures::channel::oneshot::Sender<()>>>,
 }
 
 impl PerCwd {
@@ -193,6 +205,15 @@ impl PerCwd {
         self.reads.lock().unwrap().clone()
     }
 
+    /// Lets the held probes answer, the newest first.
+    fn release_probes(&self) {
+        self.probe_hold.store(false, Ordering::SeqCst);
+        let mut held = self.probes_held.lock().unwrap();
+        while let Some(tx) = held.pop() {
+            tx.send(()).ok();
+        }
+    }
+
     fn patches(&self) -> Vec<(Scope, String, SettingsPatch)> {
         self.patches.lock().unwrap().clone()
     }
@@ -208,6 +229,9 @@ impl SettingsData for PerCwd {
             .get(&(scope, cwd.to_owned()))
             .cloned()
             .unwrap_or_else(|| json!({}));
+        if let Some(message) = self.read_fail.lock().unwrap().clone() {
+            return async move { Err(message) }.boxed();
+        }
         if self.hold.load(Ordering::SeqCst) {
             let (tx, rx) = futures::channel::oneshot::channel();
             self.held.lock().unwrap().push(tx);
@@ -256,7 +280,23 @@ impl SettingsData for PerCwd {
     }
 
     fn advisor_access(&self) -> SettingsFuture<(bool, bool)> {
-        async { Ok((false, false)) }.boxed()
+        self.probes.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .probe_script
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or((false, false));
+        if self.probe_hold.load(Ordering::SeqCst) {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            self.probes_held.lock().unwrap().push(tx);
+            return async move {
+                rx.await.ok();
+                Ok(answer)
+            }
+            .boxed();
+        }
+        async move { Ok(answer) }.boxed()
     }
 }
 
@@ -336,7 +376,7 @@ fn a_catalog_pick_saves_only_that_key() {
     assert_eq!(data.value(Scope::User), saved);
     assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
     assert_eq!(ui.read(|s| s.baseline(Scope::User).cloned()), Some(saved));
-    assert!(!ui.drawn("save-draft"));
+    assert!(!ui.read(|s| s.can_save()), "Save is disabled again");
 
     // "Default" removes the key: the patch unsets it.
     ui.click("catalog-effortLevel-0");
@@ -1023,4 +1063,481 @@ fn the_chat_size_buttons_stay_in_their_card() {
         assert!(buttons.size.width > px(0.));
         assert!(card.right() <= px(w));
     }
+}
+
+// ---- U29a: the header's Refresh, Raw JSON ⇄ Form and Save --------------------
+
+impl Ui {
+    /// A window tall enough for the whole page (the shell scrolls it, and
+    /// a click lands only on what's in view).
+    fn tall(&mut self) {
+        self.cx.simulate_resize(size(px(1440.), px(9000.)));
+        self.settle();
+    }
+
+    fn raw_text(&mut self, scope: Scope) -> String {
+        let raw = self.read(|s| s.raw_editor(scope)).expect("the raw box");
+        self.cx.update(|_, cx| raw.read(cx).value().to_string())
+    }
+
+    /// Selects all of the box under `selector` and types `text` over it.
+    fn retype(&mut self, selector: &str, text: &str) {
+        self.click(selector);
+        self.cx.simulate_keystrokes("cmd-a");
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+}
+
+#[test]
+fn refresh_rereads_and_drops_an_edit_only_when_the_file_changed() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    assert!(ui.drawn("settings-refresh"));
+    assert!(!ui.drawn("settings-loading"));
+    ui.query("effortlevel");
+    ui.click("catalog-effortLevel-3");
+    let edited = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
+
+    // The file didn't change: the edit stays.
+    let before = data.reads().len();
+    ui.click("settings-refresh");
+    assert_eq!(data.reads().len(), before + 3, "every scope is read again");
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), Some(edited));
+    assert!(ui.read(|s| s.can_save()));
+
+    // It did: the edit goes, the file shows and seeds the baseline.
+    let hand = json!({ "model": "haiku", "theme": "dark" });
+    data.write(Scope::User, W1_ROOT, hand.clone());
+    ui.click("settings-refresh");
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(hand.clone())
+    );
+    assert_eq!(ui.read(|s| s.baseline(Scope::User).cloned()), Some(hand));
+    assert!(!ui.read(|s| s.can_save()));
+    assert!(data.patches().is_empty(), "Refresh writes nothing");
+}
+
+#[test]
+fn an_edit_made_while_a_refresh_reads_survives_it() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.query("effortlevel");
+    // The file changed on disk; the Refresh's reads bring it.
+    let hand = json!({ "model": "haiku", "effortLevel": "low", "theme": "dark" });
+    data.write(Scope::User, W1_ROOT, hand.clone());
+    data.hold.store(true, Ordering::SeqCst);
+    ui.click("settings-refresh");
+    assert!(
+        ui.drawn("settings-loading"),
+        "loading… while the reads are out"
+    );
+    // A fresh edit supersedes the Refresh (page.tsx:174).
+    ui.click("catalog-effortLevel-3");
+    data.release();
+    ui.settle();
+    assert!(!ui.drawn("settings-loading"));
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).cloned()),
+        Some(json!({ "model": "opus", "effortLevel": "high", "theme": "dark" }))
+    );
+    // The page shows the new file under the edit; the baseline stays.
+    assert_eq!(ui.read(|s| s.saved(Scope::User).cloned()), Some(hand));
+    assert_eq!(
+        ui.read(|s| s.baseline(Scope::User).cloned()),
+        Some(user_file())
+    );
+}
+
+#[test]
+fn a_failed_read_shows_in_the_header_and_keeps_the_page() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    assert!(!ui.drawn("settings-read-error"));
+    *data.read_fail.lock().unwrap() = Some("HTTP 500".to_owned());
+    ui.click("settings-refresh");
+    assert!(ui.drawn("settings-read-error"));
+    assert_eq!(
+        ui.read(|s| s.read_error().map(str::to_owned)).as_deref(),
+        Some("HTTP 500")
+    );
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(user_file())
+    );
+    *data.read_fail.lock().unwrap() = None;
+    ui.click("settings-refresh");
+    assert!(!ui.drawn("settings-read-error"));
+}
+
+#[test]
+fn raw_json_replaces_the_form_and_ignores_the_query() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.query("backup");
+    assert!(ui.drawn("settings-filter-banner"));
+    assert!(!ui.drawn("settings-chat-size"));
+
+    ui.click("settings-mode-toggle");
+    assert!(ui.read(|s| s.showing_raw()));
+    assert!(ui.drawn("settings-raw"));
+    assert!(!ui.drawn("settings-search"), "the search box is hidden");
+    assert!(!ui.drawn("settings-filter-banner"));
+    // Every card outside the scope tabs shows; the form's don't.
+    assert!(ui.drawn("settings-chat-size"));
+    assert!(ui.drawn("backup-section"));
+    assert!(!ui.drawn("settings-other"));
+    assert!(!ui.drawn("catalog-field-effortLevel"));
+    // The text is `JSON.stringify(settings, null, 2)`.
+    assert_eq!(
+        ui.raw_text(Scope::User),
+        "{\n  \"model\": \"opus\",\n  \"effortLevel\": \"low\",\n  \"theme\": \"dark\"\n}"
+    );
+
+    // Back to the form: the query applies again.
+    ui.click("settings-mode-toggle");
+    assert!(!ui.read(|s| s.showing_raw()));
+    assert_eq!(ui.read(|s| s.query().to_owned()), "backup");
+    assert!(ui.drawn("settings-filter-banner"));
+    assert!(!ui.drawn("settings-raw"));
+}
+
+#[test]
+fn save_in_raw_json_mode_writes_the_text_as_a_patch() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.click("settings-mode-toggle");
+    assert!(!ui.read(|s| s.can_save()), "nothing typed yet");
+
+    // Not an object: refused under the box, nothing written.
+    ui.retype("settings-raw-textarea", "[1, 2]");
+    assert!(ui.read(|s| s.can_save()));
+    ui.click("save-draft");
+    assert!(ui.drawn("settings-raw-error"));
+    assert!(data.patches().is_empty());
+    // Typing again clears the refusal (page.tsx:559).
+    ui.retype(
+        "settings-raw-textarea",
+        r#"{ "model": "sonnet", "effortLevel": "low" }"#,
+    );
+    assert!(!ui.drawn("settings-raw-error"));
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "model": "sonnet" }), &["theme"])
+        )]
+    );
+    assert!(!ui.read(|s| s.can_save()));
+    assert_eq!(
+        data.value(Scope::User),
+        json!({ "model": "sonnet", "effortLevel": "low" })
+    );
+    // The form shows what was saved.
+    ui.click("settings-mode-toggle");
+    ui.query("effortlevel");
+    assert_eq!(
+        ui.read(|s| s.saved(Scope::User).cloned()),
+        Some(json!({ "model": "sonnet", "effortLevel": "low" }))
+    );
+}
+
+#[test]
+fn typed_raw_json_leaves_the_form_draft_and_a_form_save_drops_it() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.click("settings-mode-toggle");
+    ui.retype("settings-raw-textarea", r#"{ "model": "haiku" }"#);
+    assert!(ui.read(|s| s.is_dirty(Scope::User)));
+
+    // The form's draft is the file still (page.tsx:131: two drafts).
+    ui.click("settings-mode-toggle");
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    assert!(
+        ui.read(|s| s.can_save()),
+        "the typed text is an unsaved edit"
+    );
+    // Save in Form mode sends the unchanged form: nothing, and it counts.
+    ui.click("save-draft");
+    assert!(data.patches().is_empty());
+    assert!(!ui.read(|s| s.can_save()));
+    // The typed text is still there.
+    ui.click("settings-mode-toggle");
+    assert_eq!(ui.raw_text(Scope::User), r#"{ "model": "haiku" }"#);
+}
+
+#[test]
+fn refresh_reseeds_typed_raw_json_when_the_file_changed() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.click("settings-mode-toggle");
+    ui.retype("settings-raw-textarea", "{");
+    ui.click("save-draft");
+    assert!(ui.drawn("settings-raw-error"));
+    // Unchanged on disk: the typed text stays.
+    ui.click("settings-refresh");
+    assert_eq!(ui.raw_text(Scope::User), "{");
+    data.write(Scope::User, W1_ROOT, json!({ "model": "haiku" }));
+    ui.click("settings-refresh");
+    assert_eq!(ui.raw_text(Scope::User), "{\n  \"model\": \"haiku\"\n}");
+    assert!(!ui.drawn("settings-raw-error"));
+    assert!(!ui.read(|s| s.can_save()));
+}
+
+// ---- U29b: "Other" -----------------------------------------------------------
+
+fn other_file() -> Value {
+    json!({
+        "model": "opus",
+        "customFlag": true,
+        "customNum": 3,
+        "customStr": "hi",
+        "customObj": { "a": 1 },
+    })
+}
+
+#[test]
+fn other_lists_each_kind_with_its_control_and_removes() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.query("other");
+    for sel in [
+        "other-toggle-customFlag",
+        "other-input-customNum",
+        "other-input-customStr",
+        "other-json-customObj",
+        "other-remove-customObj",
+        "other-add-row",
+    ] {
+        assert!(ui.drawn(sel), "{sel}");
+    }
+    assert!(!ui.drawn("other-toggle-model"), "a known key isn't listed");
+    assert!(!ui.drawn("settings-other-empty"));
+
+    ui.click("other-toggle-customFlag");
+    assert_eq!(ui.draft_key(Scope::User, "customFlag"), Some(json!(false)));
+    ui.click("other-remove-customStr");
+    assert_eq!(ui.draft_key(Scope::User, "customStr"), None);
+    assert!(!ui.drawn("other-input-customStr"));
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches(),
+        vec![(
+            Scope::User,
+            W1_ROOT.to_owned(),
+            patch(json!({ "customFlag": false }), &["customStr"])
+        )]
+    );
+}
+
+#[test]
+fn the_add_row_checks_the_name_and_adds_by_type() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.query("other");
+
+    // A taken name (an own key, or Object.prototype's) can't be added.
+    for taken in ["customNum", "toString"] {
+        ui.retype("other-new-key", taken);
+        ui.click("other-add-key");
+        assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None, "{taken}");
+    }
+    // Blank does nothing either.
+    ui.retype("other-new-key", "   ");
+    ui.click("other-add-key");
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+
+    // A number key, trimmed; the row empties and goes back to "string".
+    ui.retype("other-new-key", "  newNum ");
+    ui.click("other-new-type-number");
+    assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::Number);
+    ui.click("other-add-key");
+    assert_eq!(ui.draft_key(Scope::User, "newNum"), Some(json!(0)));
+    assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::String);
+    assert!(ui.drawn("other-input-newNum"));
+    // Enter in the box adds too; "string" starts empty.
+    ui.retype("other-new-key", "viaEnter");
+    ui.enter();
+    assert_eq!(ui.draft_key(Scope::User, "viaEnter"), Some(json!("")));
+    ui.retype("other-new-key", "newObj");
+    ui.click("other-new-type-json");
+    ui.click("other-add-key");
+    assert_eq!(ui.draft_key(Scope::User, "newObj"), Some(json!({})));
+    ui.retype("other-new-key", "newFlag");
+    ui.click("other-new-type-boolean");
+    ui.click("other-add-key");
+    assert_eq!(ui.draft_key(Scope::User, "newFlag"), Some(json!(true)));
+    assert!(ui.drawn("other-toggle-newFlag"));
+
+    ui.click("save-draft");
+    assert_eq!(
+        data.patches()[0].2,
+        patch(
+            json!({ "newNum": 0, "viaEnter": "", "newObj": {}, "newFlag": true }),
+            &[]
+        )
+    );
+}
+
+#[test]
+fn other_rows_parse_what_is_typed() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.query("other");
+
+    // Numbers: junk is ignored, a number applies on Enter.
+    ui.retype("other-input-customNum", "abc");
+    ui.enter();
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    ui.retype("other-input-customNum", "42");
+    ui.enter();
+    assert_eq!(ui.draft_key(Scope::User, "customNum"), Some(json!(42)));
+    // Text: as typed, empty included (the key stays).
+    ui.click("other-input-customStr");
+    ui.cx.simulate_keystrokes("cmd-a backspace");
+    ui.enter();
+    assert_eq!(ui.draft_key(Scope::User, "customStr"), Some(json!("")));
+
+    // JSON: each change that parses applies; one that doesn't says why.
+    ui.retype("other-json-customObj", "{");
+    assert!(ui.drawn("other-json-error-customObj"));
+    assert_eq!(
+        ui.read(|s| s
+            .other_json_error(Scope::User, "customObj")
+            .map(str::to_owned))
+            .as_deref(),
+        Some("Expected property name or '}' in JSON at position 1 (line 1 column 2)")
+    );
+    assert_eq!(
+        ui.draft_key(Scope::User, "customObj"),
+        Some(json!({ "a": 1 }))
+    );
+    ui.cx.simulate_input("\"b\": [2]}");
+    ui.settle();
+    assert!(!ui.drawn("other-json-error-customObj"));
+    assert_eq!(
+        ui.draft_key(Scope::User, "customObj"),
+        Some(json!({ "b": [2] }))
+    );
+}
+
+#[test]
+fn a_raw_save_remakes_the_forms_fields() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.click("settings-mode-toggle");
+    ui.retype("settings-raw-textarea", r#"{ "customStr": "bye" }"#);
+    ui.click("save-draft");
+    assert_eq!(data.value(Scope::User), json!({ "customStr": "bye" }));
+    // The form's text box shows what was saved, not what it was made with.
+    ui.click("settings-mode-toggle");
+    ui.query("other");
+    ui.click("other-input-customStr");
+    ui.enter();
+    assert_eq!(ui.draft_key(Scope::User, "customStr"), Some(json!("bye")));
+}
+
+#[test]
+fn other_says_so_without_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(json!({ "model": "opus" })));
+    ui.tall();
+    ui.query("other");
+    assert!(ui.drawn("settings-other-empty"));
+    assert!(ui.drawn("other-add-row"));
+}
+
+// ---- U29c: the advisor's probe -----------------------------------------------
+
+#[test]
+fn the_advisor_probe_runs_each_time_the_field_shows() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    let probes = |d: &PerCwd| d.probes.load(Ordering::SeqCst);
+    assert_eq!(probes(&data), 1, "the first showing");
+    ui.settle();
+    assert_eq!(probes(&data), 1, "a redraw doesn't probe");
+
+    // Another page, then back: probed again.
+    let shell = ui.shell.clone();
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::ReleaseNotes, cx)));
+    ui.settle();
+    assert_eq!(probes(&data), 1);
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+    ui.settle();
+    assert_eq!(probes(&data), 2);
+
+    // Raw JSON unmounts the field; Form mounts it again.
+    ui.click("settings-mode-toggle");
+    assert_eq!(probes(&data), 2);
+    ui.click("settings-mode-toggle");
+    assert_eq!(probes(&data), 3);
+
+    // A query that hides it, then one that shows it.
+    ui.query("backup");
+    assert_eq!(probes(&data), 3);
+    ui.query("advisor");
+    assert_eq!(probes(&data), 4);
+}
+
+#[test]
+fn only_the_newest_probe_counts() {
+    let mut app = app();
+    let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.query("advisor");
+    assert!(!ui.drawn("advisor-setting-option-4"), "no Fable row");
+    // Two showings; the older probe says Fable, the newer doesn't.
+    data.probe_script
+        .lock()
+        .unwrap()
+        .extend([(true, true), (true, false)]);
+    data.probe_hold.store(true, Ordering::SeqCst);
+    ui.click("settings-mode-toggle");
+    ui.click("settings-mode-toggle");
+    ui.click("settings-mode-toggle");
+    ui.click("settings-mode-toggle");
+    // The newer answers first, then the older one, late: it's dropped.
+    data.release_probes();
+    ui.settle();
+    assert_eq!(ui.read(|s| s.advisor_access()), (true, false));
+    assert!(!ui.drawn("advisor-setting-option-4"));
+
+    // A probe that says Fable, alone, adds the row.
+    data.probe_script.lock().unwrap().push_back((true, true));
+    ui.query("backup");
+    ui.query("advisor");
+    assert_eq!(ui.read(|s| s.advisor_access()), (true, true));
+    assert!(ui.drawn("advisor-setting-option-4"));
 }
