@@ -118,7 +118,9 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
     let focus = this.state.effective_focus();
     let listed = this.state.is_listed();
     let narrow = crate::chrome::is_narrow(window.viewport_size().width);
-    let rails = listed && this.state.active_workspace().is_some();
+    // `/<ws>/git/file` mounts no SideNav (U31).
+    let rails =
+        listed && this.state.active_workspace().is_some() && !this.state.route().is_git_file();
     let drawer = rails && narrow && focus.shows_workspace_rail() && this.drawer_open();
     let body = div()
         .flex()

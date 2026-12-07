@@ -24,6 +24,7 @@ pub mod engine;
 mod file_permissions;
 mod files;
 pub mod fixture;
+mod git_file;
 mod hooks;
 mod keybindings;
 pub mod limits;

@@ -689,6 +689,47 @@ impl GitPage {
         Some((file.clone(), mode))
     }
 
+    /// A file page with no `?path=`: `useGitStatus(path ? wsId : null)`
+    /// polls nothing (GitFileWindow.tsx:35).
+    fn window_idle(&self) -> bool {
+        self.window.as_ref().is_some_and(|w| w.path.is_empty())
+    }
+
+    /// The status a file page shows: none without a path (the hook's `data`
+    /// is derived null for a null workspace id, useGitStatus.ts:139), the
+    /// loaded one otherwise, kept for when a path comes back.
+    pub fn window_data(&self) -> Option<&GitStatusPayload> {
+        if self.window_idle() {
+            return None;
+        }
+        self.data.as_ref()
+    }
+
+    /// The route's `?path=` changed on the same workspace (U31): Next keeps
+    /// the page across a search-param change, so this is a new `path` prop,
+    /// not a new page. The preferred mode stays (`useState(initialMode)`
+    /// ignores a new `?mode=`); the poll stops while there is no path and
+    /// starts again with one (the hook's effect, keyed on `path ? wsId :
+    /// null`); the shown file follows the status already loaded.
+    pub fn set_window_path(&mut self, path: &str) -> Vec<Out> {
+        let Some(pick) = self.window.as_mut() else {
+            return Vec::new();
+        };
+        if pick.path == path {
+            return Vec::new();
+        }
+        let was_idle = pick.path.is_empty();
+        pick.path = path.into();
+        let mut out = Vec::new();
+        if path.is_empty() {
+            self.poll.stop();
+        } else if was_idle && let Some(id) = self.poll.run(false) {
+            out.push(self.send(Purpose::Status(id), Req::Status));
+        }
+        self.data_changed(&mut out);
+        out
+    }
+
     pub fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -814,8 +855,13 @@ impl GitPage {
     // ---- the status -------------------------------------------------------
 
     /// `refresh()`: the spinner, and a poll that supersedes a running one.
+    /// A file page without a path has no poll to run (`runRef.current` is
+    /// null under `useGitStatus(null)`): the spinner only, as the TS.
     pub fn refresh(&mut self) -> Vec<Out> {
         self.status_loading = true;
+        if self.window_idle() {
+            return Vec::new();
+        }
         match self.poll.run(true) {
             Some(id) => vec![self.send(Purpose::Status(id), Req::Status)],
             None => Vec::new(),
@@ -829,8 +875,12 @@ impl GitPage {
         }
     }
 
-    /// The window came back to the front (`visibilitychange`).
+    /// The window came back to the front (`visibilitychange`; a file page
+    /// without a path has no listener).
     pub fn became_visible(&mut self) -> Vec<Out> {
+        if self.window_idle() {
+            return Vec::new();
+        }
         match self.poll.visible() {
             Some(id) => vec![self.send(Purpose::Status(id), Req::Status)],
             None => Vec::new(),

@@ -406,7 +406,10 @@ impl ShellState {
             self.selected = Some(id.clone());
             out.push(Effect::SelectWorkspace(id.clone()));
         }
-        self.last_page.insert(id.clone(), page.without_query());
+        // The Git file page has no WorkspaceSwitcher to remember it (U31).
+        if !self.route().is_git_file() {
+            self.last_page.insert(id.clone(), page.without_query());
+        }
         let d = self.data.entry(id.clone()).or_default();
         if !d.loaded {
             if !d.loading {

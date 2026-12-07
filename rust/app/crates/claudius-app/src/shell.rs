@@ -211,6 +211,8 @@ pub struct Shell {
     pub(crate) skills: crate::skills::SkillsSlot,
     /// The Cost page (U14a), once [`Shell::set_cost_data`] gave it data.
     pub(crate) cost: crate::cost::CostSlot,
+    /// The Git file page (U31), while `/<ws>/git/file` shows it.
+    pub(crate) git_file: crate::git_file::GitFileSlot,
     /// OS notifications and the dock badge (U15b), once
     /// [`Shell::set_os_delivery`] gave it a delivery.
     pub(crate) os_notifications: crate::os_notifications::OsNotificationsSlot,
@@ -443,6 +445,7 @@ impl Shell {
             mcp: Default::default(),
             skills: Default::default(),
             cost: Default::default(),
+            git_file: Default::default(),
             os_notifications: Default::default(),
             community: Default::default(),
             community_notifications: Default::default(),
@@ -1364,7 +1367,9 @@ impl Shell {
     /// write, `WorkspaceSwitcher`'s `setLastPath` on each pathname).
     pub(crate) fn persist_ui(&mut self) {
         self.store.set_focus(self.state.focus());
-        if let Some(id) = self.state.route().workspace().map(str::to_owned) {
+        if let Some(id) = self.state.route().workspace().map(str::to_owned)
+            && !self.state.route().is_git_file()
+        {
             let pathname = self.state.route().pathname();
             self.store.set_last_path(&id, &pathname);
         }
@@ -1761,6 +1766,7 @@ impl Render for Shell {
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);
         crate::cost::sync(self, cx);
+        crate::git_file::sync(self, cx);
         crate::community::sync(self, cx);
         crate::community_notifications::sync(self, cx);
         crate::file_permissions::sync(self, window, cx);

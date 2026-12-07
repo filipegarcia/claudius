@@ -460,6 +460,18 @@ impl Route {
         }
     }
 
+    /// The Git file page (U31): its `page.tsx` mounts no `SideNav`, so no
+    /// rails and no `WorkspaceSwitcher` keeping the route memory.
+    pub fn is_git_file(&self) -> bool {
+        matches!(
+            self,
+            Route::Workspace {
+                page: WorkspacePage::GitFile { .. },
+                ..
+            }
+        )
+    }
+
     /// The screen's heading.
     pub fn title(&self) -> String {
         match self {

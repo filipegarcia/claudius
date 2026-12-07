@@ -55,6 +55,10 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             .clone()
             .map_or_else(|| placeholder(route, c), IntoElement::into_any_element),
         Route::Workspace {
+            page: WorkspacePage::GitFile { .. },
+            ..
+        } => crate::git_file::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Workspace {
             page: WorkspacePage::Cost,
             ..
         } => crate::cost::element(this).unwrap_or_else(|| placeholder(route, c)),

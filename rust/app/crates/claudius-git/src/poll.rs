@@ -101,6 +101,15 @@ impl StatusPoll {
         self.run(false)
     }
 
+    /// The effect's cleanup without an unmount (`useGitStatus(null)`: the
+    /// file page lost its `?path=`, U31): the in-flight answer is discarded
+    /// and the timer dropped; a later [`StatusPoll::run`] starts a new
+    /// chain (the ids go on, so an old answer can't pass for a new one).
+    pub fn stop(&mut self) {
+        self.in_flight = None;
+        self.timer = None;
+    }
+
     /// Unmount / workspace switch: the in-flight answer is discarded.
     pub fn dispose(&mut self) {
         self.disposed = true;

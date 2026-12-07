@@ -389,8 +389,8 @@ pub struct GitScreen {
     mounted: Option<Mounted>,
     /// The toggles as last read or written (U12f).
     prefs: Prefs,
-    /// A file window's workspace and pick (`None`: the page).
-    window_of: Option<(Scope, DiffSelection)>,
+    /// One file's page: a file window, or the `/git/file` route (U31).
+    file_view: bool,
     /// The file windows this page opened.
     windows: Vec<(AnyWindowHandle, Entity<GitScreen>)>,
     /// The prompt's `running` at the last draw (its end refocuses it).
@@ -515,7 +515,7 @@ impl GitScreen {
             data,
             mounted: None,
             prefs: Prefs::default(),
-            window_of: None,
+            file_view: false,
             windows: Vec::new(),
             prompt_running: false,
             console_input: None,
@@ -676,12 +676,28 @@ impl GitScreen {
         prefs: Prefs,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::file_page(data, scope, &sel.path, Some(sel.mode), theme, prefs, cx)
+    }
+
+    /// `app/[workspaceId]/git/file/page.tsx` mounted (U31): `GitFileWindow`
+    /// for the route's `?path=` (`""` when it has none) and its parsed
+    /// `?mode=`, the toggles as `localStorage` holds them. The host's main
+    /// window shows it on the route; [`Self::file_window`] is the pop-out.
+    pub fn file_page(
+        data: Arc<dyn GitData>,
+        scope: Scope,
+        path: &str,
+        mode: Option<DiffMode>,
+        theme: ThemeName,
+        prefs: Prefs,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut s = GitScreen::new(data, cx);
         s.theme = theme;
         s.set_prefs(prefs);
-        s.window_of = Some((scope.clone(), sel.clone()));
+        s.file_view = true;
         s.generation += 1;
-        let (mut page, outs) = GitPage::new_window(scope, &sel.path, Some(sel.mode));
+        let (mut page, outs) = GitPage::new_window(scope, path, mode);
         s.apply_prefs(&mut page);
         s.mounted = Some(Mounted {
             page,
@@ -691,9 +707,43 @@ impl GitScreen {
         s
     }
 
-    /// Whether this screen is a file window.
+    /// The route moved on within a file page's workspace (U31): the
+    /// workspace record re-read (a new name or root), another `?path=`
+    /// ([`GitPage::set_window_path`]: the same page, as Next keeps it), the
+    /// theme. Another workspace is a new page: the host makes a new screen.
+    pub fn sync_file(
+        &mut self,
+        scope: Scope,
+        path: &str,
+        theme: ThemeName,
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = self.theme != theme;
+        self.theme = theme;
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        if m.page.scope() != &scope && m.page.scope().id == scope.id {
+            m.page.set_scope(scope);
+            changed = true;
+        }
+        if m.page.window.as_ref().is_some_and(|w| w.path != path) {
+            let outs = m.page.set_window_path(path);
+            self.run(outs, cx);
+        } else if changed {
+            cx.notify();
+        }
+    }
+
+    /// The data this screen reads (the host's file page reads the same).
+    pub fn data(&self) -> Arc<dyn GitData> {
+        self.data.clone()
+    }
+
+    /// Whether this screen shows one file: a file window, or the
+    /// `/git/file` route's page.
     pub fn is_file_window(&self) -> bool {
-        self.window_of.is_some()
+        self.file_view
     }
 
     /// The file windows this page opened, and their screens (tests).
@@ -2347,7 +2397,7 @@ impl GitScreen {
                         }))
                     }),
             );
-        let in_window = self.window_of.is_some();
+        let in_window = self.file_view;
         let header = div()
             .debug_selector(|| "diff-header".into())
             .flex()
@@ -2645,7 +2695,7 @@ impl Render for GitScreen {
             .debug_selector(|| "git-screen".into())
             // The pop-out window has none of the page's keys
             // (GitFileWindow.tsx mounts no key handler).
-            .when(self.window_of.is_none(), |d| d.key_context(CONTEXT))
+            .when(!self.file_view, |d| d.key_context(CONTEXT))
             .track_focus(&focus)
             .relative()
             .flex()
@@ -4231,8 +4281,9 @@ impl GitScreen {
             .as_ref()
             .map(|w| w.path.clone())
             .unwrap_or_default();
-        let branch = page::branch_label(p.data.as_ref());
-        let root = p.data.as_ref().and_then(|d| d.repo_root.clone());
+        // No status without a path (`useGitStatus(null)`): no branch, no root.
+        let branch = page::branch_label(p.window_data());
+        let root = p.window_data().and_then(|d| d.repo_root.clone());
         let refresh_ok = !p.status_loading;
         let header = div()
             .debug_selector(|| "git-window-header".into())
@@ -4318,15 +4369,26 @@ impl GitScreen {
                 .child(el)
                 .into_any_element()
         };
+        // Each notice's text is named for the tests (U31).
+        let says = |id: &'static str, text: &'static str| {
+            div()
+                .debug_selector(move || id.into())
+                .child(text)
+                .into_any_element()
+        };
         let body = if path.is_empty() {
-            notice("No file specified.".into_any_element())
+            notice(says("git-window-no-path", "No file specified."))
         } else if p.data.is_none() {
-            notice("Loading…".into_any_element())
+            notice(says("git-window-loading", "Loading…"))
         } else if !p.is_repo() {
-            notice("This workspace isn't a git repository.".into_any_element())
+            notice(says(
+                "git-window-not-repo",
+                "This workspace isn't a git repository.",
+            ))
         } else if p.window_target().is_none() || p.selected.is_none() {
             notice(
                 div()
+                    .debug_selector(|| "git-window-no-changes".into())
                     .flex()
                     .flex_wrap()
                     .justify_center()
