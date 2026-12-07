@@ -1375,6 +1375,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - The bundle's CLI sits at `Contents/Helpers/claude` and must be passed as `EngineOptions.claude_bin`: `binary::locate` can't find it from `Contents/MacOS`. No Next tree, migrations or `bin/claudius` inside (the engine is in-process); no `preview-runtime` (existing gap).
 - The workspace `Cargo.toml` says `repository = "https://github.com/claudius-network/claudius"`, but the release feed is `filipegarcia/claudius`: the updater must not read Cargo metadata.
 
+**Native UI tests (U21; researched)**
+- Headless only: GPUI's test platform has no real window, accessibility tree, `NSMenu`, input methods, OS drag and drop, system clipboard or multi-window behaviour. An out-of-process macOS accessibility driver is deferred (U21a, U21m).
+- The Playwright suite isn't ported one to one: the high-value flows get driver-based `tests/flow_*.rs` (U21d–U21i); component tests count as enough for the rest. `rust/parity/native-ui-status.md` will track every spec, checked by `native_ui_status.rs` (U21c). Only 188 of the 452 spec test ids exist natively.
+- gpui-kit's `test` module (queries by element id, AccessKit role and label) needs its `test-support` feature, which doesn't resolve offline (optional `gpui-fast*` crates); U21b checks online, else U22c's probe.
+- 43 specs added since the 2026-11-23 run have never run on the Rust backend (U21a).
+
 **Native UI accessibility (U22)**
 - gpui-pre 0.3.12 has AccessKit built in, but the app exposes only the text fields and math (`claudius-chat` `math_view.rs`) to VoiceOver, and Tab reaches only text fields, `claudius-select` and `claudius-dialog`. The rest is U22c–U22m.
 - Transcript prose has no accessibility nodes: gpui-kit's markdown `TextView` writes none (U22a, U22f).
