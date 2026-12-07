@@ -186,6 +186,13 @@ impl OsDelivery {
     pub fn badge_count(&self) -> Option<u32> {
         self.inner().badge
     }
+
+    /// A toast outside the workspaces' rows: the community's (U16c), which
+    /// the renderer shows itself (`new Notification(...)`): no prefs, no
+    /// focus gate, nothing stashed for a jump.
+    pub fn post(&self, toast: &Toast) {
+        self.desktop.post(toast);
+    }
 }
 
 /// `row.sessionId` when truthy.

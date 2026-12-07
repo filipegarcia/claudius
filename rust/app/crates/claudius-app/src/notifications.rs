@@ -327,7 +327,7 @@ pub(crate) fn hamburger_badge(
 /// `absolute -right-0.5 -top-0.5 h-3.5 min-w-3.5 rounded-full
 /// bg-[var(--accent)] px-1 text-[9px] font-medium leading-none text-white
 /// shadow ring-1`.
-fn corner_badge(
+pub(crate) fn corner_badge(
     n: u32,
     selector: String,
     accent: gpui_kit::Hsla,

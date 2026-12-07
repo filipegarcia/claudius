@@ -102,6 +102,10 @@ impl Shell {
         {
             center.update(cx, |c, cx| c.jump(&row, cx));
         }
+        // A community toast (U16c): `window.location.href = "/community"`.
+        if claudius_community::notify::is_community_tag(tag) {
+            self.navigate(crate::route::Route::Community, cx);
+        }
     }
 }
 

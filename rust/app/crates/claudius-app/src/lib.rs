@@ -13,6 +13,7 @@ pub mod chat;
 pub mod chat_banners;
 mod chrome;
 mod community;
+mod community_notifications;
 pub mod composer_host;
 mod cost;
 pub mod data;

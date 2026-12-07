@@ -5,10 +5,12 @@
 //! the members list), the nickname picker with its error, a send error,
 //! an empty room and the rooms error; and the direct messages (U16b): a
 //! thread with a draft, the list with an unread badge, an empty thread, a
-//! DM send error and the New DM modal with its error.
+//! DM send error and the New DM modal with its error; the community
+//! notifications (U16c): the bell on, the rooms' and a DM row's badges.
 //!
-//! `cargo run -p claudius-community --example community_shots -- <out-dir>`
-//! (from rust/app) writes `<theme>-community-<scene>.png` at 2x. macOS only.
+//! `cargo run -p claudius-community --example community_shots -- <out-dir>
+//! [scene]` (from rust/app) writes `<theme>-community-<scene>.png` at 2x
+//! (every scene, or the one named). macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -31,7 +33,7 @@ mod shots {
     use claudius_community::fixture::FixtureCommunityData;
     use claudius_community::page::{CommunityPage, Local, Req};
     use claudius_community::types::{Consent, Prefs};
-    use claudius_community::view::CommunityScreen;
+    use claudius_community::view::{Badges, CommunityScreen};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
@@ -226,6 +228,23 @@ mod shots {
                 steps: vec![],
             },
             Scene {
+                name: "notifications",
+                data: demo,
+                local: opted_in,
+                steps: vec![step(|s, _, cx| {
+                    s.set_badges(
+                        Badges {
+                            enabled: true,
+                            unread_by_room: [("help".to_owned(), 3), ("showcase".to_owned(), 128)]
+                                .into_iter()
+                                .collect(),
+                            unread_by_peer: [("grace".to_owned(), 2)].into_iter().collect(),
+                        },
+                        cx,
+                    )
+                })],
+            },
+            Scene {
                 name: "rooms-error",
                 data: || {
                     let f = demo();
@@ -318,8 +337,12 @@ mod shots {
             .map(PathBuf::from)
             .ok_or_else(|| anyhow::anyhow!("usage: community_shots <out-dir>"))?;
         std::fs::create_dir_all(&out)?;
+        let only = std::env::args().nth(2);
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            for scene in scenes() {
+            for scene in scenes()
+                .into_iter()
+                .filter(|s| only.as_deref().is_none_or(|o| o == s.name))
+            {
                 let path = shoot(theme, &scene, &out)?;
                 println!("{}", path.display());
             }

@@ -217,6 +217,9 @@ pub struct Shell {
     /// The Community page (U16a), once [`Shell::set_community_data`] gave
     /// it data.
     pub(crate) community: crate::community::CommunitySlot,
+    /// The community notifications (U16c), once
+    /// [`Shell::set_community_notifications_data`] gave them data.
+    pub(crate) community_notifications: crate::community_notifications::CommunityNotificationsSlot,
     /// macOS file-permission priming (U18f): the bridge and the modal.
     pub(crate) file_permissions: crate::file_permissions::FilePermissionsSlot,
     /// The notifications center (U15a), once
@@ -268,7 +271,7 @@ pub struct Shell {
     tab: WindowTab,
     icons: HashMap<String, IconEntry>,
     pub(crate) store: LocalStore,
-    window_hidden: bool,
+    pub(crate) window_hidden: bool,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<gpui_kit::Subscription>,
 }
@@ -436,6 +439,7 @@ impl Shell {
             cost: Default::default(),
             os_notifications: Default::default(),
             community: Default::default(),
+            community_notifications: Default::default(),
             file_permissions: Default::default(),
             notifications: Default::default(),
             assets: Default::default(),
@@ -1736,6 +1740,7 @@ impl Render for Shell {
         crate::skills::sync(self, cx);
         crate::cost::sync(self, cx);
         crate::community::sync(self, cx);
+        crate::community_notifications::sync(self, cx);
         crate::file_permissions::sync(self, window, cx);
         crate::notifications::sync(self, window, cx);
         crate::os_notifications::sync(self, window, cx);

@@ -15,7 +15,12 @@
 //!   admin's Members list, and the nickname picker over it all;
 //! - the direct messages (U16b): the conversation list under "Direct
 //!   messages" and its "+", the DM thread in place of the room's column
-//!   (header, Load older, the rows, the composer) and the New DM modal.
+//!   (header, Load older, the rows, the composer) and the New DM modal;
+//! - the community notifications' (U16c) side of the page: the bell in the
+//!   header ([`CommunityEvent::ToggleNotifications`]), the rooms' and the
+//!   DM rows' unread badges ([`CommunityScreen::set_badges`]), and the
+//!   notifier's writes to the shared message cache
+//!   ([`CommunityScreen::apply_cache`]).
 //!
 //! Where GPUI draws differently from the browser:
 //! - the page has no SideNav of its own: the shell's rail is around it;
@@ -27,6 +32,7 @@
 //! - the DM thread's and the New DM modal's boxes are fixed at 1 and 3
 //!   rows (the modal's `resize-y` handle isn't drawn).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,6 +43,7 @@ use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
@@ -48,6 +55,7 @@ use gpui_kit::{
 mod dms;
 
 use crate::data::CommunityData;
+use crate::notify::CacheOp;
 use crate::page::{
     Chat, CommunityPage, Dialog, LS_MESSAGES, Local, PERSIST_DEBOUNCE_MS, PRESENCE_POLL_MS, Reply,
     Req,
@@ -61,6 +69,27 @@ pub enum CommunityEvent {
     Store { key: String, value: Option<String> },
     /// A link in a message (a new browser tab in the TS).
     External(String),
+    /// The header's bell (`toggleNotifications`): the notifier flips it.
+    ToggleNotifications,
+}
+
+/// What the community notifications give the page
+/// (`useCommunityNotifications()`): the bell and the unread counts. Without
+/// a notifier the page draws the provider's `EMPTY` (the bell off, no
+/// badges).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Badges {
+    /// `notifications.enabled`.
+    pub enabled: bool,
+    /// `unreadByRoom`.
+    pub unread_by_room: HashMap<String, u32>,
+    /// `unreadByPeer`, by lowercased nick.
+    pub unread_by_peer: HashMap<String, u32>,
+}
+
+/// A count as the rooms' and the rail's badges print it (`99+` past 99).
+pub fn badge_label(n: u32) -> String {
+    if n > 99 { "99+".into() } else { n.to_string() }
 }
 
 struct Mounted {
@@ -121,6 +150,8 @@ pub struct CommunityScreen {
     clock: fn() -> f64,
     /// The zone for the timestamps (`None`: the machine's).
     tz: Option<FixedOffset>,
+    /// The community notifications' bell and counts, once a host set them.
+    badges: Option<Badges>,
 }
 
 impl EventEmitter<CommunityEvent> for CommunityScreen {}
@@ -149,7 +180,52 @@ impl CommunityScreen {
             dm_thread_shown: false,
             clock: crate::page::now_ms,
             tz: None,
+            badges: None,
         }
+    }
+
+    /// The bell and the unread counts (the host's notifier, each frame).
+    pub fn set_badges(&mut self, badges: Badges, cx: &mut Context<Self>) {
+        if self.badges.as_ref() != Some(&badges) {
+            self.badges = Some(badges);
+            cx.notify();
+        }
+    }
+
+    /// The badges as last set.
+    pub fn badges(&self) -> Option<&Badges> {
+        self.badges.as_ref()
+    }
+
+    /// A write of the notifier's to the per-room message cache (the TS's
+    /// module-level one, which the page and the provider share): applied
+    /// to the cache the page reads, then persisted after the debounce.
+    pub fn apply_cache(&mut self, op: &CacheOp, cx: &mut Context<Self>) {
+        let cache = match self.mounted.as_mut() {
+            Some(m) => &mut m.page.local.cache,
+            None => &mut self.local.cache,
+        };
+        if op.apply(cache) {
+            self.schedule_persist(cx);
+        }
+    }
+
+    /// `schedulePersist()`: the cache under [`LS_MESSAGES`] after
+    /// [`PERSIST_DEBOUNCE_MS`] of quiet.
+    fn schedule_persist(&mut self, cx: &mut Context<Self>) {
+        self.persist = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(PERSIST_DEBOUNCE_MS))
+                .await;
+            this.update(cx, |this, cx| {
+                let json = crate::page::write_cache(&this.local().cache);
+                cx.emit(CommunityEvent::Store {
+                    key: LS_MESSAGES.to_owned(),
+                    value: Some(json),
+                });
+            })
+            .ok();
+        }));
     }
 
     /// `Date.now()` and the time zone (tests, the screenshots).
@@ -256,21 +332,7 @@ impl CommunityScreen {
                     key: key.to_owned(),
                     value,
                 }),
-                Req::PersistCache => {
-                    self.persist = Some(cx.spawn(async move |this, cx| {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(PERSIST_DEBOUNCE_MS))
-                            .await;
-                        this.update(cx, |this, cx| {
-                            let json = crate::page::write_cache(&this.local().cache);
-                            cx.emit(CommunityEvent::Store {
-                                key: LS_MESSAGES.to_owned(),
-                                value: Some(json),
-                            });
-                        })
-                        .ok();
-                    }));
-                }
+                Req::PersistCache => self.schedule_persist(cx),
                 Req::ConsentPrefs => self.spawn_reply(
                     generation,
                     data.prefs().map(Reply::ConsentPrefs).boxed(),
@@ -930,6 +992,13 @@ impl Render for CommunityScreen {
             .bg(h(c.background))
             .text_color(h(c.foreground))
             .font_family(fonts::SANS);
+        if let (Some(b), Some(chat)) = (
+            &self.badges,
+            self.mounted.as_mut().and_then(|m| m.page.chat.as_mut()),
+        ) && chat.dms.unread_by_peer != b.unread_by_peer
+        {
+            chat.dms.unread_by_peer = b.unread_by_peer.clone();
+        }
         let Some(m) = &self.mounted else {
             return root;
         };
@@ -1176,6 +1245,7 @@ impl CommunityScreen {
                         .text_size(px(13.))
                         .child(r.slug.clone()),
                 )
+                .children(self.room_badge(&r.slug, c))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let s = slug.clone();
                     this.follow = true;
@@ -1353,6 +1423,7 @@ impl CommunityScreen {
                         "community-nick-label",
                     ))
                     .children(change)
+                    .child(self.bell(c, cx))
                     .children(admin),
             );
         let offline = (!chat.community_state.enabled).then(|| {
@@ -1407,6 +1478,70 @@ impl CommunityScreen {
             .children(pinned)
             .child(list)
             .child(composer)
+    }
+
+    /// The header's bell (`community-notifications-toggle`): `Bell` on the
+    /// panel in the accent when on, `BellOff` muted when off, titled as
+    /// CommunityChat.tsx:376 titles it.
+    fn bell(&self, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let on = self.badges.as_ref().is_some_and(|b| b.enabled);
+        let (muted, fg, panel_2) = (h(c.muted), h(c.foreground), h(c.panel_2));
+        let title = if on {
+            "Notifications: on (click to mute \u{2014} silences badges and OS toasts)"
+        } else {
+            "Notifications: off (click to enable). Messages still appear in channels when you open them."
+        };
+        hit("community-notifications-toggle")
+            .rounded(px(4.))
+            .p(px(4.))
+            .cursor_pointer()
+            .when(on, |d| d.bg(panel_2))
+            .when(!on, |d| d.hover(move |s| s.bg(panel_2).text_color(fg)))
+            .child(if on {
+                tag(
+                    div().child(icon("Bell", 16., h(c.accent))),
+                    "community-bell-on",
+                )
+            } else {
+                tag(
+                    div().child(icon("BellOff", 16., muted)),
+                    "community-bell-off",
+                )
+            })
+            .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(CommunityEvent::ToggleNotifications)))
+    }
+
+    /// A room's unread pill (`community-room-unread-<slug>`, RoomList.tsx:49):
+    /// `ml-auto h-4 min-w-4 rounded-full bg-accent px-1 text-[10px]
+    /// font-medium text-white`, `99+` past 99.
+    fn room_badge(&self, slug: &str, c: &Colors) -> Option<Div> {
+        let n = self
+            .badges
+            .as_ref()
+            .and_then(|b| b.unread_by_room.get(slug).copied())
+            .unwrap_or(0);
+        (n > 0).then(|| {
+            tag(
+                div()
+                    .ml_auto()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .h(px(16.))
+                    .min_w(px(16.))
+                    .px(px(4.))
+                    .rounded_full()
+                    .bg(h(c.accent))
+                    .text_size(px(10.))
+                    .line_height(px(10.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(gpui_kit::white())
+                    .child(badge_label(n)),
+                format!("community-room-unread-{slug}"),
+            )
+        })
     }
 
     fn nick_button(

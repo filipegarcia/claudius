@@ -462,6 +462,9 @@ fn main() -> anyhow::Result<()> {
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
                     s.set_os_delivery(os_delivery, cx);
+                    // The community notifications (U16c), over the same data:
+                    // app-wide, as the layout's provider.
+                    s.set_community_notifications_data(community.clone(), cx);
                     s.set_community_data(community, cx);
                     s.set_file_permissions(file_permissions, cx);
                     s.set_notifications_data(notifications, cx);

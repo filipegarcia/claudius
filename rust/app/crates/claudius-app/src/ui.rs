@@ -483,6 +483,13 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
     });
     let system = nav::system_tiles().into_iter().map(|t| {
         let is_active = route_path.starts_with(t.prefix);
+        // The Community tile carries the community notifications (U16c).
+        let community = matches!(t.route, crate::route::Route::Community);
+        let label = if community {
+            crate::community_notifications::tile_label(this, cx)
+        } else {
+            t.label.into()
+        };
         let route = t.route.clone();
         let selector = format!("sys-{}", t.label);
         div()
@@ -507,7 +514,11 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 16.,
                 if is_active { c.foreground } else { c.muted },
             ))
-            .tooltip(tooltip(t.label.into()))
+            .when(community, |d| {
+                d.relative()
+                    .children(crate::community_notifications::tile_badge(this, c, cx))
+            })
+            .tooltip(tooltip(label))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.close_drawer(cx);
                 let route = route.clone();
