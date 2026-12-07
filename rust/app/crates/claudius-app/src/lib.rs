@@ -18,6 +18,7 @@ pub mod data;
 mod doctor;
 pub mod download;
 pub mod engine;
+mod file_permissions;
 mod files;
 pub mod fixture;
 mod hooks;

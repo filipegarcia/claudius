@@ -211,6 +211,8 @@ pub struct Shell {
     pub(crate) skills: crate::skills::SkillsSlot,
     /// The Cost page (U14a), once [`Shell::set_cost_data`] gave it data.
     pub(crate) cost: crate::cost::CostSlot,
+    /// macOS file-permission priming (U18f): the bridge and the modal.
+    pub(crate) file_permissions: crate::file_permissions::FilePermissionsSlot,
     /// The notifications center (U15a), once
     /// [`Shell::set_notifications_data`] gave it data.
     pub(crate) notifications: crate::notifications::NotificationsSlot,
@@ -426,6 +428,7 @@ impl Shell {
             mcp: Default::default(),
             skills: Default::default(),
             cost: Default::default(),
+            file_permissions: Default::default(),
             notifications: Default::default(),
             assets: Default::default(),
             release_notes: Default::default(),
@@ -540,8 +543,9 @@ impl Shell {
     /// A key the window saw: the shown chat's prompt cards answer Escape
     /// (and the resurrected ask its shortcuts), as their `window` listeners.
     fn prompt_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // An open overlay (U10a) is modal: its field keeps the keys.
-        if self.overlay_kind().is_some() {
+        // An open overlay (U10a) is modal: its field keeps the keys. So is
+        // the file-permissions modal (U18f).
+        if self.overlay_kind().is_some() || self.file_permissions_modal().is_some() {
             return;
         }
         let prompts = self.chat_tab().and_then(|t| self.chat_prompts(&t));
@@ -1171,6 +1175,9 @@ impl Shell {
                     cx.notify();
                 }
                 crate::settings::SettingsEvent::Navigate(url) => this.open_url(url, cx),
+                crate::settings::SettingsEvent::OpenFilePermissions => {
+                    this.open_file_permissions(cx)
+                }
             },
         ));
         self.settings = Some(screen);
@@ -1717,6 +1724,7 @@ impl Render for Shell {
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);
         crate::cost::sync(self, cx);
+        crate::file_permissions::sync(self, window, cx);
         crate::notifications::sync(self, window, cx);
         crate::assets::sync(self, cx);
         crate::release_notes::sync(self, cx);
@@ -1741,6 +1749,7 @@ impl Render for Shell {
         let root = crate::menu_bar::on_actions(root, cx);
         on_actions(root, cx)
             .child(crate::ui::shell(self, window, cx))
+            .children(crate::file_permissions::element(self))
             .children(crate::menu_bar::quit_hud(self.theme, cx))
     }
 }

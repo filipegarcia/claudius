@@ -24,6 +24,8 @@ claudius-core.workspace = true
 claudius-composer.workspace = true
 # The Cost route (U14a).
 claudius-cost.workspace = true
+# macOS file-permission priming (U18f): the first-run modal and its gate.
+claudius-file-permissions.workspace = true
 # The Assets route (U12d).
 claudius-assets.workspace = true
 # The Schedule route (U14c).

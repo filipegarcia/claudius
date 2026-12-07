@@ -1118,6 +1118,7 @@ dependencies = [
  "claudius-core",
  "claudius-cost",
  "claudius-doctor",
+ "claudius-file-permissions",
  "claudius-files",
  "claudius-git",
  "claudius-gpui-theme",
@@ -1332,6 +1333,25 @@ dependencies = [
  "image",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "claudius-file-permissions"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "claudius-core",
+ "claudius-gpui-theme",
+ "claudius-overlays",
+ "claudius-theme",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "image",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

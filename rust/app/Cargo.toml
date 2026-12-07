@@ -13,6 +13,7 @@ members = [
     "crates/claudius-cost",
     "crates/claudius-dialog",
     "crates/claudius-doctor",
+    "crates/claudius-file-permissions",
     "crates/claudius-files",
     "crates/claudius-git",
     "crates/claudius-gpui-theme",
@@ -56,6 +57,9 @@ claudius-composer = { path = "crates/claudius-composer" }
 claudius-cost = { path = "crates/claudius-cost" }
 # The pages' in-window alert() / confirm() / prompt() (U35).
 claudius-dialog = { path = "crates/claudius-dialog" }
+# macOS file-permission priming (U18f): the scan, the marker, the first-run
+# modal and its gate.
+claudius-file-permissions = { path = "crates/claudius-file-permissions" }
 # The Doctor page (U14d): the /api/doctor checks, Re-run and the per-check Fix.
 claudius-doctor = { path = "crates/claudius-doctor" }
 # The Release notes page (U14e): the bundled release history.

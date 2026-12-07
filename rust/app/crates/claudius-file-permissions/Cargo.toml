@@ -1,0 +1,34 @@
+[package]
+name = "claudius-file-permissions"
+description = "macOS file-permission priming (U18f): electron/ipc/permission-priming.ts (touch each TCC-protected folder once, from the GUI process, and keep a show-once marker), the first-run FilePermissionsModal and FilePermissionsGate's rule, as a pure model over the Priming trait and its GPUI view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# `CATEGORY_DIRS` (`tcc_protected`), libuv's error text (`node_fs`),
+# `JSON.parse` / `JSON.stringify(v, null, 2)` (`js_string`) and `Date.now()`.
+claudius-core.workspace = true
+claudius-gpui-theme.workspace = true
+# The shared `Overlay` frame (`components/overlays/Overlay.tsx`) and its colours.
+claudius-overlays.workspace = true
+claudius-theme.workspace = true
+futures = "0.3"
+gpui-kit.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+# The scan's and the marker's temp HOME and data dir.
+tempfile = "3"
+# `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+# The screenshot example's PNGs.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# CoreText (real glyph widths) and the offscreen Metal renderer.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

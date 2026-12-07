@@ -45,6 +45,9 @@
 //!
 //! Focus mode and the per-workspace route memory persist in
 //! `~/.claude/.claudius/native-app/local-storage.json` (`store.rs`).
+//!
+//! On macOS the first launch offers the file-permission priming (U18f);
+//! its marker is `~/.claude/.claudius/native-app/file-permissions.json`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -70,6 +73,8 @@ use claudius_cost::fixture::FixtureCostData;
 use claudius_cost::{CostData, TransportCostData};
 use claudius_doctor::fixture::FixtureDoctorData;
 use claudius_doctor::{DoctorData, TransportDoctorData};
+use claudius_file_permissions::priming::app_marker_dir;
+use claudius_file_permissions::{DiskPriming, FixturePriming, Priming};
 use claudius_files::FilesData;
 use claudius_files::fixture::FixtureFilesData;
 use claudius_files::live::LiveFilesData;
@@ -271,6 +276,17 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // macOS file-permission priming (U18f): the GUI process touches
+            // the real home's protected folders (on "Allow & set up") and
+            // keeps its marker in the app's data dir; over the fixture, the
+            // demo answers in memory (priming done: no first-run modal).
+            let file_permissions: Arc<dyn Priming> = match &backend {
+                Some(_) => Arc::new(DiskPriming::this_platform(
+                    claudius_core::paths::home_dir(),
+                    app_marker_dir(&claudius_core::paths::claudius_root()),
+                )),
+                None => FixturePriming::demo(),
+            };
             // The notifications center (U15a): the engine's notification
             // routes and stream, or the demo inbox over the fixture.
             let notifications: Arc<dyn NotificationsData> = match &backend {
@@ -420,6 +436,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_file_permissions(file_permissions, cx);
                     s.set_notifications_data(notifications, cx);
                     s.set_overlay_data(overlay_data, cx);
                     s.set_assets_data(assets, cx);

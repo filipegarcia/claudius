@@ -58,6 +58,9 @@ pub enum SettingsEvent {
     Shortcut(crate::shortcuts::Edit),
     /// A link to another page (the shortcuts card's `/keybindings`).
     Navigate(&'static str),
+    /// "File permissions (macOS)" → "Open permissions setup": the shell
+    /// opens the priming modal (U18f).
+    OpenFilePermissions,
 }
 
 /// The React `CHAT_SIZE_BOUNDS`.
@@ -1439,7 +1442,7 @@ impl Render for SettingsScreen {
             page = page.child(self.backup_section(&c, cx));
         }
         if vis.file_permissions {
-            page = page.child(self.file_permissions_section(&c));
+            page = page.child(self.file_permissions_section(&c, cx));
         }
         if vis.model_ui.any() {
             page = page.child(self.model_ui_section(scope, &draft, vis.model_ui, &c, cx));
@@ -1879,9 +1882,11 @@ impl SettingsScreen {
             )
     }
 
-    /// The React page's "File permissions (macOS)": the first-run permission
-    /// setup. The button waits on U18 (the permission-priming flow is not ported).
-    fn file_permissions_section(&self, c: &Colors) -> Div {
+    /// The React page's "File permissions (macOS)" (`FilePermissionsSection`):
+    /// "Open permissions setup" re-opens the first-run priming modal (U18f),
+    /// which the shell draws. The app always has the bridge, so the browser
+    /// build's "Only applies to the Claudius desktop app." note never shows.
+    fn file_permissions_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         card_plain(c)
             .child(section_title(
                 "File permissions (macOS)",
@@ -1897,15 +1902,21 @@ impl SettingsScreen {
                     .child(
                         div()
                             .id("file-permissions-open")
+                            .debug_selector(|| "file-permissions-open".into())
                             .px(px(12.))
                             .py(px(6.))
                             .rounded(px(6.))
                             .border_1()
                             .border_color(c.border)
-                            .bg(c.panel_2)
+                            .bg(c.alpha(c.panel_2, 40.))
+                            .hover(|s| s.bg(c.panel_2))
+                            .cursor_pointer()
                             .text_size(px(12.))
-                            .text_color(c.muted)
-                            .child("Open permissions setup (not yet ported: U18)"),
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Open permissions setup")
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(SettingsEvent::OpenFilePermissions);
+                            })),
                     )
                     .child(
                         div()
