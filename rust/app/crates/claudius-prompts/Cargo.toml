@@ -18,6 +18,8 @@ claudius-core.workspace = true
 # `resolveDroppedPath` and `File.type`'s image rule for a file dropped on
 # the resurrected ask (U08e): the composer's, as the TS shares them.
 claudius-composer.workspace = true
+# The plan preview's right-click link menu (U18c).
+claudius-context-menu.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"

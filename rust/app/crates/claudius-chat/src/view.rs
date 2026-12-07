@@ -52,8 +52,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, BoxShadow, Context, Div, Entity,
     FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ObjectFit,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
+    ObjectFit, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, StyledImage as _, Subscription, Task, Window, div, img, list, point, px, relative,
 };
 
@@ -1111,6 +1111,9 @@ impl TranscriptView {
         let state = self.md.get(&key, text, cx);
         TextView::new(&state)
             .selectable(true)
+            // A right click on a link opens its menu (U18c); other clicks
+            // open it as before.
+            .on_link_click(claudius_context_menu::on_link_click)
             .style(self.md_style(text_px))
             .markdown_extensions(ext)
             .w_full()
@@ -2241,6 +2244,11 @@ impl Render for TranscriptView {
         let c = Colors::of(self.theme);
         let root = div()
             .debug_selector(|| "transcript".into())
+            // A right press over selected text: Copy, Select All and the
+            // selection's moves (U18c, `context-menu.ts`).
+            .on_mouse_down(MouseButton::Right, |e, window, cx| {
+                claudius_context_menu::show_selection_menu(e.position, window, cx);
+            })
             .relative()
             .flex()
             .flex_col()

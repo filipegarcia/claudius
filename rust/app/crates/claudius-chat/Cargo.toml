@@ -30,6 +30,8 @@ claudius-agent.workspace = true
 claudius-client.workspace = true
 # `js_date` / `js_num`, the JS emulation the client already pins.
 claudius-core.workspace = true
+# The right-click menu on links and selected text (U18c).
+claudius-context-menu.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"

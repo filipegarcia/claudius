@@ -293,6 +293,8 @@ impl Render for PlanView {
                         is_dark: c.dark,
                         ..Default::default()
                     })
+                    // A right click on a link opens its menu (U18c).
+                    .on_link_click(claudius_context_menu::on_link_click)
                     .w_full(),
                 )
                 .into_any_element(),

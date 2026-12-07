@@ -1,0 +1,21 @@
+[package]
+name = "claudius-context-menu"
+description = "The right-click menu (U18c): electron/ipc/context-menu.ts's buildContextMenuTemplate as pure rules (link, selection and editable targets), shown as a native OS menu through gpui-kit's NativeMenu, with the actions its items dispatch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# `encodeURIComponent` and the UTF-16 string helpers the TS's lengths count in.
+claudius-core.workspace = true
+gpui-kit.workspace = true
+
+[dev-dependencies]
+# `TestAppContext` and `VisualTestContext` (as the pages' view tests).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# CoreText (real glyph widths), as the pages' view tests.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

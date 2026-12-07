@@ -11,6 +11,7 @@ members = [
     "crates/claudius-chat",
     "crates/claudius-community",
     "crates/claudius-composer",
+    "crates/claudius-context-menu",
     "crates/claudius-cost",
     "crates/claudius-dialog",
     "crates/claudius-doctor",
@@ -68,6 +69,8 @@ claudius-dialog = { path = "crates/claudius-dialog" }
 claudius-file-permissions = { path = "crates/claudius-file-permissions" }
 # The pages' in-window <select> (U37).
 claudius-select = { path = "crates/claudius-select" }
+# The right-click menu (U18c).
+claudius-context-menu = { path = "crates/claudius-context-menu" }
 # The Doctor page (U14d): the /api/doctor checks, Re-run and the per-check Fix.
 claudius-doctor = { path = "crates/claudius-doctor" }
 # The Release notes page (U14e): the bundled release history.

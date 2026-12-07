@@ -1116,6 +1116,7 @@ dependencies = [
  "claudius-client",
  "claudius-community",
  "claudius-composer",
+ "claudius-context-menu",
  "claudius-core",
  "claudius-cost",
  "claudius-doctor",
@@ -1189,6 +1190,7 @@ dependencies = [
  "chrono",
  "claudius-agent",
  "claudius-client",
+ "claudius-context-menu",
  "claudius-core",
  "claudius-gpui-theme",
  "claudius-theme",
@@ -1267,6 +1269,16 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "serde_json",
+]
+
+[[package]]
+name = "claudius-context-menu"
+version = "0.1.0"
+dependencies = [
+ "claudius-core",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
 ]
 
 [[package]]
@@ -1634,6 +1646,7 @@ dependencies = [
  "claudius-agent",
  "claudius-client",
  "claudius-composer",
+ "claudius-context-menu",
  "claudius-core",
  "claudius-gpui-theme",
  "claudius-theme",
