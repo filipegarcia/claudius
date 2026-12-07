@@ -265,6 +265,10 @@ pub struct Shell {
     pub(crate) notices: crate::chat_banners::Notices,
     /// The session cost cap (U07g).
     pub(crate) limits: crate::limits::Limits,
+    /// `claudius://` links (U18b): the ones waiting for the workspaces.
+    pub(crate) deep_links: crate::deep_links::DeepLinksSlot,
+    /// The rate-limit pills' setting and Cancel (U33).
+    pub(crate) pills: crate::pill_host::PillHost,
     pub(crate) chat: Option<ChatSlot>,
     /// The window's `sessionStorage` and page loads, which its chats
     /// share (U04f).
@@ -460,6 +464,8 @@ impl Shell {
             downloads: Default::default(),
             notices: Default::default(),
             limits: Default::default(),
+            deep_links: crate::deep_links::DeepLinksSlot::new(window.window_handle()),
+            pills: Default::default(),
             chat: None,
             tab: WindowTab::new(),
             icons: HashMap::new(),
@@ -581,11 +587,13 @@ impl Shell {
             let source = self.transcripts.clone();
             let on_action = crate::card_host::on_action(cx.entity().downgrade(), tab.clone());
             let on_row_action = crate::row_host::on_row_action(cx.entity().downgrade());
+            let on_pill_action = crate::pill_host::on_pill_action(cx.entity().downgrade());
             let id = tab.clone();
             let view = cx.new(|cx| {
                 let mut v = TranscriptView::new(source, id, theme, cx);
                 v.set_on_action(on_action);
                 v.set_on_row_action(on_row_action);
+                v.set_on_pill_action(on_pill_action);
                 v
             });
             self.chat_views.push((tab, view.clone()));
@@ -921,6 +929,7 @@ impl Shell {
                 let effects = this.state.workspaces_loaded(list);
                 this.load_icons(cx);
                 this.run(effects, cx);
+                crate::deep_links::flush(this, cx);
             })
             .ok();
         })
@@ -1735,6 +1744,7 @@ impl Render for Shell {
         self.sync_composer(window, cx);
         crate::chat_banners::sync_notices(self, window, cx);
         crate::limits::sync_limits(self, window, cx);
+        crate::pill_host::sync(self, cx);
         crate::files::sync(self, window, cx);
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);

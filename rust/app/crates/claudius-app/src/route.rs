@@ -620,7 +620,7 @@ fn split_url(url: &str) -> (&str, Vec<(String, String)>) {
 
 /// `URLSearchParams`' decoding: `+` is a space, then percent-decoding
 /// (a malformed escape stays as written).
-fn form_decode(s: &str) -> String {
+pub(crate) fn form_decode(s: &str) -> String {
     decode(&s.replace('+', " "))
 }
 

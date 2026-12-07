@@ -48,6 +48,12 @@
 //!
 //! On macOS the first launch offers the file-permission priming (U18f);
 //! its marker is `~/.claude/.claudius/native-app/file-permissions.json`.
+//!
+//! `claudius://workspace/<id>[?session=<id>]` and `claudius://session/<id>`
+//! open that page (U18b, `deep_links.rs`): the URL that launches the app
+//! and each later one (gpui's `on_open_urls`; the launch argv on Linux and
+//! Windows). macOS hands them only to a bundle whose `Info.plist` declares
+//! the scheme (U20).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -205,7 +211,16 @@ fn main() -> anyhow::Result<()> {
         None
     };
     let store = LocalStore::open(store::default_path());
-    gpui_kit::application()
+    // Deep links (U18b): the launch argv's `claudius://` arguments, then
+    // each batch the OS hands over (`open-url`; registered before `run`, so
+    // the URL that launches the app is kept), in a channel the shell reads
+    // once its window is open.
+    let (deep_links, deep_links_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
+    let launch = claudius_app::deep_links::launch_urls(std::env::args_os());
+    if !launch.is_empty() {
+        let _ = deep_links.unbounded_send(launch);
+    }
+    claudius_app::deep_links::forward_open_urls(gpui_kit::application(), deep_links)
         .with_assets(IconAssets)
         .run(move |cx| {
             claudius_app::init(ThemeName::DEFAULT, cx);
@@ -481,6 +496,8 @@ fn main() -> anyhow::Result<()> {
                     s.set_hooks_data(hooks, cx);
                     s.set_memory_data(memory, cx);
                     s.set_agents_data(agents, cx);
+                    s.set_pill_settings(settings.clone(), cx);
+                    s.set_deep_links(deep_links_rx, cx);
                     s.set_settings_data(settings.clone(), settings_cwd.clone(), cx);
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.
