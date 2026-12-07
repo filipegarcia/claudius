@@ -11,8 +11,13 @@
 //!   MCP pages draw their selects;
 //! - `confirm()` is `claudius-dialog`'s dialog over the page (the
 //!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
-//! - the live dot doesn't pulse; the jobs header isn't sticky (the aside
-//!   scrolls as one column);
+//! - `sticky top-0` (the "Durable jobs" header): the header scrolls with
+//!   the aside, and once the aside scrolls past it a copy is drawn pinned
+//!   at the aside's top, over the jobs scrolling under it (GPUI has no
+//!   sticky position);
+//! - `animate-pulse` (the live run's dot) and `tracking-wide` (the
+//!   upper-cased labels) are `claudius-gpui-theme`'s `motion::pulse` and
+//!   `tracking::tracked`;
 //! - the stats grid is four columns (Tailwind's `sm:` width, which the
 //!   native window always has).
 
@@ -22,6 +27,8 @@ use std::time::Duration;
 use chrono::Local;
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
+use claudius_gpui_theme::motion::pulse;
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
@@ -31,7 +38,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
     StatefulInteractiveElement as _, Styled, Subscription, Task, Window, div, px,
 };
 
@@ -92,6 +99,8 @@ pub struct ScheduleScreen {
     inputs: Option<Inputs>,
     /// The open `confirm()`.
     dialog: Option<PageDialog>,
+    /// The aside's scroll, for the sticky "Durable jobs" header.
+    aside_scroll: ScrollHandle,
 }
 
 impl EventEmitter<ScheduleEvent> for ScheduleScreen {}
@@ -106,7 +115,13 @@ impl ScheduleScreen {
             generation: 0,
             inputs: None,
             dialog: None,
+            aside_scroll: ScrollHandle::new(),
         }
+    }
+
+    /// The aside's scroll (the view tests scroll it).
+    pub fn aside_scroll(&self) -> &ScrollHandle {
+        &self.aside_scroll
     }
 
     /// Pins `Date.now()` (the screenshots and the view tests).
@@ -614,9 +629,16 @@ fn tagged(sel: impl Into<String>) -> Div {
     div().debug_selector(move || sel.clone())
 }
 
-/// `uppercase`.
-fn upper(s: &str) -> SharedString {
-    s.to_uppercase().into()
+/// `uppercase tracking-wide` (every upper-cased label on the page).
+fn upper(s: &str) -> Tracked {
+    tracked(s.to_uppercase(), TRACKING_WIDE)
+}
+
+/// Whether `sticky top-0` pins the "Durable jobs" header: the aside has
+/// scrolled (`scroll_top`) past the header's place in it (`natural_top`,
+/// the session loops group's height above it).
+pub fn jobs_header_stuck(natural_top: f32, scroll_top: f32) -> bool {
+    scroll_top > natural_top
 }
 
 /// The accent button (`rounded-md bg-[var(--accent)] text-white`).
@@ -762,19 +784,45 @@ impl Render for ScheduleScreen {
         let p = &m.page;
         let now = self.now();
         let header = self.header(p, &c, cx);
+        // `sticky top-0`: the header's place in the aside is under the loops
+        // group (the scroll's first item, from the last layout).
+        let stuck = self.aside_scroll.bounds_for_item(0).is_some_and(|loops| {
+            jobs_header_stuck(
+                f32::from(loops.size.height),
+                -f32::from(self.aside_scroll.offset().y),
+            )
+        });
         let aside = div()
-            .id("schedule-aside")
-            .debug_selector(|| "schedule-aside".into())
-            .flex()
-            .flex_col()
+            .relative()
             .flex_none()
             .w(px(288.))
             .h_full()
-            .overflow_y_scroll()
             .border_r_1()
             .border_color(h(c.border))
-            .child(self.loops_group(p, &c, cx))
-            .child(self.jobs_list(p, now, &c, cx));
+            .child(
+                div()
+                    .id("schedule-aside")
+                    .debug_selector(|| "schedule-aside".into())
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.aside_scroll)
+                    .child(self.loops_group(p, &c, cx))
+                    .child(self.jobs_list(p, now, stuck, &c, cx)),
+            )
+            .when(stuck, |d| {
+                // `z-10`: on top of the jobs for the pointer too; the wheel
+                // still scrolls the aside, as it does over a sticky box.
+                d.child(
+                    Self::jobs_header(p, &c, "schedule-jobs-header")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .block_mouse_except_scroll(),
+                )
+            });
         let section = if let Some(form) = &p.form {
             self.form(form, &c, cx).into_any_element()
         } else if let Some(job) = p.active() {
@@ -906,9 +954,10 @@ impl ScheduleScreen {
                     .child(upper("Session loops"))
                     .child(div().flex_1())
                     .child(
-                        tagged("schedule-loops-count")
-                            .opacity(0.7)
-                            .child(format!("({})", p.live_loop_count())),
+                        tagged("schedule-loops-count").opacity(0.7).child(tracked(
+                            format!("({})", p.live_loop_count()),
+                            TRACKING_WIDE,
+                        )),
                     ),
             );
         if let Some(e) = &p.loops_error {
@@ -1069,27 +1118,52 @@ impl ScheduleScreen {
             .child(meta)
     }
 
-    fn jobs_list(&self, p: &SchedulePage, now: f64, c: &Colors, cx: &mut Context<Self>) -> Div {
+    /// The "Durable jobs" header (`sticky top-0 z-10 border-y
+    /// bg-[var(--panel)]/95 backdrop-blur`; GPUI has no backdrop blur).
+    fn jobs_header(p: &SchedulePage, c: &Colors, sel: &str) -> Stateful<Div> {
+        let muted = h(c.muted);
+        hit(sel)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .border_t_1()
+            .border_b_1()
+            .border_color(h(c.border))
+            .bg(a(c.panel, 95.))
+            .px(px(12.))
+            .py(px(6.))
+            .text_size(px(10.))
+            .text_color(muted)
+            .tooltip(tooltip("Persisted cron jobs that spawn a fresh Claude session on each fire — survive server restarts.".into()))
+            .child(icon("Calendar", 12., muted))
+            .child(upper("Durable jobs"))
+            .child(div().flex_1())
+            // `normal-case` keeps the header's tracking.
+            .child(
+                div()
+                    .opacity(0.7)
+                    .child(tracked(format!("({})", p.jobs.len()), TRACKING_WIDE)),
+            )
+    }
+
+    /// The header in its place (hidden while its pinned copy shows) and
+    /// the jobs.
+    fn jobs_list(
+        &self,
+        p: &SchedulePage,
+        now: f64,
+        stuck: bool,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let muted = h(c.muted);
         let tz = Local;
-        let mut col = div().flex().flex_col().child(
-            hit("schedule-jobs-header")
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .border_b_1()
-                .border_color(h(c.border))
-                .bg(a(c.panel, 95.))
-                .px(px(12.))
-                .py(px(6.))
-                .text_size(px(10.))
-                .text_color(muted)
-                .tooltip(tooltip("Persisted cron jobs that spawn a fresh Claude session on each fire — survive server restarts.".into()))
-                .child(icon("Calendar", 12., muted))
-                .child(upper("Durable jobs"))
-                .child(div().flex_1())
-                .child(div().opacity(0.7).child(format!("({})", p.jobs.len()))),
-        );
+        let in_place = if stuck {
+            Self::jobs_header(p, c, "schedule-jobs-header-slot").invisible()
+        } else {
+            Self::jobs_header(p, c, "schedule-jobs-header")
+        };
+        let mut col = div().flex().flex_col().child(in_place);
         if p.jobs.is_empty() && !p.creating {
             return col.child(
                 tagged("schedule-jobs-empty")
@@ -1465,7 +1539,14 @@ impl ScheduleScreen {
                     .text_size(px(10.))
                     .text_color(fg)
                     .when(running, |d| {
-                        d.child(div().size(px(6.)).rounded_full().bg(fg))
+                        let sel = format!("schedule-run-pulse-{}", r.id);
+                        d.child(pulse(
+                            div().size(px(6.)).rounded_full().bg(fg).debug_selector({
+                                let sel = sel.clone();
+                                move || sel.clone()
+                            }),
+                            ElementId::Name(sel.into()),
+                        ))
                     })
                     .child(upper(r.chip())),
             );

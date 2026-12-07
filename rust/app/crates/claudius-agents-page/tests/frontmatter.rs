@@ -1,11 +1,11 @@
 //! `lib/client/agent-frontmatter.ts` ported: the TS unit tests
 //! (tests/unit/agent-frontmatter-isolation.test.ts) one by one, then a
 //! corpus of edge cases (line terminators, CRLF, a lone `\r`, the closing
-//! `---` mid-line, U+2028, JS whitespace vs NEL, a BOM, non-ASCII) whose
-//! answers were taken from the real TS: each row is `[raw,
-//! hasIsolationWorktree(raw), setIsolationWorktree(raw, true),
-//! setIsolationWorktree(raw, false)]` as node 22 printed them
-//! (`--experimental-transform-types`, 2026-12-06).
+//! `---` mid-line, U+2028, JS whitespace vs NEL, a BOM, non-ASCII) replayed
+//! from `tests/fixtures/agent_frontmatter.json`: each row is `{raw, has, on,
+//! off}`, `hasIsolationWorktree(raw)`, `setIsolationWorktree(raw, true)` and
+//! `setIsolationWorktree(raw, false)` as the real TS answers them under node
+//! 22 (`rust/scripts/agent-frontmatter-golden.mjs` records it).
 
 use claudius_agents_page::frontmatter::{
     has_isolation_worktree, isolation_line, isolation_worktree_line, set_isolation_worktree,
@@ -126,285 +126,42 @@ fn the_line_regex_ends_before_any_line_terminator() {
 
 // ---- the TS's answers ---------------------------------------------------------
 
-#[test]
-fn every_row_answers_as_the_ts_does() {
-    for (raw, has, on, off) in ROWS {
-        assert_eq!(has_isolation_worktree(raw), *has, "has {raw:?}");
-        assert_eq!(set_isolation_worktree(raw, true), *on, "on {raw:?}");
-        assert_eq!(set_isolation_worktree(raw, false), *off, "off {raw:?}");
-    }
+/// `tests/fixtures/agent_frontmatter.json`, recorded from the real TS by
+/// `rust/scripts/agent-frontmatter-golden.mjs`.
+fn rows() -> Vec<(String, bool, String, String)> {
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/agent_frontmatter.json"))
+            .expect("fixture parses");
+    let text = |row: &serde_json::Value, key: &str| -> String {
+        row[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("{key} is a string in {row}"))
+            .to_owned()
+    };
+    rows.iter()
+        .map(|row| {
+            let has = row["has"]
+                .as_bool()
+                .unwrap_or_else(|| panic!("has is a bool in {row}"));
+            (text(row, "raw"), has, text(row, "on"), text(row, "off"))
+        })
+        .collect()
 }
 
-const ROWS: &[(&str, bool, &str, &str)] = &[
-    (
-        "---\nname: a\nisolation: worktree\n---\nBody\n",
-        true,
-        "---\nname: a\nisolation: worktree\n---\nBody\n",
-        "---\nname: a\n---\nBody\n",
-    ),
-    (
-        "---\nname: a\n---\nBody\n",
-        false,
-        "---\nname: a\nisolation: worktree\n---\nBody\n",
-        "---\nname: a\n---\nBody\n",
-    ),
-    (
-        "no frontmatter here\n",
-        false,
-        "---\nisolation: worktree\n---\nno frontmatter here\n",
-        "no frontmatter here\n",
-    ),
-    (
-        "---\n# isolation: worktree\n---\n",
-        false,
-        "---\n# isolation: worktree\nisolation: worktree\n---\n",
-        "---\n# isolation: worktree\n---\n",
-    ),
-    (
-        "---\nisolation: none\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation:worktree\n---\n",
-        true,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation:   worktree   \n---\n",
-        true,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation: worktree # comment\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation:\n  worktree\n---\n",
-        true,
-        "---\nisolation: worktree\n  worktree\n---\n",
-        "---\n  worktree\n---\n",
-    ),
-    (
-        "---\r\nname: a\r\nisolation: worktree\r\n---\r\nB\r\n",
-        true,
-        "---\r\nname: a\r\nisolation: worktree\r\n---\r\nB\r\n",
-        "---\r\nname: a\r\n---\r\nB\r\n",
-    ),
-    (
-        "---\nname: a\n----\nrest",
-        false,
-        "---\nname: a\nisolation: worktree\n---\n-\nrest",
-        "---\nname: a\n----\nrest",
-    ),
-    (
-        "---\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n---\n---\n",
-        "---\n---\n",
-    ),
-    (
-        "---\n\n---\nbody",
-        false,
-        "---\nisolation: worktree\n---\nbody",
-        "---\n\n---\nbody",
-    ),
-    (
-        "---\nisolation: worktree",
-        false,
-        "---\nisolation: worktree\n---\n---\nisolation: worktree",
-        "---\nisolation: worktree",
-    ),
-    (
-        "\u{feff}---\nisolation: worktree\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n\u{feff}---\nisolation: worktree\n---\n",
-        "\u{feff}---\nisolation: worktree\n---\n",
-    ),
-    (
-        "---\nname: a\n---",
-        false,
-        "---\nname: a\nisolation: worktree\n---\n",
-        "---\nname: a\n---",
-    ),
-    (
-        "---\nname: a\n---\rX",
-        false,
-        "---\nname: a\nisolation: worktree\n---\nX",
-        "---\nname: a\n---\rX",
-    ),
-    (
-        "---\nname: a\u{2028}isolation: worktree\n---\n",
-        true,
-        "---\nname: a\u{2028}isolation: worktree\n---\n",
-        "---\nname: a\u{2028}\n---\n",
-    ),
-    (
-        "---\nname: a\risolation: worktree\n---\n",
-        true,
-        "---\nname: a\risolation: worktree\n---\n",
-        "---\nname: a\r\n---\n",
-    ),
-    (
-        "---\nisolation: worktree\u{a0}\n---\n",
-        true,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation: worktree\u{85}\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation: worktree\u{feff}\n---\n",
-        true,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation: worktreeX\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n",
-        "---\n\n---\n",
-    ),
-    (
-        "---\nisolation: none\nname: a\n---\nB\n",
-        false,
-        "---\nisolation: worktree\nname: a\n---\nB\n",
-        "---\nname: a\n---\nB\n",
-    ),
-    (
-        "---\nname: a\nisolation: worktree\n---\nB\n",
-        true,
-        "---\nname: a\nisolation: worktree\n---\nB\n",
-        "---\nname: a\n---\nB\n",
-    ),
-    (
-        "---\nisolation: worktree\n---\nB\n",
-        true,
-        "---\nisolation: worktree\n---\nB\n",
-        "---\n\n---\nB\n",
-    ),
-    (
-        "---\nisolation: a\nisolation: b\n---\nB\n",
-        false,
-        "---\nisolation: worktree\nisolation: b\n---\nB\n",
-        "---\nisolation: b\n---\nB\n",
-    ),
-    (
-        "---\r\nisolation: x\r\nname: a\r\n---\r\nB",
-        false,
-        "---\r\nisolation: worktree\r\nname: a\r\n---\r\nB",
-        "---\r\nname: a\r\n---\r\nB",
-    ),
-    (
-        "---\nname: a\r\nmodel: b\n---\nB",
-        false,
-        "---\r\nname: a\r\nmodel: b\r\nisolation: worktree\r\n---\r\nB",
-        "---\nname: a\r\nmodel: b\n---\nB",
-    ),
-    (
-        "body\r\nmore",
-        false,
-        "---\r\nisolation: worktree\r\n---\r\nbody\r\nmore",
-        "body\r\nmore",
-    ),
-    ("", false, "---\nisolation: worktree\n---\n", ""),
-    (
-        "---\nkey: v\n---\n---\nsecond\n---\n",
-        false,
-        "---\nkey: v\nisolation: worktree\n---\n---\nsecond\n---\n",
-        "---\nkey: v\n---\n---\nsecond\n---\n",
-    ),
-    (
-        "---\n  isolation: worktree\n---\n",
-        false,
-        "---\n  isolation: worktree\nisolation: worktree\n---\n",
-        "---\n  isolation: worktree\n---\n",
-    ),
-    (
-        "---\nname: a\n---\nisolation: worktree\n",
-        false,
-        "---\nname: a\nisolation: worktree\n---\nisolation: worktree\n",
-        "---\nname: a\n---\nisolation: worktree\n",
-    ),
-    (
-        "---\nisolation: worktree\r\n---\n",
-        true,
-        "---\r\nisolation: worktree\r\n---\r\n",
-        "---\r\n\r\n---\r\n",
-    ),
-    (
-        "---\nname: a\nisolation: worktree\r---\nB",
-        false,
-        "---\nisolation: worktree\n---\n---\nname: a\nisolation: worktree\r---\nB",
-        "---\nname: a\nisolation: worktree\r---\nB",
-    ),
-    (
-        "---\nisolation:\u{2028}worktree\n---\n",
-        true,
-        "---\nisolation: worktree\u{2028}worktree\n---\n",
-        "---\n\u{2028}worktree\n---\n",
-    ),
-    (
-        "---\nisolation: worktree\n\n---\nB",
-        true,
-        "---\nisolation: worktree\n\n---\nB",
-        "---\n\n---\nB",
-    ),
-    (
-        "---\nname: a\nisolation: x\r\rmore: y\n---\nB",
-        false,
-        "---\nname: a\nisolation: worktree\r\rmore: y\n---\nB",
-        "---\nname: a\n\r\rmore: y\n---\nB",
-    ),
-    (
-        "---\nisolation: x\u{2028}tail\n---\nB",
-        false,
-        "---\nisolation: worktree\u{2028}tail\n---\nB",
-        "---\n\u{2028}tail\n---\nB",
-    ),
-    (
-        "--\nname: a\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n--\nname: a\n---\n",
-        "--\nname: a\n---\n",
-    ),
-    (
-        "---\r\rname: a\n---\n",
-        false,
-        "---\nisolation: worktree\n---\n---\r\rname: a\n---\n",
-        "---\r\rname: a\n---\n",
-    ),
-    (
-        "---\nname: \u{e9}t\u{e9} \u{1f600}\nisolation: worktree\n---\n\u{fc}ber\n",
-        true,
-        "---\nname: \u{e9}t\u{e9} \u{1f600}\nisolation: worktree\n---\n\u{fc}ber\n",
-        "---\nname: \u{e9}t\u{e9} \u{1f600}\n---\n\u{fc}ber\n",
-    ),
-    (
-        "---\nname: a\n---\n\n",
-        false,
-        "---\nname: a\nisolation: worktree\n---\n\n",
-        "---\nname: a\n---\n\n",
-    ),
-    (
-        "---\nname: a\n---\r\n\r\nB",
-        false,
-        "---\r\nname: a\r\nisolation: worktree\r\n---\r\n\r\nB",
-        "---\nname: a\n---\r\n\r\nB",
-    ),
-    (
-        "---\nname: my-agent\nmodel: x\n# isolation: worktree         # run the agent\n---\n\nYou are a focused subagent.\n",
-        false,
-        "---\nname: my-agent\nmodel: x\n# isolation: worktree         # run the agent\nisolation: worktree\n---\n\nYou are a focused subagent.\n",
-        "---\nname: my-agent\nmodel: x\n# isolation: worktree         # run the agent\n---\n\nYou are a focused subagent.\n",
-    ),
-];
+#[test]
+fn the_fixture_holds_the_whole_corpus() {
+    let rows = rows();
+    assert_eq!(rows.len(), 46);
+    // Both answers of the flag appear, and the toggle changes some rows.
+    assert!(rows.iter().any(|r| r.1) && rows.iter().any(|r| !r.1));
+    assert!(rows.iter().any(|r| r.2 != r.0) && rows.iter().any(|r| r.3 != r.0));
+}
+
+#[test]
+fn every_row_answers_as_the_ts_does() {
+    for (raw, has, on, off) in rows() {
+        assert_eq!(has_isolation_worktree(&raw), has, "has {raw:?}");
+        assert_eq!(set_isolation_worktree(&raw, true), on, "on {raw:?}");
+        assert_eq!(set_isolation_worktree(&raw, false), off, "off {raw:?}");
+    }
+}

@@ -12,12 +12,16 @@
 //!   with the browser's keys (Escape cancels, Enter confirms, Tab cycles);
 //! - `lg:grid-cols-3` and `sm:grid-cols-2` follow the window's width, as
 //!   the viewport's media queries do;
-//! - the Auto mode lists' textareas keep their 4-row height (no
-//!   `resize-y` handle), and `uppercase tracking-wide` is upper-cased text
-//!   without the extra letter-spacing.
+//! - `resize-y` (the Auto mode lists' textareas) and `tracking-wide` (the
+//!   upper-cased labels) are `claudius-gpui-theme`'s `resize` corner and
+//!   `tracking::tracked`: GPUI has neither. A textarea's dragged height
+//!   lasts as long as the Auto mode tab stays open, as the browser's
+//!   inline height lasts until React remounts the section.
 
 use std::sync::Arc;
 
+use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -25,10 +29,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, div, font,
-    px,
+    AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
+    Subscription, TextRun, Window, div, font, px,
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
@@ -65,6 +69,10 @@ struct Inputs {
     section_subscriptions: Vec<Subscription>,
 }
 
+/// An Auto mode textarea's height before any drag: `rows={4}` of 11 px
+/// mono at 16.5 px, `py-1.5` and the border.
+pub const AUTO_AREA_PX: f32 = 4. * 16.5 + 2. * 6. + 2.;
+
 /// See the module docs.
 pub struct PermissionsScreen {
     data: Arc<dyn PermissionsData>,
@@ -74,6 +82,9 @@ pub struct PermissionsScreen {
     inputs: Option<Inputs>,
     /// The auto-mode reset `confirm()`, while the page has one.
     dialog: Option<PageDialog>,
+    /// The Auto mode textareas' `resize-y` heights, for the tab's mount
+    /// generation.
+    auto_heights: (u64, Heights),
 }
 
 impl EventEmitter<PermissionsEvent> for PermissionsScreen {}
@@ -95,7 +106,31 @@ impl PermissionsScreen {
             generation: 0,
             inputs: None,
             dialog: None,
+            auto_heights: (0, Heights::default()),
         }
+    }
+
+    /// Section `ix`'s textarea height in the open Auto mode tab:
+    /// [`AUTO_AREA_PX`] until a drag of its corner.
+    pub fn auto_area_height(&self, ix: usize) -> f32 {
+        match self.page().and_then(|p| p.auto.as_ref()) {
+            Some(a) if a.generation == self.auto_heights.0 => {
+                self.auto_heights.1.height(ix, AUTO_AREA_PX)
+            }
+            _ => AUTO_AREA_PX,
+        }
+    }
+
+    /// A press on section `ix`'s resizer at `y`: a drag starts there.
+    fn press_resizer(&mut self, ix: usize, y: f32) {
+        let generation = self
+            .page()
+            .and_then(|p| p.auto.as_ref())
+            .map_or(0, |a| a.generation);
+        if self.auto_heights.0 != generation {
+            self.auto_heights = (generation, Heights::default());
+        }
+        self.auto_heights.1.press(ix, y, AUTO_AREA_PX);
     }
 
     /// The route's workspace root (`None` off the page): mounts the page
@@ -516,7 +551,13 @@ impl Render for PermissionsScreen {
             .overflow_hidden()
             .bg(h(c.background))
             .text_color(h(c.foreground))
-            .font_family(fonts::SANS);
+            .font_family(fonts::SANS)
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeY>, _, cx| {
+                if this.auto_heights.1.drag(f32::from(e.event.position.y)) {
+                    cx.notify();
+                }
+            }))
+            .capture_any_mouse_up(cx.listener(|this, _, _, _| this.auto_heights.1.release()));
         let Some(m) = &self.mounted else {
             return root;
         };
@@ -919,12 +960,12 @@ impl PermissionsScreen {
             .line_height(px(16.))
             .font_weight(FontWeight::MEDIUM)
             .flex()
-            .child(kind.label().to_uppercase())
+            .child(tracked(kind.label().to_uppercase(), TRACKING_WIDE))
             .child(
                 div()
                     .ml(px(4.))
                     .opacity(0.7)
-                    .child(format!("({})", rules.len())),
+                    .child(tracked(format!("({})", rules.len()), TRACKING_WIDE)),
             );
         let mut body = div().flex().flex_col().gap(px(6.)).p(px(12.));
         if rules.is_empty() {
@@ -1185,6 +1226,7 @@ impl PermissionsScreen {
             .filter(|(g, _)| *g == auto.generation)
             .map(|(_, a)| a[s.index()].clone());
         let id = s.id();
+        let ix = s.index();
         card(c)
             .p(px(12.))
             .child(
@@ -1200,7 +1242,7 @@ impl PermissionsScreen {
                             .line_height(px(16.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(h(c.foreground))
-                            .child(s.title().to_uppercase()),
+                            .child(tracked(s.title().to_uppercase(), TRACKING_WIDE)),
                     )
                     .child(
                         div()
@@ -1228,8 +1270,9 @@ impl PermissionsScreen {
             )
             .child(
                 tag(div(), format!("auto-mode-{id}"))
+                    .relative()
                     .w_full()
-                    .h(px(80.))
+                    .h(px(self.auto_area_height(ix)))
                     .rounded(px(6.))
                     .border_1()
                     .border_color(h(c.border))
@@ -1253,7 +1296,15 @@ impl PermissionsScreen {
                             .py(px(6.))
                             .child(auto.section(s).draft.clone())
                             .into_any_element(),
-                    }),
+                    })
+                    .child(
+                        resize::resizer(format!("auto-mode-{id}-resize")).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                                this.press_resizer(ix, f32::from(e.position.y))
+                            }),
+                        ),
+                    ),
             )
     }
 

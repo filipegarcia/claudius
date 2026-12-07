@@ -483,3 +483,131 @@ fn a_wrapped_stat_value_sits_under_its_label() {
     }
     assert!(wrapped > 0, "no value wrapped under its label at 744 px");
 }
+
+// ---- U14c2: the sticky header and the live dot's pulse -------------------------
+
+#[test]
+fn the_durable_jobs_header_sticks_to_the_aside_s_top() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    // A short window: the jobs run past the aside's bottom.
+    ui.cx.simulate_resize(size(px(1400.), px(200.)));
+    ui.settle();
+    let aside = ui.cx.debug_bounds("schedule-aside").unwrap();
+    let loops = ui.cx.debug_bounds("schedule-loops").unwrap();
+    let header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    // In its place, under the session loops.
+    assert_eq!(header.origin.y, loops.bottom());
+    assert!(!ui.drawn("schedule-jobs-header-slot"));
+
+    // Scrolled 20 px past its place: pinned to the aside's top, with the
+    // first job scrolling under it.
+    let past = f32::from(loops.size.height) + 20.;
+    let scroll = ui.screen(|s| s.aside_scroll().clone());
+    scroll.set_offset(gpui::point(px(0.), px(-past)));
+    ui.settle();
+    assert_eq!(
+        f32::from(-scroll.offset().y),
+        past,
+        "the aside scrolls that far"
+    );
+    let header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    assert_eq!(header.origin.y, aside.origin.y);
+    assert_eq!(header.size.width, aside.size.width);
+    let first = ui.cx.debug_bounds("schedule-job-job-digest").unwrap();
+    assert!(first.origin.y < header.bottom());
+    assert!(first.bottom() > header.bottom());
+    // Its place in the column stays taken (hidden), so nothing jumps.
+    let loops_now = ui.cx.debug_bounds("schedule-loops").unwrap();
+    assert_eq!(loops_now.bottom(), aside.origin.y - px(20.));
+    assert_eq!(first.origin.y, loops_now.bottom() + header.size.height);
+    // A click on it lands on the header, not on the job under it.
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| s.act(|p| p.select("job-deps"), cx));
+    });
+    ui.settle();
+    ui.click("schedule-jobs-header");
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-deps")
+    );
+    // The wheel over it still scrolls the aside.
+    let over = ui.cx.debug_bounds("schedule-jobs-header").unwrap().center();
+    ui.cx.simulate_event(gpui::ScrollEvent {
+        position: over,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(10.))),
+        ..Default::default()
+    });
+    ui.settle();
+    assert_eq!(f32::from(-scroll.offset().y), past - 10.);
+
+    // Back above its place: in place again.
+    scroll.set_offset(gpui::point(px(0.), px(-(past - 30.))));
+    ui.settle();
+    let loops = ui.cx.debug_bounds("schedule-loops").unwrap();
+    let header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    assert_eq!(header.origin.y, loops.bottom());
+    assert!(header.origin.y > aside.origin.y);
+    assert!(!ui.drawn("schedule-jobs-header-slot"));
+}
+
+#[test]
+fn under_a_short_loops_group_it_sticks_sooner() {
+    // No loops: the group is its header and the hint, shorter than the
+    // jobs below it.
+    let data = FixtureScheduleData::demo();
+    data.set_loops(vec![]);
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    ui.cx.simulate_resize(size(px(1400.), px(200.)));
+    ui.settle();
+    let aside = ui.cx.debug_bounds("schedule-aside").unwrap();
+    let loops = ui.cx.debug_bounds("schedule-loops").unwrap();
+    let header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    assert_eq!(header.origin.y, loops.bottom());
+    let past = f32::from(loops.size.height) + 10.;
+    let scroll = ui.screen(|s| s.aside_scroll().clone());
+    scroll.set_offset(gpui::point(px(0.), px(-past)));
+    ui.settle();
+    assert_eq!(
+        f32::from(-scroll.offset().y),
+        past,
+        "the aside scrolls that far"
+    );
+    let header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    assert_eq!(header.origin.y, aside.origin.y);
+    assert!(ui.drawn("schedule-jobs-header-slot"));
+}
+
+#[test]
+fn the_header_sticks_only_past_its_place() {
+    use claudius_schedule::view::jobs_header_stuck;
+    assert!(!jobs_header_stuck(120., 0.));
+    assert!(!jobs_header_stuck(120., 119.5));
+    assert!(!jobs_header_stuck(120., 120.));
+    assert!(jobs_header_stuck(120., 120.5));
+    assert!(jobs_header_stuck(0., 1.));
+}
+
+#[test]
+fn only_a_live_run_s_dot_pulses() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-job-job-deps");
+    // run-p2 is running, run-p1 isn't.
+    assert!(ui.drawn("schedule-run-pulse-run-p2"));
+    assert!(!ui.drawn("schedule-run-pulse-run-p1"));
+    let dot = ui.cx.debug_bounds("schedule-run-pulse-run-p2").unwrap();
+    assert_eq!((dot.size.width, dot.size.height), (px(6.), px(6.)));
+    // The pulse keeps drawing through its cycle.
+    ui.advance(1_000);
+    assert!(ui.drawn("schedule-run-pulse-run-p2"));
+    // Done: no dot.
+    ui.data.set_runs(vec![json!({
+        "id": "run-p2", "jobId": "job-deps", "startedAt": 0, "endedAt": 1,
+        "status": "success", "attached": false
+    })]);
+    ui.click("schedule-runs-refresh");
+    assert!(!ui.drawn("schedule-run-pulse-run-p2"));
+}

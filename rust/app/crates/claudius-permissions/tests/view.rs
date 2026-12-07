@@ -671,3 +671,127 @@ fn a_narrow_window_stacks_the_columns() {
     assert!(ask.origin.y > allow.origin.y);
     assert_eq!(ask.origin.x, allow.origin.x);
 }
+
+// ---- resize-y (U13g3) ---------------------------------------------------------
+
+impl Ui {
+    fn height(&mut self, selector: &'static str) -> f32 {
+        let b = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        f32::from(b.size.height)
+    }
+
+    /// A left-button drag from the centre of `selector` by `dy`, in steps.
+    fn drag_by(&mut self, selector: &'static str, dy: f32) {
+        let from = self.cx.debug_bounds(selector).unwrap().center();
+        self.cx
+            .simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+        for step in 1..=4 {
+            let at = from + gpui::point(px(0.), px(dy * step as f32 / 4.));
+            self.cx
+                .simulate_mouse_move(at, Some(gpui::MouseButton::Left), Modifiers::none());
+            self.settle();
+        }
+        let to = from + gpui::point(px(0.), px(dy));
+        self.cx
+            .simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+        self.settle();
+    }
+}
+
+#[test]
+fn an_auto_mode_textarea_s_corner_drags_its_height() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    // `rows={4}`: 80 px until a drag, every section.
+    for s in [
+        "auto-mode-environment",
+        "auto-mode-allow",
+        "auto-mode-soft-deny",
+        "auto-mode-hard-deny",
+    ] {
+        assert_eq!(ui.height(s), 80., "{s}");
+    }
+    // The corner is the browser's 15 px resizer, in the box's bottom right
+    // (inside its 1 px border).
+    let area = ui.cx.debug_bounds("auto-mode-environment").unwrap();
+    let corner = ui.cx.debug_bounds("auto-mode-environment-resize").unwrap();
+    assert_eq!(f32::from(corner.size.height), 15.);
+    assert_eq!(f32::from(corner.size.width), 15.);
+    assert_eq!(
+        corner.bottom_right(),
+        area.bottom_right() - gpui::point(px(1.), px(1.))
+    );
+
+    ui.drag_by("auto-mode-environment-resize", 40.);
+    assert_eq!(ui.height("auto-mode-environment"), 120.);
+    assert_eq!(ui.height("auto-mode-allow"), 80.);
+    // The next drag starts from the dragged height; the floor is 15 px.
+    ui.drag_by("auto-mode-environment-resize", -500.);
+    assert_eq!(ui.height("auto-mode-environment"), 15.);
+    ui.drag_by("auto-mode-environment-resize", 20.);
+    assert_eq!(ui.height("auto-mode-environment"), 35.);
+    ui.drag_by("auto-mode-hard-deny-resize", 25.);
+    assert_eq!(ui.height("auto-mode-hard-deny"), 105.);
+    assert_eq!(ui.height("auto-mode-environment"), 35.);
+    // The drags typed and saved nothing.
+    assert!(
+        !ui.data
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::AutoSave { .. } | Call::Save(_)))
+    );
+
+    // Leaving the tab unmounts the sections: back at 4 rows.
+    ui.click("permissions-tab-rules");
+    ui.click("permissions-tab-auto-mode");
+    assert_eq!(ui.height("auto-mode-environment"), 80.);
+    assert_eq!(ui.height("auto-mode-hard-deny"), 80.);
+    // And a drag there starts from them.
+    ui.drag_by("auto-mode-environment-resize", 10.);
+    assert_eq!(ui.height("auto-mode-environment"), 90.);
+}
+
+#[test]
+fn the_corner_keeps_the_press_from_the_text() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    let draft = |ui: &mut Ui| {
+        ui.page(|p| {
+            p.auto
+                .as_ref()
+                .unwrap()
+                .section(Section::Allow)
+                .draft
+                .clone()
+        })
+    };
+    assert_eq!(draft(&mut ui), "");
+    // A drag of the corner doesn't focus the textarea under it.
+    ui.drag_by("auto-mode-allow-resize", 20.);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(draft(&mut ui), "");
+    // A click in the text does.
+    ui.click("auto-mode-allow");
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(draft(&mut ui), "x");
+}
+
+#[test]
+fn a_press_on_the_text_doesn_t_resize() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    // A drag in the textarea itself (a text selection) leaves the height.
+    ui.drag_by("auto-mode-allow", 30.);
+    assert_eq!(ui.height("auto-mode-allow"), 80.);
+}

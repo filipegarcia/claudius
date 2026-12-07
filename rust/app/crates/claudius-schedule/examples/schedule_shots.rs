@@ -2,8 +2,9 @@
 //! dark, drawn offscreen by gpui's headless Metal renderer (no window on
 //! screen, no Screen Recording grant): the jobs with a finished run open,
 //! a job with its skip banner and a live run streaming, the new-job form
-//! (a preset, an effort, a bad cron), the delete confirm, and the empty,
-//! loading and error states.
+//! (a preset, an effort, a bad cron), the delete confirm, the empty,
+//! loading and error states, and (U14c2) a short window whose aside has
+//! scrolled the "Durable jobs" header to its sticky place at the top.
 //!
 //! `cargo run -p claudius-schedule --example schedule_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-schedule-<scene>.png` at 2x. macOS
@@ -31,7 +32,7 @@ mod shots {
     use claudius_schedule::view::{Field, ScheduleScreen};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, px, size,
+        WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -150,6 +151,21 @@ mod shots {
                 push: vec![],
             },
             Scene {
+                name: "sticky",
+                data: FixtureScheduleData::demo,
+                steps: vec![
+                    page(|p| p.select("job-deps")),
+                    // 20 px past the header's place (under the loops).
+                    step(|s, _, cx| {
+                        let scroll = s.aside_scroll().clone();
+                        let loops = scroll.bounds_for_item(0).map_or(px(0.), |b| b.size.height);
+                        scroll.set_offset(point(px(0.), -(loops + px(20.))));
+                        cx.notify();
+                    }),
+                ],
+                push: vec![],
+            },
+            Scene {
                 name: "empty",
                 data: FixtureScheduleData::empty,
                 steps: vec![],
@@ -208,7 +224,11 @@ mod shots {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: Default::default(),
-                        size: size(px(1280.), px(800.)),
+                        // The sticky scene's aside must scroll.
+                        size: size(
+                            px(1280.),
+                            px(if scene.name == "sticky" { 200. } else { 800. }),
+                        ),
                     })),
                     focus: false,
                     show: false,
