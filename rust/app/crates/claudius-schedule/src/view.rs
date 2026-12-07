@@ -86,7 +86,9 @@ struct Mounted {
     stream: Option<Task<()>>,
 }
 
-/// The wall clock the page reads (`Date.now()`); the screenshots pin it.
+/// The clock the page reads (`Date.now()`): the wall clock, or the data's
+/// own fixed "now" ([`ScheduleData::fixed_now`], the fixture's); the
+/// screenshots and the view tests can pin it ([`ScheduleScreen::set_clock`]).
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
 /// See the module docs.
@@ -107,10 +109,15 @@ impl EventEmitter<ScheduleEvent> for ScheduleScreen {}
 
 impl ScheduleScreen {
     pub fn new(data: Arc<dyn ScheduleData>, _cx: &mut Context<Self>) -> Self {
+        // The data's own "now" (a fixture's), else the wall clock.
+        let clock: Clock = match data.fixed_now() {
+            Some(now) => Arc::new(move || now),
+            None => Arc::new(|| claudius_core::now_ms() as f64),
+        };
         ScheduleScreen {
             data,
             theme: ThemeName::DEFAULT,
-            clock: Arc::new(|| claudius_core::now_ms() as f64),
+            clock,
             mounted: None,
             generation: 0,
             inputs: None,
@@ -124,7 +131,8 @@ impl ScheduleScreen {
         &self.aside_scroll
     }
 
-    /// Pins `Date.now()` (the screenshots and the view tests).
+    /// Pins `Date.now()` (the screenshots and the view tests), over the
+    /// data's own.
     pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
     }

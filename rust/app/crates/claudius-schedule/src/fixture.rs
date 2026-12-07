@@ -3,6 +3,10 @@
 //! every call, can fail the jobs list, the loops and a create, and can
 //! hold the jobs list and a create back (to see "loading…" and
 //! "Saving…"). A run's stream is fed by [`FixtureScheduleData::push`].
+//!
+//! Its times are around [`DEMO_NOW`], and so is the page's clock over it
+//! ([`ScheduleData::fixed_now`]): the loops' countdowns, the stale
+//! wake-ups and the jobs' next fires read the same at any hour (U36d).
 
 use std::sync::{Arc, Mutex};
 
@@ -348,5 +352,10 @@ impl ScheduleData for FixtureScheduleData {
         let (tx, rx) = mpsc::unbounded();
         self.with(|s| s.streams.push(tx));
         Box::pin(rx)
+    }
+
+    /// The demo's clock: [`DEMO_NOW`], never the wall clock.
+    fn fixed_now(&self) -> Option<f64> {
+        Some(DEMO_NOW)
     }
 }

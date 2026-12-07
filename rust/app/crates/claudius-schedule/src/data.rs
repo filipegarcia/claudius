@@ -15,8 +15,9 @@
 //! | [`ScheduleData::stream`] | `EventSource /api/schedule/<id>/runs/<runId>/stream` (page.tsx:763) | the `message` events' data |
 //!
 //! [`TransportScheduleData`] sends them through a [`Transport`] (the
-//! in-process router, or a remote server);
-//! [`crate::fixture::FixtureScheduleData`] answers from memory.
+//! in-process router, or a remote server) and leaves the page on the wall
+//! clock; [`crate::fixture::FixtureScheduleData`] answers from memory, at
+//! its own fixed "now" ([`ScheduleData::fixed_now`]).
 
 use std::sync::Arc;
 
@@ -65,6 +66,12 @@ pub trait ScheduleData: Send + Sync + 'static {
     /// The run's live stream: each `message` event's data, until the
     /// stream is dropped.
     fn stream(&self, job_id: &str, run_id: &str) -> BoxStream<'static, String>;
+    /// The `Date.now()` the page reads when the data has its own: a
+    /// fixture's fixed "now", so its demo reads the same at any hour.
+    /// `None` (the transport): the wall clock.
+    fn fixed_now(&self) -> Option<f64> {
+        None
+    }
 }
 
 /// Every request the trait's methods send, for the transport and the

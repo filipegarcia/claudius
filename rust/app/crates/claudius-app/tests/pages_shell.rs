@@ -157,3 +157,46 @@ fn the_tile_menu_is_above_the_narrow_drawer() {
         assert!(cx.read(|cx| shell.read(cx).drawer_open()));
     }
 }
+
+/// The Schedule scene reads the fixture's clock (U36d): mounted at
+/// `DEMO_NOW` whatever the hour, all three session loops listed under the
+/// header's "3 · 3 live", the same twenty minutes of the page's clocks
+/// later (when a moving clock would have made both wake-ups stale).
+#[test]
+fn the_schedule_scene_reads_the_same_at_any_hour() {
+    use claudius_schedule::fixture::DEMO_NOW;
+    let scene = page_scenes::scenes()
+        .into_iter()
+        .find(|s| s.name == "schedule")
+        .unwrap();
+    let mut app = app();
+    let (mut cx, shell) = open(&mut app, &scene, DEFAULT_SIZE);
+    let loops = [
+        "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40:c7f2",
+        "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11:toolu_2",
+        "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11:toolu_3",
+    ];
+    for minutes in [0, 20] {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(minutes * 60));
+        settle(&mut cx);
+        let screen = cx.read(|cx| shell.read(cx).schedule_screen()).unwrap();
+        let (now, header, listed) = cx.read(|cx| {
+            let p = screen.read(cx).page().expect("the page is mounted");
+            (
+                (p.due_now, p.loops_now),
+                claudius_schedule::types::header_count(p.jobs.len(), &p.loops),
+                p.visible_loops().len(),
+            )
+        });
+        assert_eq!(now, (DEMO_NOW, DEMO_NOW), "{minutes} min on");
+        assert_eq!(header, "(3 \u{b7} 3 live)", "{minutes} min on");
+        assert_eq!(listed, 3, "{minutes} min on");
+        for k in loops {
+            assert!(
+                bounds(&mut cx, &format!("schedule-loop-{k}")).is_some(),
+                "{minutes} min on: {k} isn't drawn"
+            );
+        }
+    }
+}

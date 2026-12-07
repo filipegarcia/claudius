@@ -387,3 +387,54 @@ fn a_remount_resets_the_list() {
     assert_eq!((p.limit, p.show_maintenance), (25, false));
     assert!(ui.drawn("release-notes-more"));
 }
+
+/// `ChangelogGroups`' bullet (ChangelogGroups.tsx:19, U36f): a 4 px dot,
+/// `self-start` with `mt-[0.45em]`, so its top is 0.45 x the entry's 12 px
+/// under the entry's, on the first of its 19.5 px lines, with a scope pill
+/// or without, and however many lines the text wraps to (not centred on
+/// them).
+#[test]
+fn an_entrys_dot_sits_on_its_first_line_as_the_ts_draws_it() {
+    use claudius_release_notes::view::{DOT_SIZE, DOT_TOP};
+    let long = "a change described at length so that its text wraps onto more lines \
+                than one in the release card, the way a long commit subject does when \
+                somebody writes a whole paragraph where a short line would do, again \
+                and again, until the card is narrower than the text by far";
+    let notes = parse_release_notes(&json!({"releases": [
+        {"tag": "v0.0.2.0", "previous": "v0.0.1.0", "date": "2026-01-02T00:00:00Z",
+         "commits": [
+            {"sha": "d0000001", "subject": "feat(skills): edit a skill's front matter in place"},
+            {"sha": "d0000002", "subject": "fix: retry the download after a network drop"},
+            {"sha": "d0000003", "subject": format!("feat(chat): {long}")}
+         ]}
+    ]}));
+    let mut ui = open(
+        &mut app(),
+        FixtureReleaseNotesData::with(Answer::Ready(Ok(notes))),
+    );
+    let mut bounds = |s: String| {
+        let s: &'static str = Box::leak(s.into_boxed_str());
+        ui.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{s} isn't drawn"))
+    };
+    assert!((DOT_TOP - 5.4).abs() < 1e-4 && DOT_SIZE == 4.);
+    for (sha, lines) in [("d0000001", 1.), ("d0000002", 1.), ("d0000003", 2.)] {
+        let entry = bounds(format!("changelog-entry-{sha}"));
+        let dot = bounds(format!("changelog-dot-{sha}"));
+        // Bounds snap to the device's half pixels: 5.4 lands on 5.5.
+        let top = f32::from(dot.top() - entry.top());
+        assert!(
+            (top - 5.4).abs() <= 0.25,
+            "{sha}: the dot's top is {top} under"
+        );
+        assert_eq!(dot.size, size(px(4.), px(4.)), "{sha}");
+        assert_eq!(dot.left(), entry.left(), "{sha}");
+        let height = f32::from(entry.size.height);
+        if lines == 1. {
+            assert!((height - 19.5).abs() < 0.01, "{sha}: {height}");
+        } else {
+            assert!(height >= lines * 19.5 - 0.01, "{sha} wraps: {height}");
+        }
+    }
+}

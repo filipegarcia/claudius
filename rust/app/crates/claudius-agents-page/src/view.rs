@@ -9,11 +9,17 @@
 //!   over the page (the browser's keys: Escape, Enter, Tab, `my-agent`
 //!   starts selected);
 //! - the row's description is cut at two lines (`line-clamp-2`) by GPUI's
-//!   own line clamp;
+//!   own clamp with an ellipsis (`line_clamp(2)` + `text_ellipsis()`): the
+//!   second line ends in "…" as the browser's does, but GPUI fills it with
+//!   as many characters as fit before the "…" (mid-word, the next words
+//!   pulled up), where Chromium keeps the line's own words and drops only
+//!   the characters the "…" needs;
 //! - the textarea is gpui-kit's plain `Textarea` (no spell check either
 //!   way); the isolation toggle puts its new draft in with the caret at the
 //!   start, where the browser's controlled textarea moves it to the end.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -25,7 +31,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextLayout, Window, div, px,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -68,6 +74,9 @@ pub struct AgentsScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
+    /// The rows' descriptions as the last frame laid them out, by row key
+    /// (what [`AgentsScreen::drawn_description`] reads).
+    descriptions: RefCell<HashMap<String, TextLayout>>,
 }
 
 impl EventEmitter<AgentsEvent> for AgentsScreen {}
@@ -80,6 +89,7 @@ impl AgentsScreen {
             mounted: None,
             generation: 0,
             inputs: None,
+            descriptions: RefCell::default(),
         }
     }
 
@@ -118,6 +128,15 @@ impl AgentsScreen {
     /// The mounted page.
     pub fn page(&self) -> Option<&AgentsPage> {
         self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// A row's description as the last frame drew it: its lines (each
+    /// soft wrap a `\n`), ending in "…" when the clamp cut it. `None` for a
+    /// row without one, or not drawn.
+    pub fn drawn_description(&self, scope: AgentScope, name: &str) -> Option<String> {
+        let layouts = self.descriptions.borrow();
+        let layout = layouts.get(&key(scope, name))?;
+        Some(layout.wrapped_text())
     }
 
     /// Runs `f` on the page and carries out what it asks for.
@@ -448,6 +467,7 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
 impl Render for AgentsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.descriptions.get_mut().clear();
         let c = Colors::of(self.theme);
         let root = div()
             .id("agents-screen")
@@ -891,14 +911,21 @@ impl AgentsScreen {
             .when(active, |d| d.bg(panel_2))
             .child(top)
             .when_some(f.description(), |d, desc| {
+                let text = StyledText::new(desc);
+                self.descriptions
+                    .borrow_mut()
+                    .insert(k.clone(), text.layout().clone());
                 d.child(
                     div()
                         .mt(px(2.))
                         .text_size(px(10.))
                         .line_height(px(14.))
                         .text_color(muted)
+                        // `line-clamp-2`: two lines, the second ending in
+                        // "…" when there is more.
                         .line_clamp(2)
-                        .child(desc),
+                        .text_ellipsis()
+                        .child(text),
                 )
             })
             .when(!tools.is_empty(), |d| {

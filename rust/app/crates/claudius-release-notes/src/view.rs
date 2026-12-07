@@ -281,6 +281,19 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
         })
 }
 
+/// An entry's text (ChangelogGroups.tsx:18): `text-xs leading-relaxed`,
+/// 12 px on 1.625 lines.
+const ENTRY_TEXT: f32 = 12.;
+const ENTRY_LINE: f32 = ENTRY_TEXT * 1.625;
+
+/// The entry's bullet (ChangelogGroups.tsx:19): `h-1 w-1`, `self-start`,
+/// `mt-[0.45em]` of the entry's 12 px: on the first line however many the
+/// text takes, its top half a pixel under the capitals' top and its centre
+/// 6.75 px over the baseline, as Chromium draws the TS markup (U36f,
+/// measured against the shell's shot at 2x).
+pub const DOT_SIZE: f32 = 4.;
+pub const DOT_TOP: f32 = 0.45 * ENTRY_TEXT;
+
 /// `ChangelogGroups`: the "New / Fixes / Improvements" lists.
 fn changelog_groups(groups: &[ChangelogGroup], c: &Colors) -> Div {
     let mut out = div().flex().flex_col().gap(px(12.));
@@ -314,12 +327,12 @@ fn changelog_groups(groups: &[ChangelogGroup], c: &Colors) -> Div {
                     .flex()
                     .items_start()
                     .gap(px(8.))
-                    .map(text_px(12., 19.5))
+                    .map(text_px(ENTRY_TEXT, ENTRY_LINE))
                     .child(
-                        div()
+                        tagged(format!("changelog-dot-{}", e.sha))
                             .flex_none()
-                            .mt(px(5.4))
-                            .size(px(4.))
+                            .mt(px(DOT_TOP))
+                            .size(px(DOT_SIZE))
                             .rounded_full()
                             .bg(h(c.muted)),
                     )

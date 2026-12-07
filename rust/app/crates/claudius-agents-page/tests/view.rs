@@ -1,6 +1,6 @@
 //! The Agents page in a headless window (`TestAppContext`, CoreText) over
 //! the fixture: the reads on mount, the list with its model, tools and
-//! meta badges, the empty and error states, "loading…", the search, the
+//! meta badges, the descriptions' two-line clamp, the empty and error states, "loading…", the search, the
 //! scope toggle (no re-read), opening an agent, the isolation toggle (the
 //! textarea follows), save (the PUT it sends, a refusal's error), delete
 //! (its confirm and the DELETE), create with a refused name (the TS alert)
@@ -220,6 +220,73 @@ fn the_list_shows_the_project_scope_with_models_tools_and_badges() {
                 "1 mcp"
             ],
         ]
+    );
+}
+
+/// `line-clamp-2` (page.tsx:440, U36c): a description longer than two
+/// lines in the 288 px list ends its second in "…", after the start of the
+/// text; one that fits is drawn whole, with no "…".
+#[test]
+fn a_long_description_ends_its_second_line_in_an_ellipsis() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureAgentsData::demo());
+    let mut full = |name: &str| {
+        ui.page(|p| {
+            p.visible_scopes()[0]
+                .files
+                .iter()
+                .find(|f| f.name == name)
+                .and_then(|f| f.description())
+                .unwrap()
+        })
+    };
+    let (long, short, other) = (
+        full("code-reviewer"),
+        full("migration-engineer"),
+        full("test-runner"),
+    );
+    let drawn = |ui: &mut Ui, name: &str| {
+        let screen = ui.screen.clone();
+        ui.cx
+            .read(|cx| screen.read(cx).drawn_description(AgentScope::Project, name))
+            .unwrap_or_else(|| panic!("{name}'s description isn't drawn"))
+    };
+
+    let cut = drawn(&mut ui, "code-reviewer");
+    assert_eq!(cut.lines().count(), 2, "{cut:?}");
+    let kept = cut
+        .strip_suffix('\u{2026}')
+        .unwrap_or_else(|| panic!("no ellipsis: {cut:?}"))
+        .replace('\n', "");
+    assert!(
+        long.starts_with(&kept) && kept.len() + 10 < long.len(),
+        "{kept:?} of {long:?}"
+    );
+    // The second line has words of its own, not just the "…".
+    assert!(cut.lines().nth(1).unwrap().len() > 10, "{cut:?}");
+
+    for (name, text) in [("migration-engineer", short), ("test-runner", other)] {
+        let whole = drawn(&mut ui, name);
+        assert_eq!(whole, text, "{name}");
+        assert!(!whole.contains('\u{2026}'), "{name}: {whole:?}");
+    }
+    // A row without a description draws none, and a row the search hides
+    // is no longer drawn.
+    assert_eq!(
+        ui.cx.read(|cx| ui
+            .screen
+            .read(cx)
+            .drawn_description(AgentScope::Project, "nope")),
+        None
+    );
+    ui.screen(|s, w, cx| s.search("migrations", w, cx));
+    assert_eq!(ui.rows(), ["migration-engineer"]);
+    assert_eq!(
+        ui.cx.read(|cx| ui
+            .screen
+            .read(cx)
+            .drawn_description(AgentScope::Project, "code-reviewer")),
+        None
     );
 }
 
