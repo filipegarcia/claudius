@@ -40,6 +40,7 @@ mod os_notifications;
 pub mod overlays;
 mod permissions;
 pub mod pill_host;
+mod plugins;
 pub mod rail;
 mod rail_links;
 mod release_notes;

@@ -7,7 +7,7 @@
 //! Recording grant). The scenes (`tests/support/page_scenes.rs`, shared
 //! with `tests/pages_shell.rs`): `/<ws>/skills`, `agents`, `hooks`,
 //! `memory`, `permissions`, `keybindings`, `schedule`, `workspace`,
-//! `assets`, `/usage`, `/release-notes`, `/welcome`, `/doctor`,
+//! `assets`, `/usage`, `/plugins`, `/release-notes`, `/welcome`, `/doctor`,
 //! `/settings`, and U24's new-workspace form and tile menu over the chat.
 //!
 //! `cargo run -p claudius-app --example pages_shell_shots -- <out-dir>

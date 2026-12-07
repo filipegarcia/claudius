@@ -29,6 +29,7 @@ members = [
     "crates/claudius-overlays",
     "crates/claudius-panels",
     "crates/claudius-permissions",
+    "crates/claudius-plugins",
     "crates/claudius-prompts",
     "crates/claudius-schedule",
     "crates/claudius-select",
@@ -95,6 +96,8 @@ claudius-mcp = { path = "crates/claudius-mcp" }
 # The Memory page (U13f): CLAUDE.md, auto-memory and rules as a model over
 # MemoryData.
 claudius-memory = { path = "crates/claudius-memory" }
+# The Plugins page (U13p): the /api/plugins routes as a model over PluginsData.
+claudius-plugins = { path = "crates/claudius-plugins" }
 # The Skills page (U13c): the /api/skills routes as a model over SkillsData.
 claudius-skills = { path = "crates/claudius-skills" }
 # The Schedule page (U14c): the /api/schedule routes as a model over

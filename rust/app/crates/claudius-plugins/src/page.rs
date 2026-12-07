@@ -1,0 +1,559 @@
+//! [`PluginsPage`]: `app/plugins/page.tsx` and its `usePlugins` hook as a
+//! model without GPUI. Each action returns the [`Out`]s to carry out (the
+//! requests, a timer, a navigation); each reply comes back through its
+//! `*_settled` method.
+//!
+//! The page's rules, as the TS runs them:
+//! - mounting over a workspace (`useActiveCwd`) asks `/api/sessions` for
+//!   the live session of that cwd (page.tsx:62-82), reads the list with no
+//!   session (usePlugins.ts:72) and reads the catalog (usePlugins.ts:93);
+//!   a session found re-reads the list with it (the `refresh` callback
+//!   changes with `sessionId`);
+//! - a list read shows "loading…" and clears the error; a failed one shows
+//!   `HTTP <status>` or the error's message and keeps the last data
+//!   (usePlugins.ts:44-69). Overlapping reads land in arrival order;
+//! - the scope tabs (page.tsx:162-186) pick the scope the installed list's
+//!   "enabled here" boxes read and write; a switch clears the toggle's
+//!   error;
+//! - a toggle POSTs the scope's change; ok re-reads, then clears the
+//!   toggle error; a refusal (e.g. the CC 2.1.295 422) shows it above the
+//!   list (page.tsx:252-255). The error is dropped once the active scope's
+//!   file loads again (page.tsx:117-124);
+//! - Reload needs a session; ok re-reads (usePlugins.ts:188-195);
+//! - the install form sends `/plugin install <ref>` (with
+//!   ` --marketplace <source>` when one is typed) to the session's chat;
+//!   ok shows the sent line, clears both fields and re-reads after 2, 5
+//!   and 10 s (CC 2.1.268 G7); a refusal shows its error. A catalog row's
+//!   Install sends its `name@marketplace` and shows "Sending…" until the
+//!   answer, whatever it is (page.tsx:619-631);
+//! - the catalog filters by category chip and by the search over name,
+//!   display name, description, category and marketplace (page.tsx:489).
+//!
+//! A fetch that rejects (no answer at all) is uncaught in the TS: the
+//! page stays as it was ("Sending…" included).
+
+use std::collections::BTreeSet;
+
+use claudius_core::plugins::PluginLoadError;
+
+use crate::data::Reply;
+use crate::types::{
+    self, AvailablePlugin, InstalledPlugin, Listing, Row, Scope, ScopeView, SessionRow,
+};
+
+/// Where an install came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// The "Install a plugin" form, with the ref it composed.
+    Form { composed: String },
+    /// A catalog row's Install.
+    Catalog,
+}
+
+/// What runs once a list read settles (the code after `await refresh()`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum After {
+    Nothing,
+    /// A toggle that answered ok: its `setToggleError(null)`.
+    Toggled,
+}
+
+/// What the page asks its host to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    /// `GET /api/sessions`, answered through [`PluginsPage::sessions_settled`].
+    Sessions,
+    /// `GET /api/plugins?cwd=&sessionId=`, answered through
+    /// [`PluginsPage::list_settled`].
+    List {
+        cwd: String,
+        session_id: Option<String>,
+        after: After,
+    },
+    /// `GET /api/plugins/available`, answered through
+    /// [`PluginsPage::available_settled`].
+    Available,
+    /// The toggle's POST, answered through [`PluginsPage::toggle_settled`].
+    Toggle {
+        scope: Scope,
+        cwd: String,
+        plugin_id: String,
+        enabled: bool,
+    },
+    /// `POST /api/plugins/reload?sessionId=`, answered through
+    /// [`PluginsPage::reload_settled`].
+    Reload { session_id: String },
+    /// `/plugin install <ref>` to the session's chat, answered through
+    /// [`PluginsPage::install_settled`].
+    Install {
+        session_id: String,
+        text: String,
+        origin: Origin,
+    },
+    /// Run [`PluginsPage::refresh_with`] with these after `ms`
+    /// milliseconds (the install's `setTimeout`s).
+    RefreshLater {
+        ms: u64,
+        cwd: String,
+        session_id: Option<String>,
+    },
+    /// `<Link href="/">` (the header's "Chat").
+    Navigate(String),
+    /// A catalog row's homepage (`<a target="_blank">`).
+    External(String),
+}
+
+/// The install form's status line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub ok: bool,
+    pub msg: String,
+}
+
+/// The page's state (see the module docs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginsPage {
+    cwd: String,
+    /// The live session of the workspace (page.tsx:57).
+    pub session_id: Option<String>,
+    pub scope: Scope,
+    pub toggle_error: Option<String>,
+    /// The active scope's `parseError` the toggle error was last checked
+    /// against (`toggleErrorCtx`, page.tsx:120).
+    toggle_error_parse: Option<String>,
+    // usePlugins' state.
+    pub scopes: Vec<ScopeView>,
+    pub installed: Vec<InstalledPlugin>,
+    pub installed_error: Option<String>,
+    pub plugin_errors: Vec<PluginLoadError>,
+    pub available: Vec<AvailablePlugin>,
+    pub available_loading: bool,
+    pub loading: bool,
+    pub error: Option<String>,
+    // InstallSection's.
+    pub draft: String,
+    pub marketplace_source: String,
+    pub submitting: bool,
+    pub status: Option<Status>,
+    /// "What can I install?" (`<details>`).
+    pub help_open: bool,
+    // AvailableSection's.
+    pub query: String,
+    pub category: Option<String>,
+    pub installing: Option<String>,
+    /// The expanded rows (`PluginRow`'s `open`, by row id).
+    pub open: BTreeSet<String>,
+}
+
+impl PluginsPage {
+    /// The page mounted over `cwd` (the active workspace's root, `""` for
+    /// none): the session lookup, the first list read and the catalog.
+    pub fn mount(cwd: &str) -> (PluginsPage, Vec<Out>) {
+        let mut page = PluginsPage {
+            cwd: cwd.to_owned(),
+            session_id: None,
+            scope: Scope::User,
+            toggle_error: None,
+            toggle_error_parse: None,
+            scopes: Vec::new(),
+            installed: Vec::new(),
+            installed_error: None,
+            plugin_errors: Vec::new(),
+            available: Vec::new(),
+            available_loading: true,
+            loading: true,
+            error: None,
+            draft: String::new(),
+            marketplace_source: String::new(),
+            submitting: false,
+            status: None,
+            help_open: false,
+            query: String::new(),
+            category: None,
+            installing: None,
+            open: BTreeSet::new(),
+        };
+        let mut outs = vec![Out::Sessions];
+        outs.extend(page.refresh());
+        outs.push(Out::Available);
+        (page, outs)
+    }
+
+    pub fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
+    // ---- reads ------------------------------------------------------------------
+
+    /// `refresh()` (usePlugins.ts:44): "loading…", the error cleared, the
+    /// read with the current session.
+    pub fn refresh(&mut self) -> Vec<Out> {
+        let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
+        self.refresh_with(cwd, sid, After::Nothing)
+    }
+
+    /// A `refresh` closure made when the session was `session_id` (the
+    /// install's timers hold the one of their render).
+    pub fn refresh_with(
+        &mut self,
+        cwd: String,
+        session_id: Option<String>,
+        after: After,
+    ) -> Vec<Out> {
+        self.loading = true;
+        self.error = None;
+        vec![Out::List {
+            cwd,
+            session_id,
+            after,
+        }]
+    }
+
+    /// The sessions answered (page.tsx:66-78): the first of this cwd (any,
+    /// with no workspace), or none. A new session re-reads the list.
+    pub fn sessions_settled(&mut self, reply: Result<Option<Vec<SessionRow>>, String>) -> Vec<Out> {
+        let id = match &reply {
+            Ok(rows) => types::pick_session(rows.as_deref(), &self.cwd),
+            Err(_) => None,
+        };
+        if id == self.session_id {
+            return Vec::new();
+        }
+        self.session_id = id;
+        self.refresh()
+    }
+
+    /// A list read landed (usePlugins.ts:55-68). Its `after` runs once it
+    /// settled, whatever it answered.
+    pub fn list_settled(&mut self, reply: Result<Listing, String>, after: After) -> Vec<Out> {
+        match reply {
+            Ok(l) => {
+                self.scopes = l.scopes;
+                self.installed = l.installed;
+                self.installed_error = l.installed_error;
+                self.plugin_errors = l.plugin_errors;
+            }
+            Err(e) => self.error = Some(e),
+        }
+        self.loading = false;
+        if after == After::Toggled {
+            self.toggle_error = None;
+        }
+        self.reconcile_toggle_error();
+        Vec::new()
+    }
+
+    /// Refresh in the catalog's header (`refreshAvailable`,
+    /// usePlugins.ts:78).
+    pub fn refresh_available(&mut self) -> Vec<Out> {
+        self.available_loading = true;
+        vec![Out::Available]
+    }
+
+    /// The catalog answered: its plugins, or `[]` on any error
+    /// (usePlugins.ts:84-91).
+    pub fn available_settled(&mut self, reply: Result<Vec<AvailablePlugin>, String>) -> Vec<Out> {
+        self.available = reply.unwrap_or_default();
+        self.available_loading = false;
+        Vec::new()
+    }
+
+    // ---- what the page shows ------------------------------------------------------
+
+    /// `merged` (page.tsx:90).
+    pub fn rows(&self) -> Vec<Row> {
+        types::merged(&self.installed, &self.scopes)
+    }
+
+    /// The scope the tabs show (page.tsx:116).
+    pub fn active(&self) -> Option<&ScopeView> {
+        self.scope_view(self.scope)
+    }
+
+    pub fn scope_view(&self, scope: Scope) -> Option<&ScopeView> {
+        self.scopes.iter().find(|s| s.scope == scope)
+    }
+
+    /// The user scope's parse error and path, where installs are recorded
+    /// (page.tsx:126, :206).
+    pub fn user_settings_error(&self) -> Option<(String, String)> {
+        let u = self.scope_view(Scope::User)?;
+        Some((u.path.clone(), u.parse_error.clone()?))
+    }
+
+    /// The installed heading (page.tsx:226).
+    pub fn installed_heading(&self) -> String {
+        if self.session_id.is_some() {
+            "Installed plugins ".into()
+        } else {
+            "Installed plugins (open a session for live data)".into()
+        }
+    }
+
+    /// The header's Reload `title` (page.tsx:155).
+    pub fn reload_title(&self) -> &'static str {
+        if self.session_id.is_some() {
+            "Reload plugins from disk"
+        } else {
+            "Start a session to enable reload"
+        }
+    }
+
+    /// The install button's `title` (page.tsx:378).
+    pub fn install_title(&self) -> &'static str {
+        if self.session_id.is_some() {
+            "Send install command to chat"
+        } else {
+            "Open a session first"
+        }
+    }
+
+    /// A catalog Install's `title` (page.tsx:626).
+    pub fn catalog_install_title(&self, r: &str) -> String {
+        if self.session_id.is_some() {
+            format!("Send /plugin install {r}")
+        } else {
+            "Open a session first".into()
+        }
+    }
+
+    /// `composedRef` (page.tsx:313).
+    pub fn composed_ref(&self) -> String {
+        types::composed_ref(&self.draft, &self.marketplace_source)
+    }
+
+    /// The ref warning (page.tsx:316, :393): `lintPluginRef(composedRef)`
+    /// and "It will still send as typed.".
+    pub fn ref_warning(&self) -> Option<String> {
+        types::lint_plugin_ref(&self.composed_ref())
+            .map(|m| format!("{m} It will still send as typed."))
+    }
+
+    /// The Install button's `disabled` (page.tsx:377), negated.
+    pub fn can_install(&self) -> bool {
+        self.session_id.is_some()
+            && !claudius_agent::js::trim(&self.draft).is_empty()
+            && !self.submitting
+    }
+
+    /// The catalog's categories (page.tsx:483).
+    pub fn categories(&self) -> Vec<String> {
+        types::categories(&self.available)
+    }
+
+    /// The catalog under the chip and the search (page.tsx:489).
+    pub fn filtered(&self) -> Vec<&AvailablePlugin> {
+        types::filter_available(&self.available, &self.query, self.category.as_deref())
+    }
+
+    /// The catalog's count line (page.tsx:505).
+    pub fn catalog_count(&self) -> String {
+        if self.available_loading {
+            "loading\u{2026}".into()
+        } else {
+            format!("{} of {}", self.filtered().len(), self.available.len())
+        }
+    }
+
+    /// Whether a catalog entry is in the installed list (page.tsx:566).
+    pub fn is_installed_ref(&self, r: &str) -> bool {
+        types::installed_refs(&self.rows()).iter().any(|i| i == r)
+    }
+
+    /// "enabled here" for a row (page.tsx:249).
+    pub fn enabled_here(&self, id: &str) -> bool {
+        self.active()
+            .is_some_and(|s| s.state_of(id) == types::EnabledState::On)
+    }
+
+    /// The version-list note of a row (page.tsx:806).
+    pub fn version_note(&self, row: &Row) -> Option<types::VersionListNote> {
+        types::version_list_note(&row.version_list_in, &row.enabled_in, self.scope)
+    }
+
+    // ---- actions ------------------------------------------------------------------
+
+    /// A scope tab (page.tsx:169): the scope, the toggle error cleared.
+    pub fn set_scope(&mut self, scope: Scope) -> Vec<Out> {
+        self.scope = scope;
+        self.toggle_error = None;
+        self.reconcile_toggle_error();
+        Vec::new()
+    }
+
+    /// `toggleErrorCtx` (page.tsx:120-124): once the active scope's
+    /// `parseError` changes, a cleared one drops the toggle error.
+    fn reconcile_toggle_error(&mut self) {
+        let parse = self.active().and_then(|s| s.parse_error.clone());
+        if parse != self.toggle_error_parse {
+            if parse.is_none() {
+                self.toggle_error = None;
+            }
+            self.toggle_error_parse = parse;
+        }
+    }
+
+    /// A row's "enabled here" box (page.tsx:850): the other state, in the
+    /// active scope.
+    pub fn toggle(&mut self, id: &str) -> Vec<Out> {
+        let enabled = !self.enabled_here(id);
+        vec![Out::Toggle {
+            scope: self.scope,
+            cwd: self.cwd.clone(),
+            plugin_id: id.to_owned(),
+            enabled,
+        }]
+    }
+
+    /// A toggle answered (page.tsx:253-254, usePlugins.ts:112-118).
+    pub fn toggle_settled(&mut self, reply: Reply) -> Vec<Out> {
+        match reply {
+            Reply::Ok => {
+                let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
+                self.refresh_with(cwd, sid, After::Toggled)
+            }
+            Reply::Failed(e) => {
+                self.toggle_error = Some(e);
+                Vec::new()
+            }
+            Reply::Rejected(_) => Vec::new(),
+        }
+    }
+
+    /// The header's Reload (usePlugins.ts:188): only with a session.
+    pub fn reload(&mut self) -> Vec<Out> {
+        match &self.session_id {
+            Some(id) => vec![Out::Reload {
+                session_id: id.clone(),
+            }],
+            None => Vec::new(),
+        }
+    }
+
+    /// Reload answered: ok re-reads.
+    pub fn reload_settled(&mut self, reply: Result<bool, String>) -> Vec<Out> {
+        if reply == Ok(true) {
+            self.refresh()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// A row's header click: open / close its details.
+    pub fn toggle_open(&mut self, id: &str) {
+        if !self.open.remove(id) {
+            self.open.insert(id.to_owned());
+        }
+    }
+
+    pub fn set_draft(&mut self, text: &str) {
+        self.draft = text.to_owned();
+    }
+
+    pub fn set_marketplace_source(&mut self, text: &str) {
+        self.marketplace_source = text.to_owned();
+    }
+
+    pub fn set_query(&mut self, text: &str) {
+        self.query = text.to_owned();
+    }
+
+    /// "What can I install?".
+    pub fn toggle_help(&mut self) {
+        self.help_open = !self.help_open;
+    }
+
+    /// A category chip (page.tsx:538): the same chip again is "all".
+    pub fn pick_category(&mut self, c: Option<&str>) {
+        self.category = match c {
+            Some(c) if self.category.as_deref() != Some(c) => Some(c.to_owned()),
+            _ => None,
+        };
+    }
+
+    /// `install(ref)` (usePlugins.ts:209): `None` without a session, which
+    /// answers `NO_SESSION_ERROR` at once.
+    fn send_install(&mut self, r: &str, origin: Origin) -> Vec<Out> {
+        match self.session_id.clone() {
+            Some(session_id) => vec![Out::Install {
+                session_id,
+                text: types::install_text(r),
+                origin,
+            }],
+            None => self.install_settled(origin, Reply::Failed(types::NO_SESSION_ERROR.into())),
+        }
+    }
+
+    /// The install form's submit (page.tsx:338-356).
+    pub fn submit_install(&mut self) -> Vec<Out> {
+        if !self.can_install() {
+            return Vec::new();
+        }
+        let v = self.composed_ref();
+        if v.is_empty() {
+            return Vec::new();
+        }
+        self.submitting = true;
+        self.status = None;
+        self.send_install(&v.clone(), Origin::Form { composed: v })
+    }
+
+    /// A catalog row's Install (page.tsx:621-625).
+    pub fn install_from_catalog(&mut self, r: &str) -> Vec<Out> {
+        if self.session_id.is_none() || self.installing.as_deref() == Some(r) {
+            return Vec::new();
+        }
+        self.installing = Some(r.to_owned());
+        self.send_install(r, Origin::Catalog)
+    }
+
+    /// An install answered: an ok one schedules the list's re-reads
+    /// (usePlugins.ts:223-230); the form shows its line, a catalog row
+    /// drops "Sending…".
+    pub fn install_settled(&mut self, origin: Origin, reply: Reply) -> Vec<Out> {
+        if let Reply::Rejected(_) = reply {
+            return Vec::new();
+        }
+        let mut outs = Vec::new();
+        if reply == Reply::Ok {
+            for ms in types::INSTALL_REFRESH_DELAYS_MS {
+                outs.push(Out::RefreshLater {
+                    ms,
+                    cwd: self.cwd.clone(),
+                    session_id: self.session_id.clone(),
+                });
+            }
+        }
+        match origin {
+            Origin::Form { composed } => {
+                self.submitting = false;
+                match reply {
+                    Reply::Ok => {
+                        self.status = Some(Status {
+                            ok: true,
+                            msg: types::sent_message(&composed),
+                        });
+                        self.draft.clear();
+                        self.marketplace_source.clear();
+                    }
+                    Reply::Failed(e) => {
+                        self.status = Some(Status { ok: false, msg: e });
+                    }
+                    Reply::Rejected(_) => {}
+                }
+            }
+            Origin::Catalog => self.installing = None,
+        }
+        outs
+    }
+
+    /// The header's "Chat" (`<Link href="/">`).
+    pub fn chat_link(&mut self) -> Vec<Out> {
+        vec![Out::Navigate("/".into())]
+    }
+
+    /// A catalog row's homepage link.
+    pub fn open_homepage(&mut self, url: &str) -> Vec<Out> {
+        vec![Out::External(url.to_owned())]
+    }
+}

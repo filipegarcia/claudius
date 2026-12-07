@@ -104,6 +104,7 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
             ..
         } => crate::keybindings::element(this).unwrap_or_else(|| placeholder(route, c)),
         Route::Usage => crate::usage::element(this).unwrap_or_else(|| placeholder(route, c)),
+        Route::Plugins => crate::plugins::element(this).unwrap_or_else(|| placeholder(route, c)),
         Route::Community => {
             crate::community::element(this).unwrap_or_else(|| placeholder(route, c))
         }

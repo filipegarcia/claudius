@@ -52,6 +52,7 @@ const CEILING: &[(&str, usize)] = &[
     ("claudius-overlays", 5),
     ("claudius-panels", 29),
     ("claudius-permissions", 10),
+    ("claudius-plugins", 14),
     ("claudius-prompts", 37),
     ("claudius-release-notes", 8),
     ("claudius-schedule", 15),

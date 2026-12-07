@@ -1,0 +1,273 @@
+//! Screenshots of the Plugins page (U13p) over the fixture, light and
+//! dark, drawn offscreen by gpui's headless Metal renderer (no window on
+//! screen, no Screen Recording grant), in a window tall enough for the
+//! whole page: the demo (load errors, the installed list with a version
+//! list, a configured-but-not-installed row, two rows open), the Project
+//! tab, a refused toggle, a settings file that doesn't load, a sent
+//! install, a ref lint, the catalog filtered, no session, and the empty,
+//! loading and error states.
+//!
+//! `cargo run -p claudius-plugins --example plugins_shots -- <out-dir>`
+//! (from rust/app) writes `<theme>-plugins-<scene>.png` at 2x. macOS only.
+
+#[cfg(target_os = "macos")]
+fn main() -> anyhow::Result<()> {
+    shots::run()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("the screenshots draw with Metal: macOS only");
+}
+
+#[cfg(target_os = "macos")]
+mod shots {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+    use claudius_plugins::PluginsData;
+    use claudius_plugins::data::Reply;
+    use claudius_plugins::fixture::{DEMO_CWD, FixturePluginsData, Gate};
+    use claudius_plugins::page::{Out, PluginsPage};
+    use claudius_plugins::types::Scope;
+    use claudius_plugins::view::{Field, PluginsScreen};
+    use gpui::{
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
+        WindowBounds, WindowOptions, px, size,
+    };
+    use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
+
+    type Step = Box<dyn Fn(&mut PluginsScreen, &mut Window, &mut Context<PluginsScreen>)>;
+
+    struct Scene {
+        name: &'static str,
+        data: fn() -> FixturePluginsData,
+        height: f32,
+        steps: Vec<Step>,
+    }
+
+    fn step(
+        f: impl Fn(&mut PluginsScreen, &mut Window, &mut Context<PluginsScreen>) + 'static,
+    ) -> Step {
+        Box::new(f)
+    }
+
+    fn page(f: impl Fn(&mut PluginsPage) -> Vec<Out> + Clone + 'static) -> Step {
+        Box::new(move |s, _, cx| s.act(f.clone(), cx))
+    }
+
+    fn open_rows() -> Step {
+        page(|p| {
+            p.toggle_open("frontend-design@claude-plugins-official");
+            p.toggle_open("scratch-tools");
+            Vec::new()
+        })
+    }
+
+    fn scenes() -> Vec<Scene> {
+        vec![
+            Scene {
+                name: "demo",
+                data: FixturePluginsData::demo,
+                height: 2300.,
+                steps: vec![open_rows()],
+            },
+            Scene {
+                name: "project",
+                data: FixturePluginsData::demo,
+                height: 2200.,
+                steps: vec![page(|p| p.set_scope(Scope::Project))],
+            },
+            Scene {
+                name: "toggle-refused",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.edit_scope(Scope::Local, |s| {
+                        s.parse_error = Some("Unexpected token } in JSON at position 41".into());
+                    });
+                    f.set_toggle_reply(Some(Reply::Failed(
+                        "/Users/demo/src/claudius/.claude/settings.local.json doesn't load (Unexpected token } in JSON at position 41). The file was not changed.".into(),
+                    )));
+                    f
+                },
+                height: 2300.,
+                steps: vec![
+                    page(|p| p.set_scope(Scope::Local)),
+                    page(|p| p.toggle("linter@acme-tools")),
+                ],
+            },
+            Scene {
+                name: "user-settings-invalid",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.edit_scope(Scope::User, |s| {
+                        s.enabled_plugins.clear();
+                        s.parse_error =
+                            Some("Expected property name or '}' in JSON at position 2".into());
+                    });
+                    f
+                },
+                height: 1300.,
+                steps: vec![],
+            },
+            Scene {
+                name: "sent",
+                data: FixturePluginsData::demo,
+                height: 1000.,
+                steps: vec![
+                    step(|s, w, cx| s.fill(Field::Ref, "dataviz", w, cx)),
+                    step(|s, w, cx| s.fill(Field::Source, "acme/claude-plugins", w, cx)),
+                    page(PluginsPage::submit_install),
+                    page(|p| {
+                        p.toggle_help();
+                        Vec::new()
+                    }),
+                ],
+            },
+            Scene {
+                name: "lint",
+                data: FixturePluginsData::demo,
+                height: 1000.,
+                steps: vec![step(|s, w, cx| {
+                    s.fill(Field::Ref, "frontend design@claude-plugins-official", w, cx)
+                })],
+            },
+            Scene {
+                name: "install-sending",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.hold(Gate::Install);
+                    f
+                },
+                height: 1300.,
+                steps: vec![
+                    step(|s, w, cx| s.fill(Field::Ref, "dataviz@claude-plugins-official", w, cx)),
+                    page(PluginsPage::submit_install),
+                    page(|p| p.install_from_catalog("dataviz@claude-plugins-official")),
+                ],
+            },
+            Scene {
+                name: "catalog-filtered",
+                data: FixturePluginsData::demo,
+                height: 1300.,
+                steps: vec![
+                    page(|p| {
+                        p.pick_category(Some("development"));
+                        Vec::new()
+                    }),
+                    step(|s, w, cx| s.fill(Field::Search, "review", w, cx)),
+                ],
+            },
+            Scene {
+                name: "no-session",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.set_sessions(Some(Vec::new()));
+                    f
+                },
+                height: 1800.,
+                steps: vec![],
+            },
+            Scene {
+                name: "empty",
+                data: FixturePluginsData::empty,
+                height: 1100.,
+                steps: vec![],
+            },
+            Scene {
+                name: "loading",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.hold(Gate::List);
+                    f.hold(Gate::Available);
+                    f
+                },
+                height: 1100.,
+                steps: vec![],
+            },
+            Scene {
+                name: "error",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.fail_list(Some("HTTP 400"));
+                    f.set_installed_error(Some("reload_plugins timed out"));
+                    f
+                },
+                height: 1100.,
+                steps: vec![],
+            },
+        ]
+    }
+
+    fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })?;
+        }
+        cx.run_until_parked();
+        Ok(())
+    }
+
+    fn shoot(theme: ThemeName, scene: &Scene, out: &Path) -> anyhow::Result<PathBuf> {
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(AppleTextSystem::new()),
+            Arc::new(IconAssets),
+            || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
+        );
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            claudius_gpui_theme::init(theme, cx);
+        });
+        let data: Arc<dyn PluginsData> = Arc::new((scene.data)());
+        let (handle, screen): (AnyWindowHandle, Entity<PluginsScreen>) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Default::default(),
+                        size: size(px(1100.), px(scene.height)),
+                    })),
+                    focus: false,
+                    show: false,
+                    ..Default::default()
+                },
+                cx,
+                |_window, cx| cx.new(|cx| PluginsScreen::new(data, cx)),
+            )
+        })?;
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        draw(&mut cx, handle)?;
+        for f in &scene.steps {
+            cx.update_window(handle, |_, window, cx| {
+                screen.update(cx, |s, cx| f(s, window, cx))
+            })?;
+            draw(&mut cx, handle)?;
+        }
+        let image = cx.capture_screenshot(handle)?;
+        let path = out.join(format!("{}-plugins-{}.png", theme.id(), scene.name));
+        image.save(&path)?;
+        Ok(path)
+    }
+
+    pub fn run() -> anyhow::Result<()> {
+        let out = std::env::args_os()
+            .nth(1)
+            .map(PathBuf::from)
+            .ok_or_else(|| anyhow::anyhow!("usage: plugins_shots <out-dir> [scene]"))?;
+        std::fs::create_dir_all(&out)?;
+        let only = std::env::args().nth(2);
+        for theme in [ThemeName::Light, ThemeName::Dark] {
+            for scene in scenes() {
+                if only.as_deref().is_some_and(|o| o != scene.name) {
+                    continue;
+                }
+                let path = shoot(theme, &scene, &out)?;
+                println!("{}", path.display());
+            }
+        }
+        Ok(())
+    }
+}

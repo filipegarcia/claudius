@@ -103,6 +103,8 @@ use claudius_os_notifications::OsDelivery;
 use claudius_overlays::{FixtureOverlayData, OverlaySources, TransportOverlayData};
 use claudius_permissions::fixture::FixturePermissionsData;
 use claudius_permissions::{PermissionsData, TransportPermissionsData};
+use claudius_plugins::fixture::FixturePluginsData;
+use claudius_plugins::{PluginsData, TransportPluginsData};
 use claudius_prompts::target::samples;
 use claudius_prompts::{FixturePromptSource, PromptSource};
 use claudius_release_notes::fixture::FixtureReleaseNotesData;
@@ -299,6 +301,16 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Plugins page (U13p): the engine's `/api/plugins` routes and
+            // the live session's `/plugin install`, or the demo over the
+            // fixture.
+            let plugins: Arc<dyn PluginsData> = match &backend {
+                Some(b) => Arc::new(TransportPluginsData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                )),
+                None => Arc::new(FixturePluginsData::demo()),
+            };
             // OS notifications and the dock badge (U15b): macOS's
             // notification center (from an app bundle only) and the dock
             // tile; this run's start keeps its test toasts' tags apart.
@@ -482,6 +494,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_plugins_data(plugins, cx);
                     s.set_os_delivery(os_delivery, cx);
                     // The community notifications (U16c), over the same data:
                     // app-wide, as the layout's provider.

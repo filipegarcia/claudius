@@ -1145,6 +1145,7 @@ dependencies = [
  "claudius-overlays",
  "claudius-panels",
  "claudius-permissions",
+ "claudius-plugins",
  "claudius-prompts",
  "claudius-release-notes",
  "claudius-schedule",
@@ -1638,6 +1639,27 @@ dependencies = [
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "claudius-plugins"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "claudius-agent",
+ "claudius-core",
  "claudius-gpui-theme",
  "claudius-theme",
  "claudius-transport",

@@ -75,6 +75,7 @@ pub fn scenes() -> Vec<Scene> {
         page("workspace", ws("workspace"), "workspace-page"),
         page("assets", ws("assets"), "assets-screen"),
         page("usage", "/usage".into(), "usage-screen"),
+        page("plugins", "/plugins".into(), "plugins-screen"),
         page(
             "release-notes",
             "/release-notes".into(),
@@ -165,6 +166,10 @@ pub fn install(shell: &mut Shell, cx: &mut Context<Shell>) {
     );
     shell.set_usage_data(
         Arc::new(claudius_usage::fixture::FixtureUsageData::demo()),
+        cx,
+    );
+    shell.set_plugins_data(
+        Arc::new(claudius_plugins::fixture::FixturePluginsData::demo()),
         cx,
     );
     shell.set_release_notes_data(

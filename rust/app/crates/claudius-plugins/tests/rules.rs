@@ -1,0 +1,1231 @@
+//! The Plugins page's rules without GPUI: the shared helpers (ports of the
+//! TS unit tests cc-parity-2.1.323-enabled-plugin-value.test.ts,
+//! plugin-ref-lint.test.ts's `lintPluginRef`, parse-init.test.ts's
+//! `describeManagedLock`, plugin-trust.test.ts and
+//! plugin-install-refresh.test.ts), the merged rows, the catalog, the
+//! requests and how their answers are read, and the page model's flows,
+//! each named after the TS rule it pins.
+
+use claudius_core::plugins::{PluginLoadError, PluginManagedLock};
+use claudius_plugins::data::{self, Reply, request};
+use claudius_plugins::page::{After, Origin, Out, PluginsPage, Status};
+use claudius_plugins::types::{
+    self, AvailablePlugin, EnabledState, InstalledPlugin, Listing, Row, Scope, ScopeView,
+    SessionRow, VersionListNote,
+};
+use claudius_transport::Response;
+use serde_json::{Value, json};
+
+const CWD: &str = "/w/proj";
+const SID: &str = "sess-1";
+
+fn res(status: u16, body: &str) -> Response {
+    Response {
+        status,
+        headers: http::HeaderMap::new(),
+        body: bytes::Bytes::from(body.to_owned()),
+    }
+}
+
+fn scope(s: Scope, entries: Value) -> ScopeView {
+    let mut v = ScopeView::empty(s, &format!("/p/{}.json", s.as_str()));
+    v.enabled_plugins = entries.as_object().cloned().unwrap_or_default();
+    v
+}
+
+fn inst(name: &str, source: Option<&str>) -> InstalledPlugin {
+    InstalledPlugin {
+        name: name.into(),
+        path: format!("/cache/{name}"),
+        source: source.map(str::to_owned),
+        ..Default::default()
+    }
+}
+
+fn avail(name: &str, mkt: &str, category: Option<&str>) -> AvailablePlugin {
+    AvailablePlugin {
+        name: name.into(),
+        marketplace: mkt.into(),
+        category: category.map(str::to_owned),
+        ..Default::default()
+    }
+}
+
+/// A page over `CWD` whose session lookup found `SID` and whose reads
+/// answered `listing` and `available`.
+fn loaded(listing: Listing, available: Vec<AvailablePlugin>) -> PluginsPage {
+    let (mut p, _) = PluginsPage::mount(CWD);
+    p.sessions_settled(Ok(Some(vec![SessionRow {
+        id: Some(SID.into()),
+        cwd: Some(CWD.into()),
+    }])));
+    p.list_settled(Ok(listing), After::Nothing);
+    p.available_settled(Ok(available));
+    p
+}
+
+fn three(user: Value, project: Value, local: Value) -> Vec<ScopeView> {
+    vec![
+        scope(Scope::User, user),
+        scope(Scope::Project, project),
+        scope(Scope::Local, local),
+    ]
+}
+
+// ---- enabled-plugin-value.ts (cc-parity-2.1.323-enabled-plugin-value.test.ts) ----
+
+#[test]
+fn enabled_plugin_state_only_true_is_on_and_a_list_is_a_version_list() {
+    let st = |v: Value| types::enabled_plugin_state(Some(&v));
+    assert_eq!(st(json!(true)), EnabledState::On);
+    assert_eq!(st(json!(["1.2.0"])), EnabledState::VersionList);
+    assert_eq!(st(json!([])), EnabledState::VersionList);
+    for v in [json!(false), Value::Null, json!(0), json!(1), json!("true")] {
+        assert_eq!(st(v.clone()), EnabledState::Off, "{v}");
+    }
+    assert_eq!(types::enabled_plugin_state(None), EnabledState::Off);
+    assert_eq!(st(json!({"channel": "beta"})), EnabledState::Off);
+    assert_eq!(
+        types::VERSION_LIST_NOT_ENABLED_MESSAGE,
+        "Not enabled because its enabledPlugins entry is a version list. Only the value true turns on a marketplace plugin."
+    );
+}
+
+#[test]
+fn version_list_note_follows_scope_precedence() {
+    use Scope::*;
+    assert_eq!(types::version_list_note(&[], &[User], User), None);
+    assert_eq!(
+        types::version_list_note(&[User], &[], User),
+        Some(VersionListNote {
+            scopes: vec![User],
+            fix_here: true
+        })
+    );
+    assert_eq!(
+        types::version_list_note(&[User], &[], Project),
+        Some(VersionListNote {
+            scopes: vec![User],
+            fix_here: false
+        })
+    );
+    // A higher scope's `true` wins: the plugin loads.
+    assert_eq!(types::version_list_note(&[User], &[Project], User), None);
+    assert_eq!(
+        types::version_list_note(&[Project], &[Local], Project),
+        None
+    );
+    // A higher scope's list overrides a lower `true`.
+    assert_eq!(
+        types::version_list_note(&[Local], &[User], User),
+        Some(VersionListNote {
+            scopes: vec![Local],
+            fix_here: false
+        })
+    );
+    // An equal precedence `true` doesn't hide it (`>` not `>=`).
+    assert!(types::version_list_note(&[Project], &[Project], Project).is_some());
+}
+
+#[test]
+fn the_version_list_fix_line_names_the_tabs_or_this_one() {
+    let here = VersionListNote {
+        scopes: vec![Scope::User],
+        fix_here: true,
+    };
+    assert_eq!(
+        here.fix_text(),
+        "Tick \u{201c}enabled here\u{201d} to set it to true."
+    );
+    let there = VersionListNote {
+        scopes: vec![Scope::User, Scope::Local],
+        fix_here: false,
+    };
+    assert_eq!(
+        there.fix_text(),
+        "Open the User or Local tab and tick \u{201c}enabled here\u{201d} to set it to true."
+    );
+}
+
+// ---- plugin-ref-lint.ts: lintPluginRef (plugin-ref-lint.test.ts) ----------------
+
+#[test]
+fn lint_plugin_ref_accepts_names_and_qualified_refs() {
+    for ok in [
+        "frontend-design",
+        "a.b_c-1",
+        "frontend-design@claude-plugins-official",
+        "formatter@anthropic-tools@^1.0.0",
+        "",
+        "   ",
+        "  frontend-design@official  ",
+        "frontend-design --marketplace owner/repo",
+        "frontend-design --marketplace git+https://example.com/mkt",
+        "frontend-design@claude-plugins-official --marketplace owner/repo",
+    ] {
+        assert_eq!(types::lint_plugin_ref(ok), None, "{ok:?}");
+    }
+}
+
+#[test]
+fn lint_plugin_ref_explains_each_refusal() {
+    let bad_name = |n: &str| {
+        format!(
+            "\u{201c}{n}\u{201d} isn't a valid plugin name \u{2014} use letters, digits, \u{201c}.\u{201d}, \u{201c}-\u{201d}, or \u{201c}_\u{201d} (starting with a letter or digit)."
+        )
+    };
+    let cases: Vec<(&str, String)> = vec![
+        ("my plugin", "A plugin reference can't contain spaces.".into()),
+        ("bad!name", bad_name("bad!name")),
+        ("-leading-dash", bad_name("-leading-dash")),
+        ("plugin@", "Missing marketplace name after \u{201c}@\u{201d}.".into()),
+        ("@marketplace", "Missing plugin name before \u{201c}@\u{201d}.".into()),
+        ("plugin@bad marketplace", "A plugin reference can't contain spaces.".into()),
+        (
+            "plugin@bad!mkt",
+            "\u{201c}bad!mkt\u{201d} isn't a valid marketplace name \u{2014} use letters, digits, \u{201c}.\u{201d}, \u{201c}-\u{201d}, or \u{201c}_\u{201d}.".into(),
+        ),
+        ("bad!name --marketplace owner/repo", bad_name("bad!name")),
+        // The name half is checked before `@`.
+        ("x!@mkt --marketplace owner/repo", bad_name("x!")),
+        (
+            "frontend-design --marketplace",
+            "Missing a marketplace source after \u{201c}--marketplace\u{201d}.".into(),
+        ),
+        ("my plugin --something owner/repo", "A plugin reference can't contain spaces.".into()),
+        // Four tokens aren't the flag form.
+        ("a --marketplace b c", "A plugin reference can't contain spaces.".into()),
+        // `--marketplacex` isn't the flag.
+        ("a --marketplacex b", "A plugin reference can't contain spaces.".into()),
+        // A tab or a no-break space is `\s` too.
+        ("a\tb", "A plugin reference can't contain spaces.".into()),
+        ("a\u{a0}b", "A plugin reference can't contain spaces.".into()),
+        // Only ASCII letters and digits start a name.
+        ("\u{e9}t\u{e9}", bad_name("\u{e9}t\u{e9}")),
+    ];
+    for (r, want) in cases {
+        assert_eq!(
+            types::lint_plugin_ref(r).as_deref(),
+            Some(want.as_str()),
+            "{r:?}"
+        );
+    }
+}
+
+#[test]
+fn composed_ref_adds_the_marketplace_flag_only_with_a_source() {
+    assert_eq!(types::composed_ref("  dataviz ", "   "), "dataviz");
+    assert_eq!(
+        types::composed_ref(" dataviz", " acme/claude-plugins "),
+        "dataviz --marketplace acme/claude-plugins"
+    );
+    // A source alone still composes (the button stays disabled).
+    assert_eq!(types::composed_ref("", "o/r"), " --marketplace o/r");
+    assert_eq!(types::install_text("  a@b  "), "/plugin install a@b");
+    assert_eq!(
+        types::sent_message("a@b"),
+        "Sent \u{201c}/plugin install a@b\u{201d} to chat. Watch progress there \u{2014} the list refreshes automatically."
+    );
+}
+
+// ---- parse-init.ts: describeManagedLock (parse-init.test.ts:249) ----------------
+
+#[test]
+fn describe_managed_lock_words_enabled_vs_disabled_and_cleans_the_text() {
+    let lock = |enabled: bool, name: &str, mkt: Option<&str>| PluginManagedLock {
+        plugin_enabled: enabled,
+        name: name.into(),
+        marketplace: mkt.map(str::to_owned),
+    };
+    assert_eq!(
+        types::describe_managed_lock(&lock(true, "foo", Some("corp"))),
+        "Managed settings enable foo@corp, so this local copy is not accepted as that plugin."
+    );
+    assert_eq!(
+        types::describe_managed_lock(&lock(false, "bar", None)),
+        "Managed settings turn bar off, so no local copy of that plugin may load."
+    );
+    assert!(
+        types::describe_managed_lock(&lock(true, "a\u{202e}b\nc", None)).contains("enable abc,")
+    );
+    for c in [
+        '\u{0}', '\u{1f}', '\u{7f}', '\u{9f}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{2066}',
+        '\u{2069}',
+    ] {
+        assert_eq!(types::clean_lock_text(&format!("a{c}b")), "ab", "{:?}", c);
+    }
+    // Kept: just outside the ranges.
+    for c in ['\u{a0}', '\u{200d}', '\u{2065}', '\u{206a}', '\u{202f}'] {
+        assert_eq!(
+            types::clean_lock_text(&format!("a{c}b")).chars().count(),
+            3,
+            "{c:?}"
+        );
+    }
+    let long = "x".repeat(500);
+    assert_eq!(
+        types::clean_lock_text(&long),
+        format!("{}\u{2026}", "x".repeat(120))
+    );
+    assert_eq!(types::clean_lock_text(&"y".repeat(120)), "y".repeat(120));
+    assert!(
+        types::describe_managed_lock(&lock(true, &long, None))
+            .encode_utf16()
+            .count()
+            < 260
+    );
+    // 120 UTF-16 units: an astral character counts two.
+    let astral = "\u{1f600}".repeat(61);
+    let cut = types::clean_lock_text(&astral);
+    assert_eq!(cut, format!("{}\u{2026}", "\u{1f600}".repeat(60)));
+}
+
+// ---- plugin-trust.ts (plugin-trust.test.ts), install refresh -------------------
+
+#[test]
+fn the_trust_notes_are_the_engines_words() {
+    assert_eq!(
+        types::PLUGIN_RUNS_CODE_NOTE,
+        "Plugins can run code on your computer, with access to your files and shell."
+    );
+    assert!(
+        types::PLUGIN_INSTALL_TRUST_WARNING
+            .starts_with(&format!("{} ", types::PLUGIN_RUNS_CODE_NOTE))
+    );
+    assert_eq!(
+        types::PLUGIN_INSTALL_TRUST_WARNING,
+        "Plugins can run code on your computer, with access to your files and shell. Make sure you trust a plugin before installing, updating, or using it. Anthropic does not control what MCP servers, files, or other software are included in plugins and cannot verify that they will work as intended or that they won't change. See each plugin's homepage for more information."
+    );
+    assert_eq!(
+        types::MARKETPLACE_TRUST_NOTE,
+        "Plugins from this marketplace can run code on your computer, with access to your files and shell. Only add marketplaces you trust."
+    );
+    for s in [
+        types::PLUGIN_RUNS_CODE_NOTE,
+        types::PLUGIN_INSTALL_TRUST_WARNING,
+        types::MARKETPLACE_TRUST_NOTE,
+    ] {
+        assert!(!s.contains("  "));
+    }
+}
+
+#[test]
+fn install_refresh_delays_are_increasing_and_bounded() {
+    assert_eq!(types::INSTALL_REFRESH_DELAYS_MS, [2000, 5000, 10000]);
+}
+
+// ---- formatInstalls / toLocaleString (page.tsx:587, :682) ------------------------
+
+#[test]
+fn format_installs_is_compact() {
+    for (n, want) in [
+        (0.0, "0"),
+        (999.0, "999"),
+        (1000.0, "1k"),
+        (1049.0, "1k"),
+        (1050.0, "1.1k"),
+        (1250.0, "1.3k"),
+        (1750.0, "1.8k"),
+        (9_949.0, "9.9k"),
+        (9_999.0, "10k"),
+        (10_000.0, "10k"),
+        (10_499.0, "10k"),
+        (10_500.0, "11k"),
+        (510_400.0, "510k"),
+        (999_999.0, "1000k"),
+        (1_000_000.0, "1M"),
+        (1_250_000.0, "1.3M"),
+        // 2.15 is 2.1499…: toFixed's exact value rounds down.
+        (2_150_000.0, "2.1M"),
+        (12_000_000.0, "12M"),
+        (1.5, "1.5"),
+        (-5.0, "-5"),
+    ] {
+        assert_eq!(types::format_installs(n), want, "{n}");
+    }
+}
+
+#[test]
+fn to_locale_string_groups_by_threes() {
+    for (n, want) in [
+        (0.0, "0"),
+        (999.0, "999"),
+        (1000.0, "1,000"),
+        (512_340.0, "512,340"),
+        (2_150_000.0, "2,150,000"),
+        (1234.5678, "1,234.568"),
+        (0.5, "0.5"),
+        (-1234.0, "-1,234"),
+    ] {
+        assert_eq!(types::to_locale_string(n), want, "{n}");
+    }
+    assert_eq!(
+        avail("a", "m", None).installs_title(),
+        None,
+        "no count, no title"
+    );
+    let with = AvailablePlugin {
+        installs: Some(48_210.0),
+        ..avail("a", "m", None)
+    };
+    assert_eq!(with.installs_title().unwrap(), "48,210 unique installs");
+}
+
+#[test]
+fn to_fixed_rounds_ties_up_as_js() {
+    assert_eq!(types::to_fixed(1.25, 1), "1.3");
+    assert_eq!(types::to_fixed(1.05, 1), "1.1");
+    assert_eq!(types::to_fixed(1.35, 1), "1.4");
+    assert_eq!(types::to_fixed(2.5, 0), "3");
+    assert_eq!(types::to_fixed(0.0, 1), "0.0");
+}
+
+// ---- the merged rows (page.tsx:90-114) -------------------------------------------
+
+#[test]
+fn merged_joins_installed_and_every_scopes_non_off_entries() {
+    let installed = vec![
+        inst("zeta", Some("zeta@m")),
+        inst("alpha", None),
+        inst("beta", Some("beta@m")),
+    ];
+    let scopes = three(
+        json!({"beta@m": true, "gamma@m": ["1.0"], "off@m": false, "obj@m": {"x": 1}}),
+        json!({"beta@m": true, "delta@m": true}),
+        json!({"gamma@m": true}),
+    );
+    let rows = types::merged(&installed, &scopes);
+    let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["alpha", "beta@m", "delta@m", "gamma@m", "zeta@m"]);
+    let beta = &rows[1];
+    assert_eq!(beta.enabled_in, [Scope::User, Scope::Project]);
+    assert!(beta.installed.is_some());
+    let gamma = &rows[3];
+    assert_eq!(gamma.version_list_in, [Scope::User]);
+    assert_eq!(gamma.enabled_in, [Scope::Local]);
+    assert!(gamma.installed.is_none());
+    assert!(gamma.configured_not_installed());
+    // `inst.source ?? inst.name`.
+    assert_eq!(rows[0].installed.as_ref().unwrap().name, "alpha");
+    // Not configured anywhere and installed: no badges.
+    assert!(rows[4].enabled_in.is_empty() && !rows[4].configured_not_installed());
+}
+
+#[test]
+fn merged_sorts_by_locale_compare_and_a_later_duplicate_replaces_the_first() {
+    let installed = vec![
+        inst("B", Some("B")),
+        inst("a", Some("a")),
+        InstalledPlugin {
+            version: Some("2".into()),
+            ..inst("B", Some("B"))
+        },
+    ];
+    let rows = types::merged(&installed, &[]);
+    let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+    // localeCompare: `a` before `B` (code units would put `B` first).
+    assert_eq!(ids, ["a", "B"]);
+    assert_eq!(
+        rows[1].installed.as_ref().unwrap().version.as_deref(),
+        Some("2")
+    );
+}
+
+#[test]
+fn a_version_list_alone_is_not_configured_but_not_installed() {
+    let rows = types::merged(&[], &three(json!({"l@m": ["1"]}), json!({}), json!({})));
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].configured_not_installed());
+}
+
+#[test]
+fn row_title_version_and_source_lines() {
+    let row = |i: Option<InstalledPlugin>| Row {
+        id: "id@m".into(),
+        installed: i,
+        enabled_in: vec![],
+        version_list_in: vec![],
+    };
+    assert_eq!(row(None).title(), "id@m");
+    assert_eq!(row(Some(inst("n", Some("n@m")))).title(), "n");
+    let named = InstalledPlugin {
+        display_name: Some("Nice".into()),
+        version: Some("1.4.2".into()),
+        ..inst("n", Some("n@m"))
+    };
+    assert_eq!(row(Some(named.clone())).title(), "Nice");
+    assert_eq!(
+        row(Some(named.clone())).version_badge().as_deref(),
+        Some("v1.4.2")
+    );
+    assert_eq!(row(Some(named)).source_line(), Some("n@m"));
+    // A source equal to the name, or empty, isn't shown; nor is an empty
+    // version.
+    assert_eq!(row(Some(inst("n", Some("n")))).source_line(), None);
+    assert_eq!(row(Some(inst("n", Some("")))).source_line(), None);
+    let empty_version = InstalledPlugin {
+        version: Some(String::new()),
+        ..inst("n", None)
+    };
+    assert_eq!(row(Some(empty_version)).version_badge(), None);
+}
+
+#[test]
+fn installed_refs_are_the_ids_with_an_at() {
+    let rows = types::merged(&[inst("a", None), inst("b", Some("b@m"))], &[]);
+    assert_eq!(types::installed_refs(&rows), ["b@m"]);
+}
+
+// ---- the catalog (page.tsx:483-497, :565-572) -------------------------------------
+
+#[test]
+fn categories_are_the_distinct_truthy_ones_in_code_unit_order() {
+    let list = vec![
+        avail("a", "m", Some("productivity")),
+        avail("b", "m", Some("Design")),
+        avail("c", "m", Some("productivity")),
+        avail("d", "m", Some("")),
+        avail("e", "m", None),
+        avail("f", "m", Some("design")),
+        avail("g", "m", Some("Zeta")),
+        avail("h", "m", Some("\u{ff5e}")),
+        avail("i", "m", Some("\u{1f600}")),
+    ];
+    // `.sort()`: UTF-16 code units, so upper case first and an astral
+    // character (a surrogate pair, 0xD83D) before U+FF5E.
+    assert_eq!(
+        types::categories(&list),
+        [
+            "Design",
+            "Zeta",
+            "design",
+            "productivity",
+            "\u{1f600}",
+            "\u{ff5e}"
+        ]
+    );
+}
+
+#[test]
+fn the_catalog_filters_by_category_then_the_trimmed_lowercased_query() {
+    let list = vec![
+        AvailablePlugin {
+            display_name: Some("Frontend Design".into()),
+            description: Some("Typography".into()),
+            ..avail("frontend-design", "official", Some("development"))
+        },
+        avail("linter", "acme-tools", Some("development")),
+        avail("notes", "official", Some("productivity")),
+    ];
+    let names = |q: &str, c: Option<&str>| -> Vec<String> {
+        types::filter_available(&list, q, c)
+            .iter()
+            .map(|p| p.name.clone())
+            .collect()
+    };
+    assert_eq!(names("", None), ["frontend-design", "linter", "notes"]);
+    assert_eq!(names("  TYPO  ", None), ["frontend-design"]);
+    assert_eq!(names("acme", None), ["linter"]);
+    assert_eq!(names("productivity", None), ["notes"]);
+    assert_eq!(names("official", Some("development")), ["frontend-design"]);
+    assert_eq!(
+        names("", Some("development")),
+        ["frontend-design", "linter"]
+    );
+    assert!(names("zzz", None).is_empty());
+    // The haystack joins the fields with spaces.
+    assert_eq!(names("design typography", None), ["frontend-design"]);
+}
+
+#[test]
+fn author_name_is_a_string_or_an_objects_name() {
+    let with = |a: Value| AvailablePlugin {
+        author: Some(a),
+        ..avail("a", "m", None)
+    };
+    assert_eq!(
+        with(json!("Anthropic")).author_name().as_deref(),
+        Some("Anthropic")
+    );
+    assert_eq!(
+        with(json!({"name": "Acme"})).author_name().as_deref(),
+        Some("Acme")
+    );
+    assert_eq!(with(json!({"email": "x@y"})).author_name(), None);
+    assert_eq!(with(json!(5)).author_name(), None);
+    assert_eq!(avail("a", "m", None).install_ref(), "a@m");
+    let named = AvailablePlugin {
+        display_name: Some("A".into()),
+        ..avail("a", "m", None)
+    };
+    assert_eq!(named.title(), "A");
+}
+
+// ---- the JSON ------------------------------------------------------------------------
+
+#[test]
+fn the_listing_reads_scopes_installed_and_errors() {
+    let v = json!({
+        "cwd": CWD,
+        "scopes": [
+            {"scope": "user", "path": "/h/.claude/settings.json", "enabledPlugins": {"a@m": true},
+             "extraKnownMarketplaces": [{"name": "x", "kind": "github", "label": "o/r", "headerKeys": [], "hasHeadersHelper": false}],
+             "strictKnownMarketplaces": [], "blockedMarketplaces": [], "legacyExtra": false, "pluginConfigs": {}},
+            {"scope": "project", "path": "/w/.claude/settings.json", "enabledPlugins": {},
+             "extraKnownMarketplaces": [], "strictKnownMarketplaces": [], "blockedMarketplaces": [],
+             "legacyExtra": true, "pluginConfigs": {}, "parseError": "Unexpected end of JSON input"},
+            {"scope": "nope"}
+        ],
+        "installed": [{"name": "a", "path": "/c/a", "source": "a@m", "version": "1.0", "displayName": "A", "description": "d", "userConfig": [{"name": "k", "type": "string"}]}],
+        "installedError": null,
+        "pluginErrors": [
+            {"plugin": "p", "type": "t", "message": "m", "path": "/x", "managedLock": {"pluginEnabled": false, "name": "p"}},
+            {"plugin": "q", "type": "u", "message": "n"},
+            {"plugin": "bad"}
+        ]
+    });
+    let l = types::listing_from_json(&v);
+    assert_eq!(l.scopes.len(), 2);
+    assert_eq!(l.scopes[0].scope, Scope::User);
+    assert_eq!(l.scopes[0].on_count(), 1);
+    assert_eq!(l.scopes[0].extra_known_marketplaces.len(), 1);
+    assert_eq!(
+        l.scopes[1].parse_error.as_deref(),
+        Some("Unexpected end of JSON input")
+    );
+    assert!(l.scopes[1].legacy_extra);
+    assert!(!l.scopes[0].legacy_extra);
+    assert_eq!(
+        l.scopes[1].tab_title(),
+        "/w/.claude/settings.json doesn't load (Unexpected end of JSON input)"
+    );
+    assert_eq!(l.scopes[0].tab_title(), "/h/.claude/settings.json");
+    assert_eq!(l.installed[0].id(), "a@m");
+    assert_eq!(l.installed[0].display_name.as_deref(), Some("A"));
+    assert_eq!(l.installed[0].user_config.len(), 1);
+    assert_eq!(l.installed_error, None);
+    assert_eq!(
+        l.plugin_errors,
+        vec![
+            PluginLoadError {
+                plugin: "p".into(),
+                kind: "t".into(),
+                message: "m".into(),
+                path: Some("/x".into()),
+                managed_lock: Some(PluginManagedLock {
+                    plugin_enabled: false,
+                    name: "p".into(),
+                    marketplace: None
+                }),
+            },
+            PluginLoadError {
+                plugin: "q".into(),
+                kind: "u".into(),
+                message: "n".into(),
+                path: None,
+                managed_lock: None,
+            },
+        ]
+    );
+    let e = types::listing_from_json(&json!({"scopes": [], "installedError": "boom"}));
+    assert_eq!(e.installed_error.as_deref(), Some("boom"));
+    assert!(e.installed.is_empty() && e.plugin_errors.is_empty());
+}
+
+#[test]
+fn the_catalog_and_sessions_read_as_the_page_does() {
+    let a = types::available_from_json(&json!({"plugins": [
+        {"marketplace": "m", "name": "n", "installs": 12, "author": null, "homepage": "https://h"},
+        {"marketplace": "m", "name": "o", "installs": "12"}
+    ]}));
+    assert_eq!(a[0].installs, Some(12.0));
+    assert_eq!(a[0].author, None);
+    assert_eq!(a[0].homepage.as_deref(), Some("https://h"));
+    assert_eq!(a[1].installs, None, "`typeof installs === \"number\"`");
+    assert!(types::available_from_json(&json!({})).is_empty());
+
+    assert_eq!(types::sessions_from_json(&json!({"error": "x"})), None);
+    let rows =
+        types::sessions_from_json(&json!([{"id": "a", "cwd": "/x"}, {"cwd": "/w"}, 5])).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(types::pick_session(Some(&rows), "/x").as_deref(), Some("a"));
+    // The first match wins, even without an id.
+    assert_eq!(types::pick_session(Some(&rows), "/w"), None);
+    assert_eq!(types::pick_session(Some(&rows), "/none"), None);
+    // No workspace: the first session.
+    assert_eq!(types::pick_session(Some(&rows), "").as_deref(), Some("a"));
+    assert_eq!(types::pick_session(None, "/x"), None);
+}
+
+// ---- the requests and their answers (usePlugins.ts) --------------------------------
+
+#[test]
+fn the_requests_are_the_hooks() {
+    let r = request::list(CWD, Some("s 1"));
+    assert_eq!(r.method, "GET");
+    assert_eq!(r.url, "/api/plugins?cwd=%2Fw%2Fproj&sessionId=s+1");
+    assert_eq!(request::list("", None).url, "/api/plugins?");
+    assert_eq!(request::list("", Some("x")).url, "/api/plugins?sessionId=x");
+    assert_eq!(
+        request::list(CWD, Some("")).url,
+        "/api/plugins?cwd=%2Fw%2Fproj"
+    );
+    assert_eq!(request::sessions().url, "/api/sessions");
+    assert_eq!(request::available().url, "/api/plugins/available");
+
+    let t = request::toggle(Scope::Project, CWD, "a@m", false);
+    assert_eq!(t.method, "POST");
+    assert_eq!(t.url, "/api/plugins");
+    assert_eq!(
+        std::str::from_utf8(t.body.as_deref().unwrap()).unwrap(),
+        r#"{"kind":"toggle","scope":"project","cwd":"/w/proj","pluginId":"a@m","enabled":false}"#
+    );
+    assert_eq!(
+        t.headers,
+        [("Content-Type".to_owned(), "application/json".to_owned())]
+    );
+
+    let rl = request::reload("a/b c");
+    assert_eq!(rl.method, "POST");
+    assert_eq!(rl.url, "/api/plugins/reload?sessionId=a%2Fb%20c");
+    assert_eq!(rl.body, None);
+    assert!(rl.headers.is_empty());
+
+    let i = request::install("a/b", "/plugin install x@y");
+    assert_eq!(i.method, "POST");
+    assert_eq!(i.url, "/api/sessions/a%2Fb/input");
+    assert_eq!(
+        std::str::from_utf8(i.body.as_deref().unwrap()).unwrap(),
+        r#"{"text":"/plugin install x@y"}"#
+    );
+}
+
+#[test]
+fn the_answers_are_read_as_the_hook_reads_them() {
+    assert_eq!(
+        data::read_list(&res(400, "{\"error\":\"unknown cwd\"}")),
+        Err("HTTP 400".into())
+    );
+    assert!(data::read_list(&res(200, "{\"scopes\":[]}")).is_ok());
+    // One leading BOM is dropped, as `res.json()` does.
+    assert!(data::read_list(&res(200, "\u{feff}{\"scopes\":[]}")).is_ok());
+    assert!(
+        data::read_list(&res(200, "nope"))
+            .unwrap_err()
+            .contains("JSON")
+    );
+    assert_eq!(data::read_available(&res(500, "")), Err("HTTP 500".into()));
+    assert_eq!(
+        data::read_available(&res(
+            200,
+            "{\"plugins\":[{\"name\":\"n\",\"marketplace\":\"m\"}]}"
+        ))
+        .unwrap()
+        .len(),
+        1
+    );
+    // The sessions read takes the JSON whatever the status.
+    assert_eq!(data::read_sessions(&res(500, "{}")), Ok(None));
+    assert_eq!(
+        data::read_sessions(&res(500, "[{\"id\":\"s\",\"cwd\":\"/w\"}]")),
+        Ok(Some(vec![SessionRow {
+            id: Some("s".into()),
+            cwd: Some("/w".into())
+        }]))
+    );
+    assert_eq!(data::read_sessions(&res(200, "[]")), Ok(Some(vec![])));
+
+    assert_eq!(data::read_reply(&res(200, "{\"ok\":true}")), Reply::Ok);
+    assert_eq!(
+        data::read_reply(&res(422, "{\"error\":\"/p doesn't load\"}")),
+        Reply::Failed("/p doesn't load".into())
+    );
+    assert_eq!(
+        data::read_reply(&res(500, "")),
+        Reply::Failed("HTTP 500".into())
+    );
+    assert_eq!(
+        data::read_reply(&res(400, "{\"error\":null}")),
+        Reply::Failed("HTTP 400".into())
+    );
+    assert_eq!(
+        data::read_reply(&res(400, "{\"error\":7}")),
+        Reply::Failed("7".into())
+    );
+    assert_eq!(
+        data::rejection_message("TypeError: fetch failed"),
+        "fetch failed"
+    );
+    assert_eq!(data::rejection_message("boom"), "boom");
+}
+
+// ---- the page model -------------------------------------------------------------------
+
+#[test]
+fn mounting_asks_the_sessions_reads_the_list_without_one_and_the_catalog() {
+    let (p, outs) = PluginsPage::mount(CWD);
+    assert_eq!(
+        outs,
+        vec![
+            Out::Sessions,
+            Out::List {
+                cwd: CWD.into(),
+                session_id: None,
+                after: After::Nothing
+            },
+            Out::Available,
+        ]
+    );
+    assert!(p.loading && p.available_loading);
+    assert_eq!(p.scope, Scope::User);
+    assert_eq!(p.catalog_count(), "loading\u{2026}");
+}
+
+#[test]
+fn a_found_session_rereads_the_list_with_it_and_none_doesnt() {
+    let (mut p, _) = PluginsPage::mount(CWD);
+    let outs = p.sessions_settled(Ok(Some(vec![
+        SessionRow {
+            id: Some("other".into()),
+            cwd: Some("/elsewhere".into()),
+        },
+        SessionRow {
+            id: Some(SID.into()),
+            cwd: Some(CWD.into()),
+        },
+    ])));
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::Nothing
+        }]
+    );
+    assert_eq!(p.session_id.as_deref(), Some(SID));
+    // The same session again: nothing.
+    assert!(
+        p.sessions_settled(Ok(Some(vec![SessionRow {
+            id: Some(SID.into()),
+            cwd: Some(CWD.into())
+        }])))
+        .is_empty()
+    );
+
+    let (mut q, _) = PluginsPage::mount(CWD);
+    assert!(q.sessions_settled(Ok(Some(vec![]))).is_empty());
+    assert!(q.sessions_settled(Ok(None)).is_empty());
+    assert!(q.sessions_settled(Err("boom".into())).is_empty());
+    assert_eq!(q.session_id, None);
+    // A session that went away drops it and re-reads.
+    let outs = p.sessions_settled(Err("x".into()));
+    assert_eq!(p.session_id, None);
+    assert_eq!(outs.len(), 1);
+}
+
+#[test]
+fn a_read_shows_loading_clears_the_error_and_a_failure_keeps_the_data() {
+    let mut p = loaded(
+        Listing {
+            scopes: three(json!({"a@m": true}), json!({}), json!({})),
+            ..Default::default()
+        },
+        vec![],
+    );
+    assert!(!p.loading);
+    p.list_settled(Err("HTTP 400".into()), After::Nothing);
+    assert_eq!(p.error.as_deref(), Some("HTTP 400"));
+    assert_eq!(p.scopes.len(), 3, "the last data stays");
+    let outs = p.refresh();
+    assert!(p.loading);
+    assert_eq!(p.error, None);
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::Nothing
+        }]
+    );
+}
+
+#[test]
+fn the_catalog_read_falls_back_to_empty() {
+    let mut p = loaded(Listing::default(), vec![avail("a", "m", None)]);
+    assert_eq!(p.catalog_count(), "1 of 1");
+    assert_eq!(p.refresh_available(), vec![Out::Available]);
+    assert!(p.available_loading);
+    p.available_settled(Err("HTTP 500".into()));
+    assert!(p.available.is_empty());
+    assert!(!p.available_loading);
+    assert_eq!(p.catalog_count(), "0 of 0");
+}
+
+#[test]
+fn a_toggle_writes_the_other_state_in_the_active_scope() {
+    let mut p = loaded(
+        Listing {
+            scopes: three(json!({"a@m": true, "l@m": ["1"]}), json!({}), json!({})),
+            installed: vec![inst("a", Some("a@m"))],
+            ..Default::default()
+        },
+        vec![],
+    );
+    assert!(p.enabled_here("a@m"));
+    assert!(!p.enabled_here("l@m"), "a version list is off");
+    assert_eq!(
+        p.toggle("a@m"),
+        vec![Out::Toggle {
+            scope: Scope::User,
+            cwd: CWD.into(),
+            plugin_id: "a@m".into(),
+            enabled: false
+        }]
+    );
+    assert_eq!(
+        p.toggle("l@m"),
+        vec![Out::Toggle {
+            scope: Scope::User,
+            cwd: CWD.into(),
+            plugin_id: "l@m".into(),
+            enabled: true
+        }]
+    );
+    p.set_scope(Scope::Project);
+    assert!(!p.enabled_here("a@m"));
+    assert_eq!(
+        p.toggle("a@m"),
+        vec![Out::Toggle {
+            scope: Scope::Project,
+            cwd: CWD.into(),
+            plugin_id: "a@m".into(),
+            enabled: true
+        }]
+    );
+}
+
+#[test]
+fn a_refused_toggle_shows_its_error_until_a_toggle_succeeds() {
+    let mut p = loaded(
+        Listing {
+            scopes: three(json!({}), json!({}), json!({})),
+            ..Default::default()
+        },
+        vec![],
+    );
+    assert!(p.toggle_settled(Reply::Failed("refused".into())).is_empty());
+    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    // A rejection changes nothing.
+    assert!(p.toggle_settled(Reply::Rejected("x".into())).is_empty());
+    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    // Ok: re-read first, then clear.
+    let outs = p.toggle_settled(Reply::Ok);
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::Toggled
+        }]
+    );
+    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    // A plain read doesn't clear it (the parse error didn't change).
+    p.list_settled(Ok(p_listing(&p)), After::Nothing);
+    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    // The toggle's read does, whatever it answered.
+    p.list_settled(Err("HTTP 500".into()), After::Toggled);
+    assert_eq!(p.toggle_error, None);
+}
+
+fn p_listing(p: &PluginsPage) -> Listing {
+    Listing {
+        scopes: p.scopes.clone(),
+        installed: p.installed.clone(),
+        installed_error: p.installed_error.clone(),
+        plugin_errors: p.plugin_errors.clone(),
+    }
+}
+
+#[test]
+fn a_scope_switch_clears_the_toggle_error() {
+    let mut p = loaded(Listing::default(), vec![]);
+    p.toggle_settled(Reply::Failed("refused".into()));
+    p.set_scope(Scope::Local);
+    assert_eq!(p.scope, Scope::Local);
+    assert_eq!(p.toggle_error, None);
+}
+
+#[test]
+fn the_toggle_error_drops_once_the_active_file_loads_again() {
+    let broken = |e: Option<&str>| {
+        let mut s = three(json!({}), json!({}), json!({}));
+        s[0].parse_error = e.map(str::to_owned);
+        Listing {
+            scopes: s,
+            ..Default::default()
+        }
+    };
+    let mut p = loaded(broken(Some("bad")), vec![]);
+    p.toggle_settled(Reply::Failed("refused".into()));
+    // Still broken: kept.
+    p.list_settled(Ok(broken(Some("bad"))), After::Nothing);
+    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    // Another reason, still broken: kept.
+    p.list_settled(Ok(broken(Some("worse"))), After::Nothing);
+    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    // Loads again: dropped.
+    p.list_settled(Ok(broken(None)), After::Nothing);
+    assert_eq!(p.toggle_error, None);
+}
+
+#[test]
+fn reload_needs_a_session_and_an_ok_rereads() {
+    let (mut p, _) = PluginsPage::mount(CWD);
+    assert!(p.reload().is_empty());
+    assert_eq!(p.reload_title(), "Start a session to enable reload");
+    let mut p = loaded(Listing::default(), vec![]);
+    assert_eq!(p.reload_title(), "Reload plugins from disk");
+    assert_eq!(
+        p.reload(),
+        vec![Out::Reload {
+            session_id: SID.into()
+        }]
+    );
+    assert!(p.reload_settled(Ok(false)).is_empty());
+    assert!(p.reload_settled(Err("x".into())).is_empty());
+    assert_eq!(p.reload_settled(Ok(true)).len(), 1);
+}
+
+#[test]
+fn the_install_form_sends_the_composed_ref_and_clears_on_ok() {
+    let mut p = loaded(Listing::default(), vec![]);
+    assert!(!p.can_install(), "an empty ref");
+    p.set_marketplace_source("acme/plugins");
+    assert!(!p.can_install(), "a source alone");
+    p.set_draft("  dataviz ");
+    assert!(p.can_install());
+    let outs = p.submit_install();
+    assert_eq!(
+        outs,
+        vec![Out::Install {
+            session_id: SID.into(),
+            text: "/plugin install dataviz --marketplace acme/plugins".into(),
+            origin: Origin::Form {
+                composed: "dataviz --marketplace acme/plugins".into()
+            }
+        }]
+    );
+    assert!(p.submitting);
+    assert!(!p.can_install(), "while sending");
+    assert!(p.submit_install().is_empty());
+    let origin = Origin::Form {
+        composed: "dataviz --marketplace acme/plugins".into(),
+    };
+    let outs = p.install_settled(origin, Reply::Ok);
+    assert_eq!(
+        outs,
+        [2000, 5000, 10000]
+            .into_iter()
+            .map(|ms| Out::RefreshLater {
+                ms,
+                cwd: CWD.into(),
+                session_id: Some(SID.into())
+            })
+            .collect::<Vec<_>>()
+    );
+    assert!(!p.submitting);
+    assert_eq!(
+        p.status,
+        Some(Status {
+            ok: true,
+            msg: types::sent_message("dataviz --marketplace acme/plugins")
+        })
+    );
+    assert_eq!(p.draft, "");
+    assert_eq!(p.marketplace_source, "");
+}
+
+#[test]
+fn a_refused_install_shows_its_error_and_keeps_the_fields() {
+    let mut p = loaded(Listing::default(), vec![]);
+    p.set_draft("x@y");
+    p.submit_install();
+    let outs = p.install_settled(
+        Origin::Form {
+            composed: "x@y".into(),
+        },
+        Reply::Failed("session not found".into()),
+    );
+    assert!(outs.is_empty(), "no re-reads");
+    assert_eq!(
+        p.status,
+        Some(Status {
+            ok: false,
+            msg: "session not found".into()
+        })
+    );
+    assert_eq!(p.draft, "x@y");
+    // A new submit clears the status first.
+    p.submit_install();
+    assert_eq!(p.status, None);
+    // A rejection leaves it sending.
+    assert!(
+        p.install_settled(
+            Origin::Form {
+                composed: "x@y".into()
+            },
+            Reply::Rejected("x".into())
+        )
+        .is_empty()
+    );
+    assert!(p.submitting);
+}
+
+#[test]
+fn without_a_session_the_form_is_disabled_and_the_catalog_too() {
+    let (mut p, _) = PluginsPage::mount(CWD);
+    p.list_settled(Ok(Listing::default()), After::Nothing);
+    p.set_draft("x@y");
+    assert!(!p.can_install());
+    assert!(p.submit_install().is_empty());
+    assert!(p.install_from_catalog("x@y").is_empty());
+    assert_eq!(p.install_title(), "Open a session first");
+    assert_eq!(p.catalog_install_title("x@y"), "Open a session first");
+    assert_eq!(
+        p.installed_heading(),
+        "Installed plugins (open a session for live data)"
+    );
+    let q = loaded(Listing::default(), vec![]);
+    assert_eq!(q.installed_heading(), "Installed plugins ");
+    assert_eq!(q.install_title(), "Send install command to chat");
+    assert_eq!(q.catalog_install_title("x@y"), "Send /plugin install x@y");
+}
+
+#[test]
+fn a_catalog_install_sends_its_ref_and_shows_sending_until_any_answer() {
+    let mut p = loaded(Listing::default(), vec![avail("x", "y", None)]);
+    let outs = p.install_from_catalog("x@y");
+    assert_eq!(
+        outs,
+        vec![Out::Install {
+            session_id: SID.into(),
+            text: "/plugin install x@y".into(),
+            origin: Origin::Catalog
+        }]
+    );
+    assert_eq!(p.installing.as_deref(), Some("x@y"));
+    assert!(
+        p.install_from_catalog("x@y").is_empty(),
+        "disabled while sending"
+    );
+    // A refusal is dropped (the result is ignored), "Sending…" goes.
+    assert!(
+        p.install_settled(Origin::Catalog, Reply::Failed("nope".into()))
+            .is_empty()
+    );
+    assert_eq!(p.installing, None);
+    assert_eq!(p.status, None);
+    p.install_from_catalog("x@y");
+    assert_eq!(p.install_settled(Origin::Catalog, Reply::Ok).len(), 3);
+    assert_eq!(p.installing, None);
+}
+
+#[test]
+fn the_ref_warning_says_it_still_sends() {
+    let mut p = loaded(Listing::default(), vec![]);
+    assert_eq!(p.ref_warning(), None);
+    p.set_draft("my plugin");
+    assert_eq!(
+        p.ref_warning().as_deref(),
+        Some("A plugin reference can't contain spaces. It will still send as typed.")
+    );
+    p.set_draft("ok");
+    p.set_marketplace_source("o/r");
+    assert_eq!(p.ref_warning(), None, "the flag form is fine");
+}
+
+#[test]
+fn category_chips_toggle_and_all_clears() {
+    let mut p = loaded(
+        Listing::default(),
+        vec![avail("a", "m", Some("x")), avail("b", "m", Some("y"))],
+    );
+    assert_eq!(p.categories(), ["x", "y"]);
+    p.pick_category(Some("x"));
+    assert_eq!(p.category.as_deref(), Some("x"));
+    assert_eq!(p.catalog_count(), "1 of 2");
+    p.pick_category(Some("y"));
+    assert_eq!(p.category.as_deref(), Some("y"));
+    p.pick_category(Some("y"));
+    assert_eq!(p.category, None, "the same chip again");
+    p.pick_category(Some("x"));
+    p.pick_category(None);
+    assert_eq!(p.category, None);
+    p.set_query("B");
+    assert_eq!(p.catalog_count(), "1 of 2");
+}
+
+#[test]
+fn a_catalog_entry_is_installed_when_its_ref_is_a_merged_id() {
+    let p = loaded(
+        Listing {
+            scopes: three(json!({"c@m": ["1"]}), json!({}), json!({})),
+            installed: vec![inst("a", Some("a@m")), inst("b", None)],
+            ..Default::default()
+        },
+        vec![],
+    );
+    assert!(p.is_installed_ref("a@m"));
+    assert!(p.is_installed_ref("c@m"), "a configured id counts too");
+    assert!(!p.is_installed_ref("b"));
+    assert!(!p.is_installed_ref("d@m"));
+}
+
+#[test]
+fn the_user_settings_error_and_the_rows_open_state() {
+    let mut s = three(json!({}), json!({}), json!({}));
+    s[0].parse_error = Some("bad".into());
+    let mut p = loaded(
+        Listing {
+            scopes: s,
+            ..Default::default()
+        },
+        vec![],
+    );
+    assert_eq!(
+        p.user_settings_error(),
+        Some(("/p/user.json".into(), "bad".into()))
+    );
+    assert_eq!(
+        types::install_settings_invalid("/p/user.json", "bad"),
+        "Installs are recorded in /p/user.json, which doesn't load (bad). Fix it first, or the plugin won't be enabled."
+    );
+    p.toggle_open("a");
+    assert!(p.open.contains("a"));
+    p.toggle_open("a");
+    assert!(!p.open.contains("a"));
+    p.toggle_help();
+    assert!(p.help_open);
+    assert_eq!(p.chat_link(), vec![Out::Navigate("/".into())]);
+    assert_eq!(
+        p.open_homepage("https://h"),
+        vec![Out::External("https://h".into())]
+    );
+}
+
+#[test]
+fn the_banner_and_headings_read_as_the_page() {
+    assert_eq!(
+        types::settings_invalid_title(Scope::Local),
+        "Local settings file doesn't load"
+    );
+    assert_eq!(
+        types::settings_invalid_body("Unexpected token"),
+        "Unexpected token. Plugins and marketplaces in this scope are shown empty, and enabling, disabling, adding a marketplace or changing plugin options here is refused until the file is fixed \u{2014} Claudius won't overwrite it."
+    );
+    assert_eq!(types::load_errors_heading(1), "Plugin load error (1)");
+    assert_eq!(types::load_errors_heading(2), "Plugin load errors (2)");
+    assert_eq!(Scope::ALL.map(Scope::label), ["User", "Project", "Local"]);
+    assert_eq!(Scope::parse("local"), Some(Scope::Local));
+    assert_eq!(Scope::parse("managed"), None);
+}

@@ -53,6 +53,8 @@ claudius-mcp.workspace = true
 claudius-memory.workspace = true
 # The Skills page (U13c).
 claudius-skills.workspace = true
+# The Plugins page (U13p).
+claudius-plugins.workspace = true
 # The Agents page (U13d).
 claudius-agents-page.workspace = true
 # The Account / Usage page (U14b).
