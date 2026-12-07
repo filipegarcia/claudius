@@ -1,6 +1,6 @@
 [package]
 name = "claudius-self-update"
-description = "The native app's self-updater (U19), its pure halves (U19b): electron/ipc/release-counter.ts (release tags and labels, the same-version re-release check), self-replace-mac.ts (the zip pick, the asset URL, the bundle root, sha512, the swap script) and updater.ts's pure exports (error classification, the post-quit swap check, arming), and the ClaudiusUpdaterStatus union. No gpui, no network, no process spawning."
+description = "The native app's self-updater (U19): its pure halves (U19b): electron/ipc/release-counter.ts (release tags and labels, the same-version re-release check), self-replace-mac.ts (the zip pick, the asset URL, the bundle root, sha512, the swap script) and updater.ts's pure exports (error classification, the post-quit swap check, arming), and the ClaudiusUpdaterStatus union; and the feed client (U19c): electron-updater's GitHubProvider check over GitHub Releases. No gpui, no process spawning."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,19 @@ base64 = "0.22"
 claudius-core.workspace = true
 # updater.ts's fixed classifier patterns (never request data).
 regex = "1"
+# The feed client (U19c), as claudius-core's outbound client (same version
+# and features: already in the tree).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# reqwest's TLS crypto provider (ring), as claudius-core's; the handshake
+# error names a TLS failure.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# `semver.parse` / `semver.gt` (electron-updater's version test).
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.11"
+
+[dev-dependencies]
+# The local fixture feed (no network in tests).
+axum = "0.8"
+tokio.workspace = true

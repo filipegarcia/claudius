@@ -7,23 +7,31 @@
 //!   URL, the bundle root, the sha512 digest and the swap script;
 //! - [`updater`]: `electron/ipc/updater.ts`'s pure exports, the error
 //!   classifiers, the post-quit swap check and the arming decision;
-//! - [`status`]: `ClaudiusUpdaterStatus` (`lib/shared/electron.d.ts`).
+//! - [`status`]: `ClaudiusUpdaterStatus` (`lib/shared/electron.d.ts`);
+//! - [`feed`] (U19c): the update check against the GitHub Releases feed,
+//!   electron-updater's `GitHubProvider` as updater.ts drives it.
 //!
 //! Each takes its inputs as parameters (the TS reads `process.platform`,
 //! `process.arch` or Electron's `app`); [`node_platform`] and [`node_arch`]
-//! name the running OS and CPU as Node does. No network, no file swapping
-//! and no process spawning here: those are U19c-U19e.
+//! name the running OS and CPU as Node does. The feed client is the only
+//! network here; no file swapping and no process spawning: those are
+//! U19d-U19e.
 //!
 //! JS numbers stay `f64` where the TS does arithmetic or comparisons on them
 //! (release counters, epoch milliseconds, inodes), so a counter past 2^53 or
 //! `Infinity` behaves as it does in the TS; [`js_number`] prints them as
 //! `String(n)` does.
 
+pub mod feed;
 pub mod mac;
 pub mod release;
 pub mod status;
 pub mod updater;
 
+pub use feed::{
+    CheckResult, DEFAULT_MANIFEST, DEV_ENV, FEED_BASE_ENV, FeedClient, GITHUB_BASE,
+    REQUEST_TIMEOUT, Running, USER_AGENT, UpdateTarget, classify_check_error, feed_base,
+};
 pub use mac::{
     OPEN_BIN, ReleaseFile, SwapScript, app_bundle_from_exec_path, pick_mac_zip, release_asset_url,
     sha512_base64,
