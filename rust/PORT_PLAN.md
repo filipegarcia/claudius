@@ -1368,6 +1368,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 **Shell-level page screenshots (U36)**
 - Gaps: the native window has no minimum size (U36a); the Memory page's narrow editor tab row overflows, as in the TS (U36b, the user's call); no shot shows the composer and status line (U36e). Left as the TS: at narrow width the new-workspace footer scrolls with the form, the nav rail clips at 600 px high, the hooks search placeholder clips.
 
+**Native UI accessibility (U22)**
+- gpui-pre 0.3.12 has AccessKit built in, but the app exposes only the text fields and math (`claudius-chat` `math_view.rs`) to VoiceOver, and Tab reaches only text fields, `claudius-select` and `claudius-dialog`. The rest is U22c–U22m.
+- Transcript prose has no accessibility nodes: gpui-kit's markdown `TextView` writes none (U22a, U22f).
+- Headless tests can't build the accessibility tree (GPUI's test window never turns accessibility on), so tests probe single elements (U22c); whole-window goldens wait on U22a / U22n.
+- Live regions, modal and disabled aren't in GPUI's builder API; they go through a wrapper element, as gpui-base's `A11yDisabled` does. gpui-base's `Toast` is an alert without a live setting (not announced) and its `Dialog` isn't marked modal.
+
 **Native Cost page (U14a)**
 - Gaps: none known (the `/usage` page and SpendOverview are U14b's; the Refresh prices icon spins while busy since U14b).
 - Deliberate differences: the chart is gpui-component's `BarChart`, not recharts: its own "nice" value ticks, the grid in the theme colour, approximate margins, no grow-in animation or hover cursor band, gpui-component's tooltip style; no SideNav (the shell's rail); hover tints approximated; `title`s are GPUI tooltips; `target="_blank"` opens the system browser.
