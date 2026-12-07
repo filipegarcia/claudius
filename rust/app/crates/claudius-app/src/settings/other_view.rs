@@ -489,28 +489,22 @@ impl SettingsScreen {
             .editors
             .get(&(scope, NEW_KEY.to_owned()))
             .map(|e| e.input.clone());
-        let mut types = div().flex().flex_none().gap(px(4.));
-        for t in NewKeyType::ALL {
-            let selector = format!("other-new-type-{}", t.label());
-            let selected = t == ty;
-            types = types.child(
-                div()
-                    .id(SharedString::from(selector.clone()))
-                    .debug_selector(move || selector.clone())
-                    .px(px(8.))
-                    .py(px(3.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel } else { c.panel_2 })
-                    .text_size(px(11.))
-                    .cursor_pointer()
-                    .child(t.label())
-                    .on_click(cx.listener(move |this, _, _, cx| {
+        // The type `<select>` (page.tsx:1692): `other-new-type`, its options
+        // `other-new-type-<type>`; no `w-full`, `px-2 py-1 text-[11px]`.
+        let spec = claudius_select::Spec::new(
+            claudius_select::Ids::new("other-new-type").options("other-new-type"),
+            NewKeyType::ALL.map(NewKeyType::label),
+            NewKeyType::ALL.iter().position(|t| *t == ty),
+        )
+        .look(super::select_view::small_look(8.));
+        let types =
+            div()
+                .flex_none()
+                .child(self.page_select(scope, spec, cx, move |this, i, cx| {
+                    if let Some(t) = NewKeyType::ALL.get(i).copied() {
                         this.set_new_key_type(scope, t, cx);
-                    })),
-            );
-        }
+                    }
+                }));
         let mut add = div()
             .id("other-add-key")
             .debug_selector(|| "other-add-key".into())

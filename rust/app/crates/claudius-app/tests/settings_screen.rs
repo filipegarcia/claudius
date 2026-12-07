@@ -357,6 +357,7 @@ fn a_catalog_pick_saves_only_that_key() {
     ui.query("effortlevel");
 
     // "high" is the fourth chip: Default, low, medium, high.
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-3");
     assert_eq!(
         ui.read(|s| s.draft(Scope::User).cloned()),
@@ -379,6 +380,7 @@ fn a_catalog_pick_saves_only_that_key() {
     assert!(!ui.read(|s| s.can_save()), "Save is disabled again");
 
     // "Default" removes the key: the patch unsets it.
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-0");
     ui.click("save-draft");
     assert_eq!(
@@ -401,8 +403,13 @@ fn an_unchanged_draft_sends_nothing() {
     let data = fixture(user_file());
     let mut ui = open(&mut app, data.clone());
     ui.query("effortlevel");
-    // "low" is what the file holds already.
+    // "high", then "low" again: what the file holds already. (Picking the
+    // selected option makes no draft at all: a `<select>` fires no change.)
+    ui.click("catalog-effortLevel");
+    ui.click("catalog-effortLevel-3");
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-1");
+    assert!(ui.read(|s| s.draft(Scope::User).is_some()));
     assert!(ui.drawn("save-draft"));
     ui.click("save-draft");
     assert!(data.patches().is_empty());
@@ -421,6 +428,7 @@ fn a_hand_edit_after_the_page_loaded_survives_a_save() {
     futures::executor::block_on(data.save(Scope::User, W1_ROOT, edited)).unwrap();
 
     ui.query("effortlevel");
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-2");
     ui.click("save-draft");
     assert_eq!(
@@ -444,12 +452,14 @@ fn a_boolean_field_writes_true_false_or_nothing() {
     let data = fixture(json!({ "alwaysThinkingEnabled": true }));
     let mut ui = open(&mut app, data.clone());
     ui.query("alwaysthinking");
+    ui.click("catalog-alwaysThinkingEnabled");
     ui.click("catalog-alwaysThinkingEnabled-2");
     ui.click("save-draft");
     assert_eq!(
         data.patches()[0].2,
         patch(json!({ "alwaysThinkingEnabled": false }), &[])
     );
+    ui.click("catalog-alwaysThinkingEnabled");
     ui.click("catalog-alwaysThinkingEnabled-0");
     ui.click("save-draft");
     assert_eq!(
@@ -618,6 +628,7 @@ fn the_model_picker_adds_names_and_removes_entries() {
     ui.enter();
     ui.type_in("catalog-input-mp:label:0", "Opus");
     ui.enter();
+    ui.click("model-picker-mode");
     ui.click("model-picker-mode-1");
     assert_eq!(
         ui.draft_key(Scope::User, "modelPicker"),
@@ -632,6 +643,7 @@ fn the_model_picker_adds_names_and_removes_entries() {
         ui.draft_key(Scope::User, "modelPicker"),
         Some(json!({ "entries": [], "mode": "replace" }))
     );
+    ui.click("model-picker-mode");
     ui.click("model-picker-mode-0");
     assert_eq!(ui.draft_key(Scope::User, "modelPicker"), None);
 }
@@ -667,8 +679,10 @@ fn the_attribution_and_advisor_fields_write_their_values() {
     let data = fixture(user_file());
     let mut ui = open(&mut app, data.clone());
     ui.query("attribution");
+    ui.click("catalog-attribution");
     ui.click("catalog-attribution-1");
     assert_eq!(ui.draft_key(Scope::User, "attribution"), Some(json!(false)));
+    ui.click("catalog-attribution");
     ui.click("catalog-attribution-0");
     assert_eq!(ui.draft_key(Scope::User, "attribution"), None);
 
@@ -691,6 +705,7 @@ fn a_failed_save_keeps_the_draft_and_says_why() {
     let mut ui = open(&mut app, data.clone());
     data.fail.store(true, Ordering::SeqCst);
     ui.query("effortlevel");
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-3");
     ui.click("save-draft");
     assert_eq!(
@@ -739,10 +754,12 @@ fn a_save_is_the_next_baseline_while_its_read_back_is_pending() {
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
     ui.query("thinking & effort");
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-3");
     data.hold.store(true, Ordering::SeqCst);
     ui.click("save-draft");
     // The read-back hasn't landed; a new edit starts from the saved file.
+    ui.click("catalog-alwaysThinkingEnabled");
     ui.click("catalog-alwaysThinkingEnabled-1");
     data.release();
     ui.settle();
@@ -814,8 +831,10 @@ fn project_and_local_follow_the_active_workspace() {
 
     // An unsaved edit in each of the user and project scopes.
     ui.query("effortlevel");
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-2");
     ui.show(Scope::Project);
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-3");
     assert!(ui.read(|s| s.draft(Scope::Project).is_some()));
 
@@ -842,6 +861,7 @@ fn project_and_local_follow_the_active_workspace() {
         .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
     ui.settle();
     ui.show(Scope::Project);
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-1");
     ui.click("save-draft");
     assert_eq!(
@@ -1098,6 +1118,7 @@ fn refresh_rereads_and_drops_an_edit_only_when_the_file_changed() {
     assert!(ui.drawn("settings-refresh"));
     assert!(!ui.drawn("settings-loading"));
     ui.query("effortlevel");
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-3");
     let edited = json!({ "model": "opus", "effortLevel": "high", "theme": "dark" });
 
@@ -1139,6 +1160,7 @@ fn an_edit_made_while_a_refresh_reads_survives_it() {
         "loading… while the reads are out"
     );
     // A fresh edit supersedes the Refresh (page.tsx:174).
+    ui.click("catalog-effortLevel");
     ui.click("catalog-effortLevel-3");
     data.release();
     ui.settle();
@@ -1371,6 +1393,7 @@ fn the_add_row_checks_the_name_and_adds_by_type() {
 
     // A number key, trimmed; the row empties and goes back to "string".
     ui.retype("other-new-key", "  newNum ");
+    ui.click("other-new-type");
     ui.click("other-new-type-number");
     assert_eq!(ui.read(|s| s.new_key_type(Scope::User)), NewKeyType::Number);
     ui.click("other-add-key");
@@ -1382,10 +1405,12 @@ fn the_add_row_checks_the_name_and_adds_by_type() {
     ui.enter();
     assert_eq!(ui.draft_key(Scope::User, "viaEnter"), Some(json!("")));
     ui.retype("other-new-key", "newObj");
+    ui.click("other-new-type");
     ui.click("other-new-type-json");
     ui.click("other-add-key");
     assert_eq!(ui.draft_key(Scope::User, "newObj"), Some(json!({})));
     ui.retype("other-new-key", "newFlag");
+    ui.click("other-new-type");
     ui.click("other-new-type-boolean");
     ui.click("other-add-key");
     assert_eq!(ui.draft_key(Scope::User, "newFlag"), Some(json!(true)));
@@ -1540,4 +1565,127 @@ fn only_the_newest_probe_counts() {
     ui.query("advisor");
     assert_eq!(ui.read(|s| s.advisor_access()), (true, true));
     assert!(ui.drawn("advisor-setting-option-4"));
+}
+
+#[test]
+fn the_selects_take_the_browsers_keys() {
+    let mut app = app();
+    let data = fixture(user_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    let open = |ui: &mut Ui| ui.read(|s| s.select_open());
+    let effort = |ui: &mut Ui| {
+        ui.read(|s| {
+            s.draft(Scope::User)
+                .and_then(|d| d.get("effortLevel").cloned())
+        })
+    };
+    let keys = |ui: &mut Ui, k: &str| {
+        ui.cx.simulate_keystrokes(k);
+        ui.settle();
+    };
+    ui.query("effortlevel");
+    // A press opens the list: Default, then the options, in order.
+    ui.click("catalog-effortLevel");
+    assert_eq!(
+        open(&mut ui),
+        Some((Scope::User, "catalog-effortLevel".to_owned()))
+    );
+    for i in 0..5 {
+        let id: &'static str = Box::leak(format!("catalog-effortLevel-{i}").into_boxed_str());
+        assert!(ui.drawn(id), "{id}");
+    }
+    assert!(!ui.drawn("catalog-effortLevel-5"));
+    // Escape closes it without a draft.
+    keys(&mut ui, "escape");
+    assert_eq!(open(&mut ui), None);
+    assert_eq!(ui.read(|s| s.draft(Scope::User).cloned()), None);
+    // Down opens it on `low`; Down Enter picks `medium`.
+    keys(&mut ui, "down down enter");
+    assert_eq!(effort(&mut ui), Some(json!("medium")));
+    assert_eq!(open(&mut ui), None);
+    // Typing on the closed select picks: `x` is `xhigh`.
+    keys(&mut ui, "x");
+    assert_eq!(effort(&mut ui), Some(json!("xhigh")));
+    // Enter does nothing: the page has no `<form>` (nothing is saved).
+    keys(&mut ui, "enter");
+    assert!(data.patches().is_empty());
+    assert_eq!(open(&mut ui), None);
+    // An open list whose select a search filters out goes with it.
+    ui.click("catalog-effortLevel");
+    assert!(open(&mut ui).is_some());
+    ui.query("alwaysthinking");
+    assert_eq!(open(&mut ui), None);
+    assert!(!ui.drawn("catalog-effortLevel-list"));
+    // A boolean field's select: Default, On (true), Off (false).
+    ui.click("catalog-alwaysThinkingEnabled");
+    keys(&mut ui, "end enter");
+    assert_eq!(
+        ui.read(|s| s
+            .draft(Scope::User)
+            .and_then(|d| d.get("alwaysThinkingEnabled").cloned())),
+        Some(json!(false))
+    );
+    // Model & UI's Theme: "(unset)" first; a pick edits the draft.
+    ui.query("");
+    ui.click("settings-theme");
+    assert_eq!(
+        open(&mut ui),
+        Some((Scope::User, "settings-theme".to_owned()))
+    );
+    ui.click("settings-theme-0");
+    assert_eq!(
+        ui.read(|s| s.draft(Scope::User).and_then(|d| d.get("theme").cloned())),
+        None
+    );
+    assert_eq!(open(&mut ui), None);
+    // The other scope's tab: its own selects (the open one closes).
+    ui.click("settings-outputStyle");
+    assert!(open(&mut ui).is_some());
+    ui.show(Scope::Project);
+    assert_eq!(open(&mut ui), None);
+    ui.click("settings-outputStyle");
+    assert_eq!(
+        open(&mut ui),
+        Some((Scope::Project, "settings-outputStyle".to_owned()))
+    );
+    ui.click("settings-outputStyle-2");
+    assert_eq!(
+        ui.read(|s| s
+            .draft(Scope::Project)
+            .and_then(|d| d.get("outputStyle").cloned())),
+        Some(json!("explanatory"))
+    );
+}
+
+#[test]
+fn the_small_selects_fit_their_options() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data.clone());
+    ui.tall();
+    ui.query("other");
+    // The add row's type is as wide as "boolean", whichever is picked.
+    let width = |ui: &mut Ui| ui.cx.debug_bounds("other-new-type").unwrap().size.width;
+    let first = width(&mut ui);
+    assert!(first < gpui::px(120.), "{first:?}");
+    for t in ["boolean", "number", "json", "string"] {
+        ui.click("other-new-type");
+        let id: &'static str = Box::leak(format!("other-new-type-{t}").into_boxed_str());
+        ui.click(id);
+        assert_eq!(width(&mut ui), first, "{t}");
+    }
+    // The keyboard: Down opens on `string`, End Enter picks the last.
+    let screen = ui.screen.clone();
+    ui.cx.update(|window, cx| {
+        screen.update(cx, |s, cx| {
+            s.focus_select(Scope::User, "other-new-type", window, cx)
+        })
+    });
+    ui.cx.simulate_keystrokes("down end enter");
+    ui.settle();
+    assert_eq!(
+        ui.read(|s| s.new_key_type(Scope::User)),
+        *NewKeyType::ALL.last().unwrap()
+    );
 }

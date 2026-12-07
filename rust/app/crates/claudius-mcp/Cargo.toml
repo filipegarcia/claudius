@@ -14,6 +14,8 @@ claudius-agent.workspace = true
 # `localeCompare` (the rows' order).
 claudius-core.workspace = true
 claudius-dialog.workspace = true
+# The form's scope and transport `<select>`s (U37a).
+claudius-select.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 # The live `McpData`: the page's requests through a `Transport`.

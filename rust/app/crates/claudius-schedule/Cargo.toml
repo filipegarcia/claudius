@@ -16,6 +16,8 @@ claudius-core.workspace = true
 # The local dates (`toLocaleString()` and friends).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 claudius-dialog.workspace = true
+# The form's effort `<select>` (U37a).
+claudius-select.workspace = true
 claudius-gpui-theme.workspace = true
 # `fmtElapsedSec` (the wake-up countdown), as the rail ports it.
 claudius-panels.workspace = true

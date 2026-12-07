@@ -5,8 +5,9 @@
 //! [`McpPage`]'s, and this carries out its [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the form's two `<select>`s are rows of choices, as the native
-//!   Settings page draws its selects;
+//! - the form's two `<select>`s are `claudius-select`'s (U37a): the list
+//!   drops down in the window, with Chromium's keys on macOS (Enter on the
+//!   closed select submits the form);
 //! - `confirm()` is `claudius-dialog`'s dialog over the page (the
 //!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
 //! - the "Reconnect all" icon doesn't spin while the retries run (the
@@ -28,6 +29,7 @@ use gpui_kit::{
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_select::{self as select, Answer, PageSelect};
 
 use crate::data::McpData;
 use crate::form::{Texts, Transport};
@@ -39,6 +41,24 @@ use crate::types::{self, Row, Scope, Tone};
 pub enum McpEvent {
     /// `<Link href>` (the header's "Chat").
     Navigate(String),
+}
+
+/// The form's `<select>`s (page.tsx:460, :471).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormSelect {
+    Scope,
+    Transport,
+}
+
+impl FormSelect {
+    /// The trigger's selector; its options are `<it>-<value>`
+    /// (`mcp-form-scope-user`, the chips' ids from before).
+    fn id(self) -> &'static str {
+        match self {
+            FormSelect::Scope => "mcp-form-scope",
+            FormSelect::Transport => "mcp-form-transport",
+        }
+    }
 }
 
 /// The form's text fields.
@@ -79,6 +99,11 @@ pub struct McpScreen {
     inputs: Option<Inputs>,
     /// The remove `confirm()`, while the page has one.
     dialog: Option<PageDialog>,
+    /// The form's scope and transport selects, while it shows.
+    scope_select: Option<PageSelect>,
+    transport_select: Option<PageSelect>,
+    /// The select whose list is open (the browser's state, not the page's).
+    select_open: Option<FormSelect>,
 }
 
 impl EventEmitter<McpEvent> for McpScreen {}
@@ -92,6 +117,9 @@ impl McpScreen {
             generation: 0,
             inputs: None,
             dialog: None,
+            scope_select: None,
+            transport_select: None,
+            select_open: None,
         }
     }
 
@@ -289,6 +317,132 @@ impl McpScreen {
     pub fn submit(&mut self, cx: &mut Context<Self>) {
         let texts = self.texts(cx);
         self.act(|p| p.submit(&texts), cx);
+    }
+
+    /// A form select's answer: its list opened or closed, an option picked
+    /// (the `<select>`'s `onChange`, `setScope` / `setTransport`; the list
+    /// closes), or Enter on the closed select (the `<form>`'s implicit
+    /// submission: Save).
+    pub fn select_answer(&mut self, which: FormSelect, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => {
+                self.select_open = Some(which);
+                cx.notify();
+            }
+            Answer::Close => {
+                if self.select_open == Some(which) {
+                    self.select_open = None;
+                }
+                cx.notify();
+            }
+            Answer::Pick(i) => {
+                if self.select_open == Some(which) {
+                    self.select_open = None;
+                }
+                match which {
+                    FormSelect::Scope => {
+                        if let Some(scope) = Scope::FORM_ORDER.get(i).copied() {
+                            self.act(
+                                |p| {
+                                    p.set_scope(scope);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                    }
+                    FormSelect::Transport => {
+                        if let Some(t) = Transport::ALL.get(i).copied() {
+                            self.act(
+                                |p| {
+                                    p.set_transport(t);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                    }
+                }
+                cx.notify();
+            }
+            Answer::Submit => self.submit(cx),
+        }
+    }
+
+    /// The form select whose list is open.
+    pub fn select_open(&self) -> Option<FormSelect> {
+        self.select_open
+    }
+
+    /// Focus a form select's trigger (the tests and the screenshots).
+    pub fn focus_select(&self, which: FormSelect, window: &mut Window, cx: &mut App) {
+        let select = match which {
+            FormSelect::Scope => self.scope_select.as_ref(),
+            FormSelect::Transport => self.transport_select.as_ref(),
+        };
+        if let Some(s) = select {
+            s.focus(window, cx);
+        }
+    }
+
+    /// The form's selects follow the page: shown with the form, closed
+    /// and dropped with it.
+    fn sync_selects(&mut self, cx: &mut Context<Self>) {
+        let form = self
+            .page()
+            .filter(|p| p.show_add)
+            .map(|p| (p.form.scope, p.form.transport));
+        if form.is_none() {
+            self.select_open = None;
+        }
+        let open = self.select_open;
+        let look = select::Look {
+            // As tall as the Name field beside them, the text where its
+            // starts (all three are `px-2 py-1.5 text-xs` in the TS; the
+            // native field is 34 px, its text 11 px in).
+            height: Some(34.),
+            pad_x: 10.,
+            ..select::Look::default()
+        };
+        let spec = |which: FormSelect, labels: Vec<&'static str>, keys: Vec<&'static str>, at| {
+            select::Spec::new(select::Ids::new(which.id()).options(which.id()), labels, at)
+                .keys(keys)
+                .open(open == Some(which))
+                .look(look)
+        };
+        let scope = form.map(|(s, _)| {
+            spec(
+                FormSelect::Scope,
+                Scope::FORM_ORDER.iter().map(|s| s.option_label()).collect(),
+                Scope::FORM_ORDER.iter().map(|s| s.as_str()).collect(),
+                Scope::FORM_ORDER.iter().position(|x| *x == s),
+            )
+        });
+        let transport = form.map(|(_, t)| {
+            spec(
+                FormSelect::Transport,
+                Transport::ALL.iter().map(|t| t.as_str()).collect(),
+                Transport::ALL.iter().map(|t| t.as_str()).collect(),
+                Transport::ALL.iter().position(|x| *x == t),
+            )
+        });
+        select::sync(&mut self.scope_select, scope, cx);
+        select::sync(&mut self.transport_select, transport, cx);
+    }
+
+    /// A form `<select>`: `claudius-select`'s trigger and, when open, its
+    /// list.
+    fn form_select(&self, which: FormSelect, cx: &mut Context<Self>) -> AnyElement {
+        let select = match which {
+            FormSelect::Scope => self.scope_select.as_ref(),
+            FormSelect::Transport => self.transport_select.as_ref(),
+        };
+        match select {
+            Some(s) => s.render(self.theme, cx, move |this: &mut Self, a, _, cx| {
+                this.select_answer(which, a, cx)
+            }),
+            None => div().into_any_element(),
+        }
     }
 
     /// Types `text` into a field of the shown form (for the screenshots).
@@ -517,6 +671,7 @@ fn input_frame(selector: String, c: &Colors) -> Div {
 impl Render for McpScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sync_selects(cx);
         let confirm = self
             .page()
             .and_then(|p| p.confirm.as_ref())
@@ -1107,57 +1262,8 @@ impl McpScreen {
         let Some(i) = &self.inputs else {
             return div();
         };
-        let choice = |id: String, label: &'static str, selected: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(5.))
-                .border_1()
-                .border_color(if selected { h(c.accent) } else { h(c.border) })
-                .bg(if selected { panel_2 } else { panel })
-                .text_size(px(11.))
-                .cursor_pointer()
-                .child(label)
-        };
-        let mut scopes = div().flex().flex_wrap().gap(px(6.));
-        for scope in Scope::FORM_ORDER {
-            scopes = scopes.child(
-                choice(
-                    format!("mcp-form-scope-{}", scope.as_str()),
-                    scope.option_label(),
-                    f.scope == scope,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.act(
-                        move |p| {
-                            p.set_scope(scope);
-                            Vec::new()
-                        },
-                        cx,
-                    )
-                })),
-            );
-        }
-        let mut transports = div().flex().flex_wrap().gap(px(6.));
-        for t in Transport::ALL {
-            transports = transports.child(
-                choice(
-                    format!("mcp-form-transport-{}", t.as_str()),
-                    t.as_str(),
-                    f.transport == t,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.act(
-                        move |p| {
-                            p.set_transport(t);
-                            Vec::new()
-                        },
-                        cx,
-                    )
-                })),
-            );
-        }
+        let scopes = self.form_select(FormSelect::Scope, cx);
+        let transports = self.form_select(FormSelect::Transport, cx);
         let line = |sel: &str, input: &Entity<InputState>| {
             input_frame(format!("mcp-form-{sel}"), c)
                 .child(Input::new(input).h(px(28.)).text_size(px(12.)))

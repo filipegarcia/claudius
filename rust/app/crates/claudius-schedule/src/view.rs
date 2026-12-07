@@ -7,8 +7,9 @@
 //! runs poll while a run is live) and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the effort `<select>` is a row of choices, as the native Settings and
-//!   MCP pages draw their selects;
+//! - the effort `<select>` is `claudius-select`'s (U37a): the list drops
+//!   down in the window, with Chromium's keys on macOS (Enter on the
+//!   closed select submits the form);
 //! - `confirm()` is `claudius-dialog`'s dialog over the page (the
 //!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
 //! - `sticky top-0` (the "Durable jobs" header): the header scrolls with
@@ -43,6 +44,7 @@ use gpui_kit::{
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_select::{self as select, Answer, PageSelect};
 
 use crate::data::ScheduleData;
 use crate::describe::describe_cron;
@@ -103,6 +105,10 @@ pub struct ScheduleScreen {
     dialog: Option<PageDialog>,
     /// The aside's scroll, for the sticky "Durable jobs" header.
     aside_scroll: ScrollHandle,
+    /// The form's effort select, while the form shows.
+    effort_select: Option<PageSelect>,
+    /// Whether its list is open (the browser's state, not the page's).
+    effort_open: bool,
 }
 
 impl EventEmitter<ScheduleEvent> for ScheduleScreen {}
@@ -123,6 +129,8 @@ impl ScheduleScreen {
             inputs: None,
             dialog: None,
             aside_scroll: ScrollHandle::new(),
+            effort_select: None,
+            effort_open: false,
         }
     }
 
@@ -431,6 +439,78 @@ impl ScheduleScreen {
         self.act(SchedulePage::submit, cx);
     }
 
+    /// The effort select's answer: its list opened or closed, a level
+    /// picked (`setEffort`; the list closes), or Enter on the closed
+    /// select (the `<form>`'s implicit submission: Create).
+    pub fn effort_answer(&mut self, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => self.effort_open = true,
+            Answer::Close => self.effort_open = false,
+            Answer::Pick(i) => {
+                self.effort_open = false;
+                if let Some(value) = effort_values().get(i).copied() {
+                    self.act(
+                        move |p| {
+                            p.set_field(FieldId::Effort, value);
+                            Vec::new()
+                        },
+                        cx,
+                    );
+                }
+            }
+            Answer::Submit => return self.submit(cx),
+        }
+        cx.notify();
+    }
+
+    /// Whether the effort select's list is open.
+    pub fn effort_open(&self) -> bool {
+        self.effort_open
+    }
+
+    /// Focus the effort select's trigger (the tests and the screenshots).
+    pub fn focus_effort(&self, window: &mut Window, cx: &mut App) {
+        if let Some(s) = &self.effort_select {
+            s.focus(window, cx);
+        }
+    }
+
+    /// The effort select follows the form: shown with it, closed and
+    /// dropped with it.
+    fn sync_effort(&mut self, cx: &mut Context<Self>) {
+        let effort = self
+            .page()
+            .and_then(|p| p.form.as_ref())
+            .map(|f| f.fields.effort.clone());
+        if effort.is_none() {
+            self.effort_open = false;
+        }
+        let spec = effort.map(|value| {
+            let values = effort_values();
+            let labels = values
+                .iter()
+                .map(|v| if v.is_empty() { "Default" } else { v });
+            let keys = values
+                .iter()
+                .map(|v| if v.is_empty() { "default" } else { v });
+            select::Spec::new(
+                select::Ids::new("schedule-effort-select").options("schedule-effort"),
+                labels,
+                values.iter().position(|v| *v == value),
+            )
+            .keys(keys)
+            .open(self.effort_open)
+            .look(select::Look {
+                // As tall as the Model field beside it, the text where
+                // its starts (both are `px-2 py-1.5 text-xs` in the TS).
+                height: Some(EFFORT_HEIGHT),
+                pad_x: 10.,
+                ..select::Look::default()
+            })
+        });
+        select::sync(&mut self.effort_select, spec, cx);
+    }
+
     /// Types `text` into a field of the shown form (tests, screenshots).
     pub fn fill(&mut self, field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_inputs(window, cx);
@@ -623,6 +703,17 @@ fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView 
 }
 
 /// A clickable element with a test selector.
+/// The effort `<select>`'s values (page.tsx:516): `""` ("Default"), then
+/// `SCHEDULE_EFFORT_LEVELS`.
+fn effort_values() -> Vec<&'static str> {
+    std::iter::once("")
+        .chain(SCHEDULE_EFFORT_LEVELS.iter().copied())
+        .collect()
+}
+
+/// The effort select's height: the Model field's beside it.
+const EFFORT_HEIGHT: f32 = 34.;
+
 fn hit(id: impl Into<String>) -> Stateful<Div> {
     let id: String = id.into();
     let sel = id.clone();
@@ -767,6 +858,7 @@ fn preserve_indent(line: &str) -> String {
 impl Render for ScheduleScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sync_effort(cx);
         let dialog = self
             .page()
             .and_then(|p| p.confirm.as_ref())
@@ -1706,36 +1798,12 @@ impl ScheduleScreen {
         let v = &form.fields;
         let can = form.can_submit();
         let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-        let mut efforts = div().flex().flex_wrap().gap(px(4.));
-        for (value, label) in
-            std::iter::once(("", "Default")).chain(SCHEDULE_EFFORT_LEVELS.iter().map(|l| (*l, *l)))
-        {
-            let selected = v.effort == value;
-            efforts = efforts.child(
-                hit(format!(
-                    "schedule-effort-{}",
-                    if value.is_empty() { "default" } else { value }
-                ))
-                .px(px(6.))
-                .py(px(4.))
-                .rounded(px(5.))
-                .border_1()
-                .border_color(if selected { h(c.accent) } else { h(c.border) })
-                .bg(if selected { panel } else { panel_2 })
-                .text_size(px(11.))
-                .cursor_pointer()
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.act(
-                        move |p| {
-                            p.set_field(FieldId::Effort, value);
-                            Vec::new()
-                        },
-                        cx,
-                    )
-                })),
-            );
-        }
+        let efforts = match &self.effort_select {
+            Some(s) => s.render(self.theme, cx, |this: &mut Self, a, _, cx| {
+                this.effort_answer(a, cx)
+            }),
+            None => div().into_any_element(),
+        };
         hit("schedule-form")
             .flex()
             .flex_col()
@@ -1772,8 +1840,9 @@ impl ScheduleScreen {
                             .child(field("Model (optional)", line("model", &i.model, true), c)),
                     )
                     .child(
-                        hit("schedule-effort-select")
-                            .w(px(300.))
+                        hit("schedule-effort")
+                            // `grid-cols-[minmax(0,1fr)_10rem]`.
+                            .w(px(160.))
                             .flex_none()
                             .tooltip(tooltip("Reasoning effort for each run. Default uses the model's own level; models without effort ignore it.".into()))
                             .child(field("Effort (optional)", efforts, c)),

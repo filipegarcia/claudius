@@ -153,21 +153,21 @@ fn field_box(key: &str, c: &Colors) -> Stateful<Div> {
         .bg(c.panel_2)
 }
 
-/// One option chip; the chosen one is outlined.
-fn chip(id: String, label: &str, selected: bool, c: &Colors) -> Stateful<Div> {
-    let selector = id.clone();
-    div()
-        .id(SharedString::from(id))
-        .debug_selector(move || selector.clone())
-        .px(px(8.))
-        .py(px(3.))
-        .rounded(px(5.))
-        .border_1()
-        .border_color(if selected { c.accent } else { c.border })
-        .bg(if selected { c.panel } else { c.panel_2 })
-        .text_size(px(11.))
-        .cursor_pointer()
-        .child(SharedString::from(label.to_owned()))
+/// A catalog `<select>`'s spec: its trigger `<id>`, its options
+/// `<id>-<index>` (the chips' ids from before, `catalog-effortLevel-3`).
+fn select_spec(
+    id: String,
+    labels: impl IntoIterator<Item = &'static str>,
+    selected: Option<usize>,
+) -> claudius_select::Spec {
+    let labels: Vec<&'static str> = labels.into_iter().collect();
+    let n = labels.len();
+    claudius_select::Spec::new(
+        claudius_select::Ids::new(id.clone()).options(id),
+        labels,
+        selected,
+    )
+    .keys((0..n).map(|i| i.to_string()))
 }
 
 /// An amber note (`rounded-md border-amber-500/30 bg-amber-500/10 …`).
@@ -407,7 +407,11 @@ impl SettingsScreen {
         let value = draft.get(meta.key);
         match meta.key {
             "advisorModel" => return self.advisor_field(scope, value, c, cx).into_any_element(),
-            "attribution" => return attribution_field(scope, value, c, cx).into_any_element(),
+            "attribution" => {
+                return self
+                    .attribution_field(scope, value, c, cx)
+                    .into_any_element();
+            }
             "autoCompactWindow" => {
                 return self
                     .auto_compact_field(scope, draft, c, cx)
@@ -427,44 +431,38 @@ impl SettingsScreen {
         }
         let control: AnyElement = match meta.ty {
             CatalogType::Boolean => {
+                // Default, On (true), Off (false) (page.tsx:1756).
                 let current = BoolChoice::of(value);
-                let mut row = div().flex().flex_wrap().gap(px(6.));
-                for (i, choice) in BoolChoice::ALL.into_iter().enumerate() {
-                    let key = meta.key;
-                    row = row.child(
-                        chip(
-                            format!("catalog-{key}-{i}"),
-                            choice.label(),
-                            current == choice,
-                            c,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.commit_catalog(scope, key, choice.value(), cx);
-                        })),
-                    );
-                }
-                row.into_any_element()
+                let key = meta.key;
+                let spec = select_spec(
+                    format!("catalog-{key}"),
+                    BoolChoice::ALL.map(BoolChoice::label),
+                    BoolChoice::ALL.iter().position(|c| *c == current),
+                );
+                self.page_select(scope, spec, cx, move |this, i, cx| {
+                    if let Some(choice) = BoolChoice::ALL.get(i) {
+                        this.commit_catalog(scope, key, choice.value(), cx);
+                    }
+                })
             }
             CatalogType::Enum => {
+                // Default, then the options (page.tsx:1768); a string that
+                // is none of them selects nothing.
                 let current = catalog::enum_current(value);
-                let mut row = div().flex().flex_wrap().gap(px(6.));
-                let choices = std::iter::once(None).chain(meta.options.iter().map(|o| Some(*o)));
-                for (i, choice) in choices.enumerate() {
-                    let key = meta.key;
-                    let selected = current == choice;
-                    row = row.child(
-                        chip(
-                            format!("catalog-{key}-{i}"),
-                            choice.unwrap_or("Default"),
-                            selected,
-                            c,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.commit_catalog(scope, key, catalog::enum_value(choice), cx);
-                        })),
-                    );
-                }
-                row.into_any_element()
+                let key = meta.key;
+                let choices: Vec<Option<&'static str>> = std::iter::once(None)
+                    .chain(meta.options.iter().map(|o| Some(*o)))
+                    .collect();
+                let spec = select_spec(
+                    format!("catalog-{key}"),
+                    choices.iter().map(|c| c.unwrap_or("Default")),
+                    choices.iter().position(|c| *c == current),
+                );
+                self.page_select(scope, spec, cx, move |this, i, cx| {
+                    if let Some(choice) = choices.get(i).copied() {
+                        this.commit_catalog(scope, key, catalog::enum_value(choice), cx);
+                    }
+                })
             }
             _ => input_of(self, scope, &editor_key(meta.key)),
         };
@@ -739,29 +737,31 @@ impl SettingsScreen {
             .and_then(Value::as_str)
             .unwrap_or("append")
             .to_owned();
-        let mut modes = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(11.))
-            .child(div().text_color(c.muted).child("Mode:"));
-        for (i, (id, label)) in [
+        // `data-testid="model-picker-mode"` (page.tsx:1907): no `w-full`,
+        // `px-1.5 py-1 text-[11px]`.
+        const MODES: [(&str, &str); 2] = [
             ("append", "Append after built-in lineup"),
             ("replace", "Replace built-in lineup"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            modes = modes.child(
-                chip(format!("model-picker-mode-{i}"), label, mode == id, c).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.edit_model_picker(scope, cx, |next| {
-                            next.insert("mode".into(), Value::String(id.into()));
-                        });
-                    },
-                )),
-            );
-        }
+        ];
+        let spec = select_spec(
+            "model-picker-mode".into(),
+            MODES.map(|(_, label)| label),
+            MODES.iter().position(|(id, _)| *id == mode),
+        )
+        .look(super::select_view::small_look(6.));
+        let modes = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(11.))
+            .child(div().text_color(c.muted).child("Mode:"))
+            .child(self.page_select(scope, spec, cx, move |this, i, cx| {
+                if let Some((id, _)) = MODES.get(i).copied() {
+                    this.edit_model_picker(scope, cx, |next| {
+                        next.insert("mode".into(), Value::String(id.into()));
+                    });
+                }
+            }));
         let mut list = div().flex().flex_col().gap(px(6.));
         for i in 0..entries.len() {
             list = list.child(
@@ -1313,45 +1313,54 @@ impl WhenSomeBg for Div {
     }
 }
 
-/// `AttributionCatalogField` (page.tsx:2516): Default or Hidden, or a note
-/// when a custom object is set.
-fn attribution_field(
-    scope: Scope,
-    value: Option<&Value>,
-    c: &Colors,
-    cx: &mut Context<SettingsScreen>,
-) -> Stateful<Div> {
-    let state = catalog::attribution_field_state(value);
-    let control = if state == AttributionState::Custom {
-        desc(
-            "A custom attribution object is set — edit it as raw JSON in the Other section below.",
-            c,
-        )
-    } else {
-        let mut row = div().flex().flex_wrap().gap(px(6.));
-        for (i, (hidden, label)) in [
+impl SettingsScreen {
+    /// `AttributionCatalogField` (page.tsx:2516): Default or Hidden (a
+    /// `<select>`, :2554), or a note when a custom object is set.
+    fn attribution_field(
+        &self,
+        scope: Scope,
+        value: Option<&Value>,
+        c: &Colors,
+        cx: &mut Context<SettingsScreen>,
+    ) -> Stateful<Div> {
+        attribution_box(self.attribution_control(scope, value, c, cx), value, c)
+    }
+
+    fn attribution_control(
+        &self,
+        scope: Scope,
+        value: Option<&Value>,
+        c: &Colors,
+        cx: &mut Context<SettingsScreen>,
+    ) -> AnyElement {
+        let state = catalog::attribution_field_state(value);
+        if state == AttributionState::Custom {
+            return desc(
+                "A custom attribution object is set — edit it as raw JSON in the Other section below.",
+                c,
+            )
+            .into_any_element();
+        }
+        const OPTIONS: [(bool, &str); 2] = [
             (false, "Default (attribution shown)"),
             (true, "Hidden (attribution: false)"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let selected = (state == AttributionState::Hidden) == hidden;
-            row = row.child(
-                chip(format!("catalog-attribution-{i}"), label, selected, c).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.commit_catalog(
-                            scope,
-                            "attribution",
-                            catalog::attribution_value(hidden),
-                            cx,
-                        );
-                    },
-                )),
-            );
-        }
-        row
-    };
+        ];
+        let hidden = state == AttributionState::Hidden;
+        let spec = select_spec(
+            "catalog-attribution".into(),
+            OPTIONS.map(|(_, label)| label),
+            OPTIONS.iter().position(|(h, _)| *h == hidden),
+        );
+        self.page_select(scope, spec, cx, move |this, i, cx| {
+            if let Some((hidden, _)) = OPTIONS.get(i).copied() {
+                this.commit_catalog(scope, "attribution", catalog::attribution_value(hidden), cx);
+            }
+        })
+    }
+}
+
+/// The attribution field's box around its control.
+fn attribution_box(control: AnyElement, value: Option<&Value>, c: &Colors) -> Stateful<Div> {
     field_box("attribution", c)
         .child(field_head("attribution", None, value.is_some(), c))
         .child(desc(

@@ -3,7 +3,8 @@
 //! no Screen Recording grant): the list with every status, rows expanded
 //! (tools, the UI badge, raw config, an error and a whitespace warning),
 //! the add form (stdio and http, a validation error, a save in flight),
-//! the confirm, and the empty, loading and error states.
+//! the confirm, and the empty, loading and error states; the scope
+//! `<select>` open (U37a).
 //!
 //! `cargo run -p claudius-mcp --example mcp_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-mcp-<scene>.png` at 2x. macOS only.
@@ -28,7 +29,8 @@ mod shots {
     use claudius_mcp::fixture::{DEMO_CWD, FixtureMcpData, Gate};
     use claudius_mcp::form::Transport;
     use claudius_mcp::types::Scope;
-    use claudius_mcp::view::{Field, McpScreen};
+    use claudius_mcp::view::{Field, FormSelect, McpScreen};
+    use claudius_select::Answer;
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
         WindowBounds, WindowOptions, px, size,
@@ -99,6 +101,21 @@ mod shots {
                             cx,
                         );
                         s.fill(Field::Env, "{\"LOG_LEVEL\": \"debug\"}", w, cx);
+                    }),
+                ],
+            },
+            Scene {
+                name: "add-scope-list",
+                data: FixtureMcpData::demo,
+                steps: vec![
+                    page(|p| {
+                        let out = p.toggle_add();
+                        p.set_scope(Scope::User);
+                        out
+                    }),
+                    step(|s, w, cx| {
+                        s.fill(Field::Name, "filesystem", w, cx);
+                        s.select_answer(FormSelect::Scope, Answer::Open, cx);
                     }),
                 ],
             },

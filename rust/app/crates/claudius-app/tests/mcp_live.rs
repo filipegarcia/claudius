@@ -173,7 +173,9 @@ fn the_mcp_page_runs_over_the_in_process_engine() {
 
     // ── an http server in the local settings, with headers
     click(cx, "mcp-add");
+    click(cx, "mcp-form-scope");
     click(cx, "mcp-form-scope-local");
+    click(cx, "mcp-form-transport");
     click(cx, "mcp-form-transport-http");
     fill(cx, &shell, Field::Name, "remote");
     fill(cx, &shell, Field::Url, " https://example.invalid/mcp ");

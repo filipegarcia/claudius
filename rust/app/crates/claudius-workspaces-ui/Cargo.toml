@@ -16,6 +16,8 @@ claudius-agent.workspace = true
 # `localeCompare` (the agents' order, the fixture's listing).
 claudius-core.workspace = true
 claudius-dialog.workspace = true
+# The form's permission-mode and agent `<select>`s (U37a).
+claudius-select.workspace = true
 claudius-gpui-theme.workspace = true
 # The shared Overlay frame (`components/overlays/Overlay.tsx`).
 claudius-overlays.workspace = true

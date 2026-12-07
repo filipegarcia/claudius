@@ -30,6 +30,7 @@ mod shots {
     use claudius_schedule::fixture::{DEMO_NOW, FixtureScheduleData, Gate};
     use claudius_schedule::page::{FieldId, SchedulePage};
     use claudius_schedule::view::{Field, ScheduleScreen};
+    use claudius_select::Answer;
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
         WindowBounds, WindowOptions, point, px, size,
@@ -101,6 +102,26 @@ mod shots {
                             },
                             cx,
                         );
+                    }),
+                ],
+                push: vec![],
+            },
+            Scene {
+                name: "form-effort-list",
+                data: FixtureScheduleData::demo,
+                steps: vec![
+                    page(|p| p.toggle_new()),
+                    step(|s, w, cx| {
+                        s.fill(Field::Name, "Standup notes", w, cx);
+                        s.fill(Field::Model, "claude-opus-4-6", w, cx);
+                        s.act(
+                            |p| {
+                                p.set_field(FieldId::Effort, "high");
+                                Vec::new()
+                            },
+                            cx,
+                        );
+                        s.effort_answer(Answer::Open, cx);
                     }),
                 ],
                 push: vec![],

@@ -8,7 +8,8 @@
 //! catalog sections follow "Chat" (`catalog_view`), and "Backup & restore"
 //! imports through the import's dialog (`backup_view`). The header's
 //! Refresh, "Raw JSON" ⇄ "Form" and Save are `raw_view` (U29a); "Other"'s
-//! rows, their × and the add-key row are `other_view` (U29b).
+//! rows, their × and the add-key row are `other_view` (U29b). The page's
+//! `<select>`s are `claudius-select`'s (`select_view`, U37a).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -36,6 +37,7 @@ mod catalog_view;
 mod other_view;
 mod raw_view;
 mod search_view;
+mod select_view;
 mod shortcuts_card;
 
 /// What the page asks of the shell.
@@ -351,6 +353,10 @@ pub struct SettingsScreen {
     advisor_mounted: bool,
     /// U29c: the newest probe's number; an older answer is dropped.
     advisor_probe: u64,
+    /// U37a: the page's `<select>`s drawn on the last frame, and the one
+    /// whose list is open.
+    selects: std::cell::RefCell<select_view::Selects>,
+    select_open: Option<(Scope, String)>,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -402,6 +408,8 @@ impl SettingsScreen {
             shown: true,
             advisor_mounted: false,
             advisor_probe: 0,
+            selects: Default::default(),
+            select_open: None,
         };
         screen.reload(cx);
         screen
@@ -861,7 +869,7 @@ impl SettingsScreen {
         }
     }
 
-    /// Picks an option of a Model & UI chip row (`None` is "(unset)").
+    /// Picks an option of a Model & UI select (`None` is "(unset)").
     fn commit_choice(
         &mut self,
         scope: Scope,
@@ -1217,6 +1225,7 @@ impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_raw_editors(window, cx);
         self.ensure_search(window, cx);
+        self.prune_selects();
         let vis = self.visibility();
 
         let c = Colors::of(self.theme);
@@ -2659,14 +2668,14 @@ impl SettingsScreen {
         if rows.cli_theme {
             card = card.child(field(
                 "Theme (CLI rendering)",
-                self.choice_row(scope, "theme", &SDK_THEMES, theme, c, cx),
+                self.choice_row(scope, "theme", &SDK_THEMES, theme, cx),
                 c,
             ));
         }
         if rows.output_style {
             card = card.child(field(
                 "Output style",
-                self.choice_row(scope, "outputStyle", &OUTPUT_STYLES, style, c, cx),
+                self.choice_row(scope, "outputStyle", &OUTPUT_STYLES, style, cx),
                 c,
             ));
         }
@@ -2686,47 +2695,34 @@ impl SettingsScreen {
         card
     }
 
-    /// A row of option chips: "(unset)" first, then each option; the chosen
-    /// one is outlined. Clicking one edits the draft.
+    /// A Model & UI `<select>` (`settings-<key>`, its options
+    /// `settings-<key>-<index>`): "(unset)" first, then each option. A
+    /// value that is none of them selects nothing, as `<select value>`
+    /// does. A pick edits the draft.
     fn choice_row(
         &self,
         scope: Scope,
         key: &'static str,
-        options: &[&str],
+        options: &'static [&'static str],
         current: Option<String>,
-        c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let mut row = div().flex().flex_wrap().gap(px(6.));
-        let choices: Vec<Option<&str>> = std::iter::once(None)
+    ) -> gpui_kit::AnyElement {
+        let choices: Vec<Option<&'static str>> = std::iter::once(None)
             .chain(options.iter().map(|o| Some(*o)))
             .collect();
-        for (index, choice) in choices.into_iter().enumerate() {
-            let selected = match (&choice, &current) {
-                (None, None) => true,
-                (Some(a), Some(b)) => a == b,
-                _ => false,
-            };
-            let label = choice.unwrap_or("(unset)");
-            let owned = choice.map(str::to_owned);
-            row = row.child(
-                div()
-                    .id(SharedString::from(format!("{key}-{index}")))
-                    .px(px(8.))
-                    .py(px(3.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(if selected { c.accent } else { c.border })
-                    .bg(if selected { c.panel_2 } else { c.panel })
-                    .text_size(px(11.))
-                    .cursor_pointer()
-                    .child(SharedString::from(label.to_owned()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.commit_choice(scope, key, owned.as_deref(), cx);
-                    })),
-            );
-        }
-        row
+        let selected = choices.iter().position(|c| *c == current.as_deref());
+        let id = format!("settings-{key}");
+        let spec = claudius_select::Spec::new(
+            claudius_select::Ids::new(id.clone()).options(id),
+            choices.iter().map(|c| c.unwrap_or("(unset)")),
+            selected,
+        )
+        .keys((0..choices.len()).map(|i| i.to_string()));
+        self.page_select(scope, spec, cx, move |this, i, cx| {
+            if let Some(choice) = choices.get(i).copied() {
+                this.commit_choice(scope, key, choice, cx);
+            }
+        })
     }
 }
 

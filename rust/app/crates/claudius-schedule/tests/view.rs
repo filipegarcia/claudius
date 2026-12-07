@@ -305,6 +305,7 @@ fn the_form_saves_a_job_and_selects_it() {
     ui.fill(Field::Name, "Standup notes");
     ui.fill(Field::Prompt, "Write the standup.");
     ui.fill(Field::Model, "claude-opus-4-6");
+    ui.click("schedule-effort-select");
     ui.click("schedule-effort-high");
     ui.click("schedule-form-save");
     let created = ui
@@ -610,4 +611,90 @@ fn only_a_live_run_s_dot_pulses() {
     })]);
     ui.click("schedule-runs-refresh");
     assert!(!ui.drawn("schedule-run-pulse-run-p2"));
+}
+
+#[test]
+fn the_effort_select_takes_the_browsers_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-new");
+    let effort = |ui: &mut Ui| ui.page(|p| p.form.as_ref().unwrap().fields.effort.clone());
+    let open = |ui: &mut Ui| ui.screen(ScheduleScreen::effort_open);
+    // The trigger shows "Default"; a press opens the list in the TS's order.
+    assert!(!ui.drawn("schedule-effort-select-list"));
+    ui.click("schedule-effort-select");
+    assert!(open(&mut ui));
+    for key in ["default", "low", "medium", "high", "xhigh", "max"] {
+        assert!(ui.drawn(&format!("schedule-effort-{key}")), "{key}");
+    }
+    // As tall as the Model field beside it, on its line, in the 10rem column.
+    let trigger = ui.cx.debug_bounds("schedule-effort-select").unwrap();
+    let model = ui.cx.debug_bounds("schedule-form-model").unwrap();
+    assert_eq!(
+        (trigger.top(), trigger.size.height),
+        (model.top(), model.size.height)
+    );
+    assert_eq!(trigger.size.width, gpui::px(160.));
+    // Escape closes it without picking.
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(!open(&mut ui));
+    assert_eq!(effort(&mut ui), "");
+    // Down opens it; Down Down Enter picks `medium`.
+    ui.cx.simulate_keystrokes("down down down enter");
+    ui.settle();
+    assert_eq!(effort(&mut ui), "medium");
+    assert!(!open(&mut ui));
+    // Typing on the closed select picks: `x` is `xhigh`.
+    ui.cx.simulate_keystrokes("x");
+    ui.settle();
+    assert_eq!(effort(&mut ui), "xhigh");
+    // A click picks "Default" back (the blank value).
+    ui.click("schedule-effort-select");
+    ui.click("schedule-effort-default");
+    assert_eq!(effort(&mut ui), "");
+    // Enter on the closed select submits the form: nothing while Create is
+    // disabled, the job once it isn't.
+    ui.cx.simulate_keystrokes("down end enter");
+    ui.settle();
+    assert_eq!(effort(&mut ui), "max");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(ui.count(|c| matches!(c, Call::Create(_))), 0);
+    ui.fill(Field::Name, "Nightly");
+    ui.fill(Field::Prompt, "Run it.");
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|window, cx| screen.update(cx, |s, cx| s.focus_effort(window, cx)));
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    let created = ui
+        .data
+        .calls()
+        .into_iter()
+        .find_map(|c| match c {
+            Call::Create(j) => Some(j),
+            _ => None,
+        })
+        .expect("a create");
+    assert_eq!(created.effort.as_deref(), Some("max"));
+    // An open list whose form closes goes with it: by a press outside (the
+    // header's Cancel; the list covers the form's own) ...
+    ui.click("schedule-new");
+    ui.click("schedule-effort-select");
+    assert!(open(&mut ui));
+    ui.click("schedule-new");
+    assert!(!open(&mut ui));
+    assert!(!ui.drawn("schedule-form-cancel"));
+    // ... or with no press at all (the model closed it).
+    ui.click("schedule-new");
+    ui.click("schedule-effort-select");
+    assert!(open(&mut ui));
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.act(SchedulePage::toggle_new, cx)));
+    ui.settle();
+    assert!(!open(&mut ui));
+    ui.click("schedule-new");
+    assert!(!ui.drawn("schedule-effort-select-list"));
 }

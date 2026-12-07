@@ -17,8 +17,9 @@
 //! - Account, Provider switcher, Logout and Live session counters.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the `<select>`s are rows of choices, as the native MCP and Settings
-//!   pages draw theirs; the checkbox is drawn;
+//! - the `<select>`s are `claudius-select`'s (U37a): the list drops down
+//!   in the window, with Chromium's keys on macOS (Enter on a closed one
+//!   inside the Bedrock `<form>` submits it); the checkbox is drawn;
 //! - `window.confirm` is `claudius-dialog`'s dialog over the page (the
 //!   browser's keys: Escape cancels, Enter confirms);
 //! - the chart's bars are 60% of their band capped at 24 px (recharts
@@ -46,6 +47,7 @@ use gpui_kit::{
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_select::{self as select, Answer, PageSelect};
 
 use crate::data::UsageData;
 use crate::fixture::now_ms;
@@ -208,6 +210,42 @@ pub struct UsageScreen {
     dialog: Option<PageDialog>,
     clock: fn() -> f64,
     scroll: ScrollHandle,
+    /// The Add form's selects, while they show.
+    kind_select: Option<PageSelect>,
+    auth_select: Option<PageSelect>,
+    prefix_select: Option<PageSelect>,
+    /// The select whose list is open (the browser's state, not the page's).
+    select_open: Option<FormSelect>,
+}
+
+/// The Add form's `<select>`s: Kind (page.tsx:933), AWS auth (:977) and
+/// the inference-profile prefix (:1129).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormSelect {
+    Kind,
+    Auth,
+    Prefix,
+}
+
+impl FormSelect {
+    /// The trigger's selector (the TS's `data-testid`); its options are
+    /// `<it>-<value>` (`account-add-kind-api-key`, the chips' ids from
+    /// before).
+    fn id(self) -> &'static str {
+        match self {
+            FormSelect::Kind => "account-add-kind",
+            FormSelect::Auth => "account-bedrock-auth",
+            FormSelect::Prefix => "account-bedrock-prefix",
+        }
+    }
+}
+
+/// The prefix `<select>`'s values: `""` ("Derive from region (default)"),
+/// then `BEDROCK_REGION_PREFIXES`.
+fn prefix_values() -> Vec<Option<&'static str>> {
+    std::iter::once(None)
+        .chain(BEDROCK_REGION_PREFIXES.iter().copied().map(Some))
+        .collect()
 }
 
 impl EventEmitter<UsageEvent> for UsageScreen {}
@@ -265,6 +303,158 @@ impl UsageScreen {
             shown: None,
             clock: now_ms,
             scroll: ScrollHandle::new(),
+            kind_select: None,
+            auth_select: None,
+            prefix_select: None,
+            select_open: None,
+        }
+    }
+
+    /// An Add form select's answer: its list opened or closed, an option
+    /// picked (its `onChange`; the list closes), or Enter on the closed
+    /// select. Only the AWS-auth and prefix selects sit in a `<form>` (the
+    /// Bedrock one), so only theirs submits (its Add, nothing while that
+    /// is disabled); Enter on Kind does nothing, as in the browser.
+    pub fn select_answer(&mut self, which: FormSelect, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => self.select_open = Some(which),
+            Answer::Close => {
+                if self.select_open == Some(which) {
+                    self.select_open = None;
+                }
+            }
+            Answer::Pick(i) => {
+                if self.select_open == Some(which) {
+                    self.select_open = None;
+                }
+                match which {
+                    FormSelect::Kind => {
+                        if let Some(k) = AccountKind::ALL.get(i).copied() {
+                            self.edit(move |p| p.set_kind(k), cx);
+                        }
+                    }
+                    FormSelect::Auth => {
+                        if let Some(m) = BedrockAuth::ALL.get(i).copied() {
+                            self.edit(move |p| p.set_bedrock_auth(m), cx);
+                        }
+                    }
+                    FormSelect::Prefix => {
+                        if let Some(v) = prefix_values().get(i).copied() {
+                            self.edit(move |p| p.set_prefix(v), cx);
+                        }
+                    }
+                }
+            }
+            Answer::Submit => match which {
+                FormSelect::Kind => {}
+                FormSelect::Auth | FormSelect::Prefix => self.act(UsagePage::submit, cx),
+            },
+        }
+        cx.notify();
+    }
+
+    /// The Add form select whose list is open.
+    pub fn select_open(&self) -> Option<FormSelect> {
+        self.select_open
+    }
+
+    /// Focus an Add form select's trigger (the tests and the screenshots).
+    pub fn focus_select(&self, which: FormSelect, window: &mut Window, cx: &mut App) {
+        if let Some(s) = self.form_select_slot(which) {
+            s.focus(window, cx);
+        }
+    }
+
+    fn form_select_slot(&self, which: FormSelect) -> Option<&PageSelect> {
+        match which {
+            FormSelect::Kind => self.kind_select.as_ref(),
+            FormSelect::Auth => self.auth_select.as_ref(),
+            FormSelect::Prefix => self.prefix_select.as_ref(),
+        }
+    }
+
+    /// The Add form's selects follow the page: each shows while its part
+    /// of the form does, and an open one whose part goes away closes.
+    fn sync_selects(&mut self, cx: &mut Context<Self>) {
+        let form = self.page().filter(|p| p.adding).map(|p| p.form.clone());
+        let bedrock = form.as_ref().filter(|f| f.body() == FormBody::Bedrock);
+        let advanced = bedrock.filter(|f| f.advanced);
+        let shown = |w: FormSelect| match w {
+            FormSelect::Kind => form.is_some(),
+            FormSelect::Auth => bedrock.is_some(),
+            FormSelect::Prefix => advanced.is_some(),
+        };
+        if self.select_open.is_some_and(|w| !shown(w)) {
+            self.select_open = None;
+        }
+        let open = self.select_open;
+        // `px-2 py-1 text-xs` on `panel`, the accent border when focused;
+        // as tall as the page's native inputs beside them, the text where
+        // theirs starts (38 px, 18 px in; the TS's are all 26 px, 9 in).
+        let look = select::Look {
+            pad_x: 17.,
+            pad_y: 4.,
+            height: Some(38.),
+            on_panel: true,
+            focus_accent: true,
+            ..select::Look::default()
+        };
+        let spec = |w: FormSelect, labels: Vec<String>, keys: Vec<&'static str>, at| {
+            select::Spec::new(select::Ids::new(w.id()).options(w.id()), labels, at)
+                .keys(keys)
+                .open(open == Some(w))
+                .look(look)
+        };
+        let kind = form.as_ref().map(|f| {
+            spec(
+                FormSelect::Kind,
+                AccountKind::ALL
+                    .iter()
+                    .map(|k| k.option_label().to_owned())
+                    .collect(),
+                AccountKind::ALL.iter().map(|k| k.id()).collect(),
+                AccountKind::ALL.iter().position(|k| *k == f.kind),
+            )
+        });
+        let auth = bedrock.map(|f| {
+            spec(
+                FormSelect::Auth,
+                BedrockAuth::ALL
+                    .iter()
+                    .map(|m| m.label().to_owned())
+                    .collect(),
+                BedrockAuth::ALL.iter().map(|m| m.id()).collect(),
+                BedrockAuth::ALL.iter().position(|m| *m == f.bedrock_auth),
+            )
+        });
+        let prefix = advanced.map(|f| {
+            let values = prefix_values();
+            spec(
+                FormSelect::Prefix,
+                values
+                    .iter()
+                    .map(|v| match v {
+                        None => "Derive from region (default)".to_owned(),
+                        Some(p) => format!("{p}."),
+                    })
+                    .collect(),
+                values.iter().map(|v| v.unwrap_or("default")).collect(),
+                values.iter().position(|v| *v == f.prefix),
+            )
+        });
+        select::sync(&mut self.kind_select, kind, cx);
+        select::sync(&mut self.auth_select, auth, cx);
+        select::sync(&mut self.prefix_select, prefix, cx);
+    }
+
+    /// An Add form `<select>`: `claudius-select`'s trigger and, when open,
+    /// its list.
+    fn form_select(&self, which: FormSelect, cx: &mut Context<Self>) -> AnyElement {
+        match self.form_select_slot(which) {
+            Some(s) => s.render(self.theme, cx, move |this: &mut Self, a, _, cx| {
+                this.select_answer(which, a, cx)
+            }),
+            None => div().into_any_element(),
         }
     }
 
@@ -296,6 +486,7 @@ impl UsageScreen {
                 self.inputs = None;
                 self.shown = None;
                 self.dialog = None;
+                self.select_open = None;
                 cx.notify();
             }
             (true, false) => {
@@ -618,20 +809,6 @@ fn link_button(id: &str, label: &str, c: &Colors) -> Stateful<Div> {
         .underline()
         .cursor_pointer()
         .hover(move |s| s.text_color(fg))
-        .child(label.to_owned())
-}
-
-/// A `<select>`'s option as a choice (as the MCP page's).
-fn choice(id: String, label: &str, selected: bool, c: &Colors) -> Stateful<Div> {
-    hit(id)
-        .px(px(8.))
-        .py(px(4.))
-        .rounded(px(5.))
-        .border_1()
-        .border_color(if selected { h(c.accent) } else { h(c.border) })
-        .bg(if selected { h(c.panel_2) } else { h(c.panel) })
-        .map(text_px(11., 16.))
-        .cursor_pointer()
         .child(label.to_owned())
 }
 
@@ -1353,18 +1530,7 @@ impl UsageScreen {
     fn add_form(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
         let f = &p.form;
         let muted = h(c.muted);
-        let mut kinds = div().flex().flex_wrap().gap(px(6.));
-        for k in AccountKind::ALL {
-            kinds = kinds.child(
-                choice(
-                    format!("account-add-kind-{}", k.id()),
-                    k.option_label(),
-                    f.kind == k,
-                    c,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.edit(move |p| p.set_kind(k), cx))),
-            );
-        }
+        let kinds = self.form_select(FormSelect::Kind, cx);
         let mut form = tagged("account-add-form")
             .flex()
             .flex_col()
@@ -1644,21 +1810,7 @@ impl UsageScreen {
     fn bedrock_form(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
         let f = &p.form;
         let muted = h(c.muted);
-        let mut auths = div().flex().flex_wrap().gap(px(6.));
-        for m in BedrockAuth::ALL {
-            auths =
-                auths.child(
-                    choice(
-                        format!("account-bedrock-auth-{}", m.id()),
-                        m.label(),
-                        f.bedrock_auth == m,
-                        c,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit(move |p| p.set_bedrock_auth(m), cx)
-                    })),
-                );
-        }
+        let auths = self.form_select(FormSelect::Auth, cx);
         let code = h(c.panel);
         let two = |l: Div, r: Div| {
             div()
@@ -1801,26 +1953,7 @@ impl UsageScreen {
             ),
         );
         if f.advanced {
-            let mut prefixes = div().flex().flex_wrap().gap(px(6.));
-            let options = std::iter::once(None).chain(BEDROCK_REGION_PREFIXES.iter().map(Some));
-            for o in options {
-                let text = match o {
-                    None => "Derive from region (default)".to_owned(),
-                    Some(p) => format!("{p}."),
-                };
-                let value: Option<&'static str> = o.copied();
-                prefixes = prefixes.child(
-                    choice(
-                        format!("account-bedrock-prefix-{}", value.unwrap_or("default")),
-                        &text,
-                        f.prefix == value,
-                        c,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit(move |p| p.set_prefix(value), cx)
-                    })),
-                );
-            }
+            let prefixes = self.form_select(FormSelect::Prefix, cx);
             form = form.child(two(
                 div()
                     .child(label("Inference-profile prefix", None, c))
@@ -2595,6 +2728,7 @@ impl Render for UsageScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
         self.sync_confirm(window, cx);
+        self.sync_selects(cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("usage-screen")

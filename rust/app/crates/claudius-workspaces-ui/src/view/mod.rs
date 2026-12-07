@@ -4,10 +4,11 @@
 //! layer), emitting what it needs from the host.
 //!
 //! Where GPUI draws differently from the browser:
-//! - the `<select>`s are rows of choices, as the native Settings and MCP
-//!   pages draw theirs; the Model field's `ModelPicker` is a plain list of
-//!   `/api/models` (with "Inherit machine default"), not the session
-//!   picker's effort / fast-mode rows;
+//! - the form's Permission mode and Agent `<select>`s are
+//!   `claudius-select`'s (U37a): the list drops down in the window, with
+//!   Chromium's keys on macOS; the Model field's `ModelPicker` is a plain
+//!   list of `/api/models` (with "Inherit machine default"), not the
+//!   session picker's effort / fast-mode rows;
 //! - `prompt()` and `confirm()` are dialogs over the menu, as the Git and
 //!   Skills pages';
 //! - the file input is the platform's open dialog;

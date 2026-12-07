@@ -30,7 +30,7 @@ mod shots {
     use claudius_usage::overview::Mode;
     use claudius_usage::page::{Mutation, Req, UsagePage};
     use claudius_usage::types::{AccountKind, BedrockAuth, ProfileInfo};
-    use claudius_usage::view::{Slot, UsageScreen};
+    use claudius_usage::view::{FormSelect, Slot, UsageScreen};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
         WindowOptions, px, size,
@@ -55,6 +55,8 @@ mod shots {
         /// Steps after the fills.
         after: Vec<Step>,
         scroll: f32,
+        /// The Add form select left open (U37a).
+        open: Option<FormSelect>,
     }
 
     fn demo() -> FixtureUsageData {
@@ -70,6 +72,7 @@ mod shots {
             fills: Vec::new(),
             after: Vec::new(),
             scroll: 0.,
+            open: None,
         }
     }
 
@@ -143,6 +146,21 @@ mod shots {
                     (Slot::SecretAws, "demo-secret"),
                 ],
                 ..scene("add-bedrock", 1200.)
+            },
+            Scene {
+                steps: vec![edit(UsagePage::open_add)],
+                fills: vec![(Slot::Label, "Second Max")],
+                open: Some(FormSelect::Kind),
+                ..scene("add-kind-list", 900.)
+            },
+            Scene {
+                steps: vec![
+                    edit(UsagePage::open_add),
+                    edit(|p| p.set_kind(AccountKind::Bedrock)),
+                ],
+                fills: vec![(Slot::Label, "AWS eu")],
+                open: Some(FormSelect::Auth),
+                ..scene("add-bedrock-auth-list", 1000.)
             },
             Scene {
                 steps: vec![step(|p| p.ask_delete("acc_51d0e9a2"))],
@@ -249,6 +267,14 @@ mod shots {
         }
         if scene.scroll > 0. {
             cx.update(|cx| screen.update(cx, |s, _| s.scroll_to(scene.scroll)));
+            draw(&mut cx, handle)?;
+        }
+        if let Some(which) = scene.open {
+            cx.update(|cx| {
+                screen.update(cx, |s, cx| {
+                    s.select_answer(which, claudius_select::Answer::Open, cx)
+                })
+            });
             draw(&mut cx, handle)?;
         }
         let image = cx.capture_screenshot(handle)?;

@@ -23,6 +23,7 @@ use claudius_workspaces_ui::form::{Field, IconKind};
 use claudius_workspaces_ui::move_sessions::MoveSessionsPreview;
 use claudius_workspaces_ui::types::WorkspaceInfo;
 use claudius_workspaces_ui::view::Colors;
+use claudius_workspaces_ui::view::form::FormSelect;
 use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
 use claudius_workspaces_ui::welcome::{OAuthFlow, Panel, Phase};
 use claudius_workspaces_ui::{
@@ -489,9 +490,11 @@ fn a_new_workspace_is_named_rooted_and_created() {
         ui.requests(),
         ["GET /api/agents?cwd=%2FUsers%2Fdemo%2Fprojects%2Fclaudius"]
     );
+    ui.click("ws-form-agent");
     assert!(ui.drawn("ws-form-agent-2"));
     ui.click("ws-form-agent-2");
     assert_eq!(ui.read(|f| f.model().default_agent.clone()), "reviewer");
+    ui.click("ws-form-mode");
     ui.click("ws-form-mode-1");
     assert_eq!(ui.read(|f| f.model().default_mode.clone()), "default");
     ui.click("icon-color-2e9d8f");
@@ -1179,5 +1182,85 @@ fn the_move_prompt_answers() {
     assert_eq!(
         *answers.lock().unwrap(),
         [MoveAnswer::Keep, MoveAnswer::Move, MoveAnswer::Cancel]
+    );
+}
+
+#[test]
+fn the_mode_and_agent_selects_take_the_browsers_keys() {
+    let mut app = app();
+    let app = &mut app;
+    let data = FixtureWorkspacesData::demo();
+    let mut ui = form(app, data.clone(), None);
+    ui.with(|f, w, cx| f.type_into(Field::Name, "port", w, cx));
+    ui.with(|f, w, cx| f.type_into(Field::RootPath, "/Users/demo/projects/claudius", w, cx));
+    let open = |ui: &mut FormUi| ui.read(|f| f.select_open());
+    let mode = |ui: &mut FormUi| ui.read(|f| f.model().default_mode.clone());
+    let agent = |ui: &mut FormUi| ui.read(|f| f.model().default_agent.clone());
+    // A new workspace starts on bypassPermissions (the last option); a
+    // press opens the list on it, in the TS's order.
+    assert_eq!(mode(&mut ui), "bypassPermissions");
+    ui.click("ws-form-mode");
+    assert_eq!(open(&mut ui), Some(FormSelect::Mode));
+    for i in 0..5 {
+        assert!(ui.drawn(&format!("ws-form-mode-{i}")), "{i}");
+    }
+    // As tall as the Model button beside it, and on its line.
+    let trigger = ui.cx.debug_bounds("ws-form-mode").unwrap();
+    let model = ui.cx.debug_bounds("ws-form-model").unwrap();
+    assert_eq!(
+        (trigger.top(), trigger.size.height),
+        (model.top(), model.size.height)
+    );
+    // Escape closes the list, not the form.
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert_eq!(open(&mut ui), None);
+    assert!(ui.drawn("ws-form"));
+    assert!(ui.take_events().is_empty());
+    // Down opens it on the last; Down stays there; Up Up Enter picks
+    // `acceptEdits`; Home Enter the unset mode.
+    ui.cx.simulate_keystrokes("down down up up enter");
+    ui.settle();
+    assert_eq!(mode(&mut ui), "acceptEdits");
+    ui.cx.simulate_keystrokes("space home enter");
+    ui.settle();
+    assert_eq!(mode(&mut ui), "");
+    assert_eq!(open(&mut ui), None);
+    // Typing on the closed select picks: `p` is `plan`.
+    ui.cx.simulate_keystrokes("p");
+    ui.settle();
+    assert_eq!(mode(&mut ui), "plan");
+    // Enter on it does nothing: the form is no `<form>`.
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert!(!ui.requests().iter().any(|r| r.starts_with("POST")));
+    assert!(ui.take_events().is_empty());
+    assert_eq!(open(&mut ui), None);
+    // The agent: the root's agents after "(default agent)"; a click picks.
+    ui.click("ws-form-agent");
+    assert_eq!(open(&mut ui), Some(FormSelect::Agent));
+    for i in 0..3 {
+        assert!(ui.drawn(&format!("ws-form-agent-{i}")), "{i}");
+    }
+    ui.click("ws-form-agent-1");
+    assert_eq!(open(&mut ui), None);
+    let first = agent(&mut ui);
+    assert!(!first.is_empty());
+    // End Enter from the keyboard: the last agent; Home Enter: none.
+    ui.with(|f, w, cx| f.focus_select(FormSelect::Agent, w, cx));
+    ui.cx.simulate_keystrokes("alt-down end enter");
+    ui.settle();
+    let last = agent(&mut ui);
+    assert!(!last.is_empty() && last != first, "{last}");
+    ui.cx.simulate_keystrokes("alt-down home enter");
+    ui.settle();
+    assert_eq!(agent(&mut ui), "");
+    // What was picked is what's saved.
+    ui.click("ws-form-agent");
+    ui.click("ws-form-agent-1");
+    ui.click("ws-form-save");
+    assert_eq!(
+        ui.body_of("POST /api/workspaces")["defaults"],
+        json!({"permissionMode": "plan", "agent": first})
     );
 }

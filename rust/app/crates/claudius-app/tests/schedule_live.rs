@@ -189,6 +189,7 @@ fn the_schedule_page_runs_over_the_in_process_engine() {
     fill(cx, &shell, Field::Cron, "0 0 1 1 *");
     fill(cx, &shell, Field::Name, "  Yearly report  ");
     fill(cx, &shell, Field::Cwd, &ws.root_path);
+    click(cx, "schedule-effort-select");
     click(cx, "schedule-effort-low");
     click(cx, "schedule-form-save");
     let job = wait(cx, &shell, "the new job", |_, p| {

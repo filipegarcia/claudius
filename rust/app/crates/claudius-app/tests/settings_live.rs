@@ -198,6 +198,7 @@ fn a_project_save_sends_only_what_changed_and_follows_the_workspace() {
     screen.update(cx, |s, cx| s.show_scope(Scope::Project, cx));
     cx.update(|window, cx| screen.update(cx, |s, cx| s.set_query("effortlevel", window, cx)));
     settle(cx);
+    click(cx, "catalog-effortLevel");
     click(cx, "catalog-effortLevel-3");
     assert_eq!(
         cx.read(|cx| screen.read(cx).draft(Scope::Project).cloned()),
@@ -235,6 +236,7 @@ fn a_project_save_sends_only_what_changed_and_follows_the_workspace() {
     assert_eq!(shown, Some(read_json(&file_one)));
 
     // ── Save with nothing changed sends nothing
+    click(cx, "catalog-effortLevel");
     click(cx, "catalog-effortLevel-3");
     click(cx, "save-draft");
     settle(cx);

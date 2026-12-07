@@ -14,9 +14,10 @@ use std::time::Duration;
 use claudius_gpui_theme::ThemeName;
 use claudius_mcp::McpData;
 use claudius_mcp::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixtureMcpData, Gate};
+use claudius_mcp::form::Transport;
 use claudius_mcp::page::McpPage;
 use claudius_mcp::types::{ConfiguredServer, Scope};
-use claudius_mcp::view::{Field, McpEvent, McpScreen};
+use claudius_mcp::view::{Field, FormSelect, McpEvent, McpScreen};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -336,6 +337,7 @@ fn add_checks_the_form_then_posts_and_closes() {
         "-y @modelcontextprotocol/server-filesystem /tmp",
     );
     ui.fill(Field::Env, "{\"LOG\": 1}");
+    ui.click("mcp-form-scope");
     ui.click("mcp-form-scope-user");
     ui.click("mcp-form-always-load");
     ui.data.clear_calls();
@@ -372,6 +374,7 @@ fn the_http_form_posts_headers_and_enter_submits() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureMcpData::demo());
     ui.click("mcp-add");
+    ui.click("mcp-form-transport");
     ui.click("mcp-form-transport-http");
     assert!(ui.drawn("mcp-form-url"));
     assert!(ui.drawn("mcp-form-headers"));
@@ -415,6 +418,7 @@ fn a_save_in_flight_says_saving_and_sends_once() {
     data.hold(Gate::Upsert);
     let mut ui = open(&mut app, data.clone());
     ui.click("mcp-add");
+    ui.click("mcp-form-transport");
     ui.click("mcp-form-transport-sse");
     ui.fill(Field::Name, "events");
     ui.fill(Field::Url, "https://e/sse");
@@ -698,4 +702,98 @@ fn a_configured_server_list_with_duplicates_shows_one_row_per_name() {
     let rows = ui.page(|p| p.rows());
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].server.scope, "project");
+}
+
+#[test]
+fn the_form_selects_take_the_browsers_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-add");
+    let open = |ui: &mut Ui| ui.cx.read(|cx| ui.screen.read(cx).select_open());
+    // A press opens the scope list on the selected scope, in the TS's order
+    // and words; Escape closes it.
+    assert!(!ui.drawn("mcp-form-scope-list"));
+    ui.click("mcp-form-scope");
+    assert_eq!(open(&mut ui), Some(FormSelect::Scope));
+    for s in ["project", "user", "local"] {
+        assert!(ui.drawn(&format!("mcp-form-scope-{s}")), "{s}");
+    }
+    // As tall as the Name field beside it, and on its line.
+    let trigger = ui.cx.debug_bounds("mcp-form-scope").unwrap();
+    let name = ui.cx.debug_bounds("mcp-form-name").unwrap();
+    assert_eq!(
+        (trigger.top(), trigger.size.height),
+        (name.top(), name.size.height)
+    );
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert_eq!(open(&mut ui), None);
+    assert!(!ui.drawn("mcp-form-scope-list"));
+    assert!(ui.drawn("mcp-form"), "the form stays");
+    // Down opens it; Down Down Enter picks `local`.
+    ui.cx.simulate_keystrokes("down down down enter");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.form.scope), Scope::Local);
+    assert_eq!(open(&mut ui), None);
+    // Typing on the closed select picks: `u` is `user`.
+    ui.cx.simulate_keystrokes("u");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.form.scope), Scope::User);
+    // The transport: a click opens, a click picks; the fields follow.
+    ui.click("mcp-form-transport");
+    assert_eq!(open(&mut ui), Some(FormSelect::Transport));
+    ui.click("mcp-form-transport-sse");
+    assert_eq!(open(&mut ui), None);
+    assert_eq!(ui.page(|p| p.form.transport), Transport::Sse);
+    assert!(ui.drawn("mcp-form-url"));
+    // End Enter from the keyboard: `sse` again (the last); Home Enter: stdio.
+    ui.cx.simulate_keystrokes("space home enter");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.form.transport), Transport::Stdio);
+    assert!(ui.drawn("mcp-form-command"));
+    // Enter on the closed select submits the form (the checks first).
+    ui.data.clear_calls();
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(
+        ui.page(|p| p.form.error.clone()).as_deref(),
+        Some("Name required")
+    );
+    ui.fill(Field::Name, "fs");
+    ui.fill(Field::Command, "npx");
+    let screen = ui.screen.clone();
+    ui.cx.update(|window, cx| {
+        screen.update(cx, |s, cx| s.focus_select(FormSelect::Scope, window, cx))
+    });
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(
+        ui.data.calls().first(),
+        Some(&Call::Upsert {
+            scope: Scope::User,
+            cwd: DEMO_CWD.into(),
+            name: "fs".into(),
+            config: json!({"type": "stdio", "command": "npx"})
+        })
+    );
+    assert!(!ui.drawn("mcp-form"));
+    // An open list whose form closes goes with it: by a press outside
+    // (the header's Add) ...
+    ui.click("mcp-add");
+    ui.click("mcp-form-transport");
+    assert_eq!(open(&mut ui), Some(FormSelect::Transport));
+    ui.click("mcp-add");
+    assert_eq!(open(&mut ui), None);
+    ui.click("mcp-add");
+    assert!(!ui.drawn("mcp-form-transport-list"));
+    // ... or with no press at all (the model closed it).
+    ui.click("mcp-form-transport");
+    assert_eq!(open(&mut ui), Some(FormSelect::Transport));
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.act(McpPage::cancel_add, cx)));
+    ui.settle();
+    assert_eq!(open(&mut ui), None);
+    ui.click("mcp-add");
+    assert!(!ui.drawn("mcp-form-transport-list"));
 }

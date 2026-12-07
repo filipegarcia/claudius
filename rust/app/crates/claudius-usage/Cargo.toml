@@ -18,6 +18,8 @@ claudius-cost.workspace = true
 # The local dates (the chart's trailing days, the tooltip's day).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 claudius-dialog.workspace = true
+# The Add form's kind, AWS-auth and prefix `<select>`s (U37a).
+claudius-select.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 # The live `UsageData`: the page's requests through a `Transport`.

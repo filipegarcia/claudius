@@ -16,8 +16,8 @@ use claudius_usage::data::UsageData;
 use claudius_usage::fixture::{Answer, Call, DEMO_AUTH_URL, FixtureUsageData};
 use claudius_usage::overview::Mode;
 use claudius_usage::page::{LABEL_FIRST, Mutation, UsagePage};
-use claudius_usage::types::{AccountKind, ProfileInfo};
-use claudius_usage::view::{Slot, UsageEvent, UsageScreen};
+use claudius_usage::types::{AccountKind, BedrockAuth, ProfileInfo};
+use claudius_usage::view::{FormSelect, Slot, UsageEvent, UsageScreen};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -405,6 +405,7 @@ fn a_pasted_key() {
     let data = FixtureUsageData::demo_at(NOW);
     let mut ui = open(app, data.clone());
     ui.click("accounts-add-btn");
+    ui.click("account-add-kind");
     ui.click("account-add-kind-api-key");
     assert!(ui.drawn("account-paste-form"));
     assert!(!ui.drawn("account-oauth-box"));
@@ -448,15 +449,18 @@ fn a_bedrock_profile() {
     let data = FixtureUsageData::demo_at(NOW);
     let mut ui = open(app, data.clone());
     ui.click("accounts-add-btn");
+    ui.click("account-add-kind");
     ui.click("account-add-kind-bedrock");
     assert!(ui.drawn("account-bedrock-form"));
     assert!(ui.drawn("account-bedrock-aws-profile"));
+    ui.click("account-bedrock-auth");
     ui.click("account-bedrock-auth-access-keys");
     assert!(!ui.drawn("account-bedrock-aws-profile"));
     assert!(ui.drawn("account-bedrock-access-key-id"));
     assert!(ui.drawn("account-bedrock-session-token"));
     ui.click("account-bedrock-advanced-toggle");
     assert!(ui.drawn("account-bedrock-base-url"));
+    ui.click("account-bedrock-prefix");
     ui.click("account-bedrock-prefix-eu");
     ui.type_into("account-add-label", "AWS eu");
     ui.type_into("account-bedrock-region", "eu-central-1");
@@ -550,4 +554,107 @@ fn leaving_unmounts() {
     ui.click("accounts-add-btn");
     assert_eq!(ui.field(Slot::Label).as_deref(), Some(""));
     assert_eq!(ui.page(|p| p.form.kind), AccountKind::OauthToken);
+}
+
+#[test]
+fn the_add_form_selects_take_the_browsers_keys() {
+    let app = &mut app();
+    let data = FixtureUsageData::demo_at(NOW);
+    let mut ui = open(app, data.clone());
+    ui.click("accounts-add-btn");
+    let open = |ui: &mut Ui| {
+        let screen = ui.screen.clone();
+        ui.cx.update(|_, cx| screen.read(cx).select_open())
+    };
+    let keys = |ui: &mut Ui, keys: &str| {
+        ui.cx.simulate_keystrokes(keys);
+        ui.settle();
+    };
+    let focus = |ui: &mut Ui, which: FormSelect| {
+        let screen = ui.screen.clone();
+        ui.cx
+            .update(|window, cx| screen.update(cx, |s, cx| s.focus_select(which, window, cx)));
+        ui.settle();
+    };
+    // Kind: a press opens it in the TS's order; it is the Label field's
+    // size (`px-2 py-1 text-xs`).
+    ui.click("account-add-kind");
+    assert_eq!(open(&mut ui), Some(FormSelect::Kind));
+    for k in ["oauth-token", "api-key", "bedrock"] {
+        assert!(ui.drawn(&format!("account-add-kind-{k}")), "{k}");
+    }
+    let kind = ui.cx.debug_bounds("account-add-kind").unwrap();
+    let label = ui.cx.debug_bounds("account-add-label").unwrap();
+    assert_eq!(kind.size, label.size);
+    // Escape closes it; Down Down Enter picks the API key: the paste form.
+    keys(&mut ui, "escape");
+    assert_eq!(open(&mut ui), None);
+    assert!(!ui.drawn("account-add-kind-list"));
+    keys(&mut ui, "down down enter");
+    assert_eq!(ui.page(|p| p.form.kind), AccountKind::ApiKey);
+    assert!(ui.drawn("account-paste-form"));
+    // Kind is in no `<form>`: Enter on it adds nothing, even when Add could.
+    ui.type_into("account-add-label", "Work");
+    ui.type_into("account-add-secret", "k-1");
+    focus(&mut ui, FormSelect::Kind);
+    keys(&mut ui, "enter");
+    assert_eq!(ui.count(|c| matches!(c, Call::Add(_))), 0);
+    assert_eq!(open(&mut ui), None);
+    // Typing on the closed select picks: `a` after "API key" is Bedrock.
+    keys(&mut ui, "a");
+    assert_eq!(ui.page(|p| p.form.kind), AccountKind::Bedrock);
+    assert!(ui.drawn("account-bedrock-form"));
+    // AWS auth: `c` is "Credentials already in the environment".
+    focus(&mut ui, FormSelect::Auth);
+    keys(&mut ui, "c");
+    assert_eq!(ui.page(|p| p.form.bedrock_auth), BedrockAuth::Ambient);
+    assert!(!ui.drawn("account-bedrock-aws-profile"));
+    // The prefix (under Advanced): a click opens, a click picks.
+    ui.click("account-bedrock-advanced-toggle");
+    ui.click("account-bedrock-prefix");
+    assert_eq!(open(&mut ui), Some(FormSelect::Prefix));
+    for k in ["default", "us", "eu", "apac", "jp", "au", "global"] {
+        assert!(ui.drawn(&format!("account-bedrock-prefix-{k}")), "{k}");
+    }
+    ui.click("account-bedrock-prefix-jp");
+    assert_eq!(open(&mut ui), None);
+    assert_eq!(ui.page(|p| p.form.prefix), Some("jp"));
+    // Hiding Advanced while its list is open closes it with it (the model
+    // hides it here: a press on the toggle would close the list anyway).
+    ui.click("account-bedrock-prefix");
+    assert_eq!(open(&mut ui), Some(FormSelect::Prefix));
+    let screen = ui.screen.clone();
+    let toggle = |ui: &mut Ui| {
+        ui.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.act(
+                    |p| {
+                        p.toggle_advanced();
+                        Vec::new()
+                    },
+                    cx,
+                )
+            })
+        });
+        ui.settle();
+    };
+    toggle(&mut ui);
+    assert_eq!(open(&mut ui), None);
+    toggle(&mut ui);
+    assert!(!ui.drawn("account-bedrock-prefix-list"));
+    // Enter on a closed select of the Bedrock `<form>` submits it.
+    focus(&mut ui, FormSelect::Prefix);
+    keys(&mut ui, "enter");
+    let added = data
+        .calls()
+        .into_iter()
+        .find_map(|c| match c {
+            Call::Add(i) => Some(i),
+            _ => None,
+        })
+        .expect("an add");
+    assert_eq!(
+        added.to_json(),
+        r#"{"label":"Work","kind":"bedrock","bedrock":{"auth":"ambient","region":"","model":"","regionPrefix":"jp","baseUrl":""}}"#
+    );
 }

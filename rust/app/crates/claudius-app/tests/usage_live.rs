@@ -166,6 +166,7 @@ fn the_account_page_runs_over_the_in_process_engine() {
 
     // ── add a fake API key through the form
     click(cx, "accounts-add-btn");
+    click(cx, "account-add-kind");
     click(cx, "account-add-kind-api-key");
     assert!(drawn(cx, "account-paste-form"));
     let screen = cx.read(|cx| shell.read(cx).usage_screen()).unwrap();

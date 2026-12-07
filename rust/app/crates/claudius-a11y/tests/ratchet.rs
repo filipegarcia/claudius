@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 /// waiting to merge. Lower a row when its crate's count falls.
 const CEILING: &[(&str, usize)] = &[
     ("claudius-agents-page", 10),
-    ("claudius-app", 111),
+    ("claudius-app", 105),
     ("claudius-assets", 9),
     ("claudius-chat", 38),
     ("claudius-community", 42),
@@ -46,7 +46,7 @@ const CEILING: &[(&str, usize)] = &[
     ("claudius-git", 44),
     ("claudius-hooks", 12),
     ("claudius-keybindings", 5),
-    ("claudius-mcp", 15),
+    ("claudius-mcp", 13),
     ("claudius-memory", 12),
     ("claudius-notifications", 6),
     ("claudius-overlays", 5),
@@ -55,13 +55,13 @@ const CEILING: &[(&str, usize)] = &[
     ("claudius-plugins", 14),
     ("claudius-prompts", 37),
     ("claudius-release-notes", 8),
-    ("claudius-schedule", 15),
+    ("claudius-schedule", 14),
     ("claudius-select", 1),
     ("claudius-skills", 8),
     ("claudius-status", 26),
-    ("claudius-usage", 24),
+    ("claudius-usage", 21),
     ("claudius-workspace-page", 11),
-    ("claudius-workspaces-ui", 39),
+    ("claudius-workspaces-ui", 38),
 ];
 
 /// gpui-base's controls (keyboard reachable, with their own roles): their

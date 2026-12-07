@@ -179,6 +179,7 @@ fn refresh_other_and_raw_json_write_the_project_file() {
     settle(cx);
     click(cx, "other-remove-customFlag");
     retype(cx, "other-new-key", "newKey");
+    click(cx, "other-new-type");
     click(cx, "other-new-type-number");
     click(cx, "other-add-key");
     // A hand edit after the page read the file survives the save.

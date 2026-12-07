@@ -30,6 +30,15 @@
 //! `panel` with a shadow, the selected option in the accent, the active one
 //! on `panel-2`. The TS selects say `focus:outline-none`, so a focused
 //! trigger draws no ring.
+//!
+//! U37a, for the remaining pages' selects (MCP, Usage, Schedule, Settings,
+//! the workspace form): [`Spec::keys`] names the options' selectors by
+//! their values rather than their text (`mcp-form-scope-user` for "user
+//! (settings.json)"), and [`Look`] has the variants those pages use:
+//! `text_size` (`text-[11px]`), `on_panel` (`bg-[var(--panel)]`),
+//! `focus_accent` (`focus:border-[var(--accent)]`) and `fit` (a select
+//! without `w-full`, as wide as its widest option, as the browser sizes
+//! it).
 
 pub mod keys;
 pub mod type_ahead;
@@ -142,6 +151,18 @@ pub struct Look {
     pub list_max_height: f32,
     /// The list is drawn `deferred` at this priority.
     pub priority: usize,
+    /// The trigger's and the options' text size (`text-xs`: 12;
+    /// `text-[11px]`: 11).
+    pub text_size: f32,
+    /// The trigger on `panel` rather than `panel-2` (`bg-[var(--panel)]`).
+    pub on_panel: bool,
+    /// The trigger's border in the accent while it has focus
+    /// (`focus:border-[var(--accent)]`).
+    pub focus_accent: bool,
+    /// As wide as its widest option, as a select without `w-full` is
+    /// (the browser sizes it to its options), rather than its parent's
+    /// width.
+    pub fit: bool,
 }
 
 impl Default for Look {
@@ -154,6 +175,10 @@ impl Default for Look {
             list_min_width: 160.,
             list_max_height: 280.,
             priority: 1,
+            text_size: 12.,
+            on_panel: false,
+            focus_accent: false,
+            fit: false,
         }
     }
 }
@@ -171,6 +196,9 @@ pub struct Spec {
     /// Whether the list is open (the page's state).
     pub open: bool,
     pub look: Look,
+    /// The options' keys in their selectors (`<option>-<key>`), in
+    /// order; empty: their text is (see [`Spec::keys`]).
+    pub keys: Vec<SharedString>,
 }
 
 impl Spec {
@@ -185,7 +213,29 @@ impl Spec {
             selected,
             open: false,
             look: Look::default(),
+            keys: Vec::new(),
         }
+    }
+
+    /// Name the options' selectors by these keys (an `<option>`'s
+    /// `value`, say) rather than by their text: `<option>-<key>`. A page
+    /// whose option text is long or blank keeps short ids this way
+    /// (`mcp-form-scope-user` for "user (settings.json)").
+    pub fn keys(mut self, keys: impl IntoIterator<Item = impl Into<SharedString>>) -> Spec {
+        self.keys = keys.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The `i`th option's selector: by its key if the spec has keys, else
+    /// by its text.
+    pub fn option_id(&self, i: usize) -> String {
+        let key = self
+            .keys
+            .get(i)
+            .or_else(|| self.options.get(i))
+            .map(SharedString::as_ref)
+            .unwrap_or("");
+        self.ids.option(key)
     }
 
     pub fn open(mut self, open: bool) -> Spec {
@@ -308,6 +358,7 @@ impl PageSelect {
             selected,
             open,
             look,
+            keys: _,
         } = &self.spec;
         let (open, selected, look) = (*open, *selected, *look);
         let key = |k: Key| {
@@ -371,6 +422,22 @@ impl PageSelect {
             }
         };
         let muted = h(c.muted);
+        let accent = h(c.accent);
+        let text = if look.fit {
+            // The widest option sets the width: each option's text in a
+            // row of no height under the selected one's.
+            let mut col = div()
+                .flex()
+                .flex_col()
+                .whitespace_nowrap()
+                .child(div().child(self.spec.text()));
+            for label in options {
+                col = col.child(div().h(px(0.)).overflow_hidden().child(label.clone()));
+            }
+            col
+        } else {
+            div().min_w_0().truncate().child(self.spec.text())
+        };
         let mut trigger = hit(&ids.trigger)
             .track_focus(&self.focus)
             .key_context(CONTEXT)
@@ -378,18 +445,21 @@ impl PageSelect {
             .items_center()
             .justify_between()
             .gap(px(4.))
-            .w_full()
+            .when(!look.fit, |d| d.w_full())
             .rounded(px(6.))
             .border_1()
             .border_color(h(c.border))
-            .bg(h(c.panel_2))
+            .when(look.focus_accent, |d| {
+                d.focus(move |s| s.border_color(accent))
+            })
+            .bg(h(if look.on_panel { c.panel } else { c.panel_2 }))
             .px(px(look.pad_x))
             .py(px(look.pad_y))
             .when_some(look.height, |d, hh| d.h(px(hh)))
-            .text_size(px(12.))
+            .text_size(px(look.text_size))
             .when(look.mono, |d| d.font_family(fonts::MONO))
             .cursor_pointer()
-            .child(div().min_w_0().truncate().child(self.spec.text()))
+            .child(text)
             .child(icon("ChevronDown", 12., muted))
             .on_mouse_down(
                 MouseButton::Left,
@@ -409,7 +479,10 @@ impl PageSelect {
         trigger = action!(trigger, Space, Key::Space);
         trigger = action!(trigger, Escape, Key::Escape);
         trigger = action!(trigger, Tab, Key::Tab);
-        let mut root = div().relative().w_full().child(trigger);
+        let mut root = div()
+            .relative()
+            .when(!look.fit, |d| d.w_full())
+            .child(trigger);
         if open {
             root = root.child(self.list(ids, options, selected, look, &c, &on_answer, cx));
         }
@@ -458,13 +531,13 @@ impl PageSelect {
             .bg(h(c.panel))
             .shadow_2xl()
             .py(px(4.))
-            .text_size(px(12.))
+            .text_size(px(look.text_size))
             .when(look.mono, |d| d.font_family(fonts::MONO));
         for (i, label) in options.iter().enumerate() {
             let hover = self.state.clone();
             let click = (self.state.clone(), on_answer.clone(), self.focus.clone());
             list = list.child(
-                hit(&SharedString::from(ids.option(label)))
+                hit(&SharedString::from(self.spec.option_id(i)))
                     .px(px(look.pad_x))
                     .py(px(4.))
                     .cursor_pointer()

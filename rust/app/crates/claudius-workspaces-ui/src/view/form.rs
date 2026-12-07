@@ -1,7 +1,9 @@
 //! [`WorkspaceForm`]: `WorkspaceForm.tsx` on screen over a
 //! [`WorkspacesData`], with its [`DirectoryPicker`] (Browse…) and the model
 //! list (the Model field). The host draws it over the window and handles
-//! its [`FormEvent`]s.
+//! its [`FormEvent`]s. The Permission mode and Agent `<select>`s are
+//! `claudius-select`'s (U37a); the TS form is no `<form>`, so Enter on a
+//! closed one does nothing.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -10,6 +12,7 @@ use std::sync::Arc;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
+use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -48,6 +51,25 @@ enum Text {
     Area(Entity<TextareaState>),
 }
 
+/// The form's `<select>`s (WorkspaceForm.tsx:514, :533).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormSelect {
+    /// Permission mode.
+    Mode,
+    Agent,
+}
+
+impl FormSelect {
+    /// The trigger's selector; its options are `<it>-<index>`
+    /// (`ws-form-mode-3`, the chips' ids from before).
+    fn id(self) -> &'static str {
+        match self {
+            FormSelect::Mode => "ws-form-mode",
+            FormSelect::Agent => "ws-form-agent",
+        }
+    }
+}
+
 /// The model list's state (the Model field's dropdown).
 #[derive(Default)]
 struct Models {
@@ -75,6 +97,10 @@ pub struct WorkspaceForm {
     letter_stale: bool,
     /// A pick set the root: its field follows on the next frame.
     root_follows: bool,
+    mode_select: Option<PageSelect>,
+    agent_select: Option<PageSelect>,
+    /// The select whose list is open (the browser's state, not the form's).
+    select_open: Option<FormSelect>,
 }
 
 impl EventEmitter<FormEvent> for WorkspaceForm {}
@@ -104,9 +130,106 @@ impl WorkspaceForm {
             current_image: None,
             letter_stale: false,
             root_follows: false,
+            mode_select: None,
+            agent_select: None,
+            select_open: None,
         };
         f.run(outs, cx);
         f
+    }
+
+    /// The Permission mode (`""` then [`PERMISSION_MODES`]) and Agent
+    /// (`""` then [`FormModel::agent_options`]) values, in order.
+    fn select_values(&self, which: FormSelect) -> Vec<String> {
+        let rest: Vec<String> = match which {
+            FormSelect::Mode => PERMISSION_MODES.iter().map(|m| m.to_string()).collect(),
+            FormSelect::Agent => self.model.agent_options(),
+        };
+        std::iter::once(String::new()).chain(rest).collect()
+    }
+
+    /// A select's answer: its list opened or closed, or an option picked
+    /// (`setDefaultMode` / `setDefaultAgent`; the list closes). Enter on a
+    /// closed one does nothing: the form is no `<form>`.
+    pub fn select_answer(&mut self, which: FormSelect, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => self.select_open = Some(which),
+            Answer::Close => {
+                if self.select_open == Some(which) {
+                    self.select_open = None;
+                }
+            }
+            Answer::Pick(i) => {
+                if self.select_open == Some(which) {
+                    self.select_open = None;
+                }
+                if let Some(v) = self.select_values(which).into_iter().nth(i) {
+                    match which {
+                        FormSelect::Mode => self.model.default_mode = v,
+                        FormSelect::Agent => self.model.default_agent = v,
+                    }
+                }
+            }
+            Answer::Submit => {}
+        }
+        cx.notify();
+    }
+
+    /// The select whose list is open.
+    pub fn select_open(&self) -> Option<FormSelect> {
+        self.select_open
+    }
+
+    /// Focus a select's trigger (the tests and the screenshots).
+    pub fn focus_select(&self, which: FormSelect, window: &mut Window, cx: &mut gpui_kit::App) {
+        let s = match which {
+            FormSelect::Mode => self.mode_select.as_ref(),
+            FormSelect::Agent => self.agent_select.as_ref(),
+        };
+        if let Some(s) = s {
+            s.focus(window, cx);
+        }
+    }
+
+    fn sync_selects(&mut self, cx: &mut Context<Self>) {
+        let open = self.select_open;
+        let spec = |this: &Self, which: FormSelect, labels: Vec<String>| {
+            let values = this.select_values(which);
+            let current = match which {
+                FormSelect::Mode => &this.model.default_mode,
+                FormSelect::Agent => &this.model.default_agent,
+            };
+            select::Spec::new(
+                select::Ids::new(which.id()).options(which.id()),
+                labels,
+                values.iter().position(|v| v == current),
+            )
+            .keys((0..values.len()).map(|i| i.to_string()))
+            .open(open == Some(which))
+        };
+        let mode_labels = std::iter::once(MODE_UNSET_LABEL.to_owned())
+            .chain(PERMISSION_MODES.iter().map(|m| m.to_string()))
+            .collect();
+        let agent_labels = std::iter::once("(default agent)".to_owned())
+            .chain(self.model.agent_options())
+            .collect();
+        let mode = spec(self, FormSelect::Mode, mode_labels);
+        let agent = spec(self, FormSelect::Agent, agent_labels);
+        select::sync(&mut self.mode_select, Some(mode), cx);
+        select::sync(&mut self.agent_select, Some(agent), cx);
+    }
+
+    fn form_select(&self, which: FormSelect, cx: &mut Context<Self>) -> AnyElement {
+        let s = match which {
+            FormSelect::Mode => self.mode_select.as_ref(),
+            FormSelect::Agent => self.agent_select.as_ref(),
+        };
+        match s {
+            Some(s) => s.render(self.theme, cx, move |this: &mut Self, a, _, cx| {
+                this.select_answer(which, a, cx)
+            }),
+            None => div().into_any_element(),
+        }
     }
 
     pub fn model(&self) -> &FormModel {
@@ -513,45 +636,13 @@ fn field(label_text: &str, control: impl IntoElement, c: &Colors) -> Div {
         .child(control)
 }
 
-/// A row of choices for a `<select>`.
-fn choices(
-    id: &str,
-    options: Vec<(String, String)>,
-    current: &str,
-    c: &Colors,
-    cx: &mut Context<WorkspaceForm>,
-    on: impl Fn(&mut WorkspaceForm, String, &mut Context<WorkspaceForm>) + Clone + 'static,
-) -> Div {
-    let mut row = div().flex().flex_wrap().gap(px(4.));
-    for (i, (value, text)) in options.into_iter().enumerate() {
-        let sel = value == current;
-        let on = on.clone();
-        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-        row = row.child(
-            hit(format!("{id}-{i}"))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(if sel { h(c.accent) } else { h(c.border) })
-                .bg(if sel { panel_2 } else { panel })
-                .px(px(8.))
-                .py(px(4.))
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .cursor_pointer()
-                .when(!sel, |d| d.hover(move |d| d.bg(panel_2)))
-                .child(text)
-                .on_click(cx.listener(move |this, _, _, cx| on(this, value.clone(), cx))),
-        );
-    }
-    row
-}
-
 impl Render for WorkspaceForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
         if self.letter_stale || self.root_follows {
             self.sync_letter(window, cx);
         }
+        self.sync_selects(cx);
         let c = Colors::of(self.theme);
         let this = cx.entity().downgrade();
         let on_close: claudius_overlays::view::frame::Handler = Rc::new(move |_, cx| {
@@ -663,29 +754,8 @@ impl WorkspaceForm {
             ))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_model_picker(cx)));
         let model_list = m.show_model_picker.then(|| self.model_list(c, cx));
-        let mut modes = vec![(String::new(), MODE_UNSET_LABEL.to_owned())];
-        modes.extend(
-            PERMISSION_MODES
-                .iter()
-                .map(|m| (m.to_string(), m.to_string())),
-        );
-        let mode_row = choices("ws-form-mode", modes, &m.default_mode, c, cx, |f, v, cx| {
-            f.model.default_mode = v;
-            cx.notify();
-        });
-        let mut agents = vec![(String::new(), "(default agent)".to_owned())];
-        agents.extend(m.agent_options().into_iter().map(|n| (n.clone(), n)));
-        let agent_row = choices(
-            "ws-form-agent",
-            agents,
-            &m.default_agent,
-            c,
-            cx,
-            |f, v, cx| {
-                f.model.default_agent = v;
-                cx.notify();
-            },
-        );
+        let mode_row = self.form_select(FormSelect::Mode, cx);
+        let agent_row = self.form_select(FormSelect::Agent, cx);
         let advanced_toggle = hit("ws-form-advanced")
             .mt(px(8.))
             .flex()
