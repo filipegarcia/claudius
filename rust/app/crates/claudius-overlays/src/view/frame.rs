@@ -41,6 +41,8 @@ pub struct Overlay {
     colors: Colors,
     title: Option<AnyElement>,
     subtitle: Option<SharedString>,
+    /// A subtitle drawn as given (`subtitle` as a node, U28a).
+    subtitle_element: Option<AnyElement>,
     on_close: Handler,
     on_minimize: Option<Handler>,
     focus: Option<FocusHandle>,
@@ -62,6 +64,7 @@ impl Overlay {
             colors,
             title: None,
             subtitle: None,
+            subtitle_element: None,
             on_close,
             on_minimize: None,
             focus: None,
@@ -78,6 +81,15 @@ impl Overlay {
     /// (Overlay.tsx:167, `subtitle ?? "Claudius"`). Drawn upper-cased.
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// A subtitle that is a node (`BashViewer`'s status chip, elapsed time
+    /// and id), drawn in the subtitle's line as given: GPUI has no
+    /// `uppercase`, so the caller upper-cases its text ([`caps`]). Wins
+    /// over [`Self::subtitle`].
+    pub fn subtitle_element(mut self, subtitle: impl IntoElement) -> Self {
+        self.subtitle_element = Some(subtitle.into_any_element());
         self
     }
 
@@ -107,6 +119,7 @@ impl Overlay {
             colors: c,
             title,
             subtitle,
+            subtitle_element,
             on_close,
             on_minimize,
             focus,
@@ -127,7 +140,10 @@ impl Overlay {
                     f(window, cx)
                 })
         };
-        let subtitle = caps(subtitle.as_deref().unwrap_or("Claudius"));
+        let subtitle = match subtitle_element {
+            Some(el) => el,
+            None => caps(subtitle.as_deref().unwrap_or("Claudius")).into_any_element(),
+        };
         let header = div()
             .flex()
             .flex_none()

@@ -18,6 +18,8 @@ claudius-client.workspace = true
 # `now_ms`, the JS string helpers.
 claudius-core.workspace = true
 claudius-gpui-theme.workspace = true
+# The BashViewer's overlay frame (U28a).
+claudius-overlays.workspace = true
 # The SessionCard's ModelPicker is the status line's (U09a): the card opens
 # its popover; `to_fixed`, `StatusTarget`.
 claudius-status.workspace = true

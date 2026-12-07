@@ -39,6 +39,7 @@ pub mod overlays;
 mod permissions;
 pub mod pill_host;
 pub mod rail;
+mod rail_links;
 mod release_notes;
 pub mod route;
 mod row_host;

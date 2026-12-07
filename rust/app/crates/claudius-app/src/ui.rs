@@ -150,6 +150,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .when_some(this.confirm(), |d, confirm| {
             d.child(confirm_dialog(&confirm.message, &c, cx))
         })
+        .children(crate::rail_links::element(this))
         .children(crate::overlays::element(this, cx))
         .children(crate::workspaces::overlays(this))
         .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| {

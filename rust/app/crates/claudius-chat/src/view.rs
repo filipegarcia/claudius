@@ -797,6 +797,50 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// The rail's "Earlier in this session" → Open (`openTaskInTranscript`,
+    /// U28a): the Task card of that Agent tool-use id opens
+    /// (TaskBlock.tsx:88-97, `setOpen(true)`: an open card stays open) and
+    /// its row comes into view, at the top of the list (the TS centers the
+    /// card itself, `scrollIntoView({ block: "center" })`). Stops following
+    /// the tail as [`Self::jump_to_message`] does. A card not on the list
+    /// (an older page, a level that hides it) does nothing, as no mounted
+    /// `TaskBlock` hears the event; whether one was found.
+    pub fn open_task(&mut self, tool_use_id: &str, cx: &mut Context<Self>) -> bool {
+        let Some((_, key, open)) = self.task_card(tool_use_id) else {
+            return false;
+        };
+        if !open {
+            self.toggle(key, cx);
+        }
+        // The rows after the toggle's rebuild (a delta may have landed).
+        let Some((ix, _, _)) = self.task_card(tool_use_id) else {
+            return false;
+        };
+        self.list.scroll_to(ListOffset {
+            item_ix: ix,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+        true
+    }
+
+    /// The row, toggle key and open state of the Task card for
+    /// `tool_use_id`.
+    fn task_card(&self, tool_use_id: &str) -> Option<(usize, String, bool)> {
+        self.transcript.rows.iter().enumerate().find_map(|(ix, r)| {
+            let Row::Assistant(a) = r else { return None };
+            a.blocks.iter().find_map(|b| match b {
+                AssistantBlock::Tool(t) => match &t.card {
+                    Card::Task(task) if task.tool_use_id == tool_use_id => {
+                        Some((ix, task.key.clone(), task.open))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+        })
+    }
+
     /// Reads the session again and splices the list where rows changed.
     ///
     /// A reply's text blocks are marked expanded while it streams, so it

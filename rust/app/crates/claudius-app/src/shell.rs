@@ -255,6 +255,8 @@ pub struct Shell {
     pub(crate) agents: crate::agents::AgentsSlot,
     /// The open overlay (U10a): the palette, the cheatsheet or the help.
     pub(crate) overlay: crate::overlays::OverlaySlot,
+    /// A rail shell row's output viewer (U28a).
+    pub(crate) bash_viewer: crate::rail_links::BashViewerSlot,
     /// The tab drags, the nav glyph and the workspaces drawer (U04c).
     pub(crate) chrome: crate::chrome::Chrome,
     /// The composer's slash commands' host half (U07d).
@@ -459,6 +461,7 @@ impl Shell {
             memory: Default::default(),
             agents: Default::default(),
             overlay: Default::default(),
+            bash_viewer: Default::default(),
             chrome: Default::default(),
             slash: Default::default(),
             downloads: Default::default(),
@@ -563,7 +566,10 @@ impl Shell {
     fn prompt_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // An open overlay (U10a) is modal: its field keeps the keys. So is
         // the file-permissions modal (U18f).
-        if self.overlay_kind().is_some() || self.file_permissions_modal().is_some() {
+        if self.overlay_kind().is_some()
+            || self.file_permissions_modal().is_some()
+            || self.bash_viewer().is_some()
+        {
             return;
         }
         let prompts = self.chat_tab().and_then(|t| self.chat_prompts(&t));
@@ -683,6 +689,13 @@ impl Shell {
         self.goal_view.clone()
     }
 
+    /// The live chat the rail reads (U28a: the output viewer follows it).
+    pub(crate) fn live_rail_target(&self) -> Option<Arc<dyn claudius_status::StatusTarget>> {
+        self.live_rail
+            .clone()
+            .map(|r| r as Arc<dyn claudius_status::StatusTarget>)
+    }
+
     /// The rail's `setGoal` calls still waiting, over a live chat.
     pub fn live_rail_waiting(&self) -> Option<usize> {
         self.live_rail.as_ref().map(|r| r.waiting())
@@ -754,9 +767,8 @@ impl Shell {
                     c.update(cx, |c, cx| c.inject(text, window, cx));
                 }
             }
-            // Not ported yet: the transcript jump, the output viewer and
-            // the context overlay.
-            _ => {}
+            // The transcript jump, the output viewer, the context overlay.
+            ev => crate::rail_links::on_link(self, ev, window, cx),
         }
     }
 
@@ -1767,6 +1779,7 @@ impl Render for Shell {
         crate::memory::sync(self, cx);
         crate::agents::sync(self, cx);
         crate::overlays::sync(self, window, cx);
+        crate::rail_links::sync(self, cx);
         self.sync_chat_prompts(cx);
         crate::chrome::sync(self, window, cx);
         let root = div()
