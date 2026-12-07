@@ -905,9 +905,12 @@ impl SkillsScreen {
                         .child(ignored_md_name(&n, "skill-editor-md-name-ignored".into())),
                 )
             })
+            // The scope label is the one that gives way (no `shrink-0`,
+            // page.tsx:432): it wraps before the buttons leave the row.
             .child(
                 div()
-                    .flex_none()
+                    .debug_selector(|| "skill-editor-scope".into())
+                    .min_w_0()
                     .text_size(px(10.))
                     .text_color(muted)
                     .child(file.scope.label()),

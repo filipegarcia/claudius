@@ -25,7 +25,7 @@ use claudius_workspaces_ui::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Image, IntoElement, ParentElement as _,
-    Pixels, Point, Render, Styled as _, Subscription, Window, div,
+    Pixels, Point, Render, Styled as _, Subscription, Window, deferred, div,
 };
 use serde_json::Value;
 
@@ -263,11 +263,13 @@ pub(crate) fn welcome_element(shell: &Shell) -> Option<AnyElement> {
         .map(|(w, _)| w.clone().into_any_element())
 }
 
-/// The open form and menu, over the window.
+/// The open form and menu, over the window. The menu is `position: fixed;
+/// z-index: 60` (WorkspaceContextMenu.tsx:136): above the narrow window's
+/// drawer (`z-50`, deferred at priority 1), whose tile opened it.
 pub(crate) fn overlays(shell: &Shell) -> Vec<AnyElement> {
     let mut out = Vec::new();
     if let Some((m, _)) = &shell.workspaces_ui.menu {
-        out.push(m.clone().into_any_element());
+        out.push(deferred(m.clone()).with_priority(2).into_any_element());
     }
     if let Some((f, _)) = &shell.workspaces_ui.form {
         out.push(f.clone().into_any_element());

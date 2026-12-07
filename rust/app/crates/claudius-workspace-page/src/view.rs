@@ -692,7 +692,7 @@ impl WorkspaceScreen {
                 hit("ws-page-search-clear")
                     .absolute()
                     .right(px(6.))
-                    .top(px(4.))
+                    .top(px(3.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -711,10 +711,13 @@ impl WorkspaceScreen {
                     .mx_auto()
                     .max_w(px(448.))
                     .child(
+                        // `py-1 text-xs` and its border: 26 px, as
+                        // the other pages' search boxes.
                         tag(div(), "ws-page-search")
                             .flex()
                             .items_center()
                             .w_full()
+                            .h(px(26.))
                             .rounded(px(6.))
                             .border_1()
                             .border_color(h(c.border))
@@ -727,7 +730,7 @@ impl WorkspaceScreen {
                                 self.input(Field::Search).map(|i| {
                                     Input::new(i)
                                         .appearance(false)
-                                        .h(px(26.))
+                                        .h(px(20.))
                                         .text_size(px(12.))
                                 }),
                             )),

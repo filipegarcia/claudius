@@ -564,3 +564,20 @@ fn both_themes_draw() {
     ui.settle();
     assert!(ui.drawn("ws-page-section-identity"));
 }
+
+/// The header's search box is as tall as the TS's (`py-1 text-xs` and a
+/// 1 px border: 26 px) and sits inside the 36 px header (U36: it filled
+/// the header in the shell's shots), its Clear button centred in it.
+#[test]
+fn the_search_box_fits_the_header() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    let search = ui.cx.debug_bounds("ws-page-search").unwrap();
+    assert_eq!(search.size.height, px(26.));
+    ui.type_into(Field::Search, "icon");
+    let search = ui.cx.debug_bounds("ws-page-search").unwrap();
+    assert_eq!(search.size.height, px(26.));
+    let clear = ui.cx.debug_bounds("ws-page-search-clear").unwrap();
+    assert_eq!(clear.top() - search.top(), search.bottom() - clear.bottom());
+}

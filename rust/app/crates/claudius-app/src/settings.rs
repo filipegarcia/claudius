@@ -2439,18 +2439,33 @@ impl SettingsScreen {
                 "The transcript is a virtualized list over the chat state, with long rows folded.",
             );
 
+        // The title gives way and wraps; the buttons keep their width
+        // (`shrink-0`, ChatSizeSection.tsx:91), inside the card.
         card_plain(c)
+            .debug_selector(|| "settings-chat-size".into())
             .child(
                 div()
                     .flex()
                     .items_start()
                     .justify_between()
-                    .child(section_title(
-                        "Chat size",
-                        Some("Reading-column width and base text size for the chat surface. Unset = automatic, which scales fluidly with viewport (the default)."),
-                        c,
-                    ))
-                    .child(div().flex().gap(px(6.)).child(fit).child(auto)),
+                    .gap(px(12.))
+                    .child(
+                        section_title(
+                            "Chat size",
+                            Some("Reading-column width and base text size for the chat surface. Unset = automatic, which scales fluidly with viewport (the default)."),
+                            c,
+                        )
+                        .min_w_0(),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-chat-size-buttons".into())
+                            .flex()
+                            .flex_none()
+                            .gap(px(6.))
+                            .child(fit)
+                            .child(auto),
+                    ),
             )
             .child(controls)
             .child(

@@ -691,9 +691,13 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
 
 /// `Stat`: an uppercase label and its value (page.tsx:843).
 fn stat(sel: &str, label: &str, value: impl IntoElement, c: &Colors) -> Div {
+    // The TS runs label and value inline in a block: once the value wraps
+    // to its own line it sits right under the label, at the cell's top
+    // (`content_start`; flex lines would share the row's extra height).
     tagged(format!("schedule-stat-{sel}"))
         .flex()
         .flex_wrap()
+        .content_start()
         .items_baseline()
         .gap(px(4.))
         .min_w_0()
@@ -704,7 +708,7 @@ fn stat(sel: &str, label: &str, value: impl IntoElement, c: &Colors) -> Div {
                 .child(upper(label)),
         )
         .child(
-            div()
+            tagged(format!("schedule-stat-{sel}-value"))
                 .min_w_0()
                 .font_family(fonts::MONO)
                 .text_color(h(c.foreground))

@@ -528,6 +528,30 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     assert!(ui.drawn("skills-header"));
 }
 
+/// In the shell's narrowest window (800 px less the 56 px nav rail, U36)
+/// the editor's header keeps Delete and Save in the row: the scope label
+/// wraps instead (it has no `shrink-0`, page.tsx:432).
+#[test]
+fn a_narrow_editor_header_keeps_its_buttons() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureSkillsData::demo());
+    ui.cx.simulate_resize(size(px(744.), px(544.)));
+    ui.settle();
+    let head = ui.cx.debug_bounds("skill-editor-header").unwrap();
+    for button in ["skill-delete-button", "skill-save-button"] {
+        let b = ui.cx.debug_bounds(button).unwrap();
+        assert!(
+            b.right() <= head.right(),
+            "{button} ends at {:?}, past the header's {:?}",
+            b.right(),
+            head.right()
+        );
+    }
+    let scope = ui.cx.debug_bounds("skill-editor-scope").unwrap();
+    assert!(scope.size.width > px(0.));
+    assert!(scope.right() <= head.right());
+}
+
 // U35: the shared dialog's keys on the page itself.
 
 #[test]

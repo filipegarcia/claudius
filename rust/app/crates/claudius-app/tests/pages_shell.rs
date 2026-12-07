@@ -1,0 +1,159 @@
+//! Every native page inside the full shell (U36), headless: the scenes
+//! `examples/pages_shell_shots.rs` draws (`support/page_scenes.rs`), at the
+//! default window and the narrowest, each drawn without a panic, its root
+//! (the page's, or the dialog's) on screen with a size, no placeholder
+//! card, and the page inside the window. macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+#[path = "support/page_scenes.rs"]
+mod page_scenes;
+
+use std::sync::Arc;
+
+use claudius_app::shell::{Appearance, Shell};
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    AppContext as _, Bounds, Entity, Modifiers, Pixels, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, point, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+use page_scenes::{Act, DEFAULT_SIZE, NARROW_SIZE, Scene};
+
+fn app() -> TestAppContext {
+    TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    )
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &str) -> Option<Bounds<Pixels>> {
+    let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+    cx.debug_bounds(s)
+}
+
+/// Opens the shell over `scene` in a `w` x `h` window and does its act.
+fn open(
+    app: &mut TestAppContext,
+    scene: &Scene,
+    (w, h): (f32, f32),
+) -> (VisualTestContext, Entity<Shell>) {
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let data = page_scenes::shell_data(scene);
+    let transcripts = page_scenes::transcripts();
+    let (handle, shell): (_, Entity<Shell>) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    Shell::with_transcripts(
+                        data,
+                        transcripts,
+                        Appearance::Fixed(ThemeName::Dark),
+                        window,
+                        cx,
+                    )
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(w), px(h)));
+    cx.update(|_, cx| shell.update(cx, page_scenes::install));
+    settle(&mut cx);
+    cx.update(|_, cx| shell.update(cx, |s, cx| page_scenes::open(s, scene, cx)));
+    settle(&mut cx);
+    let narrow = w < 1024.;
+    cx.update(|_, cx| shell.update(cx, |s, cx| page_scenes::act(s, scene, narrow, cx)));
+    settle(&mut cx);
+    (cx, shell)
+}
+
+fn check_all(window: (f32, f32)) {
+    let (w, h) = window;
+    for scene in page_scenes::scenes() {
+        let mut app = app();
+        let (mut cx, _shell) = open(&mut app, &scene, window);
+        let label = format!("{} at {w} x {h}", scene.name);
+        let root = bounds(&mut cx, &scene.root)
+            .unwrap_or_else(|| panic!("{label}: `{}` isn't drawn", scene.root));
+        assert!(
+            root.size.width > px(0.) && root.size.height > px(0.),
+            "{label}: `{}` is {:?}",
+            scene.root,
+            root.size
+        );
+        assert!(
+            bounds(&mut cx, "placeholder").is_none(),
+            "{label}: the placeholder card is drawn"
+        );
+        // The page (or dialog) starts inside the window and doesn't run
+        // past its right edge.
+        assert!(
+            root.origin.x >= px(0.) && root.origin.y >= px(0.),
+            "{label}: `{}` starts at {:?}",
+            scene.root,
+            root.origin
+        );
+        assert!(
+            root.right() <= px(w + 0.5),
+            "{label}: `{}` ends at {:?}",
+            scene.root,
+            root.right()
+        );
+    }
+}
+
+#[test]
+fn every_page_draws_in_the_shell_at_the_default_size() {
+    check_all(DEFAULT_SIZE);
+}
+
+#[test]
+fn every_page_draws_in_the_shell_at_the_narrowest_size() {
+    check_all(NARROW_SIZE);
+}
+
+/// Below `lg` the tile menu opens from the drawer and sits above it and its
+/// backdrop (`z-index: 60` over `z-50` / `z-40`): a press on the menu, over
+/// the drawer's rail or over the backdrop, lands on the menu, and the
+/// drawer stays open, as in the TS.
+#[test]
+fn the_tile_menu_is_above_the_narrow_drawer() {
+    let scene = page_scenes::scenes()
+        .into_iter()
+        .find(|s| s.act == Act::TileMenu)
+        .unwrap();
+    for over_rail in [true, false] {
+        let mut app = app();
+        let (mut cx, shell) = open(&mut app, &scene, NARROW_SIZE);
+        assert!(cx.read(|cx| shell.read(cx).drawer_open()));
+        let drawer = bounds(&mut cx, "workspace-drawer").expect("the drawer is open");
+        let rename = bounds(&mut cx, "ws-menu-rename").expect("the menu is open");
+        let at = if over_rail {
+            point(rename.left() + px(8.), rename.center().y)
+        } else {
+            rename.center()
+        };
+        assert_eq!(drawer.contains(&at), over_rail, "{at:?} vs {drawer:?}");
+        cx.simulate_click(at, Modifiers::none());
+        settle(&mut cx);
+        assert!(
+            bounds(&mut cx, "ws-menu-rename-ok").is_some(),
+            "the press at {at:?} missed the menu's Rename"
+        );
+        assert!(cx.read(|cx| shell.read(cx).drawer_open()));
+    }
+}

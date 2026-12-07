@@ -448,3 +448,38 @@ fn the_chat_link_navigates_home() {
         vec![ScheduleEvent::Navigate("/".into())]
     );
 }
+
+/// In the shell's narrowest window (800 px less the 56 px nav rail, U36)
+/// the job's stats wrap: a value that moved under its label sits right
+/// there, at the top of the cell, as the TS's inline `<span>`s do, not
+/// halfway down a cell stretched by a taller neighbour.
+#[test]
+fn a_wrapped_stat_value_sits_under_its_label() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.cx.simulate_resize(size(px(744.), px(544.)));
+    ui.settle();
+    let mut wrapped = 0;
+    for sel in ["cron", "schedule", "next", "cwd", "model"] {
+        let cell = ui
+            .cx
+            .debug_bounds(Box::leak(format!("schedule-stat-{sel}").into_boxed_str()))
+            .unwrap_or_else(|| panic!("the {sel} stat isn't drawn"));
+        let value = ui
+            .cx
+            .debug_bounds(Box::leak(
+                format!("schedule-stat-{sel}-value").into_boxed_str(),
+            ))
+            .unwrap();
+        // One label line (10 px text) and the 4 px gap at most.
+        assert!(
+            value.top() - cell.top() <= px(24.),
+            "the {sel} value starts {:?} below its cell's top",
+            value.top() - cell.top()
+        );
+        if value.top() > cell.top() + px(4.) {
+            wrapped += 1;
+        }
+    }
+    assert!(wrapped > 0, "no value wrapped under its label at 744 px");
+}

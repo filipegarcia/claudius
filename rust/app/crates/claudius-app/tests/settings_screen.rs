@@ -1000,3 +1000,27 @@ fn an_unknown_answer_shows_the_red_box() {
     assert!(ui.drawn("backup-import-error"));
     assert!(!ui.drawn("import-dialog"));
 }
+
+/// "Chat size"'s Fit and Auto stay inside the card, its description
+/// wrapping beside them (U36: in the shell's shots the description ran
+/// past the card's edge and the buttons sat outside it), at the default
+/// window and the narrowest.
+#[test]
+fn the_chat_size_buttons_stay_in_their_card() {
+    let mut app = app();
+    let mut ui = open(&mut app, Arc::new(FixtureSettingsData::demo()));
+    for w in [1280., 800.] {
+        ui.cx.simulate_resize(size(px(w), px(3000.)));
+        ui.settle();
+        let card = ui.cx.debug_bounds("settings-chat-size").unwrap();
+        let buttons = ui.cx.debug_bounds("settings-chat-size-buttons").unwrap();
+        assert!(
+            buttons.right() <= card.right() - px(16.),
+            "at {w} px the buttons end at {:?}, the card at {:?}",
+            buttons.right(),
+            card.right()
+        );
+        assert!(buttons.size.width > px(0.));
+        assert!(card.right() <= px(w));
+    }
+}
