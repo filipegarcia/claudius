@@ -1,0 +1,22 @@
+[package]
+name = "claudius-a11y"
+description = "The native UI's accessibility toolkit (U22c): pressable controls (role, name, tab stop, the accent focus ring), the AccessKit properties GPUI's builder lacks (live, modal, disabled, busy, invalid, required), a live-region announcer, a headless probe of an element's AccessKit node, and the raw `.on_click(` ratchet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The palette's accent (the focus ring) as a GPUI colour.
+claudius-gpui-theme.workspace = true
+claudius-theme.workspace = true
+gpui-kit.workspace = true
+
+[dev-dependencies]
+# `TestAppContext` and `VisualTestContext` (as the pages' view tests).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# CoreText (real glyph widths), as the pages' view tests.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

@@ -5,6 +5,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/claudius-a11y",
     "crates/claudius-agents-page",
     "crates/claudius-app",
     "crates/claudius-assets",
@@ -63,6 +64,9 @@ claudius-composer = { path = "crates/claudius-composer" }
 claudius-community = { path = "crates/claudius-community" }
 # The Cost page (U14a): spend, the chart, the breakdowns and the limits.
 claudius-cost = { path = "crates/claudius-cost" }
+# The accessibility toolkit (U22c): pressable controls, the AccessKit
+# properties GPUI's builder lacks, the announcer and the headless probe.
+claudius-a11y = { path = "crates/claudius-a11y" }
 # The pages' in-window alert() / confirm() / prompt() (U35).
 claudius-dialog = { path = "crates/claudius-dialog" }
 # macOS file-permission priming (U18f): the scan, the marker, the first-run

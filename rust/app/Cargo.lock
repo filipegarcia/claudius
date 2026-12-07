@@ -1062,6 +1062,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "claudius-a11y"
+version = "0.1.0"
+dependencies = [
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+]
+
+[[package]]
 name = "claudius-agent"
 version = "0.1.0"
 dependencies = [

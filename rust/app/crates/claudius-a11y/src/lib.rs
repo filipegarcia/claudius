@@ -1,0 +1,43 @@
+//! The native UI's accessibility toolkit (U22c), on the AccessKit support
+//! built into the pinned gpui-pre 0.3.12 (`accesskit` 0.24, macOS through
+//! `accesskit_macos`). The rest of U22 (U22d–U22m) converts the pages with
+//! it.
+//!
+//! - [`press`]: [`Pressable::pressable`] makes a `Stateful<Div>` a control
+//!   VoiceOver and the keyboard reach: its role and name, focusable and a
+//!   tab stop, and the React UI's `focus-visible:ring-2
+//!   ring-[var(--accent)]`. GPUI already turns Enter and Space on a focused
+//!   element into a click (gpui-pre `elements/div.rs` ~3077-3135, on the
+//!   key's release), so a pressable needs no key handler. Also
+//!   [`Pressable::toggle`] (a switch or checkbox's state) and
+//!   [`Pressable::disclosure`] (`aria-expanded`).
+//! - [`extra`]: [`A11yExtra`], a wrapper element (gpui-base's
+//!   `a11y_disabled.rs` pattern) that writes what GPUI's builder API lacks:
+//!   live (polite / assertive), modal, disabled, busy, invalid, required.
+//! - [`announce`]: [`Announcer`], the chat's screen-reader announcer
+//!   (`ChatSurface.tsx` ~1918-1934): a visually hidden Status node, polite
+//!   or assertive, whose value is the message; cleared first so the same
+//!   message is read again, set 100 ms later, cleared 5 s after that.
+//! - [`probe`]: what a headless test can see of an element's AccessKit node.
+//!   GPUI's test window never turns accessibility on, so there is no tree to
+//!   dump (`Window::debug_a11y_tree_json` is `None`); the probe builds the
+//!   node an element would contribute through the public `a11y_role()` +
+//!   `write_a11y_info()` (as gpui-base's `test_support.rs` does), either
+//!   from an element in hand ([`probe::node_of`]) or as drawn in a window
+//!   ([`probe::find`], for elements wrapped in [`A11yExtra`] or
+//!   [`probe::Probe`]). See [`probe`] for what it can't see.
+//!
+//! The ratchet (`tests/ratchet.rs`) counts each crate's `.on_click(` on
+//! elements that are neither pressable nor a gpui-base control, against a
+//! checked-in table that may only fall.
+
+pub mod announce;
+pub mod extra;
+pub mod press;
+pub mod probe;
+
+pub use announce::{Announcer, Politeness};
+pub use extra::{A11yExt, A11yExtra};
+pub use gpui_kit::Role;
+pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
+pub use press::{Pressable, Ring};
