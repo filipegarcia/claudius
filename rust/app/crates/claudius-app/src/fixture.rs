@@ -18,19 +18,28 @@
 //! `activeSession` is the optional bound-session state the chat would hold.
 //! Writes change the in-memory copy and notify subscribers; the file is
 //! never written.
+//!
+//! Over the fixture, U24's workspace dialogs and U25's Workspace page write
+//! these same workspaces (U25b): [`FixtureShellData::workspaces_data`] hands
+//! them a `FixtureWorkspacesData` whose store is this fixture (its
+//! [`WorkspaceStore`] impl), so a create, an edit, a move, a reorder or a
+//! delete lands here and the rail, the page and the switcher follow, as
+//! they do over the engine.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
+use claudius_workspaces_ui::fixture::{FixtureWorkspacesData, WorkspaceStore};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::{self, FutureExt as _};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::data::{
-    ActiveSessionState, DataFuture, LiveStatus, OpenTabs, OpenTabsPut, SessionSummary, ShellChange,
-    ShellData, WorkspaceList,
+    ActiveSessionState, DataFuture, IconImage, LiveStatus, OpenTabs, OpenTabsPut, SessionSummary,
+    ShellChange, ShellData, Workspace, WorkspaceList,
 };
 
 /// The fixture file's shape.
@@ -54,8 +63,14 @@ struct State {
     created: u64,
     /// Epoch ms a created session gets.
     now_ms: f64,
+    /// Workspace writes so far (each one's `Date.now()` is a second later).
+    edits: u64,
+    /// The uploaded icons, by workspace id.
+    icons: BTreeMap<String, Vec<u8>>,
 }
 
+/// Clones share the data (and its subscribers).
+#[derive(Clone)]
 pub struct FixtureShellData {
     state: Arc<Mutex<State>>,
     subscribers: Arc<Mutex<Vec<UnboundedSender<ShellChange>>>>,
@@ -68,6 +83,8 @@ impl FixtureShellData {
                 fixture,
                 created: 0,
                 now_ms: 1_795_723_200_000.,
+                edits: 0,
+                icons: BTreeMap::new(),
             })),
             subscribers: Arc::default(),
         }
@@ -113,6 +130,17 @@ impl FixtureShellData {
     ) -> DataFuture<T> {
         let out = f(&self.state.lock().expect("fixture lock").fixture);
         future::ready(out).boxed()
+    }
+
+    /// U24's dialogs' and U25's page's data over these workspaces (U25b):
+    /// the demo folders, each workspace's root among them, and this fixture
+    /// as the store (one list: see the module docs).
+    pub fn workspaces_data(&self) -> FixtureWorkspacesData {
+        let data = FixtureWorkspacesData::demo().with_store(Arc::new(self.clone()));
+        for w in &self.snapshot().workspaces.workspaces {
+            data.add_dir(&w.root_path);
+        }
+        data
     }
 
     fn root_of(fixture: &Fixture, workspace_id: &str) -> anyhow::Result<String> {
@@ -221,6 +249,28 @@ impl ShellData for FixtureShellData {
         future::ready(made).boxed()
     }
 
+    fn workspace_icon(&self, id: &str) -> DataFuture<Option<IconImage>> {
+        let id = id.to_owned();
+        let bytes = self
+            .state
+            .lock()
+            .expect("fixture lock")
+            .icons
+            .get(&id)
+            .cloned();
+        // Only an image icon serves its file (the route 404s otherwise).
+        self.read(move |f| {
+            let image =
+                f.workspaces.workspaces.iter().any(|w| {
+                    w.id == id && w.icon.get("kind").and_then(Value::as_str) == Some("image")
+                });
+            Ok(bytes.filter(|_| image).map(|bytes| IconImage {
+                bytes,
+                content_type: "image/png".into(),
+            }))
+        })
+    }
+
     fn active_session_state(&self, workspace_id: &str) -> Option<ActiveSessionState> {
         self.state
             .lock()
@@ -235,5 +285,131 @@ impl ShellData for FixtureShellData {
         let (tx, rx) = unbounded();
         self.subscribers.lock().expect("subscribers lock").push(tx);
         rx
+    }
+}
+
+/// The workspace store the dialogs and the page write (U25b), as
+/// `workspaces-store.ts` keeps it: a created entry gets `createdAt`,
+/// `updatedAt` and `lastOpenedAt` (`createWorkspace`), a changed one a new
+/// `updatedAt` (`updateWorkspace`), a reorder none; deleting the active
+/// workspace makes the first one active (`deleteWorkspace`). Every write
+/// tells the shell ([`ShellChange::Workspaces`]).
+impl WorkspaceStore for FixtureShellData {
+    fn workspaces(&self) -> Vec<Value> {
+        let s = self.state.lock().expect("fixture lock");
+        s.fixture
+            .workspaces
+            .workspaces
+            .iter()
+            .filter_map(|w| serde_json::to_value(w).ok())
+            .collect()
+    }
+
+    fn edit(&self, f: &mut dyn FnMut(&mut Vec<Value>)) {
+        let before = WorkspaceStore::workspaces(self);
+        let mut list = before.clone();
+        f(&mut list);
+        if list == before {
+            return;
+        }
+        {
+            let mut s = self.state.lock().expect("fixture lock");
+            s.edits += 1;
+            let now = s.now_ms + s.edits as f64 * 1000.;
+            let next: Vec<Workspace> = list
+                .into_iter()
+                .filter_map(|mut v| {
+                    let id = v.get("id").and_then(Value::as_str).map(str::to_owned);
+                    match before
+                        .iter()
+                        .find(|b| b.get("id").and_then(Value::as_str) == id.as_deref())
+                    {
+                        None => {
+                            v["createdAt"] = now.into();
+                            v["updatedAt"] = now.into();
+                            v["lastOpenedAt"] = now.into();
+                        }
+                        Some(old) if *old != v => v["updatedAt"] = now.into(),
+                        Some(_) => {}
+                    }
+                    // An entry the store's shape refuses (a non-string
+                    // name) stays as it was; a new one isn't listed.
+                    serde_json::from_value(v).ok().or_else(|| {
+                        let old = &s.fixture.workspaces.workspaces;
+                        old.iter().find(|w| Some(&w.id) == id.as_ref()).cloned()
+                    })
+                })
+                .collect();
+            let list = &mut s.fixture.workspaces;
+            if list
+                .active_id
+                .as_ref()
+                .is_some_and(|a| !next.iter().any(|w| &w.id == a))
+            {
+                list.active_id = next.first().map(|w| w.id.clone());
+            }
+            list.workspaces = next;
+        }
+        self.notify(ShellChange::Workspaces);
+    }
+
+    fn sessions_under(&self, root: &str) -> Option<(u64, u64)> {
+        let s = self.state.lock().expect("fixture lock");
+        let under: Vec<&SessionSummary> = s
+            .fixture
+            .sessions
+            .iter()
+            .filter(|x| x.cwd == root)
+            .collect();
+        let busy = under
+            .iter()
+            .filter(|x| x.status.is_some_and(|st| st != LiveStatus::Idle))
+            .count();
+        Some((under.len() as u64, busy as u64))
+    }
+
+    fn move_sessions(&self, from: &str, to: &str) -> Option<u64> {
+        let (moved, touched) = {
+            let mut s = self.state.lock().expect("fixture lock");
+            let mut moved = 0;
+            for x in s.fixture.sessions.iter_mut().filter(|x| x.cwd == from) {
+                x.cwd = to.to_owned();
+                moved += 1;
+            }
+            let touched: Vec<String> = s
+                .fixture
+                .workspaces
+                .workspaces
+                .iter()
+                .filter(|w| w.root_path == from || w.root_path == to)
+                .map(|w| w.id.clone())
+                .collect();
+            (moved, touched)
+        };
+        for workspace_id in touched {
+            self.notify(ShellChange::Sessions { workspace_id });
+        }
+        Some(moved)
+    }
+
+    /// The file, and a new `updatedAt` (the tile's image is keyed on it, so
+    /// a second upload redraws).
+    fn set_icon(&self, id: &str, bytes: &[u8]) {
+        {
+            let mut s = self.state.lock().expect("fixture lock");
+            s.icons.insert(id.to_owned(), bytes.to_vec());
+            s.edits += 1;
+            let now = s.now_ms + s.edits as f64 * 1000.;
+            if let Some(w) = s
+                .fixture
+                .workspaces
+                .workspaces
+                .iter_mut()
+                .find(|w| w.id == id)
+            {
+                w.updated_at = now;
+            }
+        }
+        self.notify(ShellChange::Workspaces);
     }
 }

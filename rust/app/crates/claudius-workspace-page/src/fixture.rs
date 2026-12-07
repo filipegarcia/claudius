@@ -2,7 +2,9 @@
 //! screenshots and the view tests. The workspace requests are U24's
 //! [`FixtureWorkspacesData`] (its folders, its workspaces, its log); the
 //! move and the mark-read calls are answered here, as the routes do, and
-//! logged.
+//! logged. Over a store that holds the sessions (the shell's fixture, U25b)
+//! the move relocates them as the route does
+//! ([`FixtureWorkspacesData::relocate`]).
 
 use std::sync::{Arc, Mutex};
 
@@ -115,6 +117,27 @@ impl WorkspacePageData for FixtureWorkspacePageData {
             return ready(r).boxed();
         }
         drop(s);
+        // Over a store that holds the sessions (the shell's fixture, U25b),
+        // as the route moves them.
+        match self.ws.relocate(id, to) {
+            Some(Ok(moved)) => {
+                return ready(MoveReply::Answered {
+                    ok: true,
+                    status: 200,
+                    body: json!({ "moved": moved, "failed": [] }),
+                })
+                .boxed();
+            }
+            Some(Err((status, error))) => {
+                return ready(MoveReply::Answered {
+                    ok: false,
+                    status,
+                    body: json!({ "error": error }),
+                })
+                .boxed();
+            }
+            None => {}
+        }
         let ws = self.ws.clone();
         let (id, to) = (id.to_owned(), to.to_owned());
         async move {

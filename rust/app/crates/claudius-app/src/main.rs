@@ -128,6 +128,9 @@ fn main() -> anyhow::Result<()> {
     let mut files: Arc<dyn FilesData> = Arc::new(FixtureFilesData::builtin());
     // Over the fixture, the status line's target (U09e).
     let mut status: Option<Arc<dyn claudius_status::StatusTarget>> = None;
+    // Over the fixture, U24's dialogs and U25's page write its own
+    // workspaces (U25b): one list with the rail.
+    let mut workspaces_fixture: Option<FixtureWorkspacesData> = None;
     let data: Arc<dyn ShellData> = if let Some(path) = std::env::var_os("CLAUDIUS_APP_FIXTURE") {
         let fixture = if path == "builtin" {
             FixtureShellData::builtin()
@@ -135,6 +138,7 @@ fn main() -> anyhow::Result<()> {
             FixtureShellData::from_path(path.as_ref())?
         };
         status = Some(FixtureShellStatus::new(fixture.snapshot()));
+        workspaces_fixture = Some(fixture.workspaces_data());
         Arc::new(fixture)
     } else {
         let b = match std::env::var("CLAUDIUS_APP_REMOTE") {
@@ -211,6 +215,7 @@ fn main() -> anyhow::Result<()> {
         None
     };
     let store = LocalStore::open(store::default_path());
+    let workspaces_fixture = workspaces_fixture.unwrap_or_else(FixtureWorkspacesData::demo);
     // Deep links (U18b): the launch argv's `claudius://` arguments, then
     // each batch the OS hands over (`open-url`; registered before `run`, so
     // the URL that launches the app is kept), in a channel the shell reads
@@ -369,14 +374,14 @@ fn main() -> anyhow::Result<()> {
                 None => Arc::new(FixtureReleaseNotesData::demo()),
             };
             // The Workspace settings page (U25): the engine's workspace,
-            // move-sessions and notifications routes, or the demo workspace
-            // over the fixture.
+            // move-sessions and notifications routes, or the fixture's own
+            // workspaces (U25b).
             let workspace_page: Arc<dyn WorkspacePageData> = match &backend {
                 Some(b) => Arc::new(TransportWorkspacePageData::new(
                     b.transport(Arc::new(CookieJar::new())),
                     b.handle(),
                 )),
-                None => Arc::new(FixtureWorkspacePageData::demo()),
+                None => Arc::new(FixtureWorkspacePageData::new(workspaces_fixture.clone())),
             };
             // The Doctor page (U14d): the engine's `/api/doctor` routes, or
             // the demo checks over the fixture.
@@ -397,13 +402,14 @@ fn main() -> anyhow::Result<()> {
                 None => Arc::new(FixtureScheduleData::demo()),
             };
             // Workspace management (U24): the engine's workspace and fs
-            // routes, or the demo folders over the fixture.
+            // routes, or the demo folders and the fixture's own workspaces
+            // (U25b).
             let workspaces: Arc<dyn WorkspacesData> = match &backend {
                 Some(b) => Arc::new(TransportWorkspacesData::new(
                     b.transport(Arc::new(CookieJar::new())),
                     b.handle(),
                 )),
-                None => Arc::new(FixtureWorkspacesData::demo()),
+                None => Arc::new(workspaces_fixture.clone()),
             };
             // The Permissions page (U13g): the engine's permissions,
             // auto-mode and session routes, or the demo rules over the

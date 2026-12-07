@@ -7,10 +7,17 @@
 //! hands out the Account page's placeholder flow
 //! (`claudius_usage::fixture::DEMO_AUTH_URL`), and the complete answers as
 //! the route's checks do (an empty label is refused before any exchange).
+//!
+//! Its workspaces live in a [`WorkspaceStore`]: its own [`MemoryStore`], or
+//! one shared with the shell's fixture (U25b), so the dialogs, the Workspace
+//! page and the rail read and write one list. A store that also holds the
+//! sessions answers the move-sessions preview and the move from them, as the
+//! route does ([`FixtureWorkspacesData::relocate`]).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use claudius_agent::js;
 use futures::future::{BoxFuture, FutureExt as _, ready};
 use serde_json::{Map, Value, json};
 
@@ -43,7 +50,6 @@ struct State {
     home: String,
     /// Every folder, by absolute path.
     dirs: BTreeMap<String, ()>,
-    workspaces: Vec<Value>,
     next_id: u32,
     agents: Vec<String>,
     models: Vec<ModelOption>,
@@ -63,13 +69,144 @@ struct State {
     held_complete: Held<Result<(), String>>,
 }
 
+/// Where [`FixtureWorkspacesData`] keeps its workspaces (`GET
+/// /api/workspaces`' list, each entry as the store file holds it).
+pub trait WorkspaceStore: Send + Sync + 'static {
+    /// The entries, in order.
+    fn workspaces(&self) -> Vec<Value>;
+    /// Changes the entries in place (a create, an edit, a delete, a
+    /// reorder).
+    fn edit(&self, f: &mut dyn FnMut(&mut Vec<Value>));
+    /// The sessions under `root`: how many, and how many of them are not
+    /// idle (the move preview's `count` and `busy`, route.ts:24-30).
+    /// `None`: the store holds no sessions.
+    fn sessions_under(&self, _root: &str) -> Option<(u64, u64)> {
+        None
+    }
+    /// The move's relocation: the sessions under `from` now live under `to`;
+    /// how many moved. `None`: the store holds no sessions.
+    fn move_sessions(&self, _from: &str, _to: &str) -> Option<u64> {
+        None
+    }
+    /// An uploaded icon's bytes (`POST /api/workspaces/<id>/icon`), for
+    /// whoever draws the workspace.
+    fn set_icon(&self, _id: &str, _bytes: &[u8]) {}
+}
+
+/// A [`WorkspaceStore`] of its own: a list in memory, no sessions.
+#[derive(Debug, Default)]
+pub struct MemoryStore(Mutex<Vec<Value>>);
+
+impl WorkspaceStore for MemoryStore {
+    fn workspaces(&self) -> Vec<Value> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn edit(&self, f: &mut dyn FnMut(&mut Vec<Value>)) {
+        f(&mut self.0.lock().unwrap());
+    }
+}
+
+/// `w.id === id`.
+fn has_id(w: &Value, id: &str) -> bool {
+    w.get("id").and_then(Value::as_str) == Some(id)
+}
+
+/// The move route's refusal of busy sessions (route.ts:79-89).
+pub fn busy_error(n: u64) -> String {
+    let (verb, them) = if n == 1 {
+        (" is", "it")
+    } else {
+        ("s are", "them")
+    };
+    format!(
+        "{n} chat{verb} still working in this workspace. Wait for {them} to finish (or stop \
+         {them}), then save again."
+    )
+}
+
 /// See the module docs.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct FixtureWorkspacesData {
     state: Arc<Mutex<State>>,
+    store: Arc<dyn WorkspaceStore>,
+}
+
+impl Default for FixtureWorkspacesData {
+    fn default() -> Self {
+        FixtureWorkspacesData {
+            state: Arc::default(),
+            store: Arc::new(MemoryStore::default()),
+        }
+    }
 }
 
 impl FixtureWorkspacesData {
+    /// The same folders and answers over `store`'s workspaces instead of
+    /// its own (the shell's fixture's, U25b). Call it before cloning: the
+    /// clones share the store they were made with.
+    pub fn with_store(mut self, store: Arc<dyn WorkspaceStore>) -> Self {
+        self.store = store;
+        self
+    }
+
+    /// The move's server side (`POST /api/workspaces/<id>/move-sessions`,
+    /// route.ts:44-100) over a store that holds sessions: the new root must
+    /// be a folder (`400 rootPath does not exist`), the same root moves
+    /// nothing, a session that isn't idle refuses the move (`409`), else
+    /// the sessions under the root move to `to` and the root follows. How
+    /// many moved, or the refusal's status and `error`. `None`: the store
+    /// holds no sessions, or there's no such workspace.
+    pub fn relocate(&self, id: &str, to: &str) -> Option<Result<u64, (u16, String)>> {
+        let list = self.store.workspaces();
+        let from = list
+            .iter()
+            .find(|w| has_id(w, id))?
+            .get("rootPath")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let (_, busy) = self.store.sessions_under(&from)?;
+        if !self.state.lock().unwrap().dirs.contains_key(to) {
+            return Some(Err((400, "rootPath does not exist".into())));
+        }
+        if to == from {
+            return Some(Ok(0));
+        }
+        if busy > 0 {
+            return Some(Err((409, busy_error(busy))));
+        }
+        let moved = self.store.move_sessions(&from, to).unwrap_or(0);
+        self.store.edit(&mut |l| {
+            if let Some(w) = l.iter_mut().find(|w| has_id(w, id)) {
+                w["rootPath"] = to.into();
+            }
+        });
+        Some(Ok(moved))
+    }
+
+    /// The preview from a store that holds sessions (route.ts:19-34).
+    fn store_preview(&self, id: &str) -> Option<PreviewCounts> {
+        let list = self.store.workspaces();
+        let root = list
+            .iter()
+            .find(|w| has_id(w, id))?
+            .get("rootPath")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let (count, busy) = self.store.sessions_under(root)?;
+        let shared_with = list
+            .iter()
+            .filter(|w| !has_id(w, id) && w.get("rootPath").and_then(Value::as_str) == Some(root))
+            .map(|w| js::to_string(w.get("name")))
+            .collect();
+        Some(PreviewCounts {
+            count: Some(count),
+            busy,
+            shared_with,
+        })
+    }
+
     /// An empty home.
     pub fn new(home: &str) -> Self {
         let f = FixtureWorkspacesData::default();
@@ -208,11 +345,11 @@ impl FixtureWorkspacesData {
     }
 
     pub fn add_workspace(&self, ws: Value) {
-        self.state.lock().unwrap().workspaces.push(ws);
+        self.store.edit(&mut |l| l.push(ws.clone()));
     }
 
     pub fn workspaces(&self) -> Vec<Value> {
-        self.state.lock().unwrap().workspaces.clone()
+        self.store.workspaces()
     }
 
     /// The requests so far.
@@ -291,51 +428,48 @@ impl WorkspacesData for FixtureWorkspacesData {
             "updatedAt": 0,
             "defaults": Value::Object(input.defaults.clone()),
         });
-        s.workspaces.push(ws.clone());
+        drop(s);
+        self.add_workspace(ws.clone());
         ready(Reply::Ok(ws)).boxed()
     }
 
     fn update(&self, id: &str, patch: Value) -> BoxFuture<'static, bool> {
         self.record(format!("PATCH /api/workspaces/{id}"), patch.clone());
-        let mut s = self.state.lock().unwrap();
-        let Some(ws) = s
-            .workspaces
-            .iter_mut()
-            .find(|w| w.get("id").and_then(Value::as_str) == Some(id))
-        else {
-            return ready(false).boxed();
-        };
-        if let (Some(w), Some(p)) = (ws.as_object_mut(), patch.as_object()) {
-            for (k, v) in p {
-                w.insert(k.clone(), v.clone());
+        let mut found = false;
+        self.store.edit(&mut |l| {
+            let Some(ws) = l.iter_mut().find(|w| has_id(w, id)) else {
+                return;
+            };
+            found = true;
+            if let (Some(w), Some(p)) = (ws.as_object_mut(), patch.as_object()) {
+                for (k, v) in p {
+                    w.insert(k.clone(), v.clone());
+                }
             }
-        }
-        ready(true).boxed()
+        });
+        ready(found).boxed()
     }
 
     fn remove(&self, id: &str) -> BoxFuture<'static, bool> {
         self.record(format!("DELETE /api/workspaces/{id}"), Value::Null);
-        let mut s = self.state.lock().unwrap();
-        let before = s.workspaces.len();
-        s.workspaces
-            .retain(|w| w.get("id").and_then(Value::as_str) != Some(id));
-        ready(s.workspaces.len() != before).boxed()
+        let mut removed = false;
+        self.store.edit(&mut |l| {
+            let before = l.len();
+            l.retain(|w| !has_id(w, id));
+            removed = l.len() != before;
+        });
+        ready(removed).boxed()
     }
 
     fn reorder(&self, ids: &[String]) -> BoxFuture<'static, bool> {
         self.record("POST /api/workspaces/reorder".into(), json!({ "ids": ids }));
-        let mut s = self.state.lock().unwrap();
-        let mut next = Vec::new();
-        for id in ids {
-            if let Some(w) = s
-                .workspaces
+        self.store.edit(&mut |l| {
+            let next = ids
                 .iter()
-                .find(|w| w.get("id").and_then(Value::as_str) == Some(id))
-            {
-                next.push(w.clone());
-            }
-        }
-        s.workspaces = next;
+                .filter_map(|id| l.iter().find(|w| has_id(w, id)).cloned())
+                .collect();
+            *l = next;
+        });
         ready(true).boxed()
     }
 
@@ -347,6 +481,7 @@ impl WorkspacesData for FixtureWorkspacesData {
         if self.state.lock().unwrap().fail_upload {
             return ready(false).boxed();
         }
+        self.store.set_icon(id, &bytes);
         self.update(id, json!({"icon": {"kind": "image", "ext": "png"}}))
     }
 
@@ -429,7 +564,10 @@ impl WorkspacesData for FixtureWorkspacesData {
             format!("GET /api/workspaces/{id}/move-sessions"),
             Value::Null,
         );
-        ready(self.state.lock().unwrap().preview.clone()).boxed()
+        // A preview set by hand wins; else the store's sessions, if it
+        // holds any.
+        let set = self.state.lock().unwrap().preview.clone();
+        ready(set.or_else(|| self.store_preview(id))).boxed()
     }
 
     fn oauth_start(&self) -> BoxFuture<'static, Result<OAuthFlow, String>> {
