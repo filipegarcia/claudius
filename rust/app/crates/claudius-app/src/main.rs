@@ -93,6 +93,7 @@ use claudius_memory::fixture::FixtureMemoryData;
 use claudius_memory::{MemoryData, TransportMemoryData};
 use claudius_notifications::fixture::FixtureNotificationsData;
 use claudius_notifications::{NotificationsData, TransportNotificationsData};
+use claudius_os_notifications::OsDelivery;
 use claudius_overlays::{FixtureOverlayData, OverlaySources, TransportOverlayData};
 use claudius_permissions::fixture::FixturePermissionsData;
 use claudius_permissions::{PermissionsData, TransportPermissionsData};
@@ -278,6 +279,16 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // OS notifications and the dock badge (U15b): macOS's
+            // notification center (from an app bundle only) and the dock
+            // tile; this run's start keeps its test toasts' tags apart.
+            let os_delivery = Arc::new(OsDelivery::new(
+                claudius_os_notifications::platform(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis())
+                    .to_string(),
+            ));
             // The Community page (U16a): the engine's community routes and
             // the chat server next.config.ts names (the process's
             // NEXT_PUBLIC_CLAUDIUS_CHAT_SERVER_URL, else the canonical one),
@@ -450,6 +461,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_os_delivery(os_delivery, cx);
                     s.set_community_data(community, cx);
                     s.set_file_permissions(file_permissions, cx);
                     s.set_notifications_data(notifications, cx);

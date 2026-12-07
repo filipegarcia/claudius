@@ -23,6 +23,7 @@ members = [
     "crates/claudius-mcp",
     "crates/claudius-memory",
     "crates/claudius-notifications",
+    "crates/claudius-os-notifications",
     "crates/claudius-overlays",
     "crates/claudius-panels",
     "crates/claudius-permissions",
@@ -106,6 +107,9 @@ claudius-workspace-page = { path = "crates/claudius-workspace-page" }
 # The in-app notifications center (U15a): the unread state, the stream, the
 # drawer and the OS seam over NotificationsData.
 claudius-notifications = { path = "crates/claudius-notifications" }
+# OS notifications and the dock badge (U15b): the delivery gate, the click
+# routing and the badge count over the Desktop trait, and the macOS layer.
+claudius-os-notifications = { path = "crates/claudius-os-notifications" }
 # The engine in-process (U04b): the server's state and router, and the
 # transport that joins it to the chat's state machine.
 claudius-agent = { path = "../crates/claudius-agent" }

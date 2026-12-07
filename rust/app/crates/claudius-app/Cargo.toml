@@ -63,6 +63,8 @@ claudius-workspaces-ui.workspace = true
 claudius-workspace-page.workspace = true
 # The notifications center (U15a): the drawer and the badges.
 claudius-notifications.workspace = true
+# OS notifications and the dock badge (U15b).
+claudius-os-notifications.workspace = true
 # The command palette, the cheatsheet and the slash commands' help (U10a).
 claudius-overlays.workspace = true
 claudius-gpui-theme.workspace = true

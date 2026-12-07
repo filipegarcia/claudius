@@ -32,6 +32,7 @@ pub mod menu_bar;
 pub mod motion;
 pub mod nav;
 mod notifications;
+mod os_notifications;
 pub mod overlays;
 mod permissions;
 pub mod rail;

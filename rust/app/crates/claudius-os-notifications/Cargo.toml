@@ -1,0 +1,21 @@
+[package]
+name = "claudius-os-notifications"
+description = "OS notifications and the dock badge (U15b): electron/ipc/notifications.ts and badge.ts, useNotifications' delivery gate and click routing and useFaviconBadge's dock count, as a model over the Desktop trait, with the thin macOS layer (UNUserNotificationCenter, NSDockTile)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The seam it fills (`OsNotifier`), `shouldDeliverOsNotification` and the row.
+claudius-notifications.workspace = true
+serde_json.workspace = true
+
+# The macOS layer. Only features gpui's own macOS crate already turns on, so
+# adding this crate rebuilds none of them (a new feature would rebuild gpui).
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSError", "NSString"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotificationContent", "UNNotificationRequest", "UNNotificationTrigger", "UNUserNotificationCenter"] }

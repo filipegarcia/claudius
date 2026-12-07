@@ -1,0 +1,333 @@
+//! OS notifications and the dock badge (U15b) in the shell, over the
+//! fixture data and the recording platform (no toast reaches the OS, the
+//! dock is never touched): the badge follows the center's total from
+//! mount, without a frame; a live row the user isn't attending becomes a
+//! toast; the active workspace's `enabled: false` silences them; a toast's
+//! click raises the window, reads the session's latest row and goes to it
+//! (across workspaces too), and only raises it with `onClick: "dismiss"`;
+//! the test notification goes through the same platform. macOS (the
+//! CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::Arc;
+
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::route::{Route, WorkspacePage};
+use claudius_app::shell::{Appearance, Shell};
+use claudius_gpui_theme::ThemeName;
+use claudius_notifications::NotificationsData;
+use claudius_notifications::fixture::{Call, FixtureNotificationsData, row};
+use claudius_notifications::types::NotificationRow;
+use claudius_os_notifications::fake::RecordingDesktop;
+use claudius_os_notifications::{OsDelivery, Toast};
+use gpui::{
+    AppContext as _, Entity, SystemNotificationResponse, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::{Value, json};
+
+/// The fixture's active workspace (`claudius`) and its shown tab.
+const W1: &str = "wks_3f2a9c81d0e4";
+const SHOWN: &str = "3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162";
+/// Another tab of W1.
+const OTHER_TAB: &str = "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70";
+/// The second workspace (`rust-port`) and one of its sessions.
+const W2: &str = "wks_7b41e05c92aa";
+const W2_TAB: &str = "c6e5d4f3-2a1b-4c0d-8e9f-7a6b5c4d3e2f";
+
+struct Ui {
+    shell: Entity<Shell>,
+    data: FixtureNotificationsData,
+    desk: RecordingDesktop,
+    cx: VisualTestContext,
+}
+
+fn idle(id: &str, ws: &str, session: &str, at: f64) -> NotificationRow {
+    row(
+        id,
+        ws,
+        Some(session),
+        "session_idle",
+        "Claude finished a turn",
+        Some("Refactor the settings page"),
+        at,
+    )
+}
+
+/// The shell with W1's `defaults.notifications` set to `prefs` (none:
+/// the fixture's), and two unread rows: one in W1, one in W2.
+fn open(app: &mut TestAppContext, prefs: Option<Value>) -> Ui {
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let mut fixture = FixtureShellData::builtin().snapshot();
+    if let Some(p) = prefs {
+        let w = &mut fixture.workspaces.workspaces[0];
+        assert_eq!(w.id, W1);
+        w.extra.insert(
+            "defaults".into(),
+            json!({ "model": "opus", "notifications": p }),
+        );
+    }
+    let shell_data: Arc<dyn ShellData> = Arc::new(FixtureShellData::new(fixture));
+    let data = FixtureNotificationsData::new(vec![
+        idle("n1", W1, OTHER_TAB, 1.),
+        idle("n2", W2, W2_TAB, 2.),
+    ]);
+    let desk = RecordingDesktop::new();
+    let delivery = Arc::new(OsDelivery::new(Arc::new(desk.clone()), "run"));
+    let (handle, shell) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Shell::new(shell_data, Appearance::Fixed(ThemeName::Dark), window, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    let notifications: Arc<dyn NotificationsData> = Arc::new(data.clone());
+    // As main.rs: the delivery, then the center's data.
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_os_delivery(delivery, cx);
+            s.set_notifications_data(notifications, cx);
+        })
+    });
+    let mut ui = Ui {
+        shell,
+        data,
+        desk,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+fn app() -> TestAppContext {
+    TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    )
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn route(&mut self) -> Route {
+        self.cx
+            .read(|cx| self.shell.read(cx).state().route().clone())
+    }
+
+    fn title(&mut self) -> Option<String> {
+        self.cx
+            .read(|cx| self.shell.read(cx).unread_window_title().map(str::to_owned))
+    }
+
+    fn active(&mut self) -> bool {
+        self.cx.update(|window, _| window.is_window_active())
+    }
+
+    /// The user leaves the window (another app in front).
+    fn away(&mut self) {
+        self.cx.deactivate_window();
+        self.settle();
+        assert!(!self.active());
+    }
+
+    fn click(&mut self, tag: &str) {
+        self.cx
+            .simulate_system_notification_response(SystemNotificationResponse {
+                tag: tag.to_owned().into(),
+                action_id: None,
+            });
+        self.settle();
+    }
+
+    fn mark_reads(&self) -> Vec<String> {
+        self.data
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::MarkRead { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn the_badge_follows_the_total_from_mount_without_a_frame() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    // Mount clears the dock, then the counts answer: both workspaces.
+    assert_eq!(ui.desk.badges(), ["", "2"]);
+    // The window title carries it too (`document.title`).
+    assert_eq!(ui.title().as_deref(), Some("(2) Claudius"));
+    // A new row: the stream's state moves the badge with no draw (the
+    // window may be hidden).
+    ui.data.push(idle("n3", W2, W2_TAB, 3.));
+    ui.cx.run_until_parked();
+    assert_eq!(ui.desk.badges().last().map(String::as_str), Some("3"));
+    // Reading a workspace clears its share.
+    let center = ui
+        .cx
+        .read(|cx| ui.shell.read(cx).notification_center())
+        .unwrap();
+    ui.cx
+        .update(|_, cx| center.update(cx, |c, cx| c.clear_workspace(W2, cx)));
+    ui.cx.run_until_parked();
+    assert_eq!(ui.desk.badges().last().map(String::as_str), Some("1"));
+    ui.settle();
+    assert_eq!(ui.title().as_deref(), Some("(1) Claudius"));
+    // No repeat for an unchanged total.
+    let n = ui.desk.badges().len();
+    ui.settle();
+    assert_eq!(ui.desk.badges().len(), n);
+}
+
+#[test]
+fn a_row_the_user_isnt_attending_becomes_a_toast() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    assert!(ui.desk.toasts().is_empty(), "the boot rows aren't toasted");
+    // Attending the window, a row for another tab: shown (only the session
+    // on screen is suppressed).
+    ui.cx.update(|window, _| window.activate_window());
+    ui.settle();
+    assert!(ui.active());
+    ui.data.push(idle("n3", W1, OTHER_TAB, 3.));
+    ui.settle();
+    assert_eq!(
+        ui.desk.toasts(),
+        [Toast {
+            tag: format!("{OTHER_TAB}/n3"),
+            title: "Claude finished a turn".into(),
+            body: "Refactor the settings page".into(),
+            silent: false,
+        }]
+    );
+    // The shown session while attending: read on arrival, no toast.
+    ui.data.push(idle("n4", W1, SHOWN, 4.));
+    ui.settle();
+    assert_eq!(ui.desk.toasts().len(), 1);
+    // Away from the window: the shown session's rows are toasted too.
+    ui.away();
+    ui.data.push(idle("n5", W1, SHOWN, 5.));
+    ui.settle();
+    let toasts = ui.desk.toasts();
+    assert_eq!(toasts.len(), 2);
+    assert_eq!(toasts[1].tag, format!("{SHOWN}/n5"));
+}
+
+#[test]
+fn a_workspace_with_notifications_off_shows_no_toast() {
+    let mut app = app();
+    let mut ui = open(&mut app, Some(json!({ "enabled": false })));
+    ui.away();
+    ui.data.push(idle("n3", W2, W2_TAB, 3.));
+    ui.data.push(row(
+        "n4",
+        W1,
+        Some(OTHER_TAB),
+        "permission_request",
+        "Permission needed: Bash",
+        Some("ls"),
+        4.,
+    ));
+    ui.settle();
+    assert!(ui.desk.toasts().is_empty());
+    // The badge still counts them.
+    assert_eq!(ui.desk.badges().last().map(String::as_str), Some("4"));
+    // The test notification ignores the pref.
+    let center = ui
+        .cx
+        .read(|cx| ui.shell.read(cx).notification_center())
+        .unwrap();
+    let sent = ui
+        .cx
+        .read(|cx| center.read(cx).send_test("Claudius", "Test"));
+    assert!(sent);
+    let toasts = ui.desk.toasts();
+    assert_eq!(toasts.len(), 1);
+    assert_eq!(toasts[0].tag, "/test-run-1");
+    assert_eq!(toasts[0].title, "Claudius");
+    // Its click only raises the window.
+    ui.click(&toasts[0].tag);
+    assert!(ui.active());
+    assert!(ui.mark_reads().is_empty());
+}
+
+#[test]
+fn a_click_raises_the_window_and_jumps_to_the_session() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    let start = ui.route();
+    ui.away();
+    ui.data.push(idle("n3", W1, OTHER_TAB, 3.));
+    ui.settle();
+    let tag = ui.desk.toasts()[0].tag.clone();
+    ui.click(&tag);
+    assert!(ui.active(), "the click raises the window");
+    assert_eq!(ui.mark_reads(), ["n3"], "jumpTo reads the row");
+    let route = ui.route();
+    assert_ne!(route, start);
+    assert_eq!(
+        route,
+        Route::page(
+            W1,
+            WorkspacePage::Chat {
+                session: Some(OTHER_TAB.into())
+            }
+        )
+    );
+    // Another workspace's row: its workspace's session.
+    ui.away();
+    ui.data.push(idle("n4", W2, W2_TAB, 4.));
+    ui.settle();
+    let tag = ui.desk.toasts()[1].tag.clone();
+    ui.click(&tag);
+    assert!(ui.active());
+    assert_eq!(ui.mark_reads(), ["n3", "n4"]);
+    assert_eq!(
+        ui.route(),
+        Route::page(
+            W2,
+            WorkspacePage::Chat {
+                session: Some(W2_TAB.into())
+            }
+        )
+    );
+    // A toast of an earlier run (no row for its session): only the raise.
+    ui.away();
+    let before = ui.route();
+    ui.click("s-gone/n-gone");
+    assert!(ui.active());
+    assert_eq!(ui.mark_reads().len(), 2);
+    assert_eq!(ui.route(), before);
+}
+
+#[test]
+fn a_click_with_dismiss_only_raises_the_window() {
+    let mut app = app();
+    let mut ui = open(&mut app, Some(json!({ "onClick": "dismiss" })));
+    let start = ui.route();
+    ui.away();
+    ui.data.push(idle("n3", W1, OTHER_TAB, 3.));
+    ui.settle();
+    let tag = ui.desk.toasts()[0].tag.clone();
+    ui.click(&tag);
+    assert!(ui.active());
+    assert!(ui.mark_reads().is_empty());
+    assert_eq!(ui.route(), start);
+}

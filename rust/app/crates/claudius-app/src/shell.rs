@@ -211,6 +211,9 @@ pub struct Shell {
     pub(crate) skills: crate::skills::SkillsSlot,
     /// The Cost page (U14a), once [`Shell::set_cost_data`] gave it data.
     pub(crate) cost: crate::cost::CostSlot,
+    /// OS notifications and the dock badge (U15b), once
+    /// [`Shell::set_os_delivery`] gave it a delivery.
+    pub(crate) os_notifications: crate::os_notifications::OsNotificationsSlot,
     /// The Community page (U16a), once [`Shell::set_community_data`] gave
     /// it data.
     pub(crate) community: crate::community::CommunitySlot,
@@ -431,6 +434,7 @@ impl Shell {
             mcp: Default::default(),
             skills: Default::default(),
             cost: Default::default(),
+            os_notifications: Default::default(),
             community: Default::default(),
             file_permissions: Default::default(),
             notifications: Default::default(),
@@ -1731,6 +1735,7 @@ impl Render for Shell {
         crate::community::sync(self, cx);
         crate::file_permissions::sync(self, window, cx);
         crate::notifications::sync(self, window, cx);
+        crate::os_notifications::sync(self, window, cx);
         crate::assets::sync(self, cx);
         crate::release_notes::sync(self, cx);
         crate::workspace_page::sync(self, cx);
