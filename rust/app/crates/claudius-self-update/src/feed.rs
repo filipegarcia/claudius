@@ -323,7 +323,8 @@ impl FeedClient {
         Some(format!("{}{path}", self.base))
     }
 
-    fn http(&self) -> Option<&reqwest::Client> {
+    /// The HTTP client, made on first use; the download (U19d) shares it.
+    pub(crate) fn http(&self) -> Option<&reqwest::Client> {
         self.http
             .get_or_init(|| build_http(self.timeout, is_loopback(&self.base)))
             .as_ref()

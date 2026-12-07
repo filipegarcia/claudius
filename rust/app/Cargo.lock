@@ -1774,11 +1774,13 @@ dependencies = [
  "claudius-core",
  "regex",
  "reqwest",
+ "rustix",
  "rustls",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "tempfile",
  "tokio",
 ]
 

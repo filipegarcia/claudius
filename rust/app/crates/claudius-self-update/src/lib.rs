@@ -9,13 +9,17 @@
 //!   classifiers, the post-quit swap check and the arming decision;
 //! - [`status`]: `ClaudiusUpdaterStatus` (`lib/shared/electron.d.ts`);
 //! - [`feed`] (U19c): the update check against the GitHub Releases feed,
-//!   electron-updater's `GitHubProvider` as updater.ts drives it.
+//!   electron-updater's `GitHubProvider` as updater.ts drives it;
+//! - [`stage`] (U19d): the download and staging step, updater.ts's
+//!   `startMacSelfReplace` and `downloadFile`: the zip downloaded, verified
+//!   and unpacked with `ditto` into a staging directory.
 //!
 //! Each takes its inputs as parameters (the TS reads `process.platform`,
 //! `process.arch` or Electron's `app`); [`node_platform`] and [`node_arch`]
-//! name the running OS and CPU as Node does. The feed client is the only
-//! network here; no file swapping and no process spawning: those are
-//! U19d-U19e.
+//! name the running OS and CPU as Node does. The feed client and the
+//! download are the only network here, and the staging step the only file
+//! writes (inside the caller's staging directory) and processes (`ditto`,
+//! `xattr`, by argv); the swap itself is U19e.
 //!
 //! JS numbers stay `f64` where the TS does arithmetic or comparisons on them
 //! (release counters, epoch milliseconds, inodes), so a counter past 2^53 or
@@ -25,6 +29,7 @@
 pub mod feed;
 pub mod mac;
 pub mod release;
+pub mod stage;
 pub mod status;
 pub mod updater;
 
@@ -39,6 +44,10 @@ pub use mac::{
 pub use release::{
     ParsedReleaseTag, Rerelease, RereleaseCheck, build_label, detect_same_version_rerelease,
     parse_release_tag, release_label,
+};
+pub use stage::{
+    DITTO_BIN, DITTO_TIMEOUT, StageFailure, StageOptions, Staged, Stager, XATTR_BIN, XATTR_TIMEOUT,
+    is_translocated, on_mounted_volume, volume_is_read_only,
 };
 pub use status::UpdaterStatus;
 pub use updater::{
