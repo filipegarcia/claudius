@@ -6,19 +6,15 @@
 //! (`POST /api/sessions/<id>/advisor {model}`, SessionCard.tsx:350); the
 //! picker stays open.
 
-use claudius_agent::js;
 use claudius_client::shared::{ADVISOR_ACTIVE_SENTINEL, canonical_model_id, pretty_model_name};
+/// `advisorFamily` and the four product-blessed advisor ids live in
+/// `claudius_client::shared` (U09o), shared with the composer's `/advisor`.
+pub use claudius_client::shared::{
+    ADVISOR_FABLE_VALUE, ADVISOR_OPUS_55_VALUE, ADVISOR_OPUS_VALUE, ADVISOR_SONNET_VALUE,
+    advisor_family,
+};
 
 use crate::picker::{ModelInfo, find_model_entry};
-
-/// "Opus 5.5", the recommended advisor (`ADVISOR_OPUS_55_VALUE`).
-pub const ADVISOR_OPUS_55_VALUE: &str = "claude-opus-5-5";
-/// "Opus 4.8" (`ADVISOR_OPUS_VALUE`).
-pub const ADVISOR_OPUS_VALUE: &str = "claude-opus-4-8";
-/// "Sonnet 5" (`ADVISOR_SONNET_VALUE`).
-pub const ADVISOR_SONNET_VALUE: &str = "claude-sonnet-5";
-/// "Fable 5", offered only to orgs with Fable (`ADVISOR_FABLE_VALUE`).
-pub const ADVISOR_FABLE_VALUE: &str = "claude-fable-5";
 
 /// An advisor row (`AdvisorOption`): `None` is "No advisor".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,60 +89,6 @@ pub fn has_fable_model(models: Option<&[ModelInfo]>) -> bool {
         ms.iter()
             .any(|m| is_fable(Some(&m.value)) || is_fable(m.resolved_model.as_deref()))
     })
-}
-
-/// `normalizeAdvisorChoice(raw)` (advisor.ts:171): a product-blessed id
-/// exactly.
-fn normalize_advisor_choice(raw: &str) -> Option<&'static str> {
-    [
-        ADVISOR_OPUS_55_VALUE,
-        ADVISOR_OPUS_VALUE,
-        ADVISOR_SONNET_VALUE,
-        ADVISOR_FABLE_VALUE,
-    ]
-    .into_iter()
-    .find(|v| *v == raw)
-}
-
-/// `advisorFamily(raw)` (advisor.ts:193): the row an advisor value checks.
-/// Aliases and older ids map to their family's row (Opus 4.x to Opus 4.8,
-/// any other Opus to Opus 5.5); the sentinel, another family or nothing
-/// check none.
-pub fn advisor_family(raw: Option<&str>) -> Option<&'static str> {
-    let raw = raw.filter(|r| !r.is_empty())?;
-    if let Some(v) = normalize_advisor_choice(raw) {
-        return Some(v);
-    }
-    if raw == ADVISOR_ACTIVE_SENTINEL {
-        return None;
-    }
-    // `raw.toLowerCase().replace(/^claude-/, "")`.
-    let low = raw.to_lowercase();
-    let lower = low.strip_prefix("claude-").unwrap_or(&low);
-    if lower == "opus" {
-        return Some(ADVISOR_OPUS_55_VALUE);
-    }
-    if lower.starts_with("opus-") || lower.starts_with("opus.") {
-        let major = js::parse_int(&lower[5..]);
-        return Some(if major.is_finite() && major <= 4.0 {
-            ADVISOR_OPUS_VALUE
-        } else {
-            ADVISOR_OPUS_55_VALUE
-        });
-    }
-    let family = |f: &str| {
-        lower == f
-            || lower
-                .strip_prefix(f)
-                .is_some_and(|rest| rest.starts_with('-') || rest.starts_with('.'))
-    };
-    if family("sonnet") {
-        return Some(ADVISOR_SONNET_VALUE);
-    }
-    if family("fable") {
-        return Some(ADVISOR_FABLE_VALUE);
-    }
-    None
 }
 
 /// `isCustomAdvisor(raw)` (advisor.ts:234): a set advisor outside the

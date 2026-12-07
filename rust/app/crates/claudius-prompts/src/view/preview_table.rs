@@ -138,9 +138,11 @@ pub fn measure_table(t: &TableNode, m: Measure) -> TableLayout {
     let mut spans = Vec::new();
     for row in &t.rows {
         for c in row.cells.iter().filter(|c| !c.placeholder) {
-            let (mut mn, mut mx) = boxed(&c.cell, m);
+            // A cell's own width doesn't raise its column's minimum: a
+            // fixed column wider than the line shrinks to its content, as
+            // Chromium's auto layout (U08p: else the pane would scroll).
+            let (mn, mut mx) = boxed_with(&c.cell, m, false);
             if let PxSize::Px(w) = c.width {
-                mn = mn.max(0.0);
                 mx = w.max(mn);
             }
             if c.colspan == 1 {
@@ -242,9 +244,15 @@ pub fn measure(n: &Node, m: Measure) -> (f32, f32) {
 }
 
 fn boxed(b: &BoxNode, m: Measure) -> (f32, f32) {
+    boxed_with(b, m, true)
+}
+
+/// [`boxed`], its own px width counted or not (a table cell's isn't its
+/// minimum).
+fn boxed_with(b: &BoxNode, m: Measure, own_width: bool) -> (f32, f32) {
     let st = &b.style;
     let (inner, margin) = extras(st);
-    if let PxSize::Px(w) = st.width {
+    if own_width && let PxSize::Px(w) = st.width {
         // `box-sizing: border-box` (preflight): the width holds the
         // padding and border.
         return (w + margin, w + margin);

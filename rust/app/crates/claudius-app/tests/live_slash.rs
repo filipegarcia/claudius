@@ -3,7 +3,9 @@
 //! HOME, the fake CLI): `/compact` reaches the session as a slash command
 //! (the server's `slash_invoked` pill, no user bubble) and the CLI gets
 //! it; an unknown `/foo` toasts and never leaves; a path goes out as text;
-//! `/help compact` opens the help overlay on `compact`; a bare `/fast`
+//! `/help compact` opens the help overlay on `compact`, over the chat's
+//! SDK commands (the fake CLI's init reports one Claudius doesn't know,
+//! U09q); a bare `/fast`
 //! (no model list yet) and `/model` open the status line's model picker
 //! while the rail's card is shown, in focus mode `/model` toasts and
 //! `/fast` goes to the SDK, as it does once the loaded list says the model
@@ -35,9 +37,12 @@ use claudius_status::picker::ModelList;
 use claudius_status::view::Popup;
 use gpui::{Entity, Focusable as _, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
-use world::world;
+use world::world_env;
 
 const LIMIT: Duration = Duration::from_secs(30);
+
+/// A command only the SDK reports (not in `SLASH_COMMANDS`).
+const SDK_ONLY: &str = "fake-sdk-only";
 
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..3 {
@@ -116,7 +121,15 @@ fn toast(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
 
 #[test]
 fn slash_commands_reach_the_live_session_as_the_ts_sends_them() {
-    let w = world(test_bins::fake_claude(), &["Alpha"]);
+    // The init's `slash_commands` gain an SDK-only command (the fake CLI's
+    // default is `clear` / `compact`, both in Claudius's own table).
+    let script = format!(r#"{{"init":{{"slash_commands":["clear","compact","{SDK_ONLY}"]}}}}"#);
+    let w = world_env(
+        test_bins::fake_claude(),
+        &["Alpha"],
+        false,
+        &[("FAKE_CLAUDE_SCRIPT", &script)],
+    );
     let mut app = TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
         None,
@@ -176,15 +189,36 @@ fn slash_commands_reach_the_live_session_as_the_ts_sends_them() {
 
     // ── `/help compact` opens the help overlay on its usage, over the
     // live chat's commands
+    assert!(
+        chat(&shell, cx)
+            .unwrap()
+            .slash_commands
+            .iter()
+            .any(|c| c == SDK_ONLY),
+        "the init reported the SDK-only command"
+    );
     send(&shell, cx, "/help compact");
-    let topic = cx.read(|cx| {
+    let help = cx.read(|cx| {
         let v = shell.read(cx).help_overlay()?;
         match v.read(cx).content() {
-            HelpContent::Commands(m) => Some(m.topic().map(str::to_owned)),
+            HelpContent::Commands(m) => Some((
+                m.topic().map(str::to_owned),
+                m.all()
+                    .iter()
+                    .find(|c| c.name == SDK_ONLY)
+                    .map(|c| c.description.clone()),
+            )),
             HelpContent::Shortcuts(_) => None,
         }
     });
-    assert_eq!(topic, Some(Some("compact".into())));
+    // `HelpOverlay`'s `all` merges the session's commands
+    // (`sdkSlashCommands={session.slashCommands}`, ChatSurface.tsx:3006;
+    // slash-commands.ts:445 `mergeSuggestions`): the SDK-only command is
+    // listed, as the SDK's.
+    assert_eq!(
+        help,
+        Some((Some("compact".into()), Some("Provided by the SDK.".into())))
+    );
     assert_eq!(
         cx.read(|cx| shell.read(cx).overlay_kind()),
         Some(OverlayKind::Help)

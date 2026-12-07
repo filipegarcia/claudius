@@ -126,7 +126,7 @@ mod shots {
 
     /// Fragments shot as the preview box alone (U08l, U08m, U08o):
     /// `(name, html)`.
-    const CANVAS_SCENES: [(&str, &str); 4] = [
+    const CANVAS_SCENES: [(&str, &str); 7] = [
         (
             "ask-preview-italic",
             concat!(
@@ -174,6 +174,56 @@ mod shots {
                 r#"<li style="padding:2px 0;font-weight:600">Second step"#,
                 r#"<ul style="padding-left:12px;color:#6b6b6b"><li>nested</li><li style="background:#eef6ff">nested, blue</li></ul></li>"#,
                 r#"<li style="display:none">hidden</li></ol>"#,
+            ),
+        ),
+        (
+            "ask-preview-baselines",
+            concat!(
+                r#"<p>Tags: <span style="display:inline-block;padding:2px 6px;border:1px solid #d8d4cc;border-radius:4px;background:#f4f1ea">new</span> "#,
+                r#"<span style="padding:2px 6px;border-radius:4px;background:#eef;font-size:12px">small chip</span> and "#,
+                r##"<span style="font-size:22px">big</span> text <svg width="12" height="12" style="display:inline-block"><rect width="12" height="12" fill="#c96442"/></svg> end</p>"##,
+                r#"<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><span style="font-size:28px;font-weight:600">$40</span>"#,
+                r#"<span style="color:#666">/ month</span><span style="padding:4px 8px;border:1px solid #d8d4cc;border-radius:6px;font-size:12px">billed yearly</span></div>"#,
+                r#"<div style="display:flex;align-items:baseline;gap:6px;margin-top:8px"><div style="padding:8px;border:1px solid #ccc"><b>Card</b><br>two lines</div>"#,
+                r#"<span>beside</span><div style="width:20px;height:20px;background:#3a7"></div><span style="font-size:11px;color:#666">small</span></div>"#,
+                r#"<p style="margin-top:8px"><span style="display:inline-block;padding:4px 8px;background:#eef6ff;border-radius:4px;width:90px">a chip that wraps onto lines</span> after a two-line chip</p>"#,
+                r#"<p style="margin-top:8px"><code>code</code> beside <span style="display:inline-block;padding:2px 4px;border:1px solid #ccc;font-size:18px">18px</span> <button style="padding:2px 8px;border:1px solid #999;border-radius:4px">Button</button></p>"#,
+                r#"<ul style="list-style:square inside;margin-top:8px"><li>inside square</li></ul>"#,
+            ),
+        ),
+        (
+            "ask-preview-svg-effects",
+            concat!(
+                r##"<svg width="440" height="150" viewBox="0 0 440 150"><defs>"##,
+                r##"<filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="3" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.35"/></filter>"##,
+                r##"<filter id="blur"><feGaussianBlur stdDeviation="3"/></filter>"##,
+                r##"<filter id="glow"><feMorphology operator="dilate" radius="2" in="SourceAlpha" result="d"/><feFlood flood-color="#c96442"/>"##,
+                r##"<feComposite in2="d" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>"##,
+                r##"<filter id="gray"><feColorMatrix type="saturate" values="0"/></filter>"##,
+                r##"<pattern id="stripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="8" fill="#2563eb"/></pattern>"##,
+                r##"<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="3" fill="#c96442"/></pattern></defs>"##,
+                r##"<rect x="10" y="10" width="100" height="60" rx="8" fill="#fff" stroke="#d8d4cc" filter="url(#shadow)"/>"##,
+                r##"<circle cx="180" cy="40" r="28" fill="#2563eb" filter="url(#blur)"/>"##,
+                r##"<text x="230" y="50" font-size="22" font-weight="700" fill="#fff" filter="url(#glow)">Glow</text>"##,
+                r##"<rect x="320" y="10" width="110" height="60" fill="#c96442" filter="url(#gray)"/>"##,
+                r##"<rect x="10" y="85" width="200" height="55" fill="url(#stripes)" stroke="#1a1a1a"/>"##,
+                r##"<rect x="230" y="85" width="200" height="55" fill="url(#dots)" stroke="#1a1a1a"/></svg>"##,
+            ),
+        ),
+        (
+            "ask-preview-markers",
+            concat!(
+                r#"<ul style="list-style:disc;padding-left:40px"><li>disc item</li><li style="color:#c96442">coloured disc</li></ul>"#,
+                r#"<ul style="list-style:circle;padding-left:40px"><li>circle item</li></ul>"#,
+                r#"<ul style="list-style:square;padding-left:40px"><li>square item</li></ul>"#,
+                r#"<ol style="list-style:decimal;padding-left:40px"><li>first</li><li>second</li><li value="10">tenth (value)</li><li>eleventh</li></ol>"#,
+                r#"<ol style="list-style:upper-roman;padding-left:40px" start="4"><li>four</li><li>five</li></ol>"#,
+                r#"<ol style="list-style:lower-alpha;padding-left:40px" reversed><li>c</li><li>b</li><li>a</li></ol>"#,
+                r#"<ul style="list-style:disc;padding-left:40px;font-size:28px"><li>big disc</li></ul>"#,
+                r#"<ul style="list-style:square inside"><li>inside square</li></ul>"#,
+                r#"<ol style="list-style:decimal inside"><li>inside decimal</li></ol>"#,
+                r#"<ul style="list-style:disc;padding-left:24px"><li><p style="font-weight:600">a block first</p><p>then more</p></li></ul>"#,
+                r#"<ul style="list-style:none;padding-left:40px"><li>none</li></ul>"#,
             ),
         ),
         (
@@ -389,6 +439,86 @@ mod shots {
         Ok(image::imageops::crop_imm(&image, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image())
     }
 
+    /// A preview wider than its pane (U08p): a `<pre>` line past the
+    /// canvas's edge.
+    const WIDE: &str = concat!(
+        r#"<p>The pane scrolls sideways when a line is wider than the canvas:</p>"#,
+        r#"<pre style="margin-top:6px;padding:8px;background:#f4f1ea;border-radius:4px">"#,
+        r#"rsync -av --delete --exclude target --exclude node_modules ./project/ backup:/srv/backups/project-2026-12-05/  # the end of the line</pre>"#,
+        r#"<p style="margin-top:6px">Text below wraps at the canvas.</p>"#,
+    );
+
+    /// The live ask with [`WIDE`] as its first option's preview, shot
+    /// before and after scrolling its pane `dx` px sideways:
+    /// `<theme>-ask-preview-wide[-scrolled].png`. Prints the pane's bounds
+    /// (for the Chromium page).
+    fn shoot_wide(theme: ThemeName, out: &Path, dx: f32) -> anyhow::Result<()> {
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(AppleTextSystem::new()),
+            Arc::new(IconAssets),
+            || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
+        );
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            claudius_gpui_theme::init(theme, cx);
+        });
+        let fixture = FixturePrompts::new("s1");
+        fixture.event(serde_json::json!({
+            "type": "ask_user_question",
+            "requestId": "a1",
+            "toolUseId": "toolu_a1",
+            "questions": [{
+                "question": "Which command?",
+                "header": "Command",
+                "options": [
+                    { "label": "Long line", "description": "A preview wider than its pane", "preview": WIDE },
+                    { "label": "Short", "description": "Fits", "preview": "<p>fits</p>" }
+                ],
+                "multiSelect": false
+            }]
+        }));
+        let target: Arc<dyn PromptTarget> = fixture;
+        let bg = cx.update(|cx| gpui_kit::component::ActiveTheme::theme(cx).background);
+        let (handle, host): (AnyWindowHandle, Entity<Host>) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Default::default(),
+                        size: size(px(1100.), px(620.)),
+                    })),
+                    focus: false,
+                    show: false,
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| {
+                    cx.new(|cx| Host {
+                        prompts: ChatPrompts::new(target, theme, cx),
+                        bg,
+                    })
+                },
+            )
+        })?;
+        draw(&mut cx, handle)?;
+        let image = cx.capture_screenshot(handle)?;
+        image.save(out.join(format!("{}-ask-preview-wide.png", theme.id())))?;
+        let scroll = cx.update_window(handle, |_, _, cx| {
+            let prompts = host.read(cx).prompts.clone();
+            prompts
+                .inline
+                .read(cx)
+                .view()
+                .map(|v| v.read(cx).preview_scroll().clone())
+        })?;
+        let scroll = scroll.ok_or_else(|| anyhow::anyhow!("the live ask"))?;
+        scroll.set_offset(point(px(-dx), px(0.)));
+        draw(&mut cx, handle)?;
+        println!("pane {:?} max {:?}", scroll.bounds(), scroll.max_offset());
+        let image = cx.capture_screenshot(handle)?;
+        image.save(out.join(format!("{}-ask-preview-wide-scrolled.png", theme.id())))?;
+        Ok(())
+    }
+
     /// A selection across paragraphs (U08i): the drag starts in the first
     /// paragraph's "native" and ends inside the second one.
     const SELECTION: &str = concat!(
@@ -405,7 +535,26 @@ mod shots {
             .ok_or_else(|| anyhow::anyhow!("usage: ask_preview_shots <out-dir>"))?;
         std::fs::create_dir_all(&out)?;
         let chromium = std::env::args_os().nth(2).map(PathBuf::from);
+        // `ASK_SHOTS_ONLY=<part>`: only the canvas scenes whose name holds it.
+        let only = std::env::var("ASK_SHOTS_ONLY").ok();
         for theme in [ThemeName::Light, ThemeName::Dark] {
+            if only.as_deref().is_none_or(|o| "wide".contains(o)) {
+                shoot_wide(theme, &out, 300.)?;
+            }
+            if only.is_some() {
+                for (name, raw) in CANVAS_SCENES {
+                    if only.as_deref().is_some_and(|o| !name.contains(o)) {
+                        continue;
+                    }
+                    std::fs::write(out.join(format!("{name}.fragment.html")), raw)?;
+                    let canvas = shoot_canvas(theme, raw.to_owned(), None)?;
+                    let path = out.join(format!("{}-{name}-canvas.png", theme.id()));
+                    canvas.save(&path)?;
+                    side_by_side(theme, name, &canvas, &out, chromium.as_deref())?;
+                    println!("{}", path.display());
+                }
+                continue;
+            }
             for scene in &SCENES {
                 let path = shoot(theme, scene, &out, chromium.as_deref())?;
                 println!("{}", path.display());

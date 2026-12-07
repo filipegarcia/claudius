@@ -349,7 +349,6 @@ fn a_hostile_svg_draws_without_the_forbidden_parts() {
         "foreignObject",
         "script",
         "style>",
-        "filter",
         "feImage",
         "onload",
         "onclick",
@@ -360,11 +359,14 @@ fn a_hostile_svg_draws_without_the_forbidden_parts() {
     ] {
         assert!(!doc.contains(gone), "{gone:?} in {doc}");
     }
-    // What may draw still does: the rect and its local copy.
+    // What may draw still does: the rect and its local copy, the filter
+    // without its `feImage` (U08n: an empty filter, as Chromium's
+    // unloaded image leaves it).
     assert!(
         doc.contains("<rect id=\"r\"") && doc.contains("xlink:href=\"#r\""),
         "{doc}"
     );
+    assert!(doc.contains("<filter id=\"f\"></filter>"), "{doc}");
     // usvg never even asked to resolve an href while drawing it.
     assert_eq!(preview_svg::resolver_calls(), calls);
     let drawn = cx.read(|cx| view.read(cx).html_preview().unwrap().svg_images()[0].is_some());
@@ -432,7 +434,6 @@ fn an_svg_data_image_draws_at_its_size_and_never_resolves_an_href() {
         "foreignObject",
         "script",
         "SECRET",
-        "filter",
         "feImage",
         "onload",
         "evil",
@@ -441,6 +442,11 @@ fn an_svg_data_image_draws_at_its_size_and_never_resolves_an_href() {
         assert!(!docs[3].contains(gone), "{gone:?} in {}", docs[3]);
     }
     assert!(docs[3].contains("xlink:href=\"#r\""), "{}", docs[3]);
+    assert!(
+        docs[3].contains("<filter id=\"f\"></filter>"),
+        "{}",
+        docs[3]
+    );
     assert_eq!(preview_svg::resolver_calls(), calls);
 }
 

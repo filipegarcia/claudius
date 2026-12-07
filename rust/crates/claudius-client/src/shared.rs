@@ -10,6 +10,9 @@
 //! - `advisor.ts` `canonicalModelId`, which the deprecation reads, and
 //!   `prettyModelName` (R14c);
 //! - `advisor.ts` `ADVISOR_ACTIVE_SENTINEL`;
+//! - `advisor.ts` `advisorFamily` / `normalizeAdvisorChoice` and the four
+//!   product-blessed advisor ids, which the status line's model picker and
+//!   the composer's `/advisor` both read (U09o);
 //! - `cost-pricing.ts` `costFromTokens` (server port);
 //! - `parse-tasklist-result.ts` `parseTaskListResult` (server port; its
 //!   rows feed `blocks::coerce_todos`);
@@ -181,6 +184,73 @@ pub fn pretty_model_name(id: Option<&str>) -> String {
         .collect::<String>();
     let minor = minor.map(|m| format!(".{m}")).unwrap_or_default();
     format!("{head}{} {major}{minor}", chars.as_str())
+}
+
+/// "Opus 5.5", the recommended advisor (`ADVISOR_OPUS_55_VALUE`,
+/// advisor.ts:33).
+pub const ADVISOR_OPUS_55_VALUE: &str = "claude-opus-5-5";
+/// "Opus 4.8" (`ADVISOR_OPUS_VALUE`, advisor.ts:35).
+pub const ADVISOR_OPUS_VALUE: &str = "claude-opus-4-8";
+/// "Sonnet 5" (`ADVISOR_SONNET_VALUE`, advisor.ts:37).
+pub const ADVISOR_SONNET_VALUE: &str = "claude-sonnet-5";
+/// "Fable 5", offered only to orgs with Fable (`ADVISOR_FABLE_VALUE`,
+/// advisor.ts:46).
+pub const ADVISOR_FABLE_VALUE: &str = "claude-fable-5";
+
+/// `normalizeAdvisorChoice(raw)` (advisor.ts:171): a product-blessed id
+/// exactly, else none.
+pub fn normalize_advisor_choice(raw: &str) -> Option<&'static str> {
+    [
+        ADVISOR_OPUS_55_VALUE,
+        ADVISOR_OPUS_VALUE,
+        ADVISOR_SONNET_VALUE,
+        ADVISOR_FABLE_VALUE,
+    ]
+    .into_iter()
+    .find(|v| *v == raw)
+}
+
+/// `advisorFamily(raw)` (advisor.ts:193): the product-blessed advisor an
+/// advisor value belongs to, the row the model picker checks and what
+/// `/advisor <alias>` sets. Aliases and older ids map to their family's
+/// id (Opus 4.x to Opus 4.8, any other Opus to Opus 5.5); the sentinel,
+/// another family (Haiku, a plugin id) or nothing map to none. Shared by
+/// claudius-status's advisor section and claudius-composer's `/advisor`.
+pub fn advisor_family(raw: Option<&str>) -> Option<&'static str> {
+    let raw = raw.filter(|r| !r.is_empty())?;
+    if let Some(v) = normalize_advisor_choice(raw) {
+        return Some(v);
+    }
+    if raw == ADVISOR_ACTIVE_SENTINEL {
+        return None;
+    }
+    // `raw.toLowerCase().replace(/^claude-/, "")`.
+    let low = raw.to_lowercase();
+    let lower = low.strip_prefix("claude-").unwrap_or(&low);
+    if lower == "opus" {
+        return Some(ADVISOR_OPUS_55_VALUE);
+    }
+    if lower.starts_with("opus-") || lower.starts_with("opus.") {
+        let major = js::parse_int(&lower[5..]);
+        return Some(if major.is_finite() && major <= 4.0 {
+            ADVISOR_OPUS_VALUE
+        } else {
+            ADVISOR_OPUS_55_VALUE
+        });
+    }
+    let family = |f: &str| {
+        lower == f
+            || lower
+                .strip_prefix(f)
+                .is_some_and(|rest| rest.starts_with('-') || rest.starts_with('.'))
+    };
+    if family("sonnet") {
+        return Some(ADVISOR_SONNET_VALUE);
+    }
+    if family("fable") {
+        return Some(ADVISOR_FABLE_VALUE);
+    }
+    None
 }
 
 // ------------------------------------------------- subagent-handback.ts

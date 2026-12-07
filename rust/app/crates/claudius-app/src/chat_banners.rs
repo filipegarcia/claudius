@@ -871,6 +871,11 @@ pub(crate) struct Notices {
     /// ContextWarningBanner's elapsed clock while compacting (U09n): when
     /// the status line's `compacting` turned on, and the 150 ms tick.
     compact_clock: Option<(Instant, Task<()>)>,
+    /// The "Resume from summary" offer the user last answered
+    /// (`resumeOfferAnswered`, U09r), with the chat route's pathname it was
+    /// answered on: ChatSurface's state, so it goes when the page leaves
+    /// that route (a remount).
+    resume_answered: Option<(String, String)>,
 }
 
 /// Before each render: the window width, and the fades of the bound
@@ -880,6 +885,9 @@ pub(crate) struct Notices {
 pub(crate) fn sync_notices(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     this.notices.width = window.viewport_size().width;
     sync_compact_clock(this, cx);
+    if answered_off_route(this) {
+        this.notices.resume_answered = None;
+    }
     let current: Vec<(NoticeKind, Value)> = this
         .chat_tab()
         .and_then(|tab| {
@@ -1364,8 +1372,10 @@ pub fn banner_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<BannerInputs> {
         compacting: v.compacting(),
         settling: v.settling(),
         pending: props.pending,
-        // ResumeFromSummaryBanner isn't ported yet (U09r).
-        resume_offer: false,
+        resume_offer: resume_inputs(this, cx)
+            .as_ref()
+            .and_then(resume_offer)
+            .is_some(),
         elapsed_ms,
     })
 }
@@ -1567,6 +1577,352 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
                             .child(button),
                     )
                     .children(bar),
+            )
+            .into_any_element(),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// ResumeFromSummaryPanel (U09r)
+
+/// The offer's on/off pref (useResumeFromSummary.ts:14), which "Don't ask
+/// me again" turns off and Settings turns back on.
+pub const RESUME_SUMMARY_KEY: &str = "claudius.resumeFromSummaryEnabled";
+/// `RESUME_SUMMARY_MIN_IDLE_MINUTES` (resume-from-summary.ts:25).
+pub const RESUME_SUMMARY_MIN_IDLE_MINUTES: f64 = 70.0;
+/// `RESUME_SUMMARY_MIN_TOKENS` (resume-from-summary.ts:27).
+pub const RESUME_SUMMARY_MIN_TOKENS: f64 = 100_000.0;
+/// The panel's second line (ResumeFromSummaryPanel.tsx:49).
+pub const RESUME_BODY: &str = "Resuming the full session will use a substantial portion of your usage limits. We recommend resuming from a summary.";
+/// The buttons' labels and `title`s (:56–79).
+pub const RESUME_SUMMARIZE_LABEL: &str = "Resume from summary (recommended)";
+pub const RESUME_SUMMARIZE_TITLE: &str =
+    "Run /compact: summarize the conversation so the next turn sends far fewer tokens";
+pub const RESUME_CONTINUE_LABEL: &str = "Resume full session as-is";
+pub const RESUME_CONTINUE_TITLE: &str = "Keep the full history; the next turn re-sends all of it";
+pub const RESUME_NEVER_LABEL: &str = "Don't ask me again";
+pub const RESUME_NEVER_TITLE: &str = "Turn this off in this browser. Turn it back on in Settings.";
+/// "Don't ask me again"'s toast (ChatSurface.tsx:2891).
+pub const RESUME_NEVER_TOAST: &str =
+    "Won't ask again. Turn it back on in Settings \u{2192} Resume from summary.";
+
+/// `readSnapshot()` (useResumeFromSummary.ts:19): on unless the store
+/// holds `"false"`.
+pub fn resume_summary_enabled(raw: Option<&str>) -> bool {
+    raw != Some("false")
+}
+
+/// `ResumeSummaryOffer` (resume-from-summary.ts:29).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResumeSummaryOffer {
+    /// Minutes since the last message, at the reading.
+    pub idle_minutes: f64,
+    /// The context tokens the next turn would re-send.
+    pub tokens: f64,
+    /// The activity time it was computed from, the dismissal key's half.
+    pub last_activity_at: f64,
+}
+
+/// `lastActivityAt(messages)` (resume-from-summary.ts:49): the newest
+/// `createdAt` of a message that isn't an optimistic (`pending`) bubble,
+/// skipping messages without a finite one; none when nothing has one.
+pub fn last_activity_at<'a>(
+    messages: impl IntoIterator<Item = &'a claudius_client::types::DisplayMessage>,
+) -> Option<f64> {
+    let mut latest: Option<f64> = None;
+    for m in messages {
+        if m.pending == Some(true) {
+            continue;
+        }
+        let Some(at) = m.created_at.filter(|at| at.is_finite()) else {
+            continue;
+        };
+        if latest.is_none_or(|l| at > l) {
+            latest = Some(at);
+        }
+    }
+    latest
+}
+
+/// `staleResumeOffer({ lastActivityAt, totalTokens, now })`
+/// (resume-from-summary.ts:67) at its default thresholds (ChatSurface
+/// passes none): idle at least 70 minutes at `now` and at least 100k
+/// tokens; `total_tokens` is `None` when it isn't a number.
+pub fn stale_resume_offer(
+    last_activity_at: Option<f64>,
+    total_tokens: Option<f64>,
+    now: f64,
+) -> Option<ResumeSummaryOffer> {
+    let at = last_activity_at?;
+    if !now.is_finite() {
+        return None;
+    }
+    let tokens = total_tokens.filter(|t| t.is_finite())?;
+    if tokens < RESUME_SUMMARY_MIN_TOKENS {
+        return None;
+    }
+    let idle_minutes = (now - at) / 60_000.0;
+    if idle_minutes < RESUME_SUMMARY_MIN_IDLE_MINUTES {
+        return None;
+    }
+    Some(ResumeSummaryOffer {
+        idle_minutes,
+        tokens,
+        last_activity_at: at,
+    })
+}
+
+/// The panel's bold line (ResumeFromSummaryPanel.tsx:46), with the
+/// settings page's `formatSessionAge` / `formatTokenCount` ports.
+pub fn resume_offer_title(offer: &ResumeSummaryOffer) -> String {
+    format!(
+        "This session is {} old and {} tokens.",
+        crate::settings::format_session_age(offer.idle_minutes),
+        crate::settings::format_token_count(offer.tokens)
+    )
+}
+
+/// What ChatSurface reads for the offer (ChatSurface.tsx:2203–2229).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResumeInputs {
+    /// `useResumeFromSummaryEnabled().enabled`.
+    pub enabled: bool,
+    /// `session.sessionId`, `.replaying`, `.pending`, `.readOnly`.
+    pub session_id: Option<String>,
+    pub replaying: bool,
+    pub pending: bool,
+    pub read_only: bool,
+    /// The status line's `compacting` and `ctxSettling`.
+    pub compacting: bool,
+    pub settling: bool,
+    /// `ctxSummary` (`None`: no reading for this session).
+    pub reading: Option<claudius_status::picker::ContextSummary>,
+    /// `lastActivityAt(session.messages)`.
+    pub last_activity_at: Option<f64>,
+    /// `resumeOfferAnswered`.
+    pub answered: Option<String>,
+}
+
+/// `resumeOffer` and its `resumeOfferKey` (ChatSurface.tsx:2210–2229): a
+/// bound session, the pref on, not replaying, idle, writable, not
+/// compacting or settling, a reading, and the reading stale; hidden once
+/// answered for the same `${sessionId}:${lastActivityAt}`.
+pub fn resume_offer(i: &ResumeInputs) -> Option<(ResumeSummaryOffer, String)> {
+    let sid = i.session_id.as_deref().filter(|s| !s.is_empty())?;
+    if !i.enabled || i.replaying || i.pending || i.read_only || i.compacting || i.settling {
+        return None;
+    }
+    let reading = i.reading?;
+    let offer = stale_resume_offer(i.last_activity_at, reading.total_tokens, reading.read_at)?;
+    let key = format!(
+        "{sid}:{}",
+        claudius_agent::js::number_to_string(offer.last_activity_at)
+    );
+    (i.answered.as_deref() != Some(key.as_str())).then_some((offer, key))
+}
+
+/// The answered key, while the page is still on the route it was
+/// answered on.
+fn answered_key(this: &Shell) -> Option<String> {
+    let (path, key) = this.notices.resume_answered.as_ref()?;
+    (this.chat_tab().is_some() && *path == this.state.route().pathname()).then(|| key.clone())
+}
+
+/// An answer kept from a route the page has left.
+fn answered_off_route(this: &Shell) -> bool {
+    this.notices.resume_answered.is_some() && answered_key(this).is_none()
+}
+
+/// The offer's inputs over the chat route's status line and its chat
+/// (none off the chat route or without a status line; no session without
+/// a chat).
+pub fn resume_inputs(this: &Shell, cx: &gpui_kit::App) -> Option<ResumeInputs> {
+    this.chat_tab()?;
+    let v = this.status_view()?;
+    let v = v.read(cx);
+    let mut i = ResumeInputs {
+        enabled: resume_summary_enabled(this.store().get(RESUME_SUMMARY_KEY)),
+        compacting: v.compacting(),
+        settling: v.settling(),
+        reading: v.context_summary(),
+        answered: answered_key(this),
+        ..ResumeInputs::default()
+    };
+    v.read_chat(&mut |s: &ChatState| {
+        i.session_id = s.session_id.clone();
+        i.replaying = s.replaying;
+        i.pending = s.pending;
+        i.read_only = s.read_only();
+        i.last_activity_at = last_activity_at(s.messages.iter().map(|m| &**m));
+    });
+    Some(i)
+}
+
+impl Shell {
+    /// `setResumeOfferAnswered(resumeOfferKey)`: the offer `key` stays
+    /// hidden on this route. "Resume full session as-is" (`onContinue`)
+    /// is just this; "Resume from summary" (`onSummarize`) is this, then
+    /// `startCompaction()` (see [`resume_offer_el`]).
+    pub fn answer_resume_offer(&mut self, key: &str, cx: &mut Context<Self>) {
+        let path = self.state.route().pathname();
+        self.notices.resume_answered = Some((path, key.to_owned()));
+        cx.notify();
+    }
+
+    /// "Don't ask me again" (`onNever`): answered, the pref off
+    /// (`setResumeSummaryEnabled(false)`; the Settings page reads it as the
+    /// route opens it) and ChatSurface's toast (the composer's).
+    pub fn never_resume_from_summary(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.answer_resume_offer(key, cx);
+        self.store.set(RESUME_SUMMARY_KEY, "false");
+        if let Some(c) = self.composer() {
+            c.update(cx, |c, cx| c.show_toast(RESUME_NEVER_TOAST, cx));
+        }
+    }
+}
+
+/// ResumeFromSummaryPanel (ChatSurface.tsx:2880, ResumeFromSummaryPanel.tsx)
+/// over the chat route's status line: `mx-auto w-full
+/// max-w-[var(--chat-col)] px-4 pb-2`, the box `rounded-md border
+/// border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5
+/// text-amber-200`; a `History` icon, the bold line, the body at 80%, and
+/// the three buttons (`mt-1.5 flex flex-wrap items-center gap-2`).
+pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let (offer, key) = resume_offer(&resume_inputs(this, cx)?)?;
+    let amber = Amber::new();
+    let text = amber.text;
+    let current = |a: f32| Hsla {
+        a: text.a * a,
+        ..text
+    };
+    let (col, _) = density::chat_column(this.notices.width, ChatSize::default());
+    let key: Arc<str> = key.into();
+    // `flex items-center gap-1 rounded-md border border-current/40
+    // bg-current/15 px-2 py-0.5 font-medium hover:bg-current/25`.
+    let summarize = {
+        let key = key.clone();
+        let hover = current(0.25);
+        let shell = cx.entity();
+        let status = this.status_view();
+        div()
+            .id("resume-summary-compact")
+            .debug_selector(|| "resume-summary-compact".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(current(0.4))
+            .bg(current(0.15))
+            .px(px(8.))
+            .py(px(2.))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .child(icon(IconName::Shrink, 12., text))
+            .child(RESUME_SUMMARIZE_LABEL)
+            .tooltip(tooltip(RESUME_SUMMARIZE_TITLE.into()))
+            // Answered, then `startCompaction()` as the context banner's
+            // Compact runs it: not a shell listener, the status line's
+            // `/compact` comes back through the shell.
+            .on_click(move |_, window, cx| {
+                shell.update(cx, |this, cx| this.answer_resume_offer(&key, cx));
+                if let Some(v) = &status {
+                    v.update(cx, |v, cx| v.start_compaction(window, cx));
+                }
+            })
+    };
+    // `rounded-md border border-current/25 px-2 py-0.5 hover:bg-current/10`.
+    let full = {
+        let key = key.clone();
+        let hover = current(0.1);
+        div()
+            .id("resume-summary-continue")
+            .debug_selector(|| "resume-summary-continue".into())
+            .flex_none()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(current(0.25))
+            .px(px(8.))
+            .py(px(2.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .child(RESUME_CONTINUE_LABEL)
+            .tooltip(tooltip(RESUME_CONTINUE_TITLE.into()))
+            .on_click(cx.listener(move |this, _, _, cx| this.answer_resume_offer(&key, cx)))
+    };
+    // `ml-auto rounded px-1 py-0.5 opacity-70 hover:underline
+    // hover:opacity-100`.
+    let never = div()
+        .id("resume-summary-never")
+        .debug_selector(|| "resume-summary-never".into())
+        .flex_none()
+        .ml_auto()
+        .rounded(px(4.))
+        .px(px(4.))
+        .py(px(2.))
+        .opacity(0.7)
+        .cursor_pointer()
+        .hover(|d| d.opacity(1.).underline())
+        .child(RESUME_NEVER_LABEL)
+        .tooltip(tooltip(RESUME_NEVER_TITLE.into()))
+        .on_click(cx.listener(move |this, _, _, cx| this.never_resume_from_summary(&key, cx)));
+    Some(
+        div()
+            .debug_selector(|| "resume-summary-offer".into())
+            .flex_none()
+            .w_full()
+            .max_w(col)
+            .mx_auto()
+            .px(px(16.))
+            .pb(px(8.))
+            .child(
+                div()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(amber.border)
+                    .bg(amber.bg)
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(11.))
+                    .line_height(px(20.))
+                    .text_color(text)
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(8.))
+                            // `mt-[3px] h-3.5 w-3.5 shrink-0`.
+                            .child(div().flex_none().mt(px(3.)).child(icon(
+                                IconName::RotateCcwClock,
+                                14.,
+                                text,
+                            )))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "resume-summary-title".into())
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(resume_offer_title(&offer)),
+                                    )
+                                    .child(div().text_color(current(0.8)).child(RESUME_BODY))
+                                    .child(
+                                        div()
+                                            .mt(px(6.))
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(summarize)
+                                            .child(full)
+                                            .child(never),
+                                    ),
+                            ),
+                    ),
             )
             .into_any_element(),
     )

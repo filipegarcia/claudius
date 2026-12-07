@@ -4,8 +4,12 @@
 //! `/<ws>/sessions` and `/<ws>/sessions/<id>`. Its links go back through the
 //! shell's redirect rules (`/?session=<id>` binds a chat tab, as the React
 //! `router.push` does).
+//!
+//! The one-session page's transcript (`TranscriptViewer.tsx`) is a GPUI
+//! `list` (virtualized, as the chat's): its rows are the viewer's, its
+//! texts the chat's markdown ([`super::markdown`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,15 +22,18 @@ use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, ElementId, Entity,
-    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled, Task,
-    WeakEntity, Window, assets::IconName, div, px,
+    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyBinding, ListAlignment,
+    ListState, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
+    Task, WeakEntity, Window, assets::IconName, div, list, px,
 };
 
 use super::data::{SessionsChange, SessionsData};
 use super::detail::{DetailEffect, SessionDetail};
 use super::list::{EmptyState, ListEffect, RowView, SessionsList, badge_count};
-use super::transcript::{Block, COMPACTION_LABEL, Row};
+use super::markdown::PageMarkdown;
+use super::transcript::{
+    Block, COMPACTION_LABEL, Prose, Row, Shown, fold, prompt_prose, reply_prose, summary_parts,
+};
 use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 use crate::ui::Colors;
@@ -95,11 +102,27 @@ pub struct SessionsScreen {
     settle_timer: Option<Task<()>>,
     clock: Option<f64>,
     export_dir: Option<PathBuf>,
-    /// The open compaction summaries, thinking and tool blocks.
+    /// The open compaction summaries, thinking and tool blocks, and the
+    /// texts unfolded with "Show more".
     open: HashSet<String>,
+    /// The theme of the last frame.
+    theme: ThemeName,
+    /// The one-session page's rows on screen (virtualized).
+    transcript: ListState,
+    /// The page, rows and theme [`Self::transcript`] was last laid out for.
+    transcript_for: Option<(u64, u64, ThemeName)>,
+    /// The transcript's texts as `<Markdown>` gets them, by block.
+    prose: HashMap<String, Arc<Prose>>,
+    md: PageMarkdown,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<gpui_kit::Subscription>,
 }
+
+/// Transcript rows laid out past each edge of the viewport (the chat's).
+const TRANSCRIPT_OVERDRAW: f32 = 800.;
+
+/// The viewer's text size (`text-sm`).
+const TEXT_PX: f32 = 14.;
 
 /// `Date.now()`.
 fn now_ms() -> f64 {
@@ -178,6 +201,11 @@ impl SessionsScreen {
             clock: None,
             export_dir: None,
             open: HashSet::new(),
+            theme: ThemeName::Dark,
+            transcript: ListState::new(0, ListAlignment::Top, px(TRANSCRIPT_OVERDRAW)),
+            transcript_for: None,
+            prose: HashMap::new(),
+            md: PageMarkdown::default(),
             _tasks: vec![listen],
             _subscriptions: subscriptions,
         }
@@ -201,6 +229,26 @@ impl SessionsScreen {
             Page::Detail(d) => Some(d),
             _ => None,
         }
+    }
+
+    /// The one-session page's rows on screen.
+    pub fn transcript_list(&self) -> &ListState {
+        &self.transcript
+    }
+
+    /// The parsed state of a transcript text (`u:<row>` for a prompt,
+    /// `t:<row>:<block>` for a reply's text, `fold:` before either while
+    /// folded), while it has one.
+    pub fn markdown_state(
+        &self,
+        key: &str,
+    ) -> Option<Entity<gpui_kit::component::text::TextViewState>> {
+        self.md.state(key)
+    }
+
+    /// What the transcript's markdown cache did.
+    pub fn markdown_stats(&self) -> claudius_chat::markdown::MarkdownStats {
+        self.md.stats()
     }
 
     /// Fixes the clock (the relative times), for tests and screenshots.
@@ -301,6 +349,7 @@ impl SessionsScreen {
         self.page = page;
         self.generation += 1;
         self.open.clear();
+        self.md.clear();
         self.content_timer = None;
         self.settle_timer = None;
         let (focus, search, window) = (self.focus.clone(), self.search.clone(), self.window);
@@ -612,6 +661,7 @@ impl SessionsScreen {
                 _ => {}
             }
         }
+        self.transcript.remeasure();
         cx.notify();
     }
 
@@ -814,6 +864,10 @@ impl Render for SessionsScreen {
             .shell
             .upgrade()
             .map_or(ThemeName::Dark, |s| s.read(cx).theme());
+        self.theme = theme;
+        self.sync_transcript();
+        // Last frame's rows drew their texts: the rest can go.
+        self.md.evict();
         let c = Colors::of(theme);
         let body = match &self.page {
             Page::List(_) => self.render_list(&c, window, cx),
@@ -1698,25 +1752,31 @@ impl SessionsScreen {
                 .child(d.raw())
                 .into_any_element()
         } else {
-            let rewinding = d.rewinding().map(str::to_owned);
+            // `TranscriptViewer`'s `space-y-6 px-4 py-6` column, one list
+            // item a row (`transcript_item`).
             div()
                 .debug_selector(|| "session-transcript".into())
-                .mx_auto()
-                .w_full()
-                .max_w(px(896.))
-                .px(px(16.))
-                .py(px(24.))
-                .flex()
-                .flex_col()
-                .gap(px(24.))
-                .children(
-                    d.rows()
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, row)| self.transcript_row(i, row, rewinding.as_deref(), c, cx)),
+                .relative()
+                .size_full()
+                .child(
+                    list(self.transcript.clone(), cx.processor(Self::transcript_item))
+                        .size_full()
+                        .py(px(24.)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .bottom_0()
+                        .w(px(12.))
+                        .child(gpui_kit::component::scroll::Scrollbar::vertical(
+                            &self.transcript,
+                        )),
                 )
                 .into_any_element()
         };
+        let raw = d.show_raw();
         div()
             .flex()
             .flex_col()
@@ -1731,23 +1791,163 @@ impl SessionsScreen {
                     .id("session-body")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .when(raw, |d| d.overflow_y_scroll())
                     .child(body),
             )
             .into_any_element()
     }
 
-    fn toggle_open(&mut self, key: String, cx: &mut Context<Self>) {
+    /// Lays the list out afresh for a new page, new rows or a new theme.
+    /// A reload of the same page keeps the reader's place (React re-renders
+    /// the same viewer): the rows it had are measured again and new ones
+    /// appended; fewer rows start over.
+    fn sync_transcript(&mut self) {
+        let Page::Detail(d) = &self.page else {
+            return;
+        };
+        let now = (self.generation, d.revision(), self.theme);
+        let Some(was) = self.transcript_for.replace(now) else {
+            self.transcript.reset(d.rows().len());
+            return;
+        };
+        if was == now {
+            return;
+        }
+        let (old, new) = (self.transcript.item_count(), d.rows().len());
+        if (was.0, was.1) != (now.0, now.1) {
+            self.prose.clear();
+        }
+        // (A splice at 0 would move the scroll top past what it inserts.)
+        if was.0 != now.0 || new < old || old == 0 {
+            self.transcript.reset(new);
+            return;
+        }
+        self.transcript.remeasure_items(0..old);
+        if new > old {
+            self.transcript.splice(old..old, new - old);
+        }
+    }
+
+    /// Opens or closes a block of row `ix` (a summary, thinking, a tool
+    /// call, a folded text); the row is measured again.
+    fn toggle_open(&mut self, key: String, ix: usize, cx: &mut Context<Self>) {
         if !self.open.remove(&key) {
             self.open.insert(key);
         }
+        self.transcript.remeasure_items(ix..ix + 1);
         cx.notify();
     }
 
+    /// List item `ix`: row `ix` in the viewer's column (`mx-auto w-full
+    /// max-w-4xl px-4`, `space-y-6` above every row but the first).
+    fn transcript_item(
+        &mut self,
+        ix: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(d) = self.detail() else {
+            return div().into_any_element();
+        };
+        let rows = d.shared_rows();
+        let rewinding = d.rewinding().map(str::to_owned);
+        let Some(row) = rows.get(ix) else {
+            return div().into_any_element();
+        };
+        let c = Colors::of(self.theme);
+        let el = self.transcript_row(ix, row, rewinding.as_deref(), &c, cx);
+        div()
+            .w_full()
+            .px(px(16.))
+            .when(ix > 0, |d| d.pt(px(24.)))
+            .child(div().mx_auto().w_full().max_w(px(896.)).child(el))
+            .into_any_element()
+    }
+
+    /// A `<Markdown>` text of row `ix` (`u:<ix>` / `t:<ix>:<block>`), as
+    /// the chat draws it: the pre-passes, the depth cap's plain text, the
+    /// chat's fold behind "Show more" (`fold_key` in [`Self::open`] once
+    /// clicked).
+    #[allow(clippy::too_many_arguments)]
+    fn prose_el(
+        &mut self,
+        ix: usize,
+        key: String,
+        fold_key: String,
+        text: &str,
+        reply: bool,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let prose = self
+            .prose
+            .entry(key.clone())
+            .or_insert_with(|| {
+                Arc::new(if reply {
+                    reply_prose(text)
+                } else {
+                    prompt_prose(text)
+                })
+            })
+            .clone();
+        let shown = fold(&prose, self.open.contains(&fold_key));
+        let (md_key, md_text) = match &shown {
+            Shown::Folded { text, .. } => (format!("fold:{key}"), text.clone()),
+            _ => (key, prose.text.clone()),
+        };
+        let md = if prose.too_deep {
+            plain_fallback(&md_text, c)
+        } else {
+            self.md.element(&md_key, &md_text, self.theme, TEXT_PX, cx)
+        };
+        let (label, less) = match shown {
+            Shown::Whole => return md,
+            Shown::Expanded => ("Show less".to_owned(), true),
+            Shown::Folded { hidden_bytes, .. } => (
+                format!("Show more ({})", claudius_chat::view::kb(hidden_bytes)),
+                false,
+            ),
+        };
+        let foreground = c.foreground;
+        div()
+            .flex()
+            .flex_col()
+            .child(md)
+            .child(
+                div().flex().child(
+                    div()
+                        .id(ElementId::Name(format!("fold-{fold_key}").into()))
+                        .debug_selector(move || {
+                            if less {
+                                "transcript-fold-less".into()
+                            } else {
+                                "transcript-fold-more".into()
+                            }
+                        })
+                        .mt(px(4.))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(c.border)
+                        .bg(c.panel_2)
+                        .map(text_px(11., 16.))
+                        .text_color(c.muted)
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(foreground))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_open(fold_key.clone(), ix, cx)
+                        })),
+                ),
+            )
+            .into_any_element()
+    }
+
     fn transcript_row(
-        &self,
+        &mut self,
         i: usize,
-        row: Row,
+        row: &Row,
         rewinding: Option<&str>,
         c: &Colors,
         cx: &mut Context<Self>,
@@ -1758,17 +1958,24 @@ impl SessionsScreen {
                 stats,
                 summary,
             } => {
+                // `SystemPill`'s `CompactBoundaryDivider` (SystemPill.tsx:
+                // 386-452), drawn as the chat's (claudius-chat `system`).
                 let key = format!("compaction:{uuid}");
                 let expanded = self.open.contains(&key);
+                let has_summary = summary.as_ref().is_some_and(|s| !s.is_empty());
+                let parts = summary
+                    .as_deref()
+                    .filter(|_| expanded && has_summary)
+                    .map(summary_parts);
                 let line = || div().h(px(1.)).flex_1().bg(c.border);
                 div()
                     .debug_selector({
                         let s = format!("transcript-compaction-{i}");
                         move || s.clone()
                     })
+                    .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
                     .map(text_px(11., 16.))
                     .text_color(c.muted)
                     .child(
@@ -1788,10 +1995,10 @@ impl SessionsScreen {
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(COMPACTION_LABEL),
                                     )
-                                    .when_some(stats, |d, s| {
+                                    .when_some(stats.clone(), |d, s| {
                                         d.child(div().opacity(0.7).child(format!("· {s}")))
                                     })
-                                    .when(summary.as_ref().is_some_and(|s| !s.is_empty()), |d| {
+                                    .when(has_summary, |d| {
                                         d.child(
                                             div()
                                                 .id(ElementId::Name(
@@ -1807,7 +2014,8 @@ impl SessionsScreen {
                                                 .border_1()
                                                 .border_color(c.border)
                                                 .bg(c.panel_2)
-                                                .map(text_px(10., 12.))
+                                                .map(text_px(10., 14.))
+                                                .cursor_pointer()
                                                 .hover(|d| d.bg(c.panel))
                                                 .child(if expanded {
                                                     "▾ hide summary"
@@ -1815,24 +2023,30 @@ impl SessionsScreen {
                                                     "▸ show summary"
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.toggle_open(key.clone(), cx)
+                                                    this.toggle_open(key.clone(), i, cx)
                                                 })),
                                         )
                                     }),
                             )
                             .child(line()),
                     )
-                    .when(expanded, |d| {
+                    .when_some(parts, |d, parts| {
                         d.child(
                             div()
-                                .mt(px(4.))
+                                .debug_selector(|| "compact-summary-body".into())
+                                .mt(px(8.))
                                 .p(px(12.))
                                 .rounded(px(6.))
                                 .border_1()
                                 .border_color(c.border)
-                                .bg(c.alpha(c.panel, 50.))
-                                .map(text_px(12., 18.))
-                                .child(summary.unwrap_or_default()),
+                                .bg(c.alpha(c.panel, 40.))
+                                .map(text_px(11., 20.))
+                                .text_color(c.alpha(c.foreground, 80.))
+                                .whitespace_normal()
+                                .when(!parts.tools.is_empty(), |d| {
+                                    d.child(compact_tools(&parts.tools, c))
+                                })
+                                .child(parts.body),
                         )
                     })
                     .into_any_element()
@@ -1840,11 +2054,24 @@ impl SessionsScreen {
             Row::System { text, .. } => div()
                 .map(text_px(11., 16.))
                 .text_color(c.muted)
-                .child(div().opacity(0.6).child(text))
+                .child(div().opacity(0.6).child(text.clone()))
                 .into_any_element(),
             Row::User { uuid, text } => {
                 let busy = rewinding == Some(uuid.as_str());
                 let rewind_uuid = uuid.clone();
+                // `userText === "" ? userText : <Markdown …>`
+                // (TranscriptViewer.tsx:158).
+                let body = (!text.is_empty()).then(|| {
+                    self.prose_el(
+                        i,
+                        format!("u:{i}"),
+                        format!("fold:{uuid}:u"),
+                        text,
+                        false,
+                        c,
+                        cx,
+                    )
+                });
                 div()
                     .id(ElementId::Name(format!("user-{uuid}").into()))
                     .debug_selector({
@@ -1856,15 +2083,22 @@ impl SessionsScreen {
                     .justify_end()
                     .child(
                         div()
+                            .debug_selector({
+                                let s = format!("transcript-bubble-{i}");
+                                move || s.clone()
+                            })
                             .max_w(gpui_kit::relative(0.8))
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
                             .px(px(16.))
                             .py(px(8.))
                             .rounded(px(16.))
                             .border_1()
                             .border_color(c.border)
                             .bg(c.panel_2)
-                            .map(text_px(14., 24.))
-                            .child(text)
+                            .map(text_px(TEXT_PX, 24.))
+                            .children(body)
                             .child(
                                 div().mt(px(8.)).flex().justify_end().child(
                                     div()
@@ -1897,49 +2131,70 @@ impl SessionsScreen {
                     )
                     .into_any_element()
             }
-            Row::Assistant { uuid, blocks } => div()
-                .debug_selector({
-                    let s = format!("transcript-assistant-{i}");
-                    move || s.clone()
-                })
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .map(text_px(11., 16.))
-                        .text_color(c.muted)
-                        .child(div().size(px(6.)).rounded_full().bg(c.accent))
-                        .child("Claude"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        .map(text_px(14., 28.))
-                        .children(
-                            blocks
-                                .into_iter()
-                                .enumerate()
-                                .map(|(j, b)| self.block(&uuid, j, b, c, cx)),
-                        ),
-                )
-                .into_any_element(),
+            Row::Assistant { uuid, blocks } => {
+                let mut body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .map(text_px(TEXT_PX, 28.));
+                for (j, b) in blocks.iter().enumerate() {
+                    let el = self.block(i, uuid, j, b, c, cx);
+                    body = body.child(el);
+                }
+                div()
+                    .debug_selector({
+                        let s = format!("transcript-assistant-{i}");
+                        move || s.clone()
+                    })
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .map(text_px(11., 16.))
+                            .text_color(c.muted)
+                            .child(div().size(px(6.)).rounded_full().bg(c.accent))
+                            .child("Claude"),
+                    )
+                    .child(body)
+                    .into_any_element()
+            }
         }
     }
 
+    /// Block `j` of reply row `i`: its text as markdown (`<Markdown math>`,
+    /// TranscriptViewer.tsx:200-205), thinking and tool calls as closed
+    /// `<details>` (:206-227).
     fn block(
-        &self,
+        &mut self,
+        i: usize,
         uuid: &str,
         j: usize,
-        b: Block,
+        b: &Block,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Block::Text(t) = b {
+            let md = self.prose_el(
+                i,
+                format!("t:{i}:{j}"),
+                format!("fold:{uuid}:{j}"),
+                t,
+                true,
+                c,
+                cx,
+            );
+            return div()
+                .debug_selector({
+                    let s = format!("transcript-text-{i}-{j}");
+                    move || s.clone()
+                })
+                .child(md)
+                .into_any_element();
+        }
         let key = format!("block:{uuid}:{j}");
         let expanded = self.open.contains(&key);
         let details = |summary: AnyElement, inner: AnyElement, bg: f64| {
@@ -1955,11 +2210,16 @@ impl SessionsScreen {
                 .child(
                     div()
                         .id(ElementId::Name(key.clone().into()))
+                        .debug_selector({
+                            let s = format!("transcript-details-{i}-{j}");
+                            move || s.clone()
+                        })
                         .flex()
                         .items_center()
                         .gap(px(4.))
                         .px(px(12.))
                         .py(px(6.))
+                        .cursor_pointer()
                         .child(icon(
                             if expanded {
                                 IconName::ChevronDown
@@ -1971,14 +2231,13 @@ impl SessionsScreen {
                         ))
                         .child(summary)
                         .on_click(
-                            cx.listener(move |this, _, _, cx| this.toggle_open(key.clone(), cx)),
+                            cx.listener(move |this, _, _, cx| this.toggle_open(key.clone(), i, cx)),
                         ),
                 )
                 .when(expanded, |d| d.child(inner))
                 .into_any_element()
         };
         match b {
-            Block::Text(t) => div().child(t).into_any_element(),
             Block::Thinking(t) => details(
                 div()
                     .text_color(c.muted)
@@ -1991,31 +2250,86 @@ impl SessionsScreen {
                     .border_color(c.border)
                     .font_family(fonts::MONO)
                     .text_color(c.muted)
-                    .child(t)
+                    .child(t.clone())
                     .into_any_element(),
                 50.,
             ),
+            // `max-h-60 overflow-auto`.
             Block::ToolUse { name, input, .. } => details(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(4.))
                     .child(icon(IconName::Wrench, 12., c.accent))
-                    .child(name)
+                    .child(name.clone())
                     .into_any_element(),
                 div()
+                    .id(ElementId::Name(format!("tool-input-{uuid}-{j}").into()))
+                    .debug_selector({
+                        let s = format!("transcript-tool-input-{i}-{j}");
+                        move || s.clone()
+                    })
                     .p(px(8.))
                     .max_h(px(240.))
-                    .overflow_hidden()
+                    .overflow_y_scroll()
                     .bg(c.panel_2)
                     .font_family(fonts::MONO)
-                    .child(input)
+                    .child(input.clone())
                     .into_any_element(),
                 40.,
             ),
-            Block::ToolResult { .. } => div().into_any_element(),
+            Block::Text(_) | Block::ToolResult { .. } => div().into_any_element(),
         }
     }
+}
+
+/// The open summary's tool chips (`SystemPill.tsx:432-449`, as the chat's
+/// `compact_tools`).
+fn compact_tools(tools: &[String], c: &Colors) -> Div {
+    div()
+        .debug_selector(|| "compact-summary-tools".into())
+        .mb(px(8.))
+        .pb(px(8.))
+        .border_b_1()
+        .border_color(c.border)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(6.))
+        .gap_y(px(4.))
+        .text_color(c.muted)
+        .child(icon(IconName::Wrench, 12., c.muted))
+        .child("Tools called before this summary:")
+        .children(tools.iter().map(|t| {
+            div()
+                .rounded(px(4.))
+                .bg(c.panel_2)
+                .px(px(4.))
+                .py(px(1.))
+                .font_family(fonts::MONO)
+                .text_size(px(10.))
+                .text_color(c.alpha(c.foreground, 80.))
+                .child(t.clone())
+        }))
+}
+
+/// `PlainMarkdownFallback` with the depth note (`Markdown.tsx:389-398`,
+/// `:514-519`), as the chat's.
+fn plain_fallback(text: &str, c: &Colors) -> AnyElement {
+    div()
+        .debug_selector(|| "markdown-plain-fallback".into())
+        .flex()
+        .flex_col()
+        .child(div().whitespace_normal().child(text.to_owned()))
+        .child(
+            div()
+                .mt(px(4.))
+                .text_size(px(TEXT_PX * 0.79))
+                .italic()
+                .text_color(c.muted)
+                .child(claudius_chat::view::TOO_DEEP_NOTE),
+        )
+        .into_any_element()
 }
 
 /// The browser's `confirm()`, over the screen.

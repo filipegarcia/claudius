@@ -24,6 +24,7 @@
 //! images) are freed from the window's atlas and gpui's asset cache when
 //! the preview changes.
 
+use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -32,21 +33,24 @@ use gpui_kit::{
     FlexWrap, Font, FontFeatures, FontStyle, FontWeight, Hsla, Image, ImageFormat, ImageSource,
     InteractiveElement as _, InteractiveText, IntoElement, JustifyContent, Length, ObjectFit,
     ParentElement as _, RenderImage, SharedString, StatefulInteractiveElement as _,
-    StrikethroughStyle, Styled as _, StyledImage as _, StyledText, TextAlign, TextRun,
-    UnderlineStyle, Window, div, img, px, relative, rgb,
+    StrikethroughStyle, Styled as _, StyledImage as _, StyledText, TextAlign, TextLayout, TextRun,
+    UnderlineStyle, Window, WrappedLineLayout, div, img, px, relative, rgb,
 };
 
+use super::preview_scroll::ExtentProbe;
 use super::preview_select::{Group, SelectDoc};
 use super::preview_table::{TableLayout, cell_flex, measure_table, table_width};
 use super::style::{Colors, h};
 use crate::preview_css::{
-    Align, Computed, Direction, Justify, Line, Px, PxSize, ResolvedLineHeight, Rgba, Text,
+    Align, Computed, Direction, Display, Justify, Line, Px, PxSize, ResolvedLineHeight, Rgba, Text,
     TextAlign as CssAlign,
 };
 use crate::preview_html::{safe_link, sanitize};
 use crate::preview_layout::{
-    BoxNode, ImageNode, Inline, Natural, Node, Para, Run, SizeSpec, SvgNode, TableCell, TableNode,
-    build, img_box,
+    BoxNode, FontMetrics, FontSpec, ImageNode, Inline, LineBox, MARKER_TAG, Marker, Natural, Node,
+    Para, Run, SizeSpec, SvgNode, Symbol, TableCell, TableNode, atom_depth, box_first_line, build,
+    content_top, img_box, inline_box, is_simple, line_px_for, para_first_line, para_line_px,
+    para_sizes, snap_line,
 };
 use crate::preview_svg::{raster_size, rasterize};
 
@@ -75,7 +79,45 @@ pub struct HtmlPreview {
     tables: Vec<TableLayout>,
     /// The paragraphs' text selection participants (U08i).
     select: SelectDoc,
+    /// Each font's ascent and descent (U08j, U08q), read at build.
+    metrics: Vec<(FontSpec, (f32, f32))>,
+    /// The counter markers' text widths, tabular (U08q).
+    widths: Vec<(FontSpec, String, f32)>,
+    /// Each paragraph's widest line when it doesn't wrap and draws as one
+    /// text (0 otherwise), by paragraph index: its box's minimum width, so
+    /// the line's overflow is a box the pane's scroll measures (U08p).
+    nowrap: Vec<f32>,
+    /// The canvas's measured width, for the pane's sideways scroll (U08p).
+    extent: ExtentProbe,
+    /// The texts the last frame drew, in order (for the baseline tests).
+    texts: RefCell<Vec<(SharedString, TextLayout)>>,
+    /// The window's device scale at build (gpui snaps line heights to it).
+    scale: f32,
     builds: usize,
+}
+
+impl FontMetrics for HtmlPreview {
+    fn font(&self, spec: FontSpec) -> (f32, f32) {
+        self.metric(spec)
+    }
+
+    fn scale(&self) -> f32 {
+        self.scale
+    }
+}
+
+/// A text the preview drew, where it is (window px): see
+/// [`HtmlPreview::text_baselines`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawnText {
+    pub text: String,
+    pub x: f32,
+    /// Its first line's advance (unwrapped).
+    pub width: f32,
+    /// Its first line's glyph baseline.
+    pub first: f32,
+    /// Its last line's.
+    pub last: f32,
 }
 
 /// Where the draw is in the tree's resources (they're in walk order).
@@ -96,6 +138,10 @@ struct Cursor {
     /// What the next joining paragraph's text copies after what's selected
     /// before it: nothing inside a line, a tab after a cell, else a newline.
     lead: &'static str,
+    /// Whether the nodes being drawn are a flex container's items: an
+    /// anonymous item's paragraph is as wide as its text then, not its
+    /// line (CSS Flexbox §4, §9.2).
+    flex: bool,
 }
 
 impl HtmlPreview {
@@ -140,6 +186,78 @@ impl HtmlPreview {
                 .width,
             )
         };
+        // The fonts the baselines and markers measure (U08j, U08q).
+        let mut specs: Vec<FontSpec> = Vec::new();
+        let mut marker_texts: Vec<(FontSpec, String)> = Vec::new();
+        tree.walk(&mut |n| match n {
+            Node::Para(p) => {
+                specs.push(FontSpec::of_text(&p.text));
+                for i in &p.items {
+                    if let Inline::Run(r) = i {
+                        specs.push(FontSpec::of_run(&r.style));
+                    }
+                }
+            }
+            Node::Box(b) => {
+                if let Some(m) = &b.marker {
+                    specs.push(FontSpec::of_run(&m.style));
+                    if m.symbol.is_none() {
+                        marker_texts.push((FontSpec::of_run(&m.style), m.text.clone()));
+                    }
+                }
+            }
+            _ => {}
+        });
+        let mut metrics: Vec<(FontSpec, (f32, f32))> = Vec::new();
+        for spec in specs {
+            if metrics.iter().any(|(s, _)| *s == spec) {
+                continue;
+            }
+            let id = ts.resolve_font(&font(spec.mono, spec.weight, spec.italic));
+            let size = px(spec.size);
+            metrics.push((
+                spec,
+                (
+                    f32::from(ts.ascent(id, size)),
+                    f32::from(ts.descent(id, size)).abs(),
+                ),
+            ));
+        }
+        let mut widths: Vec<(FontSpec, String, f32)> = Vec::new();
+        for (spec, text) in marker_texts {
+            if widths.iter().any(|(s, t, _)| *s == spec && *t == text) {
+                continue;
+            }
+            let mut run = TextRun {
+                len: text.len(),
+                ..plain_run_of(spec)
+            };
+            run.font.features = tabular();
+            let w = f32::from(
+                ts.shape_line(
+                    SharedString::from(text.clone()),
+                    px(spec.size),
+                    &[run],
+                    None,
+                )
+                .width,
+            );
+            widths.push((spec, text, w));
+        }
+        // A paragraph that doesn't wrap: its widest line (U08p).
+        let mut nowrap = Vec::new();
+        tree.walk(&mut |n| {
+            if let Node::Para(p) = n {
+                nowrap.push(if p.text.nowrap && is_simple(p) {
+                    para_lines(p)
+                        .iter()
+                        .map(|line| line.iter().map(|r| measure(&r.text, r)).sum::<f32>())
+                        .fold(0.0, f32::max)
+                } else {
+                    0.0
+                });
+            }
+        });
         tree.walk(&mut |n| match n {
             Node::Svg(s) => svg_docs.push(s.clone()),
             Node::Image(i) => images.push(Arc::new(Image::from_bytes(
@@ -152,6 +270,9 @@ impl HtmlPreview {
         let scale = window.scale_factor();
         let svgs = svg_docs.iter().map(|s| svg_image(s, scale)).collect();
         let old = slot.take();
+        // The same pane: last frame's extent holds until the new one is
+        // measured.
+        let old_extent = old.as_ref().map(|p| p.extent.clone()).unwrap_or_default();
         let select = SelectDoc::new(paragraphs(&tree.children), window, cx);
         let builds = old.as_ref().map_or(0, |p| p.builds) + 1;
         if let Some(old) = old {
@@ -164,8 +285,77 @@ impl HtmlPreview {
             images,
             tables,
             select,
+            metrics,
+            widths,
+            nowrap,
+            extent: old_extent,
+            texts: RefCell::default(),
+            scale,
             builds,
         });
+    }
+
+    /// Each text the last frame drew: its string, where it starts and the
+    /// baselines gpui draws its first and last lines on (its
+    /// `ShapedLine::paint`: half the leading above each line's ascent).
+    /// After layout only.
+    pub fn text_baselines(&self) -> Vec<DrawnText> {
+        self.texts
+            .borrow()
+            .iter()
+            .map(|(text, l)| {
+                let b = l.bounds();
+                let lh = f32::from(l.line_height());
+                let lines = l.line_layouts();
+                let ad = |w: Option<&Arc<WrappedLineLayout>>| {
+                    w.map_or((0.0, 0.0), |w| {
+                        (
+                            f32::from(w.unwrapped_layout.ascent),
+                            f32::from(w.unwrapped_layout.descent),
+                        )
+                    })
+                };
+                let rows: usize = lines.iter().map(|w| w.wrap_boundaries().len() + 1).sum();
+                let (a, d) = ad(lines.first());
+                let (la, ld) = ad(lines.last());
+                let top = f32::from(b.origin.y);
+                DrawnText {
+                    text: text.to_string(),
+                    x: f32::from(b.origin.x),
+                    width: lines
+                        .first()
+                        .map_or(0.0, |w| f32::from(w.unwrapped_layout.width)),
+                    first: top + (lh - a - d) / 2.0 + a,
+                    last: top + rows.saturating_sub(1) as f32 * lh + (lh - la - ld) / 2.0 + la,
+                }
+            })
+            .collect()
+    }
+
+    /// The canvas's measured width (U08p): the pane's scroll extent.
+    pub fn scroll_extent(&self) -> &ExtentProbe {
+        &self.extent
+    }
+
+    /// `spec`'s ascent and descent (px), as the text system gave them at
+    /// build (a font not read then: 0.8 / 0.2 of its size).
+    pub fn metric(&self, spec: FontSpec) -> (f32, f32) {
+        self.metrics
+            .iter()
+            .find(|(s, _)| *s == spec)
+            .map_or((spec.size * 0.8, spec.size * 0.2), |(_, m)| *m)
+    }
+
+    /// `v` px of line height as gpui draws text at it.
+    fn snap(&self, v: f32) -> f32 {
+        snap_line(v, self.scale)
+    }
+
+    fn width(&self, spec: FontSpec, text: &str) -> f32 {
+        self.widths
+            .iter()
+            .find(|(s, t, _)| *s == spec && t == text)
+            .map_or(0.0, |(_, _, w)| *w)
     }
 
     /// Frees the images this preview drew: their atlas tiles in every
@@ -209,9 +399,12 @@ impl HtmlPreview {
 
     /// The light box with the rendered preview.
     pub fn element(&self, c: &Colors) -> AnyElement {
+        self.texts.borrow_mut().clear();
         let mut cur = Cursor::default();
         let border = h(c.border);
-        div()
+        let canvas = self
+            .extent
+            .listen(div())
             .debug_selector(|| "ask-preview-html".into())
             .flex()
             .flex_col()
@@ -231,7 +424,8 @@ impl HtmlPreview {
                     .map(|n| self.node(n, &mut cur, border))
                     .collect::<Vec<_>>(),
             )
-            .into_any_element()
+            .into_any_element();
+        self.extent.wrap(canvas).into_any_element()
     }
 
     fn node(&self, n: &Node, cur: &mut Cursor, border: Hsla) -> AnyElement {
@@ -282,7 +476,9 @@ impl HtmlPreview {
                     .collect();
                 cur.group = outer;
                 cur.lead = outer_lead;
-                let row = div()
+                let row = self
+                    .extent
+                    .listen(div())
                     .flex()
                     .flex_row()
                     .w_full()
@@ -294,7 +490,7 @@ impl HtmlPreview {
                 }
             })
             .collect();
-        let mut el = apply_box(div(), &t.style, border);
+        let mut el = self.extent.listen(apply_box(div(), &t.style, border));
         {
             let s = el.style();
             s.size.width = length(width);
@@ -313,14 +509,16 @@ impl HtmlPreview {
         let k = cur.cells;
         cur.cells += 1;
         let f = cell_flex(l, c.col, c.colspan);
+        let outer = std::mem::replace(&mut cur.flex, false);
         let children: Vec<AnyElement> = c
             .cell
             .children
             .iter()
             .map(|n| self.node(n, cur, border))
             .collect();
+        cur.flex = outer;
         let st = &c.cell.style;
-        let mut el = apply_box(div(), st, border);
+        let mut el = self.extent.listen(apply_box(div(), st, border));
         {
             let s = el.style();
             // The column sizes the cell; a cell has no margins.
@@ -410,12 +608,19 @@ impl HtmlPreview {
         // Numbered before its children: the walk's (pre-)order.
         let n = cur.boxes;
         cur.boxes += 1;
+        if b.tag == MARKER_TAG
+            && let Some(m) = &b.marker
+        {
+            return self.inside_symbol(m, n);
+        }
+        let outer = std::mem::replace(&mut cur.flex, b.style.display.is_flex());
         let children: Vec<AnyElement> = b
             .children
             .iter()
             .map(|n| self.node(n, cur, border))
             .collect();
-        let mut el = apply_box(div(), &b.style, border);
+        cur.flex = outer;
+        let mut el = self.extent.listen(apply_box(div(), &b.style, border));
         if !b.flex_item
             && b.style.width == PxSize::Auto
             && (b.style.margin[1] == PxSize::Auto || b.style.margin[3] == PxSize::Auto)
@@ -425,9 +630,11 @@ impl HtmlPreview {
             // column would shrink it to its content instead.
             el = el.w_full();
         }
+        let marker = b.marker.as_ref().map(|m| self.outside_marker(b, m, n));
         let el = el
             .debug_selector(move || format!("ask-preview-box-{n}"))
-            .children(children);
+            .children(children)
+            .children(marker);
         match &b.link {
             Some(url) => {
                 cur.id += 1;
@@ -439,6 +646,84 @@ impl HtmlPreview {
             }
             None => el.into_any_element(),
         }
+    }
+
+    /// A list item's outside marker (U08q), as Chromium places `::marker`
+    /// (`ListMarker::InlineMarginsForOutside`): its baseline on the item's
+    /// first line; a counter's text ending at the content box's left edge,
+    /// a symbol `ascent·2/3 + 8` px left of it, drawn as Skia's shape.
+    fn outside_marker(&self, b: &BoxNode, m: &Marker, n: usize) -> AnyElement {
+        let st = &b.style;
+        let spec = FontSpec::of_run(&m.style);
+        let (a, d) = self.metric(spec);
+        let lh = self.snap(line_px_for(m.line_height, spec.size));
+        // No line inside (an image first): the marker's own line, at the
+        // content's top.
+        let line = box_first_line(b, self).unwrap_or(LineBox {
+            top: content_top(st),
+            height: lh,
+            ascent: a,
+            descent: d,
+        });
+        // Absolute offsets are from the padding box.
+        let baseline = line.baseline() - st.border_width[0];
+        let left = match st.padding[3] {
+            Px::Px(v) => v,
+            Px::Pct(_) => 0.0,
+        };
+        let el = match m.symbol {
+            Some(sym) => {
+                let r = symbol_rect(a, sym);
+                symbol_shape(sym, color(m.style.color), r.size)
+                    .absolute()
+                    .left(px(left + r.x))
+                    .top(px((baseline + r.y).round() + r.inset))
+            }
+            None => {
+                let b_m = (lh - a - d) / 2.0 + a;
+                let text = marker_text(m);
+                self.texts
+                    .borrow_mut()
+                    .push((SharedString::from(m.text.clone()), text.layout().clone()));
+                // Measured, not right-aligned: gpui rounds a text's box up.
+                div()
+                    .absolute()
+                    .left(px(left - self.width(spec, &m.text)))
+                    .top(px(baseline - b_m))
+                    .whitespace_nowrap()
+                    .line_height(px(lh))
+                    .text_size(px(spec.size))
+                    .child(text)
+            }
+        };
+        el.debug_selector(move || format!("ask-preview-marker-{n}"))
+            .into_any_element()
+    }
+
+    /// An inside symbol marker (U08q): an inline box of Chromium's symbol
+    /// width (`ListMarker::WidthOfSymbol`: the bullet + 2 px) and margins
+    /// (`InlineMarginsForInside`: -1 px and 1em), the shape at its start,
+    /// its bottom on the line's baseline.
+    fn inside_symbol(&self, m: &Marker, n: usize) -> AnyElement {
+        let spec = FontSpec::of_run(&m.style);
+        let (a, _) = self.metric(spec);
+        let sym = m.symbol.unwrap_or(Symbol::Disc);
+        let r = symbol_rect(a, sym);
+        let ascent = a.round();
+        let bullet = r.size + 2.0 * r.inset;
+        div()
+            .debug_selector(move || format!("ask-preview-marker-{n}"))
+            .relative()
+            .flex_none()
+            .w(px(bullet + 1. + spec.size))
+            .h(px(ascent))
+            .child(
+                symbol_shape(sym, color(m.style.color), r.size)
+                    .absolute()
+                    .left(px(r.inset))
+                    .top(px((r.y + ascent).round() + r.inset)),
+            )
+            .into_any_element()
     }
 
     fn svg(&self, s: &SvgNode, cur: &mut Cursor) -> AnyElement {
@@ -474,9 +759,8 @@ impl HtmlPreview {
     }
 
     fn para(&self, p: &Para, cur: &mut Cursor, border: Hsla) -> AnyElement {
-        let simple = p.items.iter().all(|i| !matches!(i, Inline::Atom(_)))
-            && sizes(p).windows(2).all(|w| w[0] == w[1]);
-        let lh = line_px(p);
+        let simple = is_simple(p);
+        let lh = para_line_px(p);
         let n = cur.paras;
         cur.paras += 1;
         // Its texts go to the participant of the paragraph whose inline
@@ -497,18 +781,26 @@ impl HtmlPreview {
         } else {
             ""
         };
-        let base = div()
-            .debug_selector(move || format!("ask-preview-para-{n}"))
-            .w_full()
-            .line_height(px(lh))
-            .text_align(align(p.text.align));
+        let base = self
+            .extent
+            .listen(div())
+            .debug_selector(move || format!("ask-preview-para-{n}"));
+        // A block fills its line; a flex item is as wide as its content
+        // (a column stretches it).
+        let base = if cur.flex { base } else { base.w_full() };
+        let base = base.line_height(px(lh)).text_align(align(p.text.align));
+        // A line that doesn't wrap is as wide as its box (U08p).
+        let base = match self.nowrap.get(n).copied().filter(|w| *w > 0.0) {
+            Some(w) => base.min_w(px(w)),
+            None => base,
+        };
         let base = if p.text.nowrap {
             base.whitespace_nowrap()
         } else {
             base
         };
         let el = if simple {
-            let font_size = sizes(p).first().copied().unwrap_or(p.text.font_size);
+            let font_size = para_sizes(p).first().copied().unwrap_or(p.text.font_size);
             let mut text = String::new();
             let mut runs = Vec::new();
             let mut links: Vec<(Range<usize>, String)> = Vec::new();
@@ -534,8 +826,11 @@ impl HtmlPreview {
             let text = SharedString::from(text);
             let styled = StyledText::new(text.clone()).with_runs(runs);
             if let Some(g) = &group {
-                g.push(text, styled.layout(), sep);
+                g.push(text.clone(), styled.layout(), sep);
             }
+            self.texts
+                .borrow_mut()
+                .push((text, styled.layout().clone()));
             let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
             let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
             let text_el = InteractiveText::new(("ask-preview-text", cur.id), styled);
@@ -548,8 +843,22 @@ impl HtmlPreview {
                     }
                 })
             };
-            base.text_size(px(font_size)).child(text_el)
+            // Its first baseline (U08j): a flex container aligning items on
+            // their baselines reads it off this marker (gpui's text gives
+            // taffy none).
+            let a = para_first_line(p, self).baseline();
+            base.flex()
+                .flex_col()
+                .text_size(px(font_size))
+                .child(column_baseline(a))
+                .child(text_el)
         } else {
+            // CSS 2.1 §10.8: each word is an inline box around its font's
+            // ascent and descent at its own line height, merged with the
+            // block's strut (every line box holds it); the row aligns them
+            // on their baselines, each marked at its own (U08j).
+            let strut_spec = FontSpec::of_text(&p.text);
+            let strut = inline_box(p.text.line_height, strut_spec, self);
             // A row of words and inline blocks that wraps like a line.
             let mut items: Vec<AnyElement> = Vec::new();
             let mut line: Vec<AnyElement> = Vec::new();
@@ -557,18 +866,30 @@ impl HtmlPreview {
             for item in &p.items {
                 match item {
                     Inline::Run(r) => {
+                        let spec = FontSpec::of_run(&r.style);
+                        let ib = inline_box(p.text.line_height, spec, self);
+                        let above = ib.above.max(strut.above);
+                        let below = ib.below.max(strut.below);
                         for word in words(&r.text) {
                             cur.id += 1;
                             let run = text_run(r, word.len());
                             let text = SharedString::from(word.to_owned());
                             let styled = StyledText::new(text.clone()).with_runs(vec![run]);
                             if let Some(g) = &group {
-                                g.push(text, styled.layout(), sep);
+                                g.push(text.clone(), styled.layout(), sep);
                                 sep = "";
                             }
+                            self.texts
+                                .borrow_mut()
+                                .push((text, styled.layout().clone()));
                             let el = div()
+                                .flex()
                                 .flex_none()
+                                .h(px(above + below))
+                                .pt(px(above - ib.above))
+                                .line_height(px(ib.line_height))
                                 .text_size(px(r.style.font_size))
+                                .child(row_baseline(ib.above))
                                 .child(styled);
                             line.push(match &r.style.link {
                                 Some(url) => {
@@ -595,13 +916,37 @@ impl HtmlPreview {
                         cur.group = outer;
                         cur.lead = outer_lead;
                         sep = "";
-                        line.push(div().flex_none().child(el).into_any_element());
+                        let wrap = div().flex().flex_none().items_start();
+                        line.push(match n.as_ref() {
+                            // An inline flex box's baseline is its first
+                            // (CSS Align 3 §9.1): taffy finds it.
+                            Node::Box(b) if b.style.display == Display::InlineFlex => {
+                                wrap.child(el).into_any_element()
+                            }
+                            // The rest sit on their last line's baseline or
+                            // their bottom margin edge (CSS 2.1 §10.8.1).
+                            n => wrap
+                                .child(depth_baseline(atom_depth(n, self)))
+                                .child(el)
+                                .into_any_element(),
+                        });
                     }
                 }
             }
             lines.push(line);
             for l in lines {
-                let mut row = div().flex().items_center().min_h(px(lh));
+                let mut row = self.extent.listen(div()).flex();
+                row.style().align_items = Some(AlignItems::Baseline);
+                // The line's strut: a line holding only inline blocks (or
+                // nothing) is still at least the block's line tall.
+                let mut row = row.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .w(px(0.))
+                        .h(px(strut.line_height))
+                        .child(row_baseline(strut.above)),
+                );
                 row = if p.text.nowrap {
                     row.flex_nowrap()
                 } else {
@@ -621,6 +966,52 @@ impl HtmlPreview {
             _ => el.into_any_element(),
         }
     }
+}
+
+/// A zero-size first item of a flex row whose baseline is `above` px below
+/// the row's content top (taffy takes a row's first baseline from its first
+/// item; an empty box's is its top).
+fn row_baseline(above: f32) -> Div {
+    let mut el = div().flex_none().w(px(0.)).h(px(0.)).mt(px(above));
+    el.style().align_self = Some(AlignSelf::FlexStart);
+    el
+}
+
+/// [`row_baseline`] `depth` px above the row's bottom (where an inline
+/// block's baseline is, from its bottom margin edge).
+fn depth_baseline(depth: f32) -> Div {
+    let mut el = div().flex_none().w(px(0.)).h(px(0.)).mb(px(depth));
+    el.style().align_self = Some(AlignSelf::FlexEnd);
+    el
+}
+
+/// A zero-width first item of a flex column whose baseline is `above` px
+/// down: `above` tall and clipped (taffy gives a clipped box its height as
+/// its baseline), a negative margin taking that height back.
+fn column_baseline(above: f32) -> Div {
+    div()
+        .flex_none()
+        .w(px(0.))
+        .h(px(above))
+        .mb(px(-above))
+        .overflow_hidden()
+}
+
+/// A paragraph's lines (split at its breaks) as their runs.
+fn para_lines(p: &Para) -> Vec<Vec<&Run>> {
+    let mut lines = vec![Vec::new()];
+    for i in &p.items {
+        match i {
+            Inline::Run(r) => {
+                if let Some(l) = lines.last_mut() {
+                    l.push(r);
+                }
+            }
+            Inline::Break => lines.push(Vec::new()),
+            Inline::Atom(_) => {}
+        }
+    }
+    lines
 }
 
 /// The text selection participants [`HtmlPreview::element`] draws: each
@@ -654,23 +1045,75 @@ fn words(text: &str) -> Vec<&str> {
     out
 }
 
-/// The font sizes of a paragraph's runs.
-fn sizes(p: &Para) -> Vec<f32> {
-    p.items
-        .iter()
-        .filter_map(|i| match i {
-            Inline::Run(r) => Some(r.style.font_size),
-            _ => None,
-        })
-        .collect()
+/// Where Chromium paints a symbol marker (`RelativeSymbolMarkerRect`, in
+/// whole px of the font's rounded ascent): `x` from the content box's left
+/// edge, `y` from the baseline, its side, and the half-pixel a circle's
+/// 1 px stroke spills over the rect (its shape grows by it, see
+/// [`symbol_shape`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SymbolRect {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub inset: f32,
 }
 
-/// A line's height: the block's line height, grown for larger runs.
-fn line_px(p: &Para) -> f32 {
-    let biggest = sizes(p).into_iter().fold(p.text.font_size, f32::max);
-    match p.text.line_height {
-        ResolvedLineHeight::Factor(f) => f * biggest,
-        ResolvedLineHeight::Px(v) => v.max(biggest),
+/// [`SymbolRect`] for a font of ascent `ascent` (px, rounded as Chromium's
+/// `SimpleFontData` rounds it): the marker box starts `ascent·2/3 + 8` px
+/// left of the content (`kCMarkerPaddingPx` 7, plus 1), the bullet 1 px into
+/// it, `(ascent·2/3 + 1) / 2` px square, `3·(ascent - ascent·2/3) / 2` px
+/// below the text's top (integer division throughout, as Chromium's).
+pub fn symbol_rect(ascent: f32, sym: Symbol) -> SymbolRect {
+    let a = ascent.round() as i32;
+    let offset = a * 2 / 3;
+    let size = (offset + 1) / 2;
+    let y = 3 * (a - offset) / 2;
+    let inset = if sym == Symbol::Circle { -0.5 } else { 0.0 };
+    SymbolRect {
+        x: (-(offset + 8) + 1) as f32 + inset,
+        y: (y - a) as f32,
+        size: size as f32 - 2.0 * inset,
+        inset,
+    }
+}
+
+/// The shape of a symbol marker in `paint`, `size` px square: a filled
+/// disc, a 1 px circle, a filled square.
+fn symbol_shape(sym: Symbol, paint: Hsla, size: f32) -> Div {
+    let el = div().flex_none().size(px(size));
+    match sym {
+        Symbol::Disc => el.rounded_full().bg(paint),
+        Symbol::Circle => el.rounded_full().border_1().border_color(paint),
+        Symbol::Square => el.bg(paint),
+    }
+}
+
+/// A counter marker's text in the item's font (tabular, see
+/// [`text_run`]).
+fn marker_text(m: &Marker) -> StyledText {
+    let run = text_run(
+        &Run {
+            text: m.text.clone(),
+            style: m.style.clone(),
+        },
+        m.text.len(),
+    );
+    StyledText::new(SharedString::from(m.text.clone())).with_runs(vec![run])
+}
+
+/// OpenType tabular figures (`tnum`).
+fn tabular() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
+}
+
+fn plain_run_of(spec: FontSpec) -> TextRun {
+    TextRun {
+        len: 0,
+        font: font(spec.mono, spec.weight, spec.italic),
+        color: color([0, 0, 0, 255]),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
     }
 }
 
@@ -712,9 +1155,13 @@ fn font(mono: bool, weight: f32, italic: bool) -> Font {
 pub(super) fn text_run(r: &Run, len: usize) -> TextRun {
     let s = &r.style;
     let c = color(s.color);
+    let mut font = font(s.mono, s.weight, s.italic);
+    if s.tabular {
+        font.features = tabular();
+    }
     TextRun {
         len,
-        font: font(s.mono, s.weight, s.italic),
+        font,
         color: c,
         background_color: s.background.map(color),
         underline: s.decoration.underline.then_some(UnderlineStyle {
@@ -993,8 +1440,8 @@ mod tests {
         let Node::Para(para) = &p.children[0] else {
             panic!()
         };
-        assert!((line_px(para) - 20.0 * 20.0 / 14.0).abs() < 1e-4);
-        assert_eq!(sizes(para), [14.0, 20.0]);
+        assert!((para_line_px(para) - 20.0 * 20.0 / 14.0).abs() < 1e-4);
+        assert_eq!(para_sizes(para), [14.0, 20.0]);
         let fixed = build(&sanitize(
             "<p style=\"line-height:10px\">a <span style=\"font-size:20px\">b</span></p>",
         ));
@@ -1005,7 +1452,7 @@ mod tests {
             panic!()
         };
         assert_eq!(
-            line_px(para),
+            para_line_px(para),
             20.0,
             "a px line height grows to the biggest run"
         );
@@ -1249,6 +1696,7 @@ mod tests {
                 },
                 background: Some([0, 255, 0, 255]),
                 link: None,
+                tabular: false,
             },
         };
         let red = Hsla::from(rgb(0xff0000));
@@ -1333,5 +1781,71 @@ mod tests {
         assert_eq!(s.size.width, Some(Length::Definite(relative(1.0))));
         assert_eq!(s.max_size.width, Some(Length::Definite(relative(1.0))));
         assert_eq!(s.aspect_ratio, Some(0.001));
+    }
+
+    #[test]
+    fn a_symbol_marker_sits_where_chromium_puts_it() {
+        // Chromium's `ListMarker` (CSS Lists 3 §3.3 leaves the outside
+        // position to the UA): ascent rounded, the box `ascent·2/3 + 8` px
+        // left of the content, the bullet 1 px into it and
+        // `(ascent·2/3 + 1) / 2` square, `3·(ascent − ascent·2/3) / 2` below
+        // the text's top (integer maths); a circle a 1 px ring half a pixel
+        // out.
+        let r = symbol_rect(14.07, Symbol::Disc);
+        assert_eq!((r.x, r.y, r.size, r.inset), (-16.0, -7.0, 5.0, 0.0));
+        let r = symbol_rect(14.07, Symbol::Square);
+        assert_eq!((r.x, r.y, r.size), (-16.0, -7.0, 5.0));
+        let r = symbol_rect(14.07, Symbol::Circle);
+        assert_eq!((r.x, r.y, r.size, r.inset), (-16.5, -7.0, 6.0, -0.5));
+        let r = symbol_rect(28.14, Symbol::Disc);
+        assert_eq!((r.x, r.y, r.size), (-25.0, -13.0, 9.0));
+        // 14.5 rounds up (as `SimpleFontData`): ascent 15.
+        let r = symbol_rect(14.5, Symbol::Disc);
+        assert_eq!((r.x, r.y, r.size), (-17.0, -8.0, 5.0));
+    }
+
+    #[test]
+    fn counter_digits_draw_tabular() {
+        // The UA sheet's `::marker { font-variant-numeric: tabular-nums }`.
+        let mut style = crate::preview_layout::RunStyle {
+            color: [0, 0, 0, 255],
+            font_size: 14.0,
+            weight: 400.0,
+            italic: false,
+            mono: false,
+            decoration: crate::preview_css::Decoration::default(),
+            background: None,
+            link: None,
+            tabular: true,
+        };
+        let r = text_run(
+            &Run {
+                text: "10. ".into(),
+                style: style.clone(),
+            },
+            4,
+        );
+        assert!(
+            r.font
+                .features
+                .tag_value_list()
+                .iter()
+                .any(|(t, v)| t == "tnum" && *v == 1)
+        );
+        style.tabular = false;
+        let r = text_run(
+            &Run {
+                text: "10. ".into(),
+                style,
+            },
+            4,
+        );
+        assert!(
+            !r.font
+                .features
+                .tag_value_list()
+                .iter()
+                .any(|(t, _)| t == "tnum")
+        );
     }
 }

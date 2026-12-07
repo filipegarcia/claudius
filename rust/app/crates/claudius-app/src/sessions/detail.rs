@@ -3,6 +3,8 @@
 //! `Promise.all`), the header's title and rename box, and its actions
 //! (resume, fork, rewind, export, raw, delete) with their errors.
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use super::data::{
@@ -51,6 +53,11 @@ pub struct SessionDetail {
     dir: Option<String>,
     info: Option<StoredSession>,
     messages: Vec<Value>,
+    /// The transcript's rows, built once per load (the page draws them
+    /// every frame).
+    rows: Arc<[Row]>,
+    /// Bumped each time the messages are replaced.
+    revision: u64,
     history_error: Option<String>,
     loading: bool,
     error: Option<String>,
@@ -73,6 +80,8 @@ impl SessionDetail {
             dir: dir.filter(|d| !d.is_empty()).map(str::to_owned),
             info: None,
             messages: Vec::new(),
+            rows: Arc::new([]),
+            revision: 0,
             history_error: None,
             loading: true,
             error: None,
@@ -182,8 +191,18 @@ impl SessionDetail {
     }
 
     /// The transcript's rows.
-    pub fn rows(&self) -> Vec<Row> {
-        transcript::rows(&self.messages)
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// [`SessionDetail::rows`], shared.
+    pub fn shared_rows(&self) -> Arc<[Row]> {
+        self.rows.clone()
+    }
+
+    /// Changes each time the messages (so the rows) are replaced.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The "Raw" text.
@@ -237,6 +256,8 @@ impl SessionDetail {
                 self.title_draft = meta.title_draft();
                 self.info = Some(meta);
                 self.messages = tx.messages;
+                self.rows = transcript::rows(&self.messages).into();
+                self.revision += 1;
                 self.history_error = tx.history_error;
                 self.error = None;
             }

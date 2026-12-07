@@ -15,7 +15,12 @@
 //! - text: `color`, `font-weight`, `font-size`, `font-style`,
 //!   `font-family` (monospace or not), `text-align`, `line-height`,
 //!   `text-decoration`, `text-transform`, `white-space` (`nowrap`, `pre`,
-//!   `pre-wrap`, `pre-line`, `break-spaces` as `pre-wrap`).
+//!   `pre-wrap`, `pre-line`, `break-spaces` as `pre-wrap`);
+//! - lists (U08q): `list-style`, `list-style-type` (`disc`, `circle`,
+//!   `square`, `decimal`, `decimal-leading-zero`, `lower-` / `upper-alpha`
+//!   and `-latin`, `lower-` / `upper-roman`, `none`), `list-style-position`
+//!   and `list-style-image: none` (CSS Lists 3 §3), and `display:
+//!   list-item`.
 //!
 //! Lengths are `px`, `%`, `em` and `rem` (and a bare `0`); colors are CSS
 //! named colors, `#rgb` / `#rgba` / `#rrggbb` / `#rrggbbaa`, `rgb()` /
@@ -219,6 +224,51 @@ pub struct Decls {
     pub max_height: Option<Option<Len>>,
     pub opacity: Option<f32>,
     pub overflow_hidden: Option<bool>,
+    /// `list-style-type` (U08q).
+    pub list_type: Option<ListType>,
+    /// `list-style-position: inside`.
+    pub list_inside: Option<bool>,
+    /// Whether `display` makes a list item (`list-item`); set with
+    /// `display`.
+    pub list_item: Option<bool>,
+}
+
+/// A list item's marker style (`list-style-type`, CSS Lists 3 §3.1; the
+/// counter styles of CSS Counter Styles 3 §6–7 this preview draws).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListType {
+    None,
+    /// CSS's initial value.
+    #[default]
+    Disc,
+    Circle,
+    Square,
+    Decimal,
+    DecimalLeadingZero,
+    LowerAlpha,
+    UpperAlpha,
+    LowerRoman,
+    UpperRoman,
+}
+
+impl ListType {
+    /// The keyword's type (`lower-latin` / `upper-latin` are the alpha
+    /// styles' aliases).
+    pub fn parse(s: &str) -> Option<ListType> {
+        Some(match s.to_ascii_lowercase().as_str() {
+            "none" => ListType::None,
+            "disc" => ListType::Disc,
+            "circle" => ListType::Circle,
+            "square" => ListType::Square,
+            "decimal" => ListType::Decimal,
+            "decimal-leading-zero" => ListType::DecimalLeadingZero,
+            "lower-alpha" | "lower-latin" => ListType::LowerAlpha,
+            "upper-alpha" | "upper-latin" => ListType::UpperAlpha,
+            "lower-roman" => ListType::LowerRoman,
+            "upper-roman" => ListType::UpperRoman,
+            _ => return None,
+        })
+    }
 }
 
 /// Lengths past this are not a mockup's; they're dropped as invalid.
@@ -662,18 +712,46 @@ pub fn apply(d: &mut Decls, name: &str, value: &str) -> bool {
         }};
     }
     match name {
-        "display" => set!(
-            d.display,
-            one().and_then(|v| Some(match v.to_ascii_lowercase().as_str() {
-                "none" => Display::None,
-                "block" | "list-item" | "flow-root" => Display::Block,
-                "inline" => Display::Inline,
-                "inline-block" => Display::InlineBlock,
-                "flex" => Display::Flex,
-                "inline-flex" => Display::InlineFlex,
-                _ => return None,
-            }))
+        "display" => {
+            let v = one().map(str::to_ascii_lowercase);
+            let disp = v.as_deref().and_then(|v| {
+                Some(match v {
+                    "none" => Display::None,
+                    "block" | "list-item" | "flow-root" => Display::Block,
+                    "inline" => Display::Inline,
+                    "inline-block" => Display::InlineBlock,
+                    "flex" => Display::Flex,
+                    "inline-flex" => Display::InlineFlex,
+                    _ => return None,
+                })
+            });
+            if disp.is_some() {
+                // CSS Display 3 §2.4: `list-item` is a block that makes a
+                // marker; any other value makes none.
+                d.list_item = Some(v.as_deref() == Some("list-item"));
+            }
+            set!(d.display, disp)
+        }
+        // CSS Lists 3 §3: the marker's style, inherited.
+        "list-style-type" => set!(d.list_type, one().and_then(ListType::parse)),
+        "list-style-position" => set!(
+            d.list_inside,
+            one().and_then(|v| match v.to_ascii_lowercase().as_str() {
+                "inside" => Some(true),
+                "outside" => Some(false),
+                _ => None,
+            })
         ),
+        // Only `none` (an image would be fetched; `url(` never gets here).
+        "list-style-image" => one().is_some_and(|v| v.eq_ignore_ascii_case("none")),
+        "list-style" => match list_style(&t) {
+            Some((ty, inside)) => {
+                d.list_type = Some(ty);
+                d.list_inside = Some(inside);
+                true
+            }
+            None => false,
+        },
         "flex-direction" => set!(
             d.direction,
             one().and_then(|v| Some(match v.to_ascii_lowercase().as_str() {
@@ -1043,6 +1121,39 @@ pub fn apply(d: &mut Decls, name: &str, value: &str) -> bool {
     }
 }
 
+/// The `list-style` shorthand (CSS Lists 3 §3.4): a type, a position and
+/// an image (`none` only) in any order, each at most once; what's left out
+/// is its initial value (`disc`, `outside`). A lone `none` is the type
+/// (the image is `none` anyway); two are the type and the image.
+fn list_style(tokens: &[&str]) -> Option<(ListType, bool)> {
+    if tokens.is_empty() || tokens.len() > 3 {
+        return None;
+    }
+    let mut ty = None;
+    let mut inside = None;
+    let mut nones = 0;
+    for t in tokens {
+        let lower = t.to_ascii_lowercase();
+        match lower.as_str() {
+            "inside" | "outside" if inside.is_none() => inside = Some(lower == "inside"),
+            "none" => nones += 1,
+            _ => match ListType::parse(&lower) {
+                Some(l) if ty.is_none() && l != ListType::None => ty = Some(l),
+                _ => return None,
+            },
+        }
+    }
+    // `none` fills the image first when a type is given, else the type.
+    let ty = match (ty, nones) {
+        (Some(_), n) if n > 1 => return None,
+        (Some(l), _) => l,
+        (None, 0) => ListType::Disc,
+        (None, 1 | 2) => ListType::None,
+        (None, _) => return None,
+    };
+    Some((ty, inside.unwrap_or(false)))
+}
+
 fn side(name: &str) -> usize {
     if name.contains("top") {
         0
@@ -1125,6 +1236,9 @@ pub struct Text {
     pub transform: Transform,
     pub nowrap: bool,
     pub space: Space,
+    /// `list-style-type` and `list-style-position: inside` (U08q).
+    pub list_type: ListType,
+    pub list_inside: bool,
 }
 
 /// How white space collapses (`white-space`, CSS Text 3 §4.1.1).
@@ -1159,6 +1273,8 @@ pub const ROOT_TEXT: Text = Text {
     transform: Transform::None,
     nowrap: false,
     space: Space::Collapse,
+    list_type: ListType::Disc,
+    list_inside: false,
 };
 
 /// `rem`: the document's root font size (the app doesn't change it).
@@ -1213,6 +1329,9 @@ pub struct Computed {
     pub max_height: Option<Px>,
     pub opacity: f32,
     pub overflow_hidden: bool,
+    /// A list item (`li`, `display: list-item`): it draws a marker when
+    /// its `list-style-type` isn't `none` (U08q).
+    pub list_item: bool,
 }
 
 /// What a tag brings before its `style` (the browser's defaults under
@@ -1231,6 +1350,8 @@ pub struct TagDefaults {
     pub align: Option<TextAlign>,
     /// `pre`'s `white-space: pre`.
     pub pre: bool,
+    /// Preflight's `ol, ul, menu { list-style: none }`.
+    pub list_none: bool,
 }
 
 /// The defaults of a tag the sanitizer keeps.
@@ -1241,8 +1362,12 @@ pub fn tag_defaults(tag: &str) -> TagDefaults {
     };
     let inline = TagDefaults::default();
     match tag {
-        "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol"
-        | "li" | "table" | "svg" | "img" | "thead" | "tbody" | "tfoot" | "tr" | "td" => block,
+        "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "li" | "table"
+        | "svg" | "img" | "thead" | "tbody" | "tfoot" | "tr" | "td" => block,
+        "ul" | "ol" => TagDefaults {
+            list_none: true,
+            ..block
+        },
         // The UA's `pre { white-space: pre }`, preflight's monospace font.
         "pre" => TagDefaults {
             mono: true,
@@ -1346,6 +1471,17 @@ impl Computed {
         if tag_d.pre {
             text.space = Space::Pre;
             text.nowrap = true;
+        }
+        if tag_d.list_none {
+            // `list-style: none` (the shorthand: the position too).
+            text.list_type = ListType::None;
+            text.list_inside = false;
+        }
+        if let Some(l) = d.list_type {
+            text.list_type = l;
+        }
+        if let Some(i) = d.list_inside {
+            text.list_inside = i;
         }
         if let Some(c) = d.color {
             text.color = c;
@@ -1500,6 +1636,9 @@ impl Computed {
             max_height: d.max_height.flatten().map(px),
             opacity: d.opacity.unwrap_or(1.0),
             overflow_hidden: d.overflow_hidden.unwrap_or(false),
+            // The UA's `li { display: list-item }`; a `display` of its own
+            // decides.
+            list_item: d.list_item.unwrap_or(tag == "li"),
         }
         .fix_margins(d)
     }
@@ -2333,5 +2472,112 @@ mod tests {
             Computed::of(&ROOT_TEXT, Decoration::default(), "li", &p("")).display,
             Display::Block
         );
+    }
+
+    fn list_of(parent: &Text, tag: &str, css: &str) -> Computed {
+        Computed::of(parent, Decoration::default(), tag, &p(css))
+    }
+
+    #[test]
+    fn list_style_type_reads_the_predefined_styles() {
+        // CSS Lists 3 §3.1 with CSS Counter Styles 3 §6's names (the
+        // `-latin` ones are the `-alpha` styles' aliases).
+        for (v, want) in [
+            ("disc", ListType::Disc),
+            ("CIRCLE", ListType::Circle),
+            ("square", ListType::Square),
+            ("decimal", ListType::Decimal),
+            ("decimal-leading-zero", ListType::DecimalLeadingZero),
+            ("lower-alpha", ListType::LowerAlpha),
+            ("lower-latin", ListType::LowerAlpha),
+            ("upper-alpha", ListType::UpperAlpha),
+            ("upper-latin", ListType::UpperAlpha),
+            ("lower-roman", ListType::LowerRoman),
+            ("upper-roman", ListType::UpperRoman),
+            ("none", ListType::None),
+        ] {
+            assert_eq!(
+                p(&format!("list-style-type:{v}")).list_type,
+                Some(want),
+                "{v}"
+            );
+        }
+        for bad in ["disc square", "lower-greek", "\"x\"", "", "inside"] {
+            assert_eq!(
+                p(&format!("list-style-type:{bad}")).list_type,
+                None,
+                "{bad}"
+            );
+        }
+        assert_eq!(p("list-style-position:inside").list_inside, Some(true));
+        assert_eq!(p("list-style-position:OUTSIDE").list_inside, Some(false));
+        assert_eq!(p("list-style-position:center").list_inside, None);
+    }
+
+    #[test]
+    fn the_list_style_shorthand_resets_what_it_leaves_out() {
+        // CSS Lists 3 §3.4: any order, each once; the rest initial (`disc`,
+        // `outside`, `none`); a `none` fills the image before the type.
+        let ls = |v: &str| {
+            let d = p(&format!("list-style:{v}"));
+            d.list_type.zip(d.list_inside)
+        };
+        assert_eq!(ls("square"), Some((ListType::Square, false)));
+        assert_eq!(ls("inside"), Some((ListType::Disc, true)));
+        assert_eq!(ls("inside upper-roman"), Some((ListType::UpperRoman, true)));
+        assert_eq!(ls("decimal outside none"), Some((ListType::Decimal, false)));
+        assert_eq!(ls("none"), Some((ListType::None, false)));
+        assert_eq!(ls("none none inside"), Some((ListType::None, true)));
+        for bad in [
+            "square circle",
+            "inside outside",
+            "none none none",
+            "square none none",
+            "disc inside none x",
+            "image",
+        ] {
+            assert_eq!(ls(bad), None, "{bad}");
+        }
+        // An image other than `none` is never taken (it would be fetched).
+        assert!(p("list-style-image:none").list_type.is_none());
+        assert_eq!(
+            p("list-style-image:none; list-style-type:circle").list_type,
+            Some(ListType::Circle)
+        );
+    }
+
+    #[test]
+    fn markers_follow_preflight_and_inherit_and_list_item_makes_one() {
+        // Preflight: `ol, ul, menu { list-style: none }`; `list-style` is
+        // inherited (CSS Lists 3 §3); `display: list-item` makes a marker
+        // (CSS Display 3 §2.4), an `li` is one by default, any other
+        // display isn't.
+        let ul = list_of(&ROOT_TEXT, "ul", "");
+        assert_eq!(ul.text.list_type, ListType::None);
+        let li = list_of(&ul.text, "li", "");
+        assert!(li.list_item);
+        assert_eq!(li.text.list_type, ListType::None);
+        let ul = list_of(&ROOT_TEXT, "ul", "list-style:circle inside");
+        let li = list_of(&ul.text, "li", "");
+        assert_eq!(
+            (li.text.list_type, li.text.list_inside),
+            (ListType::Circle, true)
+        );
+        let li = list_of(&ul.text, "li", "list-style-type:upper-alpha");
+        assert_eq!(
+            (li.text.list_type, li.text.list_inside),
+            (ListType::UpperAlpha, true)
+        );
+        // A div isn't a list item until its display says so; then it's the
+        // initial `disc` (outside a list).
+        assert!(!list_of(&ROOT_TEXT, "div", "").list_item);
+        let div = list_of(&ROOT_TEXT, "div", "display:list-item");
+        assert!(div.list_item);
+        assert_eq!(div.display, Display::Block);
+        assert_eq!(div.text.list_type, ListType::Disc);
+        assert!(!list_of(&ul.text, "li", "display:block").list_item);
+        assert!(!list_of(&ul.text, "li", "display:inline-block").list_item);
+        // An invalid display leaves an `li` one.
+        assert!(list_of(&ul.text, "li", "display:grid-ish").list_item);
     }
 }

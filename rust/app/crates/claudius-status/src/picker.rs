@@ -472,10 +472,29 @@ pub fn context_url(session_id: &str) -> String {
     format!("/api/sessions/{session_id}/context?detail=summary")
 }
 
-/// A 2xx reply's `percentage ?? 0`, `None` (the reading kept) for
-/// anything else; `Some(None)` for a percentage that isn't a number (no
-/// chip: `typeof contextPercent === "number"` fails).
-pub fn context_from(outcome: &FetchOutcome) -> Option<Option<f64>> {
+/// A context reading as the poll keeps it (`ContextSummary`,
+/// useContextWatcher.ts:5): `percentage ?? 0` and `totalTokens ?? 0`
+/// (:57–59), each `None` when it isn't a number, and `readAt`, when it
+/// landed (epoch ms, the view's clock). `maxTokens` has no reader here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContextSummary {
+    pub percentage: Option<f64>,
+    pub total_tokens: Option<f64>,
+    pub read_at: f64,
+}
+
+/// `d.<key> ?? 0`: `None` for a value that isn't a number.
+fn number_or_zero(d: &Value, key: &str) -> Option<f64> {
+    match js::prop(Some(d), key) {
+        None | Some(Value::Null) => Some(0.0),
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(_) => None,
+    }
+}
+
+/// A 2xx reply's reading, landing at `read_at`; `None` (the reading kept)
+/// for anything else.
+pub fn context_summary_from(outcome: &FetchOutcome, read_at: f64) -> Option<ContextSummary> {
     let FetchOutcome::Response { body, .. } = outcome else {
         return None;
     };
@@ -488,9 +507,16 @@ pub fn context_from(outcome: &FetchOutcome) -> Option<Option<f64>> {
     if d.is_null() {
         return None;
     }
-    Some(match js::prop(Some(&d), "percentage") {
-        None | Some(Value::Null) => Some(0.0),
-        Some(Value::Number(n)) => n.as_f64(),
-        Some(_) => None,
+    Some(ContextSummary {
+        percentage: number_or_zero(&d, "percentage"),
+        total_tokens: number_or_zero(&d, "totalTokens"),
+        read_at,
     })
+}
+
+/// A 2xx reply's `percentage ?? 0`, `None` (the reading kept) for
+/// anything else; `Some(None)` for a percentage that isn't a number (no
+/// chip: `typeof contextPercent === "number"` fails).
+pub fn context_from(outcome: &FetchOutcome) -> Option<Option<f64>> {
+    context_summary_from(outcome, 0.0).map(|c| c.percentage)
 }

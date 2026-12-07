@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Div, Entity,
     EventEmitter, ExternalPaths, FocusHandle, Focusable, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent, ParentElement as _, Render,
+    IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
@@ -19,6 +19,17 @@ use crate::ask::{
     AskAnswer, AskForm, AskKey, AskMode, AskQuestion, AskStep, DroppedFile, PreviewContent,
     RightPane, session_chip,
 };
+
+/// `.scroll-thin`'s scrollbar thickness (globals.css).
+const SCROLLBAR_PX: f32 = 8.0;
+/// The preview pane's padding (`p-4`).
+const PANE_PX: f32 = 16.0;
+
+/// `.scroll-thin::-webkit-scrollbar-thumb:hover`: `color-mix(in oklab,
+/// var(--border) 60%, var(--foreground) 40%)` (the theme's own mix).
+fn scrollbar_hover(c: &Colors) -> gpui_kit::Hsla {
+    h(claudius_theme::color::mix_oklab(c.border, 60.0, c.foreground, 40.0).unwrap_or(c.border))
+}
 
 /// What the card asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +59,8 @@ pub struct AskView {
     /// The focused option's HTML preview, parsed (U08b); kept while another
     /// kind of preview shows.
     html_preview: Option<HtmlPreview>,
+    /// The preview pane's scroll, both axes (U08p).
+    preview_scroll: ScrollHandle,
     /// The card's focus (U08e): where the TS's option buttons hold it. A
     /// press anywhere on the card takes it (Chromium focuses a clicked
     /// button), and the resurrected modal takes it when it opens (its
@@ -86,6 +99,7 @@ impl AskView {
             other_for: None,
             focused_gen: 0,
             html_preview: None,
+            preview_scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             _subs: Vec::new(),
         }
@@ -112,6 +126,11 @@ impl AskView {
     /// The HTML preview as last built, once an HTML preview showed.
     pub fn html_preview(&self) -> Option<&HtmlPreview> {
         self.html_preview.as_ref()
+    }
+
+    /// The preview pane's scroll (U08p).
+    pub fn preview_scroll(&self) -> &ScrollHandle {
+        &self.preview_scroll
     }
 
     pub fn other_focused(&self, window: &Window, cx: &App) -> bool {
@@ -658,15 +677,28 @@ impl AskView {
             ),
             RightPane::Preview => {
                 let (content, label) = self.form.preview();
+                // `overflow-y-auto` makes x `auto` too (CSS Overflow 3
+                // §3.1): content wider than the canvas scrolls sideways
+                // (U08p), the spacer below holding its measured width.
+                let html = match (&content, &self.html_preview) {
+                    (PreviewContent::Html(_), Some(p)) => Some(p.scroll_extent().clone()),
+                    _ => None,
+                };
+                let sideways = html.as_ref().is_some_and(|e| e.overflows(PANE_PX));
                 let mut pane = div()
                     .id("ask-preview")
                     .debug_selector(|| "ask-preview".into())
-                    .min_w_0()
-                    .flex_1()
+                    .size_full()
                     .flex()
                     .flex_col()
-                    .overflow_y_scroll()
-                    .p(px(16.));
+                    .overflow_scroll()
+                    .track_scroll(&self.preview_scroll)
+                    .p(px(PANE_PX));
+                if sideways {
+                    // `.scroll-thin`'s 8 px bar takes its height from the
+                    // pane (a styled scrollbar isn't an overlay).
+                    pane = pane.pb(px(PANE_PX + SCROLLBAR_PX));
+                }
                 if !label.is_empty() {
                     pane = pane.child(
                         caps(format!("Preview \u{00B7} {label}"), &c)
@@ -705,7 +737,48 @@ impl AskView {
                         )
                         .into_any_element(),
                 });
-                Some(pane.into_any_element())
+                if let Some(e) = &html {
+                    pane = pane.child(div().flex_none().h(px(0.)).w(px(e.spacer(PANE_PX))));
+                }
+                let scrollbar = sideways.then(|| {
+                    gpui_kit::component::scroll::Scrollbar::horizontal(&self.preview_scroll)
+                        .id("ask-preview-scrollbar")
+                        .mode(gpui_kit::component::scroll::ScrollbarMode::Always)
+                        .styles(|s| {
+                            // `.scroll-thin`: 8 px, a `var(--border)` thumb
+                            // rounded 4 px, no track.
+                            s.track(|t| t.bg(gpui_kit::transparent_black()).width(px(SCROLLBAR_PX)))
+                                .thumb(|t| {
+                                    t.bg(h(c.border))
+                                        .width(px(SCROLLBAR_PX))
+                                        .inset(px(0.))
+                                        .radius(px(4.))
+                                        .min_length(px(SCROLLBAR_PX))
+                                })
+                                .thumb_hover(|t| t.bg(scrollbar_hover(&c)))
+                                .thumb_active(|t| t.bg(scrollbar_hover(&c)))
+                        })
+                });
+                Some(
+                    div()
+                        .relative()
+                        .min_w_0()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(pane)
+                        .children(scrollbar.map(|b| {
+                            div()
+                                .debug_selector(|| "ask-preview-scrollbar".into())
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .h(px(SCROLLBAR_PX))
+                                .child(b)
+                        }))
+                        .into_any_element(),
+                )
             }
         }
     }
@@ -883,5 +956,25 @@ impl Render for AskView {
                     .child(card),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use claudius_gpui_theme::ThemeName;
+    use claudius_theme::Theme as Tokens;
+
+    #[test]
+    fn the_scrollbar_thumb_hovers_in_the_themes_oklab_mix() {
+        // globals.css: `color-mix(in oklab, var(--border) 60%,
+        // var(--foreground) 40%)`.
+        for name in ThemeName::ALL {
+            assert_eq!(
+                scrollbar_hover(&Colors::of(name)),
+                h(Tokens::of(name).scrollbar_thumb_hover),
+                "{name:?}"
+            );
+        }
     }
 }

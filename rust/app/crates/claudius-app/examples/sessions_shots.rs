@@ -2,8 +2,9 @@
 //! light and dark, drawn offscreen by gpui's headless Metal renderer (no
 //! window on screen, no Screen Recording grant).
 //!
-//! `cargo run -p claudius-app --example sessions_shots -- <out-dir>` (from
-//! rust/app) writes `<theme>-sessions-<scene>.png` at 2x. macOS only.
+//! `cargo run -p claudius-app --example sessions_shots -- <out-dir> [scene]`
+//! (from rust/app) writes `<theme>-sessions-<scene>.png` at 2x, every scene
+//! or only those whose name starts with `scene`. macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -43,6 +44,9 @@ mod shots {
         name: &'static str,
         url: String,
         steps: Vec<Step>,
+        /// The rich session's transcript is `tests/fixtures/session_markdown.json`
+        /// (markdown, code blocks, a tool call, a compaction with its tools).
+        markdown: bool,
     }
 
     type Step =
@@ -61,16 +65,19 @@ mod shots {
             Scene {
                 name: "list",
                 url: list.clone(),
+                markdown: false,
                 steps: vec![step(|s, _, cx| s.select_row(1, cx))],
             },
             Scene {
                 name: "search",
                 url: list.clone(),
+                markdown: false,
                 steps: vec![step(|s, w, cx| s.type_query("login", w, cx))],
             },
             Scene {
                 name: "search-transcripts",
                 url: list.clone(),
+                markdown: false,
                 steps: vec![
                     step(|s, _, cx| s.toggle_transcripts(cx)),
                     step(|s, w, cx| s.type_query("bare scoped", w, cx)),
@@ -79,37 +86,50 @@ mod shots {
             Scene {
                 name: "branch-filter",
                 url: list.clone(),
+                markdown: false,
                 steps: vec![step(|s, _, cx| s.pick_branch(Some("feat/rust-port"), cx))],
             },
             Scene {
                 name: "no-match",
                 url: list.clone(),
+                markdown: false,
                 steps: vec![step(|s, w, cx| s.type_query("n: zzz-nothing", w, cx))],
             },
             Scene {
                 name: "delete-confirm",
                 url: list.clone(),
+                markdown: false,
                 steps: vec![step(|s, _, cx| s.ask_delete_row(2, cx))],
             },
             Scene {
                 name: "session",
                 url: one.clone(),
+                markdown: false,
                 steps: vec![step(|s, _, cx| s.open_all_blocks(cx))],
             },
             Scene {
                 name: "rename",
                 url: one.clone(),
+                markdown: false,
                 steps: vec![step(|s, w, cx| s.begin_rename(w, cx))],
             },
             Scene {
                 name: "session-delete-confirm",
                 url: one.clone(),
+                markdown: false,
                 steps: vec![step(|s, _, cx| s.ask_delete_session(cx))],
             },
             Scene {
                 name: "session-raw",
-                url: one,
+                url: one.clone(),
+                markdown: false,
                 steps: vec![step(|s, _, cx| s.toggle_raw(cx))],
+            },
+            Scene {
+                name: "session-markdown",
+                url: one,
+                markdown: true,
+                steps: vec![step(|s, _, cx| s.open_all_blocks(cx))],
             },
         ]
     }
@@ -134,7 +154,16 @@ mod shots {
         );
         cx.update(|cx| claudius_app::init(theme, cx));
         let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
-        let fixture = FixtureSessionsData::builtin();
+        let fixture = if scene.markdown {
+            let mut f = FixtureSessionsData::builtin().snapshot();
+            f.transcripts.insert(
+                RICH.into(),
+                serde_json::from_str(include_str!("../tests/fixtures/session_markdown.json"))?,
+            );
+            FixtureSessionsData::new(f)
+        } else {
+            FixtureSessionsData::builtin()
+        };
         let now = fixture.now();
         let sessions: Arc<dyn SessionsData> = Arc::new(fixture);
         let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
@@ -184,9 +213,10 @@ mod shots {
             .nth(1)
             .map(PathBuf::from)
             .ok_or_else(|| anyhow::anyhow!("usage: sessions_shots <out-dir>"))?;
+        let only = std::env::args().nth(2).unwrap_or_default();
         std::fs::create_dir_all(&out)?;
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            for scene in scenes() {
+            for scene in scenes().into_iter().filter(|s| s.name.starts_with(&only)) {
                 let path = shoot(theme, &scene, &out)?;
                 println!("{}", path.display());
             }

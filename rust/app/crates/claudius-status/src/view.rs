@@ -54,7 +54,8 @@ use crate::line::{CtxLevel, RowItem, StatusLineModel, StatusProps, label_max_w, 
 use crate::modes;
 use crate::more::{self, Probe};
 use crate::picker::{
-    self, ModelList, Pick, PickerInputs, StatusSettings, context_from, models_from, settings_from,
+    self, ContextSummary, ModelList, Pick, PickerInputs, StatusSettings, context_summary_from,
+    models_from, settings_from,
 };
 use crate::seams::Focus;
 use crate::seams_view::{self as sv, Seams};
@@ -240,7 +241,7 @@ pub struct StatusLineView {
     settings: (Option<String>, StatusSettings),
     settings_task: Option<Task<()>>,
     /// The last context reading and its session.
-    context: Option<(String, Option<f64>)>,
+    context: Option<(String, ContextSummary)>,
     /// Each reading's number: every poll lands a new `ctxSummary` object,
     /// whatever it reads.
     context_seq: u64,
@@ -425,6 +426,22 @@ impl StatusLineView {
     /// `percentage` isn't a number.
     pub fn context_percent(&self) -> Option<f64> {
         self.props.as_ref().and_then(|p| p.context_percent)
+    }
+
+    /// `ctxSummary` for the shown session (`None` before its first
+    /// reading or after a switch): the "Resume from summary" offer reads
+    /// its `totalTokens` and `readAt` (U09r).
+    pub fn context_summary(&self) -> Option<ContextSummary> {
+        match (&self.context, self.props.as_ref()) {
+            (Some((sid, c)), Some(p)) if p.session_id.as_deref() == Some(sid.as_str()) => Some(*c),
+            _ => None,
+        }
+    }
+
+    /// Calls `f` with the chat's state, the `session` the page's banners
+    /// read beside this line's (U09r); `false` (and no call) without one.
+    pub fn read_chat(&self, f: &mut dyn FnMut(&ChatState)) -> bool {
+        self.target.read(f)
     }
 
     /// The shown session's reading, by number (`None`: no reading for this
@@ -773,7 +790,7 @@ impl StatusLineView {
             p.clock = self.settings.1.clock.clone();
             p.zen = self.seams.host.focus == Focus::Zen;
             p.context_percent = match (&self.context, &p.session_id) {
-                (Some((sid, pct)), Some(cur)) if sid == cur => *pct,
+                (Some((sid, c)), Some(cur)) if sid == cur => c.percentage,
                 _ => None,
             };
         }
@@ -851,11 +868,13 @@ impl StatusLineView {
                     .await;
                 let rx = target.fetch(get(picker::context_url(&sid)));
                 if let Ok(outcome) = rx.await
-                    && let Some(pct) = context_from(&outcome)
+                    && let Some(reading) = context_summary_from(&outcome, 0.0)
                 {
                     let sid = sid.clone();
                     let alive = this.update(cx, |this, cx| {
-                        this.context = Some((sid, pct));
+                        // `readAt: Date.now()` as it lands.
+                        let read_at = this.clock_ms();
+                        this.context = Some((sid, ContextSummary { read_at, ..reading }));
                         this.context_seq += 1;
                         this.refresh(cx);
                     });

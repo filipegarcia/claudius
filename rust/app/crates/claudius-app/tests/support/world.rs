@@ -35,6 +35,17 @@ pub fn world(claude_bin: PathBuf, names: &[&str]) -> World {
 /// Claudius's `~/.claude/projects` are one folder (the transcript search
 /// scans the latter).
 pub fn world_with(claude_bin: PathBuf, names: &[&str], config_in_home: bool) -> World {
+    world_env(claude_bin, names, config_in_home, &[])
+}
+
+/// [`world_with`], with `extra` added to every CLI's environment (U09q:
+/// `FAKE_CLAUDE_SCRIPT`, to change what the fake CLI's init reports).
+pub fn world_env(
+    claude_bin: PathBuf,
+    names: &[&str],
+    config_in_home: bool,
+    extra: &[(&str, &str)],
+) -> World {
     let root = tempfile::Builder::new()
         .prefix("claudius-app-world-")
         .tempdir()
@@ -84,6 +95,9 @@ pub fn world_with(claude_bin: PathBuf, names: &[&str], config_in_home: bool) -> 
         "FAKE_CLAUDE_LOG".to_owned(),
         root.path().join("stdin-log.jsonl").display().to_string(),
     );
+    for (k, v) in extra {
+        env.insert((*k).to_owned(), (*v).to_owned());
+    }
     let backend = Arc::new(
         Backend::in_process(EngineOptions {
             claude_bin: Some(claude_bin),

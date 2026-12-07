@@ -11,7 +11,8 @@
 //!   (or kept, `white-space: pre` and a `<pre>`'s); the renderer wraps it
 //!   as one paragraph.
 //! - [`Node::Table`]: a `<table>`'s cells on its grid (U08m). Lists are
-//!   blocks: preflight takes their bullets and indent.
+//!   blocks: preflight takes their bullets and indent; a `list-style` of
+//!   their own gives their items a [`Marker`] (U08q).
 //! - [`Node::Svg`] and [`Node::Image`]: an inline SVG (U08h) and a raster
 //!   data image, blocks as preflight makes them.
 //!
@@ -24,8 +25,8 @@ use html5ever::{namespace_url, ns};
 use markup5ever_rcdom::{Handle, NodeData};
 
 use crate::preview_css::{
-    Computed, Decls, Decoration, Display, Line, Px, PxSize, Rgba, Space, Text, parse_style,
-    tag_defaults, transform_text,
+    Computed, Decls, Decoration, Display, Line, ListType, Px, PxSize, ResolvedLineHeight, Rgba,
+    Space, Text, parse_style, tag_defaults, transform_text,
 };
 use crate::preview_html::{MAX_DEPTH, SVG_NOTE, image_data, parse, safe_link, svg_data};
 use crate::preview_svg::{self, SvgSize};
@@ -106,7 +107,37 @@ pub struct BoxNode {
     pub link: Option<String>,
     /// A flex item (its parent is a flex container), not a block in flow.
     pub flex_item: bool,
+    /// A list item's outside marker (U08q); an inside one is part of its
+    /// first line instead (a run, or a [`MARKER_TAG`] atom).
+    pub marker: Option<Marker>,
 }
+
+/// A list item's marker (CSS Lists 3 §2, `::marker`): the counter's text in
+/// the item's font, or a symbol Chromium paints as a shape.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    /// What the marker reads, with its suffix (`"1. "`, `"\u{2022} "`).
+    pub text: String,
+    /// `disc` / `circle` / `square`: painted as a shape, not the glyph.
+    pub symbol: Option<Symbol>,
+    /// The item's text: the marker's font, size and colour.
+    pub style: RunStyle,
+    /// The item's line height.
+    pub line_height: ResolvedLineHeight,
+}
+
+/// The predefined symbol markers Chromium paints as shapes (its
+/// `ListMarker::RelativeSymbolMarkerRect`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Symbol {
+    Disc,
+    Circle,
+    Square,
+}
+
+/// The tag of the atom an inside symbol marker is (U08q): an empty box the
+/// renderer paints the symbol in.
+pub const MARKER_TAG: &str = "::marker";
 
 /// One paragraph of inline content.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +174,9 @@ pub struct RunStyle {
     /// An inline element's background, behind its text.
     pub background: Option<Rgba>,
     pub link: Option<String>,
+    /// Tabular figures: a marker's text (the UA's `::marker {
+    /// font-variant-numeric: tabular-nums }`, U08q).
+    pub tabular: bool,
 }
 
 /// How a replaced element (SVG, image) sizes: a px width (capped to the
@@ -275,6 +309,475 @@ pub fn build(sanitized: &str) -> BoxNode {
         children,
         link: None,
         flex_item: false,
+        marker: None,
+    }
+}
+
+/// A list item's marker text for counter value `n` (CSS Counter Styles 3
+/// §6, the predefined styles; their suffix is `". "`, a symbol's `" "`):
+/// `None` for `list-style-type: none`. A value outside a style's range
+/// falls back to `decimal` (§3.1.6): the alphabetic styles start at 1, the
+/// Roman ones cover 1..=3999.
+pub fn marker_text(ty: ListType, n: i64) -> Option<String> {
+    let decimal = |n: i64| format!("{n}. ");
+    Some(match ty {
+        ListType::None => return None,
+        ListType::Disc => "\u{2022} ".into(),
+        ListType::Circle => "\u{25e6} ".into(),
+        ListType::Square => "\u{25aa} ".into(),
+        ListType::Decimal => decimal(n),
+        // `pad: 2 "0"`: the negative sign counts toward the width.
+        ListType::DecimalLeadingZero => {
+            if (0..10).contains(&n) {
+                format!("0{n}. ")
+            } else {
+                decimal(n)
+            }
+        }
+        ListType::LowerAlpha | ListType::UpperAlpha => {
+            if n < 1 {
+                return Some(decimal(n));
+            }
+            // `system: alphabetic`: bijective base 26.
+            let mut v = n;
+            let mut out = Vec::new();
+            while v > 0 {
+                v -= 1;
+                out.push(b'a' + (v % 26) as u8);
+                v /= 26;
+            }
+            out.reverse();
+            let s = String::from_utf8(out).unwrap_or_default();
+            if ty == ListType::UpperAlpha {
+                format!("{}. ", s.to_ascii_uppercase())
+            } else {
+                format!("{s}. ")
+            }
+        }
+        ListType::LowerRoman | ListType::UpperRoman => {
+            if !(1..=3999).contains(&n) {
+                return Some(decimal(n));
+            }
+            // `system: additive`.
+            const ROMAN: [(i64, &str); 13] = [
+                (1000, "m"),
+                (900, "cm"),
+                (500, "d"),
+                (400, "cd"),
+                (100, "c"),
+                (90, "xc"),
+                (50, "l"),
+                (40, "xl"),
+                (10, "x"),
+                (9, "ix"),
+                (5, "v"),
+                (4, "iv"),
+                (1, "i"),
+            ];
+            let mut v = n;
+            let mut s = String::new();
+            for (value, digits) in ROMAN {
+                while v >= value {
+                    s.push_str(digits);
+                    v -= value;
+                }
+            }
+            if ty == ListType::UpperRoman {
+                s = s.to_ascii_uppercase();
+            }
+            format!("{s}. ")
+        }
+    })
+}
+
+/// The symbol a list style paints, if it's one of the shapes.
+fn symbol_of(ty: ListType) -> Option<Symbol> {
+    match ty {
+        ListType::Disc => Some(Symbol::Disc),
+        ListType::Circle => Some(Symbol::Circle),
+        ListType::Square => Some(Symbol::Square),
+        _ => None,
+    }
+}
+
+/// HTML's "rules for parsing integers" (an `ol`'s `start`, an `li`'s
+/// `value`): leading white space, a sign, digits; what follows is ignored.
+/// Outside a 32-bit integer's range, `None` (as Chromium).
+pub fn html_integer(s: &str) -> Option<i64> {
+    let s = s.trim_start_matches([' ', '\t', '\n', '\r', '\u{c}']);
+    let (neg, rest) = match s.as_bytes().first() {
+        Some(b'-') => (true, &s[1..]),
+        Some(b'+') => (false, &s[1..]),
+        _ => (false, s),
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    // Leading zeros are just digits; a value past an i64 (failing `parse`)
+    // is far out of range too.
+    let v: i64 = rest[..digits].parse().ok()?;
+    let v = if neg { -v } else { v };
+    (i64::from(i32::MIN) <= v && v <= i64::from(i32::MAX)).then_some(v)
+}
+
+/// A list's `list-item` counter (HTML §4.4.8's ordinal values): its next
+/// value and its step (`-1` in a `reversed` `ol`).
+struct Counter {
+    next: i64,
+    step: i64,
+}
+
+impl Counter {
+    /// The counter `parent` starts for its items: an `ol`'s `start` (a
+    /// reversed one's default is its item count), else 1.
+    fn of(parent: &Handle, items: impl FnOnce() -> i64) -> Counter {
+        let ol = matches!(&parent.data, NodeData::Element { name, .. } if &*name.local == "ol");
+        let reversed = ol && attr(parent, "reversed").is_some();
+        let start = ol.then(|| attr(parent, "start")).flatten();
+        let step = if reversed { -1 } else { 1 };
+        let next = match start.as_deref().and_then(html_integer) {
+            Some(v) => v,
+            None if reversed => items(),
+            None => 1,
+        };
+        Counter { next, step }
+    }
+
+    /// The next item's value (its own `value` attribute resets it).
+    fn take(&mut self, value: Option<i64>) -> i64 {
+        let v = value.unwrap_or(self.next);
+        self.next = v.saturating_add(self.step);
+        v
+    }
+}
+
+/// A font, as the metrics read it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FontSpec {
+    pub mono: bool,
+    pub weight: f32,
+    pub italic: bool,
+    pub size: f32,
+}
+
+impl FontSpec {
+    pub fn of_run(r: &RunStyle) -> FontSpec {
+        FontSpec {
+            mono: r.mono,
+            weight: r.weight,
+            italic: r.italic,
+            size: r.font_size,
+        }
+    }
+
+    pub fn of_text(t: &Text) -> FontSpec {
+        FontSpec {
+            mono: t.mono,
+            weight: t.weight,
+            italic: t.italic,
+            size: t.font_size,
+        }
+    }
+}
+
+/// What the baselines are read from (U08j): the text system's font
+/// metrics and the device scale gpui snaps a text's line height to.
+pub trait FontMetrics {
+    /// A font's ascent and descent (px, both positive).
+    fn font(&self, spec: FontSpec) -> (f32, f32);
+    /// Device pixels per px.
+    fn scale(&self) -> f32;
+}
+
+/// The metrics the baseline rules read.
+pub type Metrics<'a> = &'a dyn FontMetrics;
+
+/// A line height as gpui lays text out at it: snapped to the device pixel,
+/// half toward zero (its `Window::pixel_snap`), so the glyphs sit where the
+/// baselines say.
+pub fn snap_line(v: f32, scale: f32) -> f32 {
+    if scale.is_nan() || scale <= 0.0 {
+        return v;
+    }
+    ((v * scale).abs() - 0.5).ceil().copysign(v) / scale
+}
+
+/// A line's metrics: where its top is (px below the node's border-box
+/// top), its height, and its ascent and descent (the largest of its runs').
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineBox {
+    pub top: f32,
+    pub height: f32,
+    pub ascent: f32,
+    pub descent: f32,
+}
+
+impl LineBox {
+    /// Where gpui draws the line's glyphs: half the leading above the
+    /// ascent (its `ShapedLine::paint`).
+    pub fn baseline(&self) -> f32 {
+        self.top + (self.height - self.ascent - self.descent) / 2.0 + self.ascent
+    }
+}
+
+/// The font sizes of a paragraph's runs.
+pub fn para_sizes(p: &Para) -> Vec<f32> {
+    p.items
+        .iter()
+        .filter_map(|i| match i {
+            Inline::Run(r) => Some(r.style.font_size),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether the renderer draws `p` as one wrapping text (no inline blocks,
+/// one font size), not as a row of words.
+pub fn is_simple(p: &Para) -> bool {
+    p.items.iter().all(|i| !matches!(i, Inline::Atom(_)))
+        && para_sizes(p).windows(2).all(|w| w[0] == w[1])
+}
+
+/// A simple paragraph's line height: the block's, grown for larger runs.
+pub fn para_line_px(p: &Para) -> f32 {
+    let biggest = para_sizes(p).into_iter().fold(p.text.font_size, f32::max);
+    match p.text.line_height {
+        ResolvedLineHeight::Factor(f) => f * biggest,
+        ResolvedLineHeight::Px(v) => v.max(biggest),
+    }
+}
+
+/// `line_height` for text of `size` px (CSS: a factor scales with the
+/// font, a length is inherited as is).
+pub fn line_px_for(line_height: ResolvedLineHeight, size: f32) -> f32 {
+    match line_height {
+        ResolvedLineHeight::Factor(f) => f * size,
+        ResolvedLineHeight::Px(v) => v,
+    }
+}
+
+/// The first line of paragraph `p` (its top is the paragraph's): the
+/// ascent / descent of the runs before its first break (or its own font's
+/// when it has none). A simple paragraph's line is [`para_line_px`] tall;
+/// a row of words' is the CSS line box of its words and strut, aligned on
+/// their baselines (U08j).
+pub fn para_first_line(p: &Para, m: Metrics) -> LineBox {
+    let first: Vec<&RunStyle> = p
+        .items
+        .iter()
+        .take_while(|i| !matches!(i, Inline::Break))
+        .filter_map(|i| match i {
+            Inline::Run(r) => Some(&r.style),
+            _ => None,
+        })
+        .collect();
+    let strut = m.font(FontSpec::of_text(&p.text));
+    if is_simple(p) {
+        let (a, d) = first
+            .iter()
+            .map(|r| m.font(FontSpec::of_run(r)))
+            .reduce(|x, y| (x.0.max(y.0), x.1.max(y.1)))
+            .unwrap_or(strut);
+        return LineBox {
+            top: 0.0,
+            height: snap_line(para_line_px(p), m.scale()),
+            ascent: a,
+            descent: d,
+        };
+    }
+    // Each inline box's half-leading around its own font (CSS 2.1
+    // §10.8.1), the strut's with the block's font.
+    let mut boxes = vec![inline_box(
+        p.text.line_height,
+        FontSpec::of_text(&p.text),
+        m,
+    )];
+    for r in &first {
+        boxes.push(inline_box(p.text.line_height, FontSpec::of_run(r), m));
+    }
+    let above = boxes.iter().map(|b| b.above).fold(f32::MIN, f32::max);
+    let below = boxes.iter().map(|b| b.below).fold(f32::MIN, f32::max);
+    // As one line box whose glyph baseline is `above` down.
+    let (a, d) = (strut.0, strut.1);
+    let height = above + below;
+    LineBox {
+        top: above - (height - a - d) / 2.0 - a,
+        height,
+        ascent: a,
+        descent: d,
+    }
+}
+
+/// The first line box under `n` (CSS 2.1 §10.8.1's first baseline), its top
+/// below `n`'s border-box top; `None` when its first in-flow child has no
+/// line (an image, an SVG, a table, an empty box).
+pub fn first_line(n: &Node, m: Metrics) -> Option<LineBox> {
+    match n {
+        Node::Para(p) => Some(para_first_line(p, m)),
+        Node::Box(b) => box_first_line(b, m),
+        Node::Svg(_) | Node::Image(_) | Node::Table(_) => None,
+    }
+}
+
+/// [`first_line`] of a box.
+pub fn box_first_line(b: &BoxNode, m: Metrics) -> Option<LineBox> {
+    let child = b.children.first()?;
+    let mut line = first_line(child, m)?;
+    let margin = match style_of(child).map(|s| s.margin[0]) {
+        Some(PxSize::Px(v)) => v,
+        _ => 0.0,
+    };
+    line.top += content_top(&b.style) + margin;
+    Some(line)
+}
+
+/// One word's (or the strut's) inline box in a row of words (U08j): CSS 2.1
+/// §10.8.1's half-leading around the font, at the block's line height for
+/// that font size. `above` / `below`: from the baseline to the box's top /
+/// bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InlineBox {
+    pub line_height: f32,
+    pub above: f32,
+    pub below: f32,
+}
+
+/// [`InlineBox`] of text in `spec` under the line height `lh` (as gpui
+/// snaps it).
+pub fn inline_box(lh: ResolvedLineHeight, spec: FontSpec, m: Metrics) -> InlineBox {
+    let (a, d) = m.font(spec);
+    let line_height = snap_line(line_px_for(lh, spec.size), m.scale());
+    let above = (line_height + a - d) / 2.0;
+    InlineBox {
+        line_height,
+        above,
+        below: line_height - above,
+    }
+}
+
+/// How far a simple paragraph's last line's baseline is above its bottom:
+/// gpui puts it half the leading above the descent.
+fn simple_last_depth(p: &Para, m: Metrics) -> f32 {
+    let last: Vec<&RunStyle> = last_line_runs(p);
+    let (a, d) = last
+        .iter()
+        .map(|r| m.font(FontSpec::of_run(r)))
+        .reduce(|x, y| (x.0.max(y.0), x.1.max(y.1)))
+        .unwrap_or_else(|| m.font(FontSpec::of_text(&p.text)));
+    let l = snap_line(para_line_px(p), m.scale());
+    l - ((l - a - d) / 2.0 + a)
+}
+
+/// The runs after a paragraph's last break.
+fn last_line_runs(p: &Para) -> Vec<&RunStyle> {
+    let start = p
+        .items
+        .iter()
+        .rposition(|i| matches!(i, Inline::Break))
+        .map_or(0, |i| i + 1);
+    p.items[start..]
+        .iter()
+        .filter_map(|i| match i {
+            Inline::Run(r) => Some(&r.style),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How far above its bottom margin edge an inline-level box's baseline is,
+/// as it sits in a line (U08j): CSS 2.1 §10.8.1, an inline-block's baseline
+/// is its last line box's, or its bottom margin edge when it has none or
+/// its `overflow` isn't `visible`; a replaced element's (an image, an SVG)
+/// is its bottom margin edge. `0.0` for the margin edge.
+pub fn atom_depth(n: &Node, m: Metrics) -> f32 {
+    let margin_bottom = match style_of(n).map(|s| s.margin[2]) {
+        Some(PxSize::Px(v)) => v,
+        _ => 0.0,
+    };
+    match n {
+        Node::Box(b) if !b.style.overflow_hidden => {
+            last_depth(n, m).map_or(0.0, |d| d + margin_bottom)
+        }
+        Node::Para(p) => para_last_depth(p, m),
+        _ => 0.0,
+    }
+}
+
+/// How far above `n`'s border-box bottom its last line box's baseline is;
+/// `None` when its last in-flow child has no line.
+pub fn last_depth(n: &Node, m: Metrics) -> Option<f32> {
+    match n {
+        Node::Para(p) => Some(para_last_depth(p, m)),
+        Node::Box(b) => {
+            // A flex row's last baseline isn't its last child's.
+            if b.style.display.is_flex()
+                && matches!(
+                    b.style.direction,
+                    crate::preview_css::Direction::Row | crate::preview_css::Direction::RowReverse
+                )
+            {
+                return None;
+            }
+            let child = b.children.last()?;
+            let below = match style_of(child).map(|s| s.margin[2]) {
+                Some(PxSize::Px(v)) => v,
+                _ => 0.0,
+            };
+            let st = &b.style;
+            let pad = match st.padding[2] {
+                Px::Px(v) => v,
+                Px::Pct(_) => 0.0,
+            };
+            Some(last_depth(child, m)? + below + pad + st.border_width[2])
+        }
+        Node::Svg(_) | Node::Image(_) | Node::Table(_) => None,
+    }
+}
+
+/// A paragraph's last line's baseline above its bottom: a simple one's from
+/// its line height, a row of words' from its last line's boxes (the
+/// strut's, each word's, each inline block's).
+pub fn para_last_depth(p: &Para, m: Metrics) -> f32 {
+    if is_simple(p) {
+        return simple_last_depth(p, m);
+    }
+    let strut = inline_box(p.text.line_height, FontSpec::of_text(&p.text), m);
+    let start = p
+        .items
+        .iter()
+        .rposition(|i| matches!(i, Inline::Break))
+        .map_or(0, |i| i + 1);
+    p.items[start..]
+        .iter()
+        .map(|i| match i {
+            Inline::Run(r) => {
+                let spec = FontSpec::of_run(&r.style);
+                inline_box(p.text.line_height, spec, m).below
+            }
+            Inline::Atom(n) => atom_depth(n, m),
+            Inline::Break => 0.0,
+        })
+        .fold(strut.below, f32::max)
+}
+
+/// How far below its border-box top a box's content starts (its top border
+/// and px padding).
+pub fn content_top(st: &Computed) -> f32 {
+    st.border_width[0]
+        + match st.padding[0] {
+            Px::Px(v) => v,
+            Px::Pct(_) => 0.0,
+        }
+}
+
+fn style_of(n: &Node) -> Option<&Computed> {
+    match n {
+        Node::Box(b) => Some(&b.style),
+        Node::Table(t) => Some(&t.style),
+        Node::Svg(s) => Some(&s.style),
+        Node::Image(i) => Some(&i.style),
+        Node::Para(_) => None,
     }
 }
 
@@ -396,6 +899,7 @@ fn run_style(st: &Computed, ctx: &RunCtx) -> RunStyle {
         decoration: st.decoration,
         background: ctx.background,
         link: ctx.link.clone(),
+        tabular: false,
     }
 }
 
@@ -611,6 +1115,8 @@ fn inline_into(
     if depth >= MAX_DEPTH + 8 {
         return;
     }
+    // The list items' numbering (U08q), started at the first one.
+    let mut counter: Option<Counter> = None;
     for c in node.children.borrow().iter() {
         match &c.data {
             NodeData::Text { contents } => {
@@ -625,6 +1131,11 @@ fn inline_into(
                     continue;
                 }
                 let lvl = level(c, &tag, svg, &cs);
+                let ordinal = (cs.list_item && !svg).then(|| {
+                    let ctr =
+                        counter.get_or_insert_with(|| Counter::of(node, || list_items(node, st)));
+                    ctr.take(attr(c, "value").as_deref().and_then(html_integer))
+                });
                 let blockified = flex && !matches!(lvl, Level::Break);
                 match (lvl, blockified) {
                     (Level::Break, _) => para.push_break(),
@@ -641,7 +1152,8 @@ fn inline_into(
                         inline_into(c, &cs, &inner, depth + 1, para, out, false);
                     }
                     (Level::Atom, false) => {
-                        if let Some(n) = node_of(c, &tag, svg, cs, Level::Atom, depth, false) {
+                        if let Some(n) = node_of(c, &tag, svg, cs, Level::Atom, depth, false, None)
+                        {
                             para.push_atom(n);
                         }
                     }
@@ -652,7 +1164,7 @@ fn inline_into(
                         } else {
                             lvl
                         };
-                        if let Some(n) = node_of(c, &tag, svg, cs, lvl, depth, flex) {
+                        if let Some(n) = node_of(c, &tag, svg, cs, lvl, depth, flex, ordinal) {
                             out.push(n);
                         }
                     }
@@ -663,7 +1175,77 @@ fn inline_into(
     }
 }
 
-/// The node for an element laid out on its own.
+/// How many of `node`'s children are list items (a reversed `ol`'s first
+/// value). A `display: none` child isn't one: any `display` but
+/// `list-item` clears `list_item` (CSS Display 3 §2.4).
+fn list_items(node: &Handle, st: &Computed) -> i64 {
+    let n = node
+        .children
+        .borrow()
+        .iter()
+        .filter(|c| {
+            element(c).is_some_and(|(tag, svg, d)| {
+                let cs = Computed::of(&st.text, st.decoration, &tag, &d);
+                !svg && cs.list_item
+            })
+        })
+        .count();
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// The marker of a list item styled `cs` whose counter is `n`: its text in
+/// the item's font and colour, undecorated (CSS Lists 3 §2).
+fn list_marker(cs: &Computed, n: i64) -> Option<Marker> {
+    let text = marker_text(cs.text.list_type, n)?;
+    let mut style = run_style(cs, &RunCtx::default());
+    style.decoration = Decoration::default();
+    style.tabular = true;
+    Some(Marker {
+        text,
+        symbol: symbol_of(cs.text.list_type),
+        style,
+        line_height: cs.text.line_height,
+    })
+}
+
+/// An inside marker (`list-style-position: inside`) as the start of the
+/// item's first line: its text as a run, a symbol as a [`MARKER_TAG`] atom;
+/// a line of its own when the item starts with a block (as Chromium).
+fn put_inside(children: &mut Vec<Node>, m: Marker, cs: &Computed) {
+    let item = match m.symbol {
+        None => Inline::Run(Run {
+            text: m.text.clone(),
+            style: m.style.clone(),
+        }),
+        Some(_) => {
+            let mut style =
+                Computed::of(&cs.text, Decoration::default(), "span", &Decls::default());
+            style.display = Display::InlineBlock;
+            Inline::Atom(Box::new(Node::Box(BoxNode {
+                tag: MARKER_TAG.into(),
+                style,
+                children: Vec::new(),
+                link: None,
+                flex_item: false,
+                marker: Some(m),
+            })))
+        }
+    };
+    match children.first_mut() {
+        Some(Node::Para(p)) => p.items.insert(0, item),
+        _ => children.insert(
+            0,
+            Node::Para(Para {
+                text: cs.text,
+                items: vec![item],
+            }),
+        ),
+    }
+}
+
+/// The node for an element laid out on its own (`ordinal`: a list item's
+/// counter value).
+#[allow(clippy::too_many_arguments)]
 fn node_of(
     c: &Handle,
     tag: &str,
@@ -672,6 +1254,7 @@ fn node_of(
     lvl: Level,
     depth: usize,
     flex_item: bool,
+    ordinal: Option<i64>,
 ) -> Option<Node> {
     if svg {
         let size = SvgSize::of(
@@ -741,7 +1324,7 @@ fn node_of(
             Display::Block
         };
     }
-    let children = if cs.display.is_flex() {
+    let mut children = if cs.display.is_flex() {
         flex_children(c, &cs, depth + 1)
     } else {
         block_children(c, &cs, depth + 1)
@@ -749,12 +1332,19 @@ fn node_of(
     let link = (tag == "a")
         .then(|| attr(c, "href").and_then(|h| safe_link(&h)))
         .flatten();
+    let mut marker = ordinal.and_then(|n| list_marker(&cs, n));
+    if cs.text.list_inside
+        && let Some(m) = marker.take()
+    {
+        put_inside(&mut children, m, &cs);
+    }
     Some(Node::Box(BoxNode {
         tag: tag.to_owned(),
         style: cs,
         children,
         link,
         flex_item,
+        marker,
     }))
 }
 
@@ -892,6 +1482,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
                         children,
                         link: None,
                         flex_item: true,
+                        marker: None,
                     },
                     width,
                     colspan: span("colspan", MAX_COLSPAN, 1),
@@ -2117,5 +2708,416 @@ mod tests {
             panic!("{t:?}")
         };
         assert_eq!((s.width, s.ratio), (SizeSpec::Px(60.0), 3.0));
+    }
+
+    /// Every list item's outside marker text, in walk order.
+    fn markers(t: &BoxNode) -> Vec<String> {
+        boxes(t)
+            .iter()
+            .filter(|b| b.tag != MARKER_TAG)
+            .filter_map(|b| b.marker.as_ref().map(|m| m.text.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn marker_text_writes_each_predefined_counter_style() {
+        // CSS Counter Styles 3 §6.1 (numeric `decimal`, padded
+        // `decimal-leading-zero`, additive Roman), §6.2 (alphabetic), §6.3
+        // (cyclic symbols, suffixed by a space); the rest suffixed ". ".
+        let m = |ty, n| marker_text(ty, n).expect("a marker");
+        assert_eq!(m(ListType::Disc, 7), "\u{2022} ");
+        assert_eq!(m(ListType::Circle, 1), "\u{25e6} ");
+        assert_eq!(m(ListType::Square, -3), "\u{25aa} ");
+        assert_eq!(m(ListType::Decimal, 1), "1. ");
+        assert_eq!(m(ListType::Decimal, 42), "42. ");
+        assert_eq!(m(ListType::DecimalLeadingZero, 7), "07. ");
+        assert_eq!(m(ListType::DecimalLeadingZero, 0), "00. ");
+        assert_eq!(m(ListType::DecimalLeadingZero, 12), "12. ");
+        // The sign counts toward `pad: 2`.
+        assert_eq!(m(ListType::DecimalLeadingZero, -5), "-5. ");
+        assert_eq!(m(ListType::LowerAlpha, 1), "a. ");
+        assert_eq!(m(ListType::LowerAlpha, 26), "z. ");
+        assert_eq!(m(ListType::LowerAlpha, 27), "aa. ");
+        assert_eq!(m(ListType::LowerAlpha, 702), "zz. ");
+        assert_eq!(m(ListType::LowerAlpha, 703), "aaa. ");
+        assert_eq!(m(ListType::UpperAlpha, 28), "AB. ");
+        assert_eq!(m(ListType::LowerRoman, 4), "iv. ");
+        assert_eq!(m(ListType::LowerRoman, 1994), "mcmxciv. ");
+        assert_eq!(m(ListType::UpperRoman, 3999), "MMMCMXCIX. ");
+        assert_eq!(m(ListType::UpperRoman, 9), "IX. ");
+        assert_eq!(marker_text(ListType::None, 1), None);
+    }
+
+    #[test]
+    fn a_value_outside_a_counter_styles_range_falls_back_to_decimal() {
+        // CSS Counter Styles 3 §3.1.6 / §3.1.7: alphabetic styles cover
+        // 1 and up, the Roman ones 1..=3999; else `decimal`, with its `-`.
+        assert_eq!(marker_text(ListType::LowerAlpha, 0).as_deref(), Some("0. "));
+        assert_eq!(
+            marker_text(ListType::UpperAlpha, -2).as_deref(),
+            Some("-2. ")
+        );
+        assert_eq!(marker_text(ListType::LowerRoman, 0).as_deref(), Some("0. "));
+        assert_eq!(
+            marker_text(ListType::UpperRoman, 4000).as_deref(),
+            Some("4000. ")
+        );
+        assert_eq!(marker_text(ListType::Decimal, -7).as_deref(), Some("-7. "));
+        assert_eq!(
+            marker_text(ListType::LowerAlpha, i64::from(i32::MAX)).as_deref(),
+            Some("fxshrxw. ")
+        );
+    }
+
+    #[test]
+    fn html_integers_parse_by_the_html_rules() {
+        // HTML §2.3.4.1: leading whitespace, a sign, digits up to the first
+        // non-digit; nothing else is a number. Chromium keeps 32 bits.
+        assert_eq!(html_integer("3"), Some(3));
+        assert_eq!(html_integer("  \t-12"), Some(-12));
+        assert_eq!(html_integer("+5"), Some(5));
+        assert_eq!(html_integer("7th"), Some(7));
+        assert_eq!(html_integer("2147483647"), Some(2_147_483_647));
+        assert_eq!(html_integer("-2147483648"), Some(-2_147_483_648));
+        // Leading zeros are digits like any other.
+        assert_eq!(html_integer("00000000001"), Some(1));
+        assert_eq!(html_integer("-0"), Some(0));
+        assert_eq!(html_integer("000"), Some(0));
+        assert_eq!(
+            html_integer(&format!("{}2147483647", "0".repeat(40))),
+            Some(2_147_483_647)
+        );
+        for bad in [
+            "",
+            "x",
+            "-",
+            "+-1",
+            " +",
+            "2147483648",
+            "99999999999",
+            "000099999999999",
+            "99999999999999999999999999",
+            "\u{a0}3",
+            "١",
+        ] {
+            assert_eq!(html_integer(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn list_items_are_numbered_by_start_reversed_and_value() {
+        // HTML §4.4.8 (`li`'s ordinal value) and §4.4.5 (`ol`'s `start`,
+        // `reversed`: its default start is its item count); an item
+        // that isn't rendered isn't counted, a nested list counts anew.
+        let t = tree(concat!(
+            r#"<ol style="list-style:decimal" start="3"><li>a</li><li value="10">b</li><li>c</li>"#,
+            r#"<li style="display:none">x</li><li>d</li></ol>"#
+        ));
+        assert_eq!(markers(&t), ["3. ", "10. ", "11. ", "12. "]);
+        let t = tree(concat!(
+            r#"<ol reversed style="list-style:decimal"><li>a</li><li style="display:none">x</li>"#,
+            r#"<li>b</li><li>c</li></ol>"#
+        ));
+        assert_eq!(markers(&t), ["3. ", "2. ", "1. "]);
+        let t = tree(
+            r#"<ol reversed start="10" style="list-style:upper-roman"><li>a</li><li value="2">b</li><li>c</li></ol>"#,
+        );
+        assert_eq!(markers(&t), ["X. ", "II. ", "I. "]);
+        let t = tree(
+            r#"<ol start="-1" style="list-style:decimal"><li>a</li><li>b</li><li>c</li></ol>"#,
+        );
+        assert_eq!(markers(&t), ["-1. ", "0. ", "1. "]);
+        // A bad `start` is no start; a `ul` has none.
+        let t = tree(r#"<ol start="x" style="list-style:lower-alpha"><li>a</li><li>b</li></ol>"#);
+        assert_eq!(markers(&t), ["a. ", "b. "]);
+        let t = tree(r#"<ul start="5" style="list-style:decimal"><li>a</li><li>b</li></ul>"#);
+        assert_eq!(markers(&t), ["1. ", "2. "]);
+        let t = tree(concat!(
+            r#"<ol style="list-style:decimal"><li>a<ol style="list-style:lower-roman"><li>x</li><li>y</li></ol></li>"#,
+            r#"<li>b</li></ol>"#
+        ));
+        assert_eq!(markers(&t), ["1. ", "i. ", "ii. ", "2. "]);
+    }
+
+    #[test]
+    fn only_list_items_under_a_list_style_get_markers() {
+        // Preflight's `list-style: none` on lists (no marker), an inline
+        // style's type (inherited by the items), `display: list-item` on
+        // any element (CSS Display 3 §2.4), `none` again on one item.
+        let t = tree("<ul><li>a</li></ul><ol><li>b</li></ol>");
+        assert!(markers(&t).is_empty());
+        let t = tree(concat!(
+            r#"<ul style="list-style:square"><li>a</li><li style="list-style:none">b</li>"#,
+            r#"<li style="display:block">c</li><li style="list-style-type:circle">d</li></ul>"#,
+            r#"<div style="display:list-item">e</div>"#
+        ));
+        assert_eq!(markers(&t), ["\u{25aa} ", "\u{25e6} ", "\u{2022} "]);
+        let li = boxes(&t)
+            .into_iter()
+            .find(|b| b.marker.is_some())
+            .expect("an item");
+        assert_eq!(
+            li.marker.as_ref().and_then(|m| m.symbol),
+            Some(Symbol::Square)
+        );
+    }
+
+    #[test]
+    fn a_marker_takes_its_items_font_and_colour_undecorated() {
+        // CSS Lists 3 §2: `::marker` inherits the item's font and colour;
+        // text decorations don't reach it (Chromium draws none); a
+        // counter's digits are tabular (`font-variant-numeric:
+        // tabular-nums` in the UA sheet).
+        let t = tree(
+            r#"<ol style="list-style:decimal;text-decoration:underline"><li style="color:#c96442;font-size:20px;font-weight:700">x</li></ol>"#,
+        );
+        let li = boxes(&t)
+            .into_iter()
+            .find(|b| b.marker.is_some())
+            .expect("an item");
+        let m = li.marker.as_ref().expect("its marker");
+        assert_eq!(m.style.color, li.style.text.color);
+        assert_eq!((m.style.font_size, m.style.weight), (20.0, 700.0));
+        assert_eq!(m.style.decoration, Decoration::default());
+        assert!(m.style.tabular);
+        assert_eq!(m.symbol, None);
+        assert_eq!(m.line_height, li.style.text.line_height);
+    }
+
+    #[test]
+    fn an_inside_marker_starts_the_items_first_line() {
+        // CSS Lists 3 §3.3 `inside`: the marker is the first inline box of
+        // the item's first line: a counter's text a run, a symbol an
+        // inline box; before a block, a line of its own.
+        let t = tree(r#"<ol style="list-style:decimal inside" start="4"><li>four</li></ol>"#);
+        let li = boxes(&t)
+            .into_iter()
+            .find(|b| b.tag == "li")
+            .expect("the item");
+        assert!(li.marker.is_none());
+        let r = runs(&li.children[0]);
+        assert_eq!(r[0].text, "4. ");
+        assert!(r[0].style.tabular);
+        assert_eq!(r[1].text, "four");
+        let t = tree(r#"<ul style="list-style:square inside"><li>sq</li></ul>"#);
+        let li = boxes(&t)
+            .into_iter()
+            .find(|b| b.tag == "li")
+            .expect("the item");
+        let Node::Para(p) = &li.children[0] else {
+            panic!("{li:?}")
+        };
+        let Inline::Atom(a) = &p.items[0] else {
+            panic!("{p:?}")
+        };
+        let Node::Box(mk) = a.as_ref() else {
+            panic!("{a:?}")
+        };
+        assert_eq!(mk.tag, MARKER_TAG);
+        assert_eq!(mk.style.display, Display::InlineBlock);
+        assert_eq!(
+            mk.marker.as_ref().and_then(|m| m.symbol),
+            Some(Symbol::Square)
+        );
+        assert_eq!(runs(&li.children[0])[0].text, "sq");
+        let t = tree(r#"<ul style="list-style:disc inside"><li><p>block</p></li></ul>"#);
+        let li = boxes(&t)
+            .into_iter()
+            .find(|b| b.tag == "li")
+            .expect("the item");
+        assert_eq!(li.children.len(), 2);
+        let Node::Para(p) = &li.children[0] else {
+            panic!("{li:?}")
+        };
+        assert_eq!(p.items.len(), 1);
+        assert!(matches!(&li.children[1], Node::Box(b) if b.tag == "p"));
+    }
+
+    /// Font metrics for the baseline rules: 0.8 / 0.2 of the size.
+    struct Fake(f32);
+
+    impl FontMetrics for Fake {
+        fn font(&self, spec: FontSpec) -> (f32, f32) {
+            (spec.size * 0.8, spec.size * 0.2)
+        }
+
+        fn scale(&self) -> f32 {
+            self.0
+        }
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    /// The first paragraph under `t`.
+    fn first_para(t: &BoxNode) -> &Para {
+        fn find(nodes: &[Node]) -> Option<&Para> {
+            nodes.iter().find_map(|n| match n {
+                Node::Para(p) => Some(p),
+                Node::Box(b) => find(&b.children),
+                _ => None,
+            })
+        }
+        find(&t.children).expect("a paragraph")
+    }
+
+    /// The inline blocks of `t`'s paragraphs, in order.
+    fn atoms(t: &BoxNode) -> Vec<Node> {
+        let mut v = Vec::new();
+        t.walk(&mut |n| {
+            if let Node::Para(p) = n {
+                for i in &p.items {
+                    if let Inline::Atom(a) = i {
+                        v.push(a.as_ref().clone());
+                    }
+                }
+            }
+        });
+        v
+    }
+
+    #[test]
+    fn a_line_height_snaps_as_gpui_lays_text_out() {
+        // gpui's `Window::pixel_snap`: to the device pixel, half toward
+        // zero.
+        assert!(close(snap_line(11.0 * 1.25 / 0.875, 2.0), 15.5));
+        assert!(close(snap_line(15.75, 2.0), 15.5));
+        assert!(close(snap_line(15.76, 2.0), 16.0));
+        assert!(close(snap_line(15.5, 1.0), 15.0));
+        assert!(close(snap_line(20.0, 1.0), 20.0));
+        assert!(close(snap_line(-3.75, 2.0), -3.5));
+        assert!(close(snap_line(15.7, 0.0), 15.7));
+        assert!(close(snap_line(15.7, f32::NAN), 15.7));
+    }
+
+    #[test]
+    fn an_inline_box_is_half_leading_around_its_font() {
+        // CSS 2.1 §10.8.1: the leading (line height − A − D) split above
+        // and below the glyphs; negative when the line is the shorter.
+        let spec = |size| FontSpec {
+            mono: false,
+            weight: 400.0,
+            italic: false,
+            size,
+        };
+        let b = inline_box(ResolvedLineHeight::Factor(1.5), spec(20.0), &Fake(1.0));
+        assert_eq!((b.line_height, b.above, b.below), (30.0, 21.0, 9.0));
+        let b = inline_box(ResolvedLineHeight::Px(20.0), spec(40.0), &Fake(1.0));
+        assert_eq!((b.line_height, b.above, b.below), (20.0, 22.0, -2.0));
+        // At the device scale gpui snaps the text's line to.
+        let b = inline_box(
+            ResolvedLineHeight::Factor(1.25 / 0.875),
+            spec(11.0),
+            &Fake(2.0),
+        );
+        assert!(close(b.line_height, 15.5));
+        assert!(close(b.above, (15.5 + 8.8 - 2.2) / 2.0));
+    }
+
+    #[test]
+    fn a_lines_baseline_is_its_tallest_inline_boxes() {
+        // CSS 2.1 §10.8.1: the line box spans its inline boxes (and the
+        // strut) aligned on their baselines. A one-size paragraph: half
+        // the leading, then the ascent.
+        let m = Fake(1.0);
+        let t = tree("<p>hello</p>");
+        let l = para_first_line(first_para(&t), &m);
+        assert!(
+            close(l.height, 20.0) && close(l.baseline(), (20.0 - 14.0) / 2.0 + 11.2),
+            "{l:?}"
+        );
+        // Its line as tall as gpui lays it out: 15.7 snaps to 15.5 at 2x.
+        let t = tree(r#"<p style="line-height:15.7px">hello</p>"#);
+        let l = para_first_line(first_para(&t), &Fake(2.0));
+        assert!(
+            close(l.height, 15.5) && close(l.baseline(), (15.5 - 14.0) / 2.0 + 11.2),
+            "{l:?}"
+        );
+        // A 28 px word: its box (40 tall, 28.4 above) sets the baseline.
+        let t = tree(r#"<p>a <span style="font-size:28px">B</span> c</p>"#);
+        let l = para_first_line(first_para(&t), &m);
+        assert!(close(l.baseline(), 28.4), "{l:?}");
+        assert!(close(l.height, 40.0), "{l:?}");
+        // A small word lies inside the strut's box: the strut's baseline.
+        let t = tree(r#"<p>a <span style="font-size:8px">b</span></p>"#);
+        let l = para_first_line(first_para(&t), &m);
+        assert!(close(l.baseline(), 14.2) && close(l.height, 20.0), "{l:?}");
+        // The first line only, and the box's padding, border and the
+        // child's margin above it.
+        let t = tree(
+            r#"<div style="padding:6px;border:2px solid #000"><p style="margin-top:3px">x<br><span style="font-size:40px">Y</span></p></div>"#,
+        );
+        let Node::Box(b) = &t.children[0] else {
+            panic!("{t:?}")
+        };
+        let l = box_first_line(b, &m).expect("a line");
+        assert!(close(l.baseline(), 2.0 + 6.0 + 3.0 + 14.2), "{l:?}");
+        // No line first (an image): none.
+        let t = tree(r#"<div><svg width="4" height="4"><rect width="4" height="4"/></svg>x</div>"#);
+        let Node::Box(b) = &t.children[0] else {
+            panic!("{t:?}")
+        };
+        assert_eq!(box_first_line(b, &m), None);
+    }
+
+    #[test]
+    fn an_inline_blocks_baseline_is_its_last_line_or_its_margin_edge() {
+        // CSS 2.1 §10.8.1: an inline-block's last line box's baseline,
+        // under its padding, border and margin; its bottom margin edge
+        // when it has no line or clips (`overflow` not `visible`), as a
+        // replaced element's.
+        let m = Fake(1.0);
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block;padding:4px;border-bottom:2px solid #000;margin-bottom:3px">a<br>b</span>"#,
+            r#"<span style="display:inline-block;overflow:hidden;padding:4px">c</span>"#,
+            r#"<span style="display:inline-block;width:4px;height:4px;margin-bottom:5px"></span>"#,
+            r#"<svg width="4" height="4" style="display:inline-block"><rect width="4" height="4"/></svg>"#,
+            r#"<span style="display:inline-block"><span style="display:block;margin-bottom:7px">d</span></span></p>"#
+        ));
+        let a = atoms(&t);
+        assert_eq!(a.len(), 5, "{a:?}");
+        // 5.8 below the last line's baseline (20 − 14.2), then 4 + 2 + 3.
+        assert!(
+            close(atom_depth(&a[0], &m), 5.8 + 4.0 + 2.0 + 3.0),
+            "{}",
+            atom_depth(&a[0], &m)
+        );
+        assert!(close(last_depth(&a[0], &m).unwrap_or(0.0), 5.8 + 6.0));
+        assert_eq!(atom_depth(&a[1], &m), 0.0);
+        assert_eq!(atom_depth(&a[2], &m), 0.0);
+        assert_eq!(last_depth(&a[2], &m), None);
+        assert_eq!(atom_depth(&a[3], &m), 0.0);
+        // The last block's margin counts.
+        assert!(close(atom_depth(&a[4], &m), 5.8 + 7.0));
+        // A row of words: its last line's lowest box.
+        let t = tree(
+            r#"<p><span style="display:inline-block">a<br>b <span style="font-size:40px">C</span></span></p>"#,
+        );
+        let a = atoms(&t);
+        // The 40 px word's box: 57 tall (snapped), (57 + 32 − 8) / 2 above.
+        let lh = 57.0;
+        assert!(
+            close(atom_depth(&a[0], &m), lh - (lh + 32.0 - 8.0) / 2.0),
+            "{}",
+            atom_depth(&a[0], &m)
+        );
+        // An inline block in that last line hanging below the strut: its
+        // margin edge, 5.8 + 10 under its own baseline.
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block">a<br>b "#,
+            r#"<span style="display:inline-block;padding-bottom:10px">c</span></span></p>"#
+        ));
+        let a = atoms(&t);
+        assert!(
+            close(atom_depth(&a[0], &m), 5.8 + 10.0),
+            "{}",
+            atom_depth(&a[0], &m)
+        );
+        // A flex row has no last line for this rule: its margin edge.
+        let t = tree(
+            r#"<p><span style="display:inline-block"><span style="display:flex">e</span></span></p>"#,
+        );
+        assert_eq!(atom_depth(&atoms(&t)[0], &m), 0.0);
     }
 }

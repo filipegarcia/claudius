@@ -4,16 +4,23 @@
 //!
 //! [`write`] is the sanitizer's half: it writes the `<svg>` subtree back
 //! with only what draws offline. Kept: the shapes, text, groups, `<defs>`,
-//! `<symbol>`, gradients, clip paths, masks and markers, with their
-//! geometry and presentation attributes. Dropped with their content:
-//! `<image>`, `<foreignObject>`, `<script>`, `<style>`, `<filter>` (and the
-//! filter primitives, `<feImage>` among them), `<pattern>`, animation,
-//! fonts and every element outside the list. Attributes: no `on*`, no
-//! `class`, no `filter`; an `href` / `xlink:href` only as a `#fragment`;
-//! a `url()` only as `url(#id)`; a `style` keeps only the presentation
-//! properties, under the same rules. A `<use>` must point at an element of
-//! the same SVG that holds no `<use>` itself, within an expansion budget,
-//! so a preview can't build an exponential tree.
+//! `<symbol>`, gradients, clip paths, masks, markers, filters (every
+//! primitive usvg draws but `<feImage>`) and patterns (U08n), with their
+//! geometry, presentation and effect attributes. Dropped with their
+//! content: `<image>`, `<feImage>` (it can name a file or a URL),
+//! `<foreignObject>`, `<script>`, `<style>`, animation, fonts and every
+//! element outside the list. Attributes: no `on*`, no `class`; an `href` /
+//! `xlink:href` only as a `#fragment` (a pattern's only to another of the
+//! same SVG); a `url()` only as `url(#id)`; a `style` keeps only the
+//! presentation properties, under the same rules. A `<use>` must point at
+//! an element of the same SVG that holds no `<use>` itself, within an
+//! expansion budget, so a preview can't build an exponential tree.
+//!
+//! Filters and patterns cost pixels: [`rasterize`] measures what the
+//! parsed tree would make resvg do ([`effect_cost`]: filter regions times
+//! primitive weights, blur radii, pattern tiles and their nesting, after
+//! `<use>` expansion) and, over any cap ([`EffectCost::fits`]), draws the
+//! SVG without them, so a hostile preview can't stall the UI thread.
 //!
 //! [`standalone`] writes the same copy as a document sized to the box the
 //! preview lays it out in (the `xmlns` declarations; the root's viewport is
@@ -43,6 +50,31 @@ pub const MAX_BYTES: usize = 512 * 1024;
 /// The rasterized image's longest side, in device pixels.
 pub const MAX_RASTER: u32 = 2_048;
 
+/// The caps on an SVG's filters and patterns (U08n), in device pixels of
+/// its raster: past any, it draws without them. Primitives in one
+/// `<filter>`.
+pub const MAX_PRIMITIVES: usize = 16;
+/// Filter applications (each filtered element, `<use>` copies included).
+pub const MAX_FILTERS: usize = 32;
+/// One application's filter region (twice the largest raster: resvg
+/// allows a region five times the canvas each way).
+pub const MAX_FILTER_REGION: f64 = 2.0 * (MAX_RASTER as f64) * (MAX_RASTER as f64);
+/// A blur's (or drop shadow's) standard deviation.
+pub const MAX_BLUR: f32 = 256.0;
+/// The filters' work: each application's region times its primitives'
+/// weights ([`primitive_weight`]).
+pub const MAX_FILTER_WORK: f64 = 12.0e6;
+/// Pattern tiles drawn (each painted fill or stroke draws its pattern's
+/// tile again, a pattern inside a tile too).
+pub const MAX_PATTERN_TILES: usize = 256;
+/// Patterns nested in patterns' tiles, this deep at most.
+pub const MAX_PATTERN_DEPTH: usize = 3;
+/// One tile (the largest raster).
+pub const MAX_TILE: f64 = (MAX_RASTER as f64) * (MAX_RASTER as f64);
+/// The patterns' work: each tile's pixels times one plus the nodes drawn
+/// into it.
+pub const MAX_PATTERN_WORK: f64 = 16.0e6;
+
 /// Elements drawn as themselves (html5ever's SVG names).
 const ELEMENTS: &[&str] = &[
     "svg",
@@ -67,6 +99,92 @@ const ELEMENTS: &[&str] = &[
     "mask",
     "marker",
     "switch",
+];
+
+/// Effect elements (U08n), drawn as themselves too; what
+/// [`without_effects`] leaves out.
+const EFFECTS: &[&str] = &[
+    "filter",
+    "feBlend",
+    "feColorMatrix",
+    "feComponentTransfer",
+    "feFuncR",
+    "feFuncG",
+    "feFuncB",
+    "feFuncA",
+    "feComposite",
+    "feConvolveMatrix",
+    "feDiffuseLighting",
+    "feSpecularLighting",
+    "feDistantLight",
+    "fePointLight",
+    "feSpotLight",
+    "feDisplacementMap",
+    "feDropShadow",
+    "feFlood",
+    "feGaussianBlur",
+    "feMerge",
+    "feMergeNode",
+    "feMorphology",
+    "feOffset",
+    "feTile",
+    "feTurbulence",
+    "pattern",
+];
+
+/// The filter primitives' and patterns' own attributes (U08n): attributes
+/// only, never `style` properties.
+const EFFECT_ATTRIBUTES: &[&str] = &[
+    "filterUnits",
+    "primitiveUnits",
+    "in",
+    "in2",
+    "result",
+    "mode",
+    "type",
+    "values",
+    "tableValues",
+    "slope",
+    "intercept",
+    "amplitude",
+    "exponent",
+    "operator",
+    "k1",
+    "k2",
+    "k3",
+    "k4",
+    "order",
+    "kernelMatrix",
+    "divisor",
+    "bias",
+    "targetX",
+    "targetY",
+    "edgeMode",
+    "kernelUnitLength",
+    "preserveAlpha",
+    "surfaceScale",
+    "diffuseConstant",
+    "specularConstant",
+    "specularExponent",
+    "azimuth",
+    "elevation",
+    "z",
+    "pointsAtX",
+    "pointsAtY",
+    "pointsAtZ",
+    "limitingConeAngle",
+    "scale",
+    "xChannelSelector",
+    "yChannelSelector",
+    "stdDeviation",
+    "radius",
+    "baseFrequency",
+    "numOctaves",
+    "seed",
+    "stitchTiles",
+    "patternUnits",
+    "patternContentUnits",
+    "patternTransform",
 ];
 
 /// Geometry and presentation attributes (no namespace), also the
@@ -164,7 +282,17 @@ const ATTRIBUTES: &[&str] = &[
     "mix-blend-mode",
     "isolation",
     "overflow",
+    // U08n: the effect properties.
+    "filter",
+    "flood-color",
+    "flood-opacity",
+    "lighting-color",
+    "color-interpolation-filters",
+    "color-interpolation",
 ];
+
+/// The presentation attributes [`without_effects`] leaves out.
+const EFFECT_PROPERTIES: &[&str] = &["filter"];
 
 /// What a root `style` may also set: the box the preview lays out.
 const ROOT_BOX: &[&str] = &[
@@ -234,12 +362,16 @@ enum StyleOf {
     Inner,
 }
 
-/// A `style` attribute with only the allowed properties.
-fn clean_style(css: &str, of: StyleOf) -> String {
+/// A `style` attribute with only the allowed properties (and no effect
+/// when `plain`).
+fn clean_style(css: &str, of: StyleOf, plain: bool) -> String {
     declarations(css)
         .into_iter()
         .filter(|(name, value)| {
             let name = name.as_str();
+            if plain && EFFECT_PROPERTIES.contains(&name) {
+                return false;
+            }
             let allowed = match of {
                 StyleOf::Root => ATTRIBUTES.contains(&name) || ROOT_BOX.contains(&name),
                 StyleOf::DocRoot => {
@@ -289,7 +421,11 @@ fn kept(node: &Handle) -> Option<&'static str> {
     if &*name.local == "a" {
         return Some("g");
     }
-    ELEMENTS.iter().copied().find(|e| *e == &*name.local)
+    ELEMENTS
+        .iter()
+        .chain(EFFECTS)
+        .copied()
+        .find(|e| *e == &*name.local)
 }
 
 /// What the walk learns before writing: ids, the size of each kept
@@ -341,6 +477,8 @@ struct RootOut {
     /// A `viewBox` (`0 0 w h`) for a root that has none: an `<img>`'s SVG
     /// drawn at another size than its own scales to it (U08o).
     view_box: Option<(f32, f32)>,
+    /// Leave the filters and patterns out (U08n: over their budget).
+    plain: bool,
 }
 
 struct Writer<'a> {
@@ -361,7 +499,8 @@ impl Writer<'_> {
                 let Some(tag) = kept(node) else {
                     return;
                 };
-                if self.elements >= MAX_ELEMENTS {
+                if self.elements >= MAX_ELEMENTS || (self.root_out.plain && EFFECTS.contains(&tag))
+                {
                     return;
                 }
                 let attrs = attrs.borrow();
@@ -383,7 +522,10 @@ impl Writer<'_> {
                     }
                     self.use_budget -= size;
                     href = Some(id);
-                } else if matches!(tag, "textPath" | "linearGradient" | "radialGradient") {
+                } else if matches!(
+                    tag,
+                    "textPath" | "linearGradient" | "radialGradient" | "pattern"
+                ) {
                     href = use_href(&attrs)
                         .and_then(local_ref)
                         .filter(|id| self.index.ids.contains_key(*id))
@@ -422,7 +564,7 @@ impl Writer<'_> {
                             (true, None) => StyleOf::Root,
                             _ => StyleOf::Inner,
                         };
-                        let css = clean_style(value, of);
+                        let css = clean_style(value, of, self.root_out.plain);
                         if !css.is_empty() {
                             out.push_str(" style=\"");
                             escape_attr(&css, out);
@@ -430,7 +572,11 @@ impl Writer<'_> {
                         }
                         continue;
                     }
-                    if !ATTRIBUTES.contains(&name) || !urls_are_local(value) {
+                    let plain = self.root_out.plain;
+                    let allowed = (ATTRIBUTES.contains(&name)
+                        && !(plain && EFFECT_PROPERTIES.contains(&name)))
+                        || (!plain && EFFECT_ATTRIBUTES.contains(&name));
+                    if !allowed || !urls_are_local(value) {
                         continue;
                     }
                     if name == "id" && !self.seen.insert(value.to_owned()) {
@@ -503,6 +649,7 @@ pub fn standalone(
             ns: true,
             size: Some((width, height)),
             view_box: None,
+            plain: false,
         },
     )
 }
@@ -525,6 +672,7 @@ pub fn standalone_image(
             ns: true,
             size: Some((width, height)),
             view_box: natural,
+            plain: false,
         },
     )
 }
@@ -541,6 +689,7 @@ pub fn image_document(node: &Handle) -> Option<String> {
             ns: true,
             size: None,
             view_box: None,
+            plain: false,
         },
     )
 }
@@ -697,6 +846,244 @@ pub fn raster_size(width: f32, height: f32, scale: f32) -> (u32, u32) {
 
 thread_local! {
     static RESOLVER_CALLS: Cell<usize> = const { Cell::new(0) };
+    static EFFECTS_DROPPED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many SVGs this thread drew without their filters and patterns
+/// (over their caps).
+pub fn effects_dropped() -> usize {
+    EFFECTS_DROPPED.with(Cell::get)
+}
+
+/// `doc` (a standalone document [`rasterize`] takes) without its filters
+/// and patterns: the allowlist again, effects left out. Read with the
+/// HTML parser as [`image_root`] reads an image's SVG (nothing fetched or
+/// expanded).
+pub fn without_effects(doc: &str) -> Option<String> {
+    let (_dom, root) = image_root(doc)?;
+    copy(
+        &root,
+        0,
+        crate::preview_html::MAX_DEPTH + 8,
+        RootOut {
+            ns: true,
+            size: None,
+            view_box: None,
+            plain: true,
+        },
+    )
+}
+
+/// What an SVG's filters and patterns would make resvg do (U08n), in
+/// device pixels of its raster, measured on the parsed tree (so `<use>`
+/// copies and CSS filter functions count). See the `MAX_*` caps.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EffectCost {
+    /// Filter applications.
+    pub filters: usize,
+    /// The most primitives in one applied filter.
+    pub primitives: usize,
+    /// The largest filter region.
+    pub region: f64,
+    /// The largest blur standard deviation.
+    pub blur: f32,
+    /// Σ region × primitive weights.
+    pub filter_work: f64,
+    /// A primitive that is never allowed (an `feImage`) is applied.
+    pub forbidden: bool,
+    /// Pattern tiles drawn.
+    pub tiles: usize,
+    /// The deepest pattern nesting (1: a pattern in the drawing).
+    pub depth: usize,
+    /// The largest tile.
+    pub tile: f64,
+    /// Σ tile × (1 + nodes drawn into it).
+    pub pattern_work: f64,
+}
+
+impl EffectCost {
+    /// Within every cap.
+    pub fn fits(&self) -> bool {
+        !self.forbidden
+            && self.filters <= MAX_FILTERS
+            && self.primitives <= MAX_PRIMITIVES
+            && self.region <= MAX_FILTER_REGION
+            && self.blur <= MAX_BLUR
+            && self.filter_work <= MAX_FILTER_WORK
+            && self.tiles <= MAX_PATTERN_TILES
+            && self.depth <= MAX_PATTERN_DEPTH
+            && self.tile <= MAX_TILE
+            && self.pattern_work <= MAX_PATTERN_WORK
+    }
+}
+
+/// [`EffectCost`] of `tree` drawn with `ts` onto a `size` raster, walking
+/// it as resvg renders it: a group's transform onto its parent's, a
+/// filter's region in its group's space clipped to the layer resvg allows
+/// (the canvas widened twice its size each way), a pattern's tile scaled
+/// as `render_pattern_pixmap` scales it and its content drawn into it.
+pub fn effect_cost(
+    tree: &usvg::Tree,
+    ts: resvg::tiny_skia::Transform,
+    size: (u32, u32),
+) -> EffectCost {
+    let mut cost = EffectCost::default();
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let layer = usvg::Rect::from_xywh(-2.0 * w, -2.0 * h, 5.0 * w, 5.0 * h);
+    walk_cost(tree.root(), ts, layer, 0, &mut cost);
+    cost
+}
+
+/// How many nodes a group draws (itself and everything under it).
+fn nodes(g: &usvg::Group) -> usize {
+    1 + g
+        .children()
+        .iter()
+        .map(|n| match n {
+            usvg::Node::Group(g) => nodes(g),
+            usvg::Node::Text(t) => nodes(t.flattened()),
+            _ => 1,
+        })
+        .sum::<usize>()
+}
+
+fn walk_cost(
+    g: &usvg::Group,
+    parent: resvg::tiny_skia::Transform,
+    layer: Option<usvg::Rect>,
+    depth: usize,
+    cost: &mut EffectCost,
+) {
+    // Past a cap the SVG draws plain anyway: stop counting.
+    if !cost.fits() {
+        return;
+    }
+    let ts = parent.pre_concat(g.transform());
+    for f in g.filters() {
+        cost.filters += 1;
+        cost.primitives = cost.primitives.max(f.primitives().len());
+        let region = f
+            .rect()
+            .transform(ts)
+            .and_then(|r| layer.and_then(|l| r.to_rect().intersect(&l)))
+            .map_or(0.0, |r| f64::from(r.width()) * f64::from(r.height()));
+        cost.region = cost.region.max(region);
+        let (sx, sy) = ts.get_scale();
+        let (rw, rh) = f
+            .rect()
+            .transform(ts)
+            .map_or((0.0, 0.0), |r| (r.width(), r.height()));
+        for p in f.primitives() {
+            match primitive_weight(p.kind(), (sx, sy), (rw, rh)) {
+                Some((weight, blur)) => {
+                    cost.blur = cost.blur.max(blur);
+                    cost.filter_work += region * weight;
+                }
+                None => cost.forbidden = true,
+            }
+        }
+    }
+    if let Some(c) = g.clip_path() {
+        walk_cost(c.root(), ts.pre_concat(c.transform()), layer, depth, cost);
+    }
+    if let Some(m) = g.mask() {
+        walk_cost(m.root(), ts, layer, depth, cost);
+    }
+    for n in g.children() {
+        match n {
+            usvg::Node::Group(c) => walk_cost(c, ts, layer, depth, cost),
+            usvg::Node::Text(t) => walk_cost(t.flattened(), ts, layer, depth, cost),
+            usvg::Node::Path(p) => {
+                let paints = p
+                    .fill()
+                    .map(|f| f.paint())
+                    .into_iter()
+                    .chain(p.stroke().map(|s| s.paint()));
+                for paint in paints {
+                    if let usvg::Paint::Pattern(pat) = paint {
+                        pattern_cost(pat, ts, depth + 1, cost);
+                    }
+                }
+            }
+            usvg::Node::Image(_) => {}
+        }
+    }
+}
+
+/// One drawing of `pat`'s tile under `ts` (resvg's `render_pattern_pixmap`)
+/// at nesting `depth`.
+fn pattern_cost(
+    pat: &usvg::Pattern,
+    ts: resvg::tiny_skia::Transform,
+    depth: usize,
+    cost: &mut EffectCost,
+) {
+    cost.tiles += 1;
+    cost.depth = cost.depth.max(depth);
+    let (sx, sy) = ts.pre_concat(pat.transform()).get_scale();
+    let r = pat.rect();
+    let tile = f64::from((r.width() * sx).round()) * f64::from((r.height() * sy).round());
+    cost.tile = cost.tile.max(tile);
+    cost.pattern_work += tile * nodes(pat.root()) as f64;
+    if cost.fits() {
+        // Its content draws into the tile at the tile's scale, with its
+        // own effects (a filter in a tile is a filter too).
+        let inner = resvg::tiny_skia::Transform::from_scale(sx, sy);
+        let tile_rect = usvg::Rect::from_xywh(
+            -2.0 * r.width() * sx,
+            -2.0 * r.height() * sy,
+            5.0 * r.width() * sx,
+            5.0 * r.height() * sy,
+        );
+        walk_cost(pat.root(), inner, tile_rect, depth, cost);
+    }
+}
+
+/// A filter primitive's weight (work per region pixel, resvg's loops) and
+/// its blur's standard deviation (device px), under a transform scaling by
+/// `scale`, in a region `region` px wide and tall; `None` for one never
+/// drawn (`feImage`).
+pub fn primitive_weight(
+    kind: &usvg::filter::Kind,
+    scale: (f32, f32),
+    region: (f32, f32),
+) -> Option<(f64, f32)> {
+    use usvg::filter::Kind;
+    let (sx, sy) = (scale.0.abs(), scale.1.abs());
+    Some(match kind {
+        Kind::ColorMatrix(_)
+        | Kind::ComponentTransfer(_)
+        | Kind::Flood(_)
+        | Kind::Offset(_)
+        | Kind::Tile(_) => (1.0, 0.0),
+        Kind::Blend(_) | Kind::Composite(_) | Kind::DisplacementMap(_) => (2.0, 0.0),
+        Kind::Merge(m) => (m.inputs().len().max(1) as f64, 0.0),
+        // Three box passes each way (or the IIR's two), whatever the radius.
+        Kind::GaussianBlur(b) => (
+            6.0,
+            (b.std_dev_x().get() * sx).max(b.std_dev_y().get() * sy),
+        ),
+        // A blur, an offset, a flood and a composite.
+        Kind::DropShadow(d) => (
+            10.0,
+            (d.std_dev_x().get() * sx).max(d.std_dev_y().get() * sy),
+        ),
+        Kind::ConvolveMatrix(c) => (f64::from(c.matrix().columns() * c.matrix().rows()), 0.0),
+        // Every pixel visits its whole window (resvg's loops).
+        Kind::Morphology(m) => {
+            let cols = ((m.radius_x().get() * sx).ceil() * 2.0)
+                .min(region.0)
+                .max(1.0);
+            let rows = ((m.radius_y().get() * sy).ceil() * 2.0)
+                .min(region.1)
+                .max(1.0);
+            (f64::from(cols) * f64::from(rows), 0.0)
+        }
+        // Its per-pixel setup, then a noise lookup per octave.
+        Kind::Turbulence(t) => (8.0 + 8.0 * f64::from(t.num_octaves().max(1)), 0.0),
+        Kind::DiffuseLighting(_) | Kind::SpecularLighting(_) => (12.0, 0.0),
+        Kind::Image(_) => return None,
+    })
 }
 
 /// How many times usvg asked this thread's [`options`] to resolve an
@@ -762,15 +1149,22 @@ pub struct Raster {
 }
 
 /// Draws `doc` stretched to `width` x `height` device pixels with
-/// [`options`]; `None` when it doesn't parse or the size is empty.
+/// [`options`]; `None` when it doesn't parse or the size is empty. Its
+/// filters and patterns over their caps ([`effect_cost`]), it draws
+/// without them ([`without_effects`]).
 pub fn rasterize(doc: &str, width: u32, height: u32) -> Option<Raster> {
-    let tree = usvg::Tree::from_data(doc.as_bytes(), &options()).ok()?;
+    let opts = options();
+    let mut tree = usvg::Tree::from_data(doc.as_bytes(), &opts).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
     let size = tree.size();
     let t = resvg::tiny_skia::Transform::from_scale(
         width as f32 / size.width(),
         height as f32 / size.height(),
     );
+    if !effect_cost(&tree, t, (width, height)).fits() {
+        EFFECTS_DROPPED.with(|c| c.set(c.get() + 1));
+        tree = usvg::Tree::from_data(without_effects(doc)?.as_bytes(), &opts).ok()?;
+    }
     resvg::render(&tree, t, &mut pixmap.as_mut());
     Some(Raster {
         width,
@@ -838,19 +1232,109 @@ mod tests {
              <image xlink:href=\"https://evil.example/x.png\"/>\
              <foreignObject><div>html <img src=x onerror=alert(1)></div></foreignObject>\
              <script>alert(1)</script><style>@import url(https://evil.example/x.css);</style>\
-             <filter id=\"f\"><feImage href=\"/etc/passwd\"/><feTurbulence numOctaves=\"99999\"/></filter>\
-             <pattern id=\"p\"><rect/></pattern><animate attributeName=\"x\"/><set to=\"1\"/>\
+             <filter id=\"f\"><feImage href=\"/etc/passwd\"/><feImage href=\"#c\"/></filter>\
+             <animate attributeName=\"x\"/><set to=\"1\"/>\
              <font><glyph/></font><title>t</title><desc>d</desc><metadata>m</metadata>\
              <iframe src=\"https://evil.example\"></iframe><circle r=\"1\"/></svg>",
         );
-        assert_eq!(out, "<svg><circle r=\"1\"></circle></svg>");
+        assert_eq!(
+            out,
+            "<svg><filter id=\"f\"></filter><circle r=\"1\"></circle></svg>"
+        );
+    }
+
+    #[test]
+    fn filters_and_patterns_are_kept_but_fe_image() {
+        // U08n: every primitive usvg draws, with its attributes; `feImage`
+        // (a file, a URL, a data URL or an element) goes; a pattern's
+        // `href` only to another of the same SVG.
+        let out = clean(concat!(
+            "<svg><filter id=\"f\" x=\"-10%\" filterUnits=\"userSpaceOnUse\" primitiveUnits=\"objectBoundingBox\">",
+            "<feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"2 3\" result=\"b\"/>",
+            "<feOffset dx=\"1\" dy=\"2\"/><feFlood flood-color=\"red\" flood-opacity=\".5\"/>",
+            "<feComposite in2=\"b\" operator=\"arithmetic\" k1=\"1\" k2=\"0\" k3=\"0\" k4=\"0\"/>",
+            "<feColorMatrix type=\"saturate\" values=\"0.2\"/>",
+            "<feComponentTransfer><feFuncR type=\"table\" tableValues=\"0 1\"/><feFuncA type=\"linear\" slope=\"2\" intercept=\"0\"/></feComponentTransfer>",
+            "<feConvolveMatrix order=\"3\" kernelMatrix=\"0 1 0 1 -4 1 0 1 0\" edgeMode=\"none\"/>",
+            "<feMorphology operator=\"dilate\" radius=\"1\"/><feTurbulence baseFrequency=\"0.05\" numOctaves=\"2\" seed=\"3\" stitchTiles=\"stitch\" type=\"fractalNoise\"/>",
+            "<feDisplacementMap scale=\"4\" xChannelSelector=\"R\" yChannelSelector=\"G\"/>",
+            "<feDiffuseLighting surfaceScale=\"2\" diffuseConstant=\"1\" lighting-color=\"#fff\"><feDistantLight azimuth=\"45\" elevation=\"30\"/></feDiffuseLighting>",
+            "<feSpecularLighting specularExponent=\"20\"><fePointLight x=\"1\" y=\"2\" z=\"3\"/></feSpecularLighting>",
+            "<feMerge><feMergeNode in=\"b\"/></feMerge><feTile/><feDropShadow dx=\"1\" stdDeviation=\"1\"/>",
+            "<feBlend mode=\"multiply\" in2=\"b\"/>",
+            "<feImage href=\"https://evil.example/x.png\"/><feImage xlink:href=\"data:image/png;base64,AAAA\"/></filter>",
+            "<pattern id=\"p\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\"><rect width=\"2\" height=\"4\"/></pattern>",
+            "<pattern id=\"q\" href=\"#p\"/><pattern id=\"r\" href=\"x.svg#p\"/><pattern id=\"s\" href=\"https://e.test/#p\"/>",
+            "<rect filter=\"url(#f)\" fill=\"url(#q)\" style=\"filter:url(#f) blur(2px)\" width=\"9\" height=\"9\"/></svg>"
+        ));
+        for kept in [
+            "<feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"2 3\" result=\"b\">",
+            "filterUnits=\"userSpaceOnUse\" primitiveUnits=\"objectBoundingBox\"",
+            "<feFlood flood-color=\"red\" flood-opacity=\".5\">",
+            "k1=\"1\"",
+            "<feFuncR type=\"table\" tableValues=\"0 1\">",
+            "kernelMatrix=\"0 1 0 1 -4 1 0 1 0\"",
+            "<feMorphology operator=\"dilate\" radius=\"1\">",
+            "numOctaves=\"2\" seed=\"3\" stitchTiles=\"stitch\"",
+            "xChannelSelector=\"R\"",
+            "<feDistantLight azimuth=\"45\" elevation=\"30\">",
+            "<fePointLight x=\"1\" y=\"2\" z=\"3\">",
+            "<feMergeNode in=\"b\">",
+            "<feTile>",
+            "<feDropShadow dx=\"1\" stdDeviation=\"1\">",
+            "<feBlend mode=\"multiply\" in2=\"b\">",
+            "patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\"",
+            "<pattern id=\"q\" xlink:href=\"#p\"></pattern><pattern id=\"r\"></pattern><pattern id=\"s\"></pattern>",
+            "<rect filter=\"url(#f)\" fill=\"url(#q)\" style=\"filter:url(#f) blur(2px)\"",
+        ] {
+            assert!(out.contains(kept), "{kept}\n{out}");
+        }
+        assert!(
+            !out.contains("feImage") && !out.contains("evil") && !out.contains("data:"),
+            "{out}"
+        );
+        // Effect attributes stay attributes: not `style` properties.
+        assert_eq!(
+            clean("<svg><rect style=\"stdDeviation:9;numOctaves:9;flood-color:red\"/></svg>"),
+            "<svg><rect style=\"flood-color:red\"></rect></svg>"
+        );
+    }
+
+    #[test]
+    fn without_effects_leaves_filters_and_patterns_out() {
+        // The plain copy a preview over its effect caps draws.
+        let doc = doc(
+            "<svg viewBox=\"0 0 4 4\"><filter id=\"f\"><feGaussianBlur stdDeviation=\"1\"/></filter>\
+             <pattern id=\"p\" width=\"2\" height=\"2\"><rect width=\"1\" height=\"1\"/></pattern>\
+             <rect filter=\"url(#f)\" fill=\"url(#p)\" style=\"filter:blur(1px);stroke:red\" width=\"4\" height=\"4\"/></svg>",
+            8.0,
+            8.0,
+        );
+        assert!(doc.contains("<filter") && doc.contains("<pattern"), "{doc}");
+        let plain = without_effects(&doc).expect("a plain copy");
+        assert!(
+            plain.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""),
+            "{plain}"
+        );
+        assert!(plain.contains("width=\"8\" height=\"8\""), "{plain}");
+        assert!(plain.contains("viewBox=\"0 0 4 4\""), "{plain}");
+        assert!(
+            !plain.contains("filter") && !plain.contains("<pattern"),
+            "{plain}"
+        );
+        // The fill's reference stays (to nothing: no paint, as a missing
+        // paint server draws).
+        assert!(
+            plain.contains("<rect fill=\"url(#p)\" style=\"stroke:red\" width=\"4\" height=\"4\">"),
+            "{plain}"
+        );
     }
 
     #[test]
     fn handlers_external_refs_and_urls_are_dropped() {
         let out = clean(
             "<svg onload=\"alert(1)\" class=\"c\" xmlns=\"http://www.w3.org/2000/svg\">\
-             <a href=\"javascript:alert(1)\" xlink:href=\"https://e.test\"><rect onclick=\"x()\" filter=\"url(#f)\" width=\"1\"/></a>\
+             <a href=\"javascript:alert(1)\" xlink:href=\"https://e.test\"><rect onclick=\"x()\" filter=\"url(#f) url(f.svg#g)\" width=\"1\"/></a>\
              <rect fill=\"url(https://evil.example/p.svg#g)\" stroke=\"url(#ok)\" width=\"2\"/>\
              <rect style=\"fill:url(file:///x#y); stroke: red; behavior: url(x.htc); width: 9px\" width=\"3\"/>\
              <rect style=\"fill: r\\65 d; stroke: blue\" width=\"4\"/>\
@@ -1218,5 +1702,361 @@ mod tests {
             }
         }
         out
+    }
+
+    /// `body` in a sanitized `w` x `h` document, drawn at its own size;
+    /// whether its effects were dropped.
+    fn draw(body: &str, w: u32, h: u32) -> (Raster, bool) {
+        let d = doc(
+            &format!("<svg width=\"{w}\" height=\"{h}\">{body}</svg>"),
+            w as f32,
+            h as f32,
+        );
+        let before = effects_dropped();
+        let r = rasterize(&d, w, h).expect("drawn");
+        (r, effects_dropped() > before)
+    }
+
+    /// The cost of `body` in a `w` x `h` document drawn at its own size.
+    fn cost(body: &str, w: u32, h: u32) -> EffectCost {
+        let d = doc(
+            &format!("<svg width=\"{w}\" height=\"{h}\">{body}</svg>"),
+            w as f32,
+            h as f32,
+        );
+        let tree = usvg::Tree::from_data(d.as_bytes(), &options()).expect("parsed");
+        effect_cost(&tree, resvg::tiny_skia::Transform::identity(), (w, h))
+    }
+
+    #[test]
+    fn a_filter_draws_its_primitives() {
+        // Filter Effects 1 §9.12 (feFlood fills the primitive subregion),
+        // §9.18 (feOffset), §9.7 (feComposite `in`): a green flood cut to
+        // the red square's shape, moved 4 px right.
+        let (r, dropped) = draw(
+            "<filter id=\"f\" x=\"0\" y=\"0\" width=\"2\" height=\"1\">\
+             <feFlood flood-color=\"#00ff00\"/><feComposite in2=\"SourceGraphic\" operator=\"in\"/>\
+             <feOffset dx=\"4\"/></filter>\
+             <rect filter=\"url(#f)\" width=\"8\" height=\"8\" fill=\"#ff0000\"/>",
+            16,
+            8,
+        );
+        assert!(!dropped);
+        for x in 0..4 {
+            assert_eq!(pixel(&r, x, 4), [0, 0, 0, 0], "x {x}: moved away");
+        }
+        for x in 4..12 {
+            assert_eq!(pixel(&r, x, 4), [0, 255, 0, 255], "x {x}: green");
+        }
+        assert_eq!(pixel(&r, 13, 4), [0, 0, 0, 0]);
+        // A blur (§9.11) spreads the square's edge: half-covered there,
+        // solid in the middle.
+        let (r, dropped) = draw(
+            "<filter id=\"b\" x=\"-1\" y=\"-1\" width=\"3\" height=\"3\"><feGaussianBlur stdDeviation=\"3\"/></filter>\
+             <rect filter=\"url(#b)\" x=\"16\" y=\"16\" width=\"32\" height=\"32\" fill=\"#000\"/>",
+            64,
+            64,
+        );
+        assert!(!dropped);
+        assert_eq!(pixel(&r, 32, 32)[3], 255);
+        let edge = pixel(&r, 16, 32)[3];
+        assert!((96..=160).contains(&edge), "{edge}");
+        assert!(pixel(&r, 9, 32)[3] < 24 && pixel(&r, 9, 32)[3] > 0);
+    }
+
+    #[test]
+    fn a_pattern_tiles_its_content() {
+        // SVG 1.1 §13.3: the tile (x, y, width, height in user space)
+        // repeats across the shape; a pattern's `href` lends its content.
+        let (r, dropped) = draw(
+            "<pattern id=\"p\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\">\
+             <rect width=\"2\" height=\"4\" fill=\"#0000ff\"/></pattern><pattern id=\"q\" href=\"#p\"/>\
+             <rect fill=\"url(#q)\" width=\"16\" height=\"4\"/>",
+            16,
+            4,
+        );
+        assert!(!dropped);
+        for x in 0..16 {
+            let want = if x % 4 < 2 {
+                [0, 0, 255, 255]
+            } else {
+                [0, 0, 0, 0]
+            };
+            assert_eq!(pixel(&r, x, 2), want, "x {x}");
+        }
+    }
+
+    #[test]
+    fn filter_costs_follow_resvgs_work() {
+        // A drop shadow on a 100 x 50 box: its region (the box and 10% on
+        // each side, Filter Effects 1 §6.1) times blur + offset + merge.
+        let c = cost(
+            "<filter id=\"s\"><feGaussianBlur stdDeviation=\"2\"/><feOffset dx=\"2\"/>\
+             <feMerge><feMergeNode/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter>\
+             <rect filter=\"url(#s)\" x=\"50\" y=\"50\" width=\"100\" height=\"50\"/>",
+            200,
+            200,
+        );
+        assert_eq!((c.filters, c.primitives), (1, 3));
+        assert!((c.region - 120.0 * 60.0).abs() < 1.0, "{c:?}");
+        assert!(
+            (c.filter_work - 120.0 * 60.0 * (6.0 + 1.0 + 2.0)).abs() < 1.0,
+            "{c:?}"
+        );
+        assert!((c.blur - 2.0).abs() < 1e-4);
+        assert!(c.fits());
+        // `<use>` copies apply theirs again; CSS filter functions are
+        // filters too (Filter Effects 1 §12).
+        let c = cost(
+            "<filter id=\"o\"><feOffset dx=\"1\"/></filter>\
+             <g id=\"g\"><rect filter=\"url(#o)\" width=\"10\" height=\"10\"/><rect style=\"filter:blur(1px)\" width=\"10\" height=\"10\"/></g>\
+             <use href=\"#g\"/><use href=\"#g\" x=\"20\"/>",
+            100,
+            100,
+        );
+        assert_eq!(c.filters, 6, "{c:?}");
+        // A pattern drawn by two shapes: two tiles, each 4 x 4 px with its
+        // pattern root and rect.
+        let c = cost(
+            "<pattern id=\"p\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\"><rect width=\"2\" height=\"2\"/></pattern>\
+             <rect fill=\"url(#p)\" width=\"10\" height=\"10\"/><rect stroke=\"url(#p)\" width=\"10\" height=\"10\"/>",
+            100,
+            100,
+        );
+        assert_eq!((c.tiles, c.depth), (2, 1), "{c:?}");
+        assert!(
+            (c.tile - 16.0).abs() < 1e-6 && c.pattern_work >= 2.0 * 16.0 * 2.0,
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn primitive_weights_scale_with_their_loops() {
+        use usvg::filter::Kind;
+        let tree = |prim: &str| {
+            let d = doc(
+                &format!(
+                    "<svg width=\"50\" height=\"50\"><filter id=\"f\">{prim}</filter><rect filter=\"url(#f)\" width=\"40\" height=\"40\"/></svg>"
+                ),
+                50.0,
+                50.0,
+            );
+            usvg::Tree::from_data(d.as_bytes(), &options()).expect("parsed")
+        };
+        let weight = |prim: &str, scale: f32| {
+            let t = tree(prim);
+            let f = &t.filters()[0];
+            primitive_weight(f.primitives()[0].kind(), (scale, scale), (1000.0, 1000.0))
+        };
+        assert_eq!(weight("<feFlood/>", 1.0), Some((1.0, 0.0)));
+        assert_eq!(
+            weight("<feGaussianBlur stdDeviation=\"3 5\"/>", 2.0),
+            Some((6.0, 10.0))
+        );
+        assert_eq!(
+            weight(
+                "<feConvolveMatrix order=\"5\" kernelMatrix=\"{}\"/>"
+                    .replace("{}", &"1 ".repeat(25))
+                    .as_str(),
+                1.0
+            ),
+            Some((25.0, 0.0))
+        );
+        // A morphology's window: (2 × radius) each way, in device px.
+        assert_eq!(
+            weight("<feMorphology radius=\"3\"/>", 2.0),
+            Some((144.0, 0.0))
+        );
+        assert_eq!(
+            weight("<feTurbulence numOctaves=\"4\"/>", 1.0),
+            Some((40.0, 0.0))
+        );
+        assert_eq!(
+            weight(
+                "<feMerge><feMergeNode/><feMergeNode/><feMergeNode/></feMerge>",
+                1.0
+            ),
+            Some((3.0, 0.0))
+        );
+        let t = tree("<feFlood/>");
+        let k = t.filters()[0].primitives()[0].kind();
+        assert!(matches!(k, Kind::Flood(_)));
+    }
+
+    #[test]
+    fn a_hostile_filter_is_capped_and_draws_plain() {
+        // Each over one cap: the SVG draws without its effects (the red
+        // square still shows), and no `href` is ever resolved.
+        let calls = resolver_calls();
+        let square = "<rect filter=\"url(#f)\" width=\"8\" height=\"8\" fill=\"#ff0000\"/>";
+        let offsets = "<feOffset dx=\"1\"/>".repeat(MAX_PRIMITIVES + 1);
+        let many_uses = format!(
+            "<filter id=\"f\"><feOffset dx=\"1\"/></filter><g id=\"g\">{}</g>{}",
+            square.repeat(8),
+            "<use href=\"#g\"/>".repeat(4)
+        );
+        for (what, body) in [
+            (
+                "too many primitives",
+                format!("<filter id=\"f\">{offsets}</filter>{square}"),
+            ),
+            (
+                "a giant blur",
+                format!(
+                    "<filter id=\"f\"><feGaussianBlur stdDeviation=\"100000\"/></filter>{square}"
+                ),
+            ),
+            (
+                "turbulence octaves",
+                format!("<filter id=\"f\"><feTurbulence numOctaves=\"99999\"/></filter>{square}"),
+            ),
+            ("too many applications through use", many_uses),
+        ] {
+            let (r, dropped) = draw(&body, 64, 64);
+            assert!(dropped, "{what}");
+            assert_eq!(
+                pixel(&r, 4, 4),
+                [255, 0, 0, 255],
+                "{what}: the square, plain"
+            );
+        }
+        // A morphology visits its whole window (clipped to the region) per
+        // pixel: a big radius over a big box.
+        let (r, dropped) = draw(
+            "<filter id=\"f\"><feMorphology radius=\"1000\"/></filter>\
+             <rect filter=\"url(#f)\" width=\"300\" height=\"300\" fill=\"#ff0000\"/>",
+            300,
+            300,
+        );
+        assert!(dropped, "a morphology window");
+        assert_eq!(pixel(&r, 150, 150), [255, 0, 0, 255]);
+        // The same radius on a small box is a small window: drawn.
+        assert!(cost("<filter id=\"f\"><feMorphology radius=\"1000\"/></filter><rect filter=\"url(#f)\" width=\"8\" height=\"8\"/>", 64, 64).fits());
+        // The same region on a small canvas: resvg clips it to its layer
+        // (five canvases each way), so it fits.
+        let c = cost(
+            "<filter id=\"f\" filterUnits=\"userSpaceOnUse\" x=\"-100000\" y=\"-100000\" width=\"200000\" height=\"200000\"><feFlood/></filter>\
+             <rect filter=\"url(#f)\" width=\"8\" height=\"8\"/>",
+            64,
+            64,
+        );
+        assert!((c.region - 320.0 * 320.0).abs() < 1.0 && c.fits(), "{c:?}");
+        // A region far past the canvas, at the largest raster: resvg would
+        // allocate a layer 5 canvases wide.
+        let c = cost(
+            "<filter id=\"f\" filterUnits=\"userSpaceOnUse\" x=\"-100000\" y=\"-100000\" width=\"200000\" height=\"200000\"><feFlood/></filter>\
+             <rect filter=\"url(#f)\" width=\"8\" height=\"8\"/>",
+            MAX_RASTER,
+            MAX_RASTER,
+        );
+        assert!(c.region > MAX_FILTER_REGION && !c.fits(), "{c:?}");
+        // A region over its cap whose work alone would fit: 1.5 canvases
+        // square of one flood.
+        let c = cost(
+            "<filter id=\"f\" x=\"-0.25\" y=\"-0.25\" width=\"1.5\" height=\"1.5\"><feFlood/></filter>\
+             <rect filter=\"url(#f)\" width=\"2048\" height=\"2048\"/>",
+            MAX_RASTER,
+            MAX_RASTER,
+        );
+        assert!(
+            c.region > MAX_FILTER_REGION && c.filter_work <= MAX_FILTER_WORK && !c.fits(),
+            "{c:?}"
+        );
+        // `feImage` to a file, a URL, a data URL or an element: gone before
+        // usvg sees it (the filter draws nothing, as an empty one).
+        for href in [
+            "/etc/passwd",
+            "file:///etc/passwd",
+            "https://evil.example/x.png",
+            "data:image/png;base64,iVBORw0KGgo=",
+            "#sq",
+        ] {
+            let (_, dropped) = draw(
+                &format!(
+                    "<rect id=\"sq\" width=\"2\" height=\"2\"/><filter id=\"f\"><feImage href=\"{href}\"/></filter>{square}"
+                ),
+                16,
+                16,
+            );
+            assert!(!dropped, "{href}");
+        }
+        assert_eq!(resolver_calls(), calls, "never asked");
+    }
+
+    #[test]
+    fn an_fe_image_that_reached_usvg_would_never_fit() {
+        // The sanitizer drops `feImage`; were one parsed (here straight
+        // into usvg, the element it points at copied in), its cost is
+        // "never": the SVG would draw without its effects.
+        let raw = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">\
+                   <rect id=\"sq\" width=\"2\" height=\"2\"/>\
+                   <filter id=\"f\"><feImage href=\"#sq\"/></filter>\
+                   <rect filter=\"url(#f)\" width=\"8\" height=\"8\"/></svg>";
+        let tree = usvg::Tree::from_data(raw.as_bytes(), &options()).expect("parsed");
+        let c = effect_cost(&tree, resvg::tiny_skia::Transform::identity(), (16, 16));
+        assert!(c.forbidden && !c.fits(), "{c:?}");
+    }
+
+    #[test]
+    fn a_hostile_pattern_is_capped_and_draws_plain() {
+        let calls = resolver_calls();
+        // A tile bigger than the largest raster.
+        let (_, dropped) = draw(
+            "<pattern id=\"p\" width=\"100000\" height=\"100000\" patternUnits=\"userSpaceOnUse\"><rect width=\"9\" height=\"9\"/></pattern>\
+             <rect fill=\"url(#p)\" width=\"8\" height=\"8\"/>",
+            16,
+            16,
+        );
+        assert!(dropped, "a huge tile");
+        // A tile over its cap whose work alone would fit: one 2300 px
+        // square shape.
+        let c = cost(
+            "<pattern id=\"p\" width=\"2300\" height=\"2300\" patternUnits=\"userSpaceOnUse\"><rect width=\"9\" height=\"9\"/></pattern>\
+             <rect fill=\"url(#p)\" width=\"8\" height=\"8\"/>",
+            16,
+            16,
+        );
+        assert!(
+            c.tile > MAX_TILE && c.pattern_work <= MAX_PATTERN_WORK && !c.fits(),
+            "{c:?}"
+        );
+        // Nested past the cap: each pattern's content filled by the next.
+        let mut nest = String::new();
+        for i in 0..=MAX_PATTERN_DEPTH {
+            let _ = write!(
+                nest,
+                "<pattern id=\"p{i}\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\"><rect fill=\"url(#p{})\" width=\"4\" height=\"4\"/></pattern>",
+                i + 1
+            );
+        }
+        let _ = write!(
+            nest,
+            "<pattern id=\"p{}\" width=\"2\" height=\"2\" patternUnits=\"userSpaceOnUse\"><rect width=\"1\" height=\"1\"/></pattern>",
+            MAX_PATTERN_DEPTH + 1
+        );
+        let c = cost(
+            &format!("{nest}<rect fill=\"url(#p0)\" width=\"8\" height=\"8\"/>"),
+            16,
+            16,
+        );
+        assert!(c.depth > MAX_PATTERN_DEPTH && !c.fits(), "{c:?}");
+        // Within the cap it draws.
+        let (_, dropped) = draw(
+            "<pattern id=\"a\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\"><rect fill=\"url(#b)\" width=\"4\" height=\"4\"/></pattern>\
+             <pattern id=\"b\" width=\"2\" height=\"2\" patternUnits=\"userSpaceOnUse\"><rect width=\"1\" height=\"1\"/></pattern>\
+             <rect fill=\"url(#a)\" width=\"8\" height=\"8\"/>",
+            16,
+            16,
+        );
+        assert!(!dropped);
+        // Too many shapes drawing tiles (the red one still shows).
+        let body = format!(
+            "<pattern id=\"p\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\"><rect width=\"2\" height=\"2\"/></pattern>{}<rect fill=\"#ff0000\" x=\"12\" width=\"4\" height=\"4\"/>",
+            "<rect fill=\"url(#p)\" width=\"4\" height=\"4\"/>".repeat(MAX_PATTERN_TILES + 1)
+        );
+        let (r, dropped) = draw(&body, 16, 16);
+        assert!(dropped, "too many tiles");
+        assert_eq!(pixel(&r, 13, 1), [255, 0, 0, 255]);
+        assert_eq!(resolver_calls(), calls);
     }
 }

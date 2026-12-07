@@ -14,7 +14,11 @@
 //! No regex is compiled: each pattern is matched by hand (JS `\s` is
 //! [`is_js_space`]).
 
-use claudius_agent::js::{parse_int, to_string, trim};
+use claudius_agent::js::{to_string, trim};
+use claudius_client::shared::{
+    ADVISOR_ACTIVE_SENTINEL, ADVISOR_FABLE_VALUE, ADVISOR_OPUS_55_VALUE, ADVISOR_OPUS_VALUE,
+    ADVISOR_SONNET_VALUE, advisor_family, normalize_advisor_choice,
+};
 use serde_json::Value;
 
 use crate::rules::is_js_space;
@@ -276,12 +280,6 @@ pub fn describe_reload_plugins_result(data: &Value) -> String {
 
 // ------------------------------------------------------------- advisor
 
-const ADVISOR_OPUS_55: &str = "claude-opus-5-5";
-const ADVISOR_OPUS: &str = "claude-opus-4-8";
-const ADVISOR_SONNET: &str = "claude-sonnet-5";
-const ADVISOR_FABLE: &str = "claude-fable-5";
-const ADVISOR_ACTIVE_SENTINEL: &str = "(active)";
-
 /// `resolveAdvisorCommandArg(rawArg)` (advisor.ts:361).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdvisorCommand {
@@ -289,50 +287,6 @@ pub enum AdvisorCommand {
     /// `None`: `/advisor off`.
     Set(Option<&'static str>),
     Invalid(String),
-}
-
-/// `normalizeAdvisorChoice(raw)` (advisor.ts:171): an exact
-/// product-blessed id.
-fn normalize_advisor_choice(raw: &str) -> Option<&'static str> {
-    [ADVISOR_OPUS_55, ADVISOR_OPUS, ADVISOR_SONNET, ADVISOR_FABLE]
-        .into_iter()
-        .find(|v| *v == raw)
-}
-
-/// `advisorFamily(raw)` (advisor.ts:193).
-fn advisor_family(raw: &str) -> Option<&'static str> {
-    if raw.is_empty() {
-        return None;
-    }
-    if let Some(v) = normalize_advisor_choice(raw) {
-        return Some(v);
-    }
-    if raw == ADVISOR_ACTIVE_SENTINEL {
-        return None;
-    }
-    let low = raw.to_lowercase();
-    let lower = low.strip_prefix("claude-").unwrap_or(&low);
-    if lower == "opus" {
-        return Some(ADVISOR_OPUS_55);
-    }
-    if lower.starts_with("opus-") || lower.starts_with("opus.") {
-        let major = parse_int(&lower[5..]);
-        return Some(if major.is_finite() && major <= 4.0 {
-            ADVISOR_OPUS
-        } else {
-            ADVISOR_OPUS_55
-        });
-    }
-    let family = |f: &str| {
-        lower == f || lower.starts_with(&format!("{f}-")) || lower.starts_with(&format!("{f}."))
-    };
-    if family("sonnet") {
-        return Some(ADVISOR_SONNET);
-    }
-    if family("fable") {
-        return Some(ADVISOR_FABLE);
-    }
-    None
 }
 
 /// `resolveAdvisorCommandArg(rawArg)` (advisor.ts:361).
@@ -344,7 +298,7 @@ pub fn resolve_advisor_command_arg(raw_arg: &str) -> AdvisorCommand {
     if raw.to_lowercase() == "off" {
         return AdvisorCommand::Set(None);
     }
-    match normalize_advisor_choice(raw).or_else(|| advisor_family(raw)) {
+    match normalize_advisor_choice(raw).or_else(|| advisor_family(Some(raw))) {
         Some(c) => AdvisorCommand::Set(Some(c)),
         None => AdvisorCommand::Invalid(raw.to_owned()),
     }
@@ -359,10 +313,10 @@ pub fn badge_advisor_label(raw: &str) -> Option<String> {
     }
     let known = match raw {
         ADVISOR_ACTIVE_SENTINEL => Some("on"),
-        ADVISOR_OPUS_55 => Some("opus 5.5"),
-        ADVISOR_OPUS => Some("opus 4.8"),
-        ADVISOR_SONNET => Some("sonnet"),
-        ADVISOR_FABLE => Some("fable"),
+        ADVISOR_OPUS_55_VALUE => Some("opus 5.5"),
+        ADVISOR_OPUS_VALUE => Some("opus 4.8"),
+        ADVISOR_SONNET_VALUE => Some("sonnet"),
+        ADVISOR_FABLE_VALUE => Some("fable"),
         _ => None,
     };
     if let Some(k) = known {

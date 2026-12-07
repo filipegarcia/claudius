@@ -1,8 +1,12 @@
 //! `components/sessions/TranscriptViewer.tsx` as plain rows: what each
 //! `HistoryMessage` shows (or hides), with each compaction folded into one
-//! divider (`toRows`). The markdown, the code highlighting and the chat's
-//! tool cards are U05's; this is the read-only text.
+//! divider (`toRows`); and each text as the page's `<Markdown>` gets it
+//! ([`prompt_prose`], [`reply_prose`], [`fold`]), prepared as claudius-chat
+//! prepares the chat's (the viewer and the chat render one `Markdown`).
 
+use std::sync::Arc;
+
+use claudius_chat::{math, prepass, rows::FOLD_BYTES, text as chat_text};
 use serde_json::Value;
 
 use super::search::{js_trim, js_trim_start, locale_number};
@@ -275,4 +279,93 @@ pub fn raw(messages: &[Value]) -> String {
         .map(Value::to_string)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+// ---- the texts, as `<Markdown>` gets them ------------------------------------
+
+/// A `<Markdown>` block's text as the renderer parses it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prose {
+    /// The pre-passes' output; past the depth cap, the raw text.
+    pub text: Arc<str>,
+    /// `isMarkdownTooDeep` (`Markdown.tsx:512-519`): the raw text shows
+    /// plain, with the note (`PlainMarkdownFallback`).
+    pub too_deep: bool,
+}
+
+/// A prompt's text: `<Markdown breaks literalAsterisks allowExecute={false}>`
+/// (`TranscriptViewer.tsx:173`, as `UserMessage.tsx:317`). The depth check
+/// reads the raw text; then `keepLiteralAsterisks` and
+/// `preserveLoneBackslashes` (`Markdown.tsx:521`), and `remark-breaks` with
+/// math off (`$` escaped, soft breaks hard: claudius-chat's
+/// `user_markdown`), as claudius-chat's `user_row` prepares a prompt.
+pub fn prompt_prose(text: &str) -> Prose {
+    if prepass::is_markdown_too_deep(text) {
+        return Prose {
+            text: text.into(),
+            too_deep: true,
+        };
+    }
+    let kept = prepass::preserve_lone_backslashes(&prepass::keep_literal_asterisks(text));
+    Prose {
+        text: chat_text::user_markdown(&kept).into(),
+        too_deep: false,
+    }
+}
+
+/// A reply's text block: `<Markdown math>` (`TranscriptViewer.tsx:203`, as
+/// `AssistantMessage.tsx:146`): `preserveLoneBackslashes`, then the math
+/// pass (`Markdown.tsx:515-523`), as claudius-chat's `assistant_row`.
+pub fn reply_prose(text: &str) -> Prose {
+    if prepass::is_markdown_too_deep(text) {
+        return Prose {
+            text: text.into(),
+            too_deep: true,
+        };
+    }
+    let (shown, _math) = math::prepare(&prepass::preserve_lone_backslashes(text));
+    Prose {
+        text: shown.into(),
+        too_deep: false,
+    }
+}
+
+/// What a block shows: claudius-chat's native fold (U00a: a row's markdown
+/// is laid out in one frame, so a text past [`FOLD_BYTES`] waits behind
+/// "Show more", as in the chat; the TS page shows it whole).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    /// It fits.
+    Whole,
+    /// Opened with "Show more": the whole text and "Show less".
+    Expanded,
+    /// The head (a fence the cut left open closed again) and "Show more
+    /// (N KB)".
+    Folded { text: Arc<str>, hidden_bytes: usize },
+}
+
+/// [`Shown`] for `prose`, `expanded` once its "Show more" was clicked
+/// (claudius-chat `rows.rs` `fold`).
+pub fn fold(prose: &Prose, expanded: bool) -> Shown {
+    let Some(cut) = chat_text::fold_cut(&prose.text, FOLD_BYTES) else {
+        return Shown::Whole;
+    };
+    if expanded {
+        return Shown::Expanded;
+    }
+    let head = if prose.too_deep {
+        prose.text[..cut].to_owned()
+    } else {
+        chat_text::folded_markdown(&prose.text, cut)
+    };
+    Shown::Folded {
+        text: head.into(),
+        hidden_bytes: prose.text.len() - cut,
+    }
+}
+
+/// The compaction divider's open summary (`SystemPill.tsx:383`, `:430-451`):
+/// the engine's `<tools-used-before-summary>` names as chips, then the rest.
+pub fn summary_parts(summary: &str) -> prepass::CompactSummaryParts {
+    prepass::split_compact_summary_tools(summary)
 }

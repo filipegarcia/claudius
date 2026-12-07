@@ -396,6 +396,7 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
             // CapBreachBanner (U07g) over the composer, then
             // ContextWarningBanner (U09n).
             .children(crate::limits::cap_banner_el(this, cx))
+            .children(crate::chat_banners::resume_offer_el(this, cx))
             .children(crate::chat_banners::context_banner_el(this, cx))
             .children(this.composer())
             .children(prompts.map(|p| p.overlays))

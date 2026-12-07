@@ -293,12 +293,16 @@ fn close(tag: &str, out: &mut String) {
     let _ = write!(out, "</{tag}>");
 }
 
-/// The attributes a kept element carries: what the text view reads (a
-/// cell's `width`, a mark's `color`) and the sanitized `style`.
+/// The attributes a kept element carries: what the layout reads (a cell's
+/// `width` and spans, a mark's `color`, a list's numbering) and the
+/// sanitized `style`.
 fn kept_attrs(tag: &str, attrs: &[Attribute]) -> Vec<(&'static str, String)> {
     let names: &[&'static str] = match tag {
         "td" | "th" => &["width", "colspan", "rowspan"],
         "mark" => &["color"],
+        // A list's numbering (U08q): HTML's ordinal values.
+        "ol" => &["start", "reversed"],
+        "li" => &["value"],
         _ => &[],
     };
     let mut kept: Vec<(&'static str, String)> = names
