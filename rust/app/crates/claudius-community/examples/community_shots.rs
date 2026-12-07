@@ -1,0 +1,270 @@
+//! Screenshots of the Community page (U16a) over the fixture, light and
+//! dark, drawn offscreen by gpui's headless Metal renderer: the consent
+//! prompt, the opted-out screen, "not configured", the chat (a member's
+//! and an admin's view, with the pinned banner, the kill-switch banner and
+//! the members list), the nickname picker with its error, a send error,
+//! an empty room and the rooms error.
+//!
+//! `cargo run -p claudius-community --example community_shots -- <out-dir>`
+//! (from rust/app) writes `<theme>-community-<scene>.png` at 2x. macOS only.
+
+#[cfg(target_os = "macos")]
+fn main() -> anyhow::Result<()> {
+    shots::run()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("the screenshots draw with Metal: macOS only");
+}
+
+#[cfg(target_os = "macos")]
+mod shots {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use chrono::FixedOffset;
+    use claudius_community::CommunityData;
+    use claudius_community::fixture::FixtureCommunityData;
+    use claudius_community::page::{CommunityPage, Local, Req};
+    use claudius_community::types::{Consent, Prefs};
+    use claudius_community::view::CommunityScreen;
+    use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+    use gpui::{
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
+        WindowBounds, WindowOptions, px, size,
+    };
+    use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
+    use serde_json::json;
+
+    /// 2026-12-06 16:00 UTC.
+    const NOW: f64 = 1_796_572_800_000.;
+
+    fn now() -> f64 {
+        NOW
+    }
+
+    type Step = Box<dyn Fn(&mut CommunityScreen, &mut Window, &mut Context<CommunityScreen>)>;
+
+    struct Scene {
+        name: &'static str,
+        data: fn() -> FixtureCommunityData,
+        local: fn() -> Local,
+        steps: Vec<Step>,
+    }
+
+    fn step(
+        f: impl Fn(&mut CommunityScreen, &mut Window, &mut Context<CommunityScreen>) + 'static,
+    ) -> Step {
+        Box::new(f)
+    }
+
+    fn page(f: impl Fn(&mut CommunityPage) -> Vec<Req> + Clone + 'static) -> Step {
+        Box::new(move |s, _, cx| s.act(f.clone(), cx))
+    }
+
+    fn demo() -> FixtureCommunityData {
+        FixtureCommunityData::demo_at(NOW)
+    }
+
+    fn admin() -> FixtureCommunityData {
+        let f = demo();
+        f.set_admin(true);
+        f
+    }
+
+    fn opted_in() -> Local {
+        Local {
+            consent: Some(Consent::Yes),
+            nick: Some("linus".into()),
+            ..Local::default()
+        }
+    }
+
+    fn scenes() -> Vec<Scene> {
+        vec![
+            Scene {
+                name: "consent",
+                data: demo,
+                local: Local::default,
+                steps: vec![],
+            },
+            Scene {
+                name: "opted-out",
+                data: demo,
+                local: || Local {
+                    consent: Some(Consent::No),
+                    ..Local::default()
+                },
+                steps: vec![],
+            },
+            Scene {
+                name: "not-configured",
+                data: || FixtureCommunityData::empty(""),
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "chat",
+                data: demo,
+                local: opted_in,
+                steps: vec![step(|s, w, cx| {
+                    s.type_message("Thanks all, see you", w, cx)
+                })],
+            },
+            Scene {
+                name: "admin",
+                data: || {
+                    let f = admin();
+                    f.set_prefs(Some(Prefs {
+                        consent: Some(Consent::Yes),
+                        nick: Some("linus".into()),
+                    }));
+                    f
+                },
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "offline",
+                data: demo,
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "nickname",
+                data: demo,
+                local: || Local {
+                    consent: Some(Consent::Yes),
+                    ..Local::default()
+                },
+                steps: vec![
+                    step(|s, w, cx| s.type_nick("ada lovelace!", w, cx)),
+                    page(CommunityPage::submit_nick),
+                ],
+            },
+            Scene {
+                name: "send-error",
+                data: || {
+                    let f = demo();
+                    f.set_send_error(Some("rate limited"));
+                    f
+                },
+                local: opted_in,
+                steps: vec![
+                    step(|s, w, cx| s.type_message("hello again", w, cx)),
+                    step(|s, _, cx| s.press_enter(cx)),
+                ],
+            },
+            Scene {
+                name: "empty-room",
+                data: || {
+                    let f = demo();
+                    f.set_messages(Vec::new());
+                    f
+                },
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "rooms-error",
+                data: || {
+                    let f = demo();
+                    f.set_rooms(Err("HTTP 502".into()));
+                    f.set_offline(true);
+                    f
+                },
+                local: opted_in,
+                steps: vec![],
+            },
+        ]
+    }
+
+    fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })?;
+        }
+        cx.run_until_parked();
+        Ok(())
+    }
+
+    fn shoot(theme: ThemeName, scene: &Scene, out: &Path) -> anyhow::Result<PathBuf> {
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(AppleTextSystem::new()),
+            Arc::new(IconAssets),
+            || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
+        );
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            claudius_gpui_theme::init(theme, cx);
+        });
+        let fixture = (scene.data)();
+        let data: Arc<dyn CommunityData> = Arc::new(fixture.clone());
+        let local = (scene.local)();
+        let (handle, screen): (AnyWindowHandle, Entity<CommunityScreen>) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds {
+                        origin: Default::default(),
+                        size: size(px(1100.), px(700.)),
+                    })),
+                    focus: false,
+                    show: false,
+                    ..Default::default()
+                },
+                cx,
+                |_window, cx| cx.new(|cx| CommunityScreen::new(data, local, cx)),
+            )
+        })?;
+        cx.update(|cx| {
+            screen.update(cx, |s, cx| {
+                s.set_clock(now, FixedOffset::east_opt(0));
+                s.sync(true, theme, cx)
+            })
+        });
+        draw(&mut cx, handle)?;
+        if scene.name == "admin" {
+            fixture.push_frame(
+                "general",
+                json!({"type": "message_pinned", "roomSlug": "general", "id": "m2"}),
+            );
+            draw(&mut cx, handle)?;
+        }
+        if scene.name == "offline" {
+            fixture.push_frame(
+                "general",
+                json!({"type": "community_state", "enabled": false, "reason": "maintenance window"}),
+            );
+            draw(&mut cx, handle)?;
+        }
+        for f in &scene.steps {
+            cx.update_window(handle, |_, window, cx| {
+                screen.update(cx, |s, cx| f(s, window, cx))
+            })?;
+            draw(&mut cx, handle)?;
+        }
+        let image = cx.capture_screenshot(handle)?;
+        let path = out.join(format!("{}-community-{}.png", theme.id(), scene.name));
+        image.save(&path)?;
+        Ok(path)
+    }
+
+    pub fn run() -> anyhow::Result<()> {
+        let out = std::env::args_os()
+            .nth(1)
+            .map(PathBuf::from)
+            .ok_or_else(|| anyhow::anyhow!("usage: community_shots <out-dir>"))?;
+        std::fs::create_dir_all(&out)?;
+        for theme in [ThemeName::Light, ThemeName::Dark] {
+            for scene in scenes() {
+                let path = shoot(theme, &scene, &out)?;
+                println!("{}", path.display());
+            }
+        }
+        Ok(())
+    }
+}

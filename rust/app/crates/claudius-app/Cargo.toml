@@ -22,6 +22,8 @@ claudius-client.workspace = true
 claudius-core.workspace = true
 # The chat route's composer (U07).
 claudius-composer.workspace = true
+# The Community route (U16a).
+claudius-community.workspace = true
 # The Cost route (U14a).
 claudius-cost.workspace = true
 # macOS file-permission priming (U18f): the first-run modal and its gate.

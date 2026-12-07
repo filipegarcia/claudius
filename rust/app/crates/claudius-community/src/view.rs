@@ -1,0 +1,1803 @@
+//! [`CommunityScreen`]: the Community page on screen over a
+//! [`CommunityData`]. The host keeps one, tells it whenever the route shows
+//! the page ([`CommunityScreen::sync`]: `false` unmounts it, as leaving
+//! `/community` does: the stream closes; the per-room cache stays, as the
+//! TS's module-level one does), and carries out its [`CommunityEvent`]s.
+//! The rules are [`CommunityPage`]'s; this runs its [`Req`]s and draws:
+//!
+//! - opted out / not asked yet / hydrating (page.tsx's three screens), and
+//!   "Community chat not configured" (an empty server URL);
+//! - the chat: the Rooms rail (the connection glyph, the rooms, the rooms
+//!   error, the Direct messages section, "Disconnect from community"), the
+//!   header (room, description, the nick and "change", the admin's
+//!   shield), the kill-switch banner, the pinned banner, the message list
+//!   (Load older, the rows, "No messages yet. Say hi."), the composer, the
+//!   admin's Members list, and the nickname picker over it all.
+//!
+//! Where GPUI draws differently from the browser:
+//! - the page has no SideNav of its own: the shell's rail is around it;
+//! - `alert()` / `confirm()` are `claudius-dialog`'s dialog;
+//! - the message list sticks to the bottom unless scrolled up past 80 px
+//!   (the TS's ResizeObserver pinning), read after each wheel scroll;
+//! - the hydrating spinner doesn't spin; hover-only controls (a message's
+//!   moderation buttons) show on the row's hover as `group-hover` does.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::FixedOffset;
+use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_theme::{Rgba, Theme as Tokens, color};
+use futures::StreamExt as _;
+use gpui_kit::component::Icon;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
+    Hsla, InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _, Render,
+    ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText, Subscription,
+    Task, TextRun, Window, div, font, px, relative,
+};
+
+use crate::data::CommunityData;
+use crate::page::{
+    Chat, CommunityPage, Dialog, LS_MESSAGES, Local, PERSIST_DEBOUNCE_MS, PRESENCE_POLL_MS, Reply,
+    Req,
+};
+use crate::types::{self, Consent, Message, Segment};
+
+/// What the screen asks of its host.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CommunityEvent {
+    /// `localStorage.setItem` (`Some`) / `removeItem` (`None`).
+    Store { key: String, value: Option<String> },
+    /// A nickname clicked: the DM thread to open (U16b's).
+    DirectMessage(String),
+    /// A link in a message (a new browser tab in the TS).
+    External(String),
+}
+
+struct Mounted {
+    page: CommunityPage,
+    generation: u64,
+}
+
+/// The composer's textarea and the picker's input, made on the first frame
+/// of a mounted chat.
+struct Inputs {
+    composer: Entity<TextareaState>,
+    /// The composer's placeholder as last set.
+    placeholder: &'static str,
+    nick: Entity<InputState>,
+    dialog: Option<PageDialog>,
+    _subs: Vec<Subscription>,
+}
+
+/// See the module docs.
+pub struct CommunityScreen {
+    data: Arc<dyn CommunityData>,
+    theme: ThemeName,
+    /// The store's values between mounts (the cache outlives the page).
+    local: Local,
+    mounted: Option<Mounted>,
+    generation: u64,
+    stream: Option<Task<()>>,
+    presence: Option<Task<()>>,
+    persist: Option<Task<()>>,
+    inputs: Option<Inputs>,
+    scroll: ScrollHandle,
+    /// The list's scroll intent: stick to the bottom.
+    follow: bool,
+    /// Re-read the intent on the next frame (after a wheel scroll).
+    check_intent: bool,
+    clock: fn() -> f64,
+    /// The zone for the timestamps (`None`: the machine's).
+    tz: Option<FixedOffset>,
+}
+
+impl EventEmitter<CommunityEvent> for CommunityScreen {}
+
+impl CommunityScreen {
+    /// The screen over `data`, with the store's values; showing nothing
+    /// until [`Self::sync`].
+    pub fn new(data: Arc<dyn CommunityData>, local: Local, _cx: &mut Context<Self>) -> Self {
+        CommunityScreen {
+            data,
+            theme: ThemeName::DEFAULT,
+            local,
+            mounted: None,
+            generation: 0,
+            stream: None,
+            presence: None,
+            persist: None,
+            inputs: None,
+            scroll: ScrollHandle::new(),
+            follow: true,
+            check_intent: false,
+            clock: crate::page::now_ms,
+            tz: None,
+        }
+    }
+
+    /// `Date.now()` and the time zone (tests, the screenshots).
+    pub fn set_clock(&mut self, clock: fn() -> f64, tz: Option<FixedOffset>) {
+        self.clock = clock;
+        self.tz = tz;
+        if let Some(m) = self.mounted.as_mut() {
+            m.page.set_clock(clock);
+        }
+    }
+
+    /// The page, when mounted.
+    pub fn page(&self) -> Option<&CommunityPage> {
+        self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// The store's values as the screen holds them.
+    pub fn local(&self) -> &Local {
+        match &self.mounted {
+            Some(m) => &m.page.local,
+            None => &self.local,
+        }
+    }
+
+    /// The route showed (`true`) or left (`false`) the page.
+    pub fn sync(&mut self, shown: bool, theme: ThemeName, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+        match (shown, self.mounted.is_some()) {
+            (false, true) => {
+                if let Some(mut m) = self.mounted.take() {
+                    let _ = m.page.unmount();
+                    self.local = m.page.local;
+                }
+                self.stream = None;
+                self.presence = None;
+                self.inputs = None;
+                // The pending cache write still lands (the TS's timer is
+                // module-level).
+                cx.notify();
+            }
+            (true, false) => {
+                self.generation += 1;
+                let (mut page, out) =
+                    CommunityPage::mount(&self.data.server_url(), self.local.clone());
+                page.set_clock(self.clock);
+                self.mounted = Some(Mounted {
+                    page,
+                    generation: self.generation,
+                });
+                self.follow = true;
+                self.run(out, cx);
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// Runs `f` on the mounted page, then its requests.
+    pub fn act(&mut self, f: impl FnOnce(&mut CommunityPage) -> Vec<Req>, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let out = f(&mut m.page);
+        self.run(out, cx);
+        cx.notify();
+    }
+
+    fn reply(&mut self, generation: u64, reply: Reply, cx: &mut Context<Self>) {
+        if self.mounted.as_ref().map(|m| m.generation) == Some(generation) {
+            self.act(|p| p.reply(reply), cx);
+        }
+    }
+
+    fn spawn_reply(
+        &mut self,
+        generation: u64,
+        fut: futures::future::BoxFuture<'static, Reply>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let reply = fut.await;
+            this.update(cx, |this, cx| this.reply(generation, reply, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn run(&mut self, out: Vec<Req>, cx: &mut Context<Self>) {
+        use futures::FutureExt as _;
+        let Some(generation) = self.mounted.as_ref().map(|m| m.generation) else {
+            return;
+        };
+        for req in out {
+            let data = self.data.clone();
+            match req {
+                Req::Store { key, value } => cx.emit(CommunityEvent::Store {
+                    key: key.to_owned(),
+                    value,
+                }),
+                Req::PersistCache => {
+                    self.persist = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(PERSIST_DEBOUNCE_MS))
+                            .await;
+                        this.update(cx, |this, cx| {
+                            let json = crate::page::write_cache(&this.local().cache);
+                            cx.emit(CommunityEvent::Store {
+                                key: LS_MESSAGES.to_owned(),
+                                value: Some(json),
+                            });
+                        })
+                        .ok();
+                    }));
+                }
+                Req::ConsentPrefs => self.spawn_reply(
+                    generation,
+                    data.prefs().map(Reply::ConsentPrefs).boxed(),
+                    cx,
+                ),
+                Req::NickPrefs => {
+                    self.spawn_reply(generation, data.prefs().map(Reply::NickPrefs).boxed(), cx)
+                }
+                Req::PutPrefs(body) => cx
+                    .spawn(async move |_, _| data.put_prefs(body).await)
+                    .detach(),
+                Req::AdminCheck => self.spawn_reply(
+                    generation,
+                    data.admin_check().map(Reply::AdminCheck).boxed(),
+                    cx,
+                ),
+                Req::Rooms { ticket } => self.spawn_reply(
+                    generation,
+                    data.rooms().map(move |r| Reply::Rooms(ticket, r)).boxed(),
+                    cx,
+                ),
+                Req::Older {
+                    ticket,
+                    room,
+                    before,
+                } => self.spawn_reply(
+                    generation,
+                    data.older(&room, before)
+                        .map(move |r| Reply::Older(ticket, r))
+                        .boxed(),
+                    cx,
+                ),
+                Req::Send {
+                    ticket,
+                    room,
+                    nick,
+                    body,
+                } => self.spawn_reply(
+                    generation,
+                    data.send(&room, &nick, &body)
+                        .map(move |r| Reply::Sent(ticket, r))
+                        .boxed(),
+                    cx,
+                ),
+                Req::OpenStream { stream, room, nick } => {
+                    // The old one closes as its task drops.
+                    self.stream = None;
+                    let mut s = data.stream(&room, nick.as_deref());
+                    self.stream = Some(cx.spawn(async move |this, cx| {
+                        while let Some(msg) = s.next().await {
+                            let alive = this
+                                .update(cx, |this, cx| {
+                                    this.reply(generation, Reply::Stream(stream, msg), cx)
+                                })
+                                .is_ok();
+                            if !alive {
+                                break;
+                            }
+                        }
+                    }));
+                }
+                Req::CloseStream => self.stream = None,
+                Req::StartPresence { poll, room } => {
+                    self.presence = Some(cx.spawn(async move |this, cx| {
+                        loop {
+                            let nicks = data.presence(&room).await;
+                            let alive = this
+                                .update(cx, |this, cx| {
+                                    this.reply(generation, Reply::Presence(poll, nicks), cx)
+                                })
+                                .is_ok();
+                            if !alive {
+                                break;
+                            }
+                            cx.background_executor()
+                                .timer(Duration::from_millis(PRESENCE_POLL_MS))
+                                .await;
+                        }
+                    }));
+                }
+                Req::StopPresence => self.presence = None,
+                Req::Admin {
+                    ticket,
+                    method,
+                    path,
+                    body,
+                } => self.spawn_reply(
+                    generation,
+                    data.admin(method, &path, body)
+                        .map(move |r| Reply::Admin(ticket, r))
+                        .boxed(),
+                    cx,
+                ),
+            }
+        }
+    }
+
+    // ---- input (tests, the screenshots) ------------------------------------------
+
+    /// Types into the composer (as the user would).
+    pub fn type_message(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        if let Some(i) = &self.inputs {
+            let t = text.to_owned();
+            i.composer.update(cx, |s, cx| s.set_value(t, window, cx));
+        }
+        let t = text.to_owned();
+        self.act(
+            |p| {
+                p.type_message(&t);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// Enter in the composer.
+    pub fn press_enter(&mut self, cx: &mut Context<Self>) {
+        self.act(CommunityPage::send, cx);
+    }
+
+    /// Types into the nickname picker.
+    pub fn type_nick(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_inputs(window, cx);
+        let t = text.to_owned();
+        self.act(
+            |p| {
+                p.type_nick(&t);
+                Vec::new()
+            },
+            cx,
+        );
+        self.fill_nick_input(window, cx);
+    }
+
+    /// The picker's input shows the rewritten value (spaces to hyphens).
+    fn fill_nick_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let want = self
+            .page()
+            .and_then(|p| p.chat.as_ref())
+            .map(|c| c.nick_modal.value.clone());
+        if let (Some(i), Some(want)) = (&self.inputs, want)
+            && i.nick.read(cx).value().as_ref() != want
+        {
+            i.nick.update(cx, |s, cx| s.set_value(want, window, cx));
+        }
+    }
+
+    /// The composer's text as shown (tests).
+    pub fn composer_text(&self, cx: &App) -> Option<String> {
+        self.inputs
+            .as_ref()
+            .map(|i| i.composer.read(cx).value().to_string())
+    }
+
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.page().and_then(|p| p.chat.as_ref()) else {
+            self.inputs = None;
+            return;
+        };
+        let dialog = chat.dialog.as_ref().map(|d| match d {
+            Dialog::Alert(_) => Spec::alert(d.message(), Ids::page("community", "alert")),
+            Dialog::Ban { .. } => Spec::confirm(d.message(), Ids::page("community", "confirm")),
+        });
+        if self.inputs.is_none() {
+            let composer = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 6)
+                    .submit_on_enter(true)
+            });
+            let nick = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. ada-lovelace"));
+            let s1 = cx.subscribe_in(
+                &composer,
+                window,
+                |this: &mut Self, input, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::Change => {
+                        let text = input.read(cx).value().to_string();
+                        let capped = types::utf16_prefix(&text, types::MAX_BODY_LEN).to_owned();
+                        if capped != text {
+                            input.update(cx, |s, cx| s.set_value(capped.clone(), window, cx));
+                        }
+                        if this
+                            .page()
+                            .and_then(|p| p.chat.as_ref())
+                            .is_some_and(|c| c.composer.value != capped)
+                        {
+                            this.act(
+                                |p| {
+                                    p.type_message(&capped);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                        }
+                    }
+                    InputEvent::PressEnter { shift: false, .. } => {
+                        this.act(CommunityPage::send, cx)
+                    }
+                    _ => {}
+                },
+            );
+            let s2 = cx.subscribe_in(
+                &nick,
+                window,
+                |this: &mut Self, input, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::Change => {
+                        let text = input.read(cx).value().to_string();
+                        if this
+                            .page()
+                            .and_then(|p| p.chat.as_ref())
+                            .is_some_and(|c| c.nick_modal.value != text)
+                        {
+                            this.act(
+                                |p| {
+                                    p.type_nick(&text);
+                                    Vec::new()
+                                },
+                                cx,
+                            );
+                            this.fill_nick_input(window, cx);
+                        }
+                    }
+                    InputEvent::PressEnter { .. } => this.act(CommunityPage::submit_nick, cx),
+                    _ => {}
+                },
+            );
+            self.inputs = Some(Inputs {
+                composer,
+                placeholder: "",
+                nick,
+                dialog: None,
+                _subs: vec![s1, s2],
+            });
+        }
+        // The composer follows the page: cleared after a send, its
+        // placeholder and `disabled`.
+        let (value, placeholder, enabled) = {
+            let p = self.page().expect("mounted");
+            let c = p.chat.as_ref().expect("chat");
+            (
+                c.composer.value.clone(),
+                p.composer_placeholder(),
+                p.can_type(),
+            )
+        };
+        let Some(inputs) = self.inputs.as_mut() else {
+            return;
+        };
+        let placeholder_changed = inputs.placeholder != placeholder;
+        inputs.placeholder = placeholder;
+        inputs.composer.update(cx, |s, cx| {
+            if s.value().as_ref() != value {
+                s.set_value(value, window, cx);
+            }
+            if placeholder_changed {
+                s.set_placeholder(placeholder, window, cx);
+            }
+            s.set_disabled(!enabled, cx);
+        });
+        claudius_dialog::sync(&mut inputs.dialog, dialog, window, cx);
+    }
+}
+
+// ---- colors and small pieces ------------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Colors {
+    background: Rgba,
+    foreground: Rgba,
+    panel: Rgba,
+    panel_2: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    accent: Rgba,
+}
+
+impl Colors {
+    fn of(theme: ThemeName) -> Colors {
+        let p = Tokens::of(theme).palette;
+        Colors {
+            background: p.background,
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        }
+    }
+}
+
+fn h(c: Rgba) -> Hsla {
+    hsla(c)
+}
+
+/// Tailwind's `/N`.
+fn a(c: Rgba, pct: f64) -> Hsla {
+    hsla(color::with_opacity(c, pct))
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
+/// A clickable element with a test selector.
+fn hit(id: impl Into<String>) -> Stateful<Div> {
+    let id: String = id.into();
+    let sel = id.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .debug_selector(move || sel.clone())
+}
+
+/// A test selector on a plain element.
+fn tag(d: Div, selector: impl Into<String>) -> Div {
+    let s: String = selector.into();
+    d.debug_selector(move || s.clone())
+}
+
+/// `text-xs font-medium uppercase tracking-wider text-muted`.
+fn section_label(text: &str, c: &Colors) -> Div {
+    div()
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(h(c.muted))
+        .child(text.to_uppercase())
+}
+
+/// A rounded card centered in the content (the opt-in screens').
+fn center_card(id: &str, max_w: f32, c: &Colors) -> (Stateful<Div>, Div) {
+    let outer = hit(id)
+        .flex()
+        .flex_1()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .p(px(32.));
+    let card = div()
+        .max_w(px(max_w))
+        .rounded(px(16.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(h(c.panel))
+        .p(px(24.));
+    (outer, card)
+}
+
+/// `rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-panel-2`.
+fn outline_button(id: &str, label: &str, c: &Colors) -> Stateful<Div> {
+    let hover = h(c.panel_2);
+    hit(id)
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .px(px(12.))
+        .py(px(6.))
+        .text_size(px(14.))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .child(label.to_owned())
+}
+
+/// `rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-background`.
+fn accent_button(id: &str, label: &str, c: &Colors) -> Stateful<Div> {
+    hit(id)
+        .rounded(px(6.))
+        .bg(h(c.accent))
+        .px(px(12.))
+        .py(px(6.))
+        .text_size(px(14.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(h(c.background))
+        .cursor_pointer()
+        .child(label.to_owned())
+}
+
+/// Text in runs (sans with mono `<code>` pieces), wrapping as one
+/// paragraph.
+fn rich(parts: &[(&str, bool)], color: Hsla) -> StyledText {
+    let mut text = String::new();
+    let mut runs = Vec::new();
+    for (t, mono) in parts {
+        text.push_str(t);
+        runs.push(TextRun {
+            len: t.len(),
+            font: font(if *mono { fonts::MONO } else { fonts::SANS }),
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
+    }
+    StyledText::new(text).with_runs(runs)
+}
+
+// ---- the page -------------------------------------------------------------------------
+
+impl Render for CommunityScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_inputs(window, cx);
+        let c = Colors::of(self.theme);
+        let root = div()
+            .id("community-screen")
+            .debug_selector(|| "community-screen".into())
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_hidden()
+            .bg(h(c.background))
+            .text_color(h(c.foreground))
+            .font_family(fonts::SANS);
+        let Some(m) = &self.mounted else {
+            return root;
+        };
+        let page = m.page.clone();
+        let p = &page;
+        let body = match (p.consent(), p.chat.as_ref()) {
+            (Some(Consent::Yes), Some(chat)) if !chat.configured => {
+                not_configured(&c).into_any_element()
+            }
+            (Some(Consent::Yes), Some(chat)) => self.chat(p, chat, &c, window, cx),
+            (Some(Consent::No), _) => self.opted_out(&c, cx).into_any_element(),
+            _ if !p.hydrated => hydrating(&c).into_any_element(),
+            _ => self.consent_prompt(&c, cx).into_any_element(),
+        };
+        root.child(body)
+    }
+}
+
+fn hydrating(c: &Colors) -> Stateful<Div> {
+    hit("community-hydrating")
+        .flex()
+        .flex_1()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .p(px(32.))
+        .child(icon("Loader2", 20., h(c.muted)))
+}
+
+fn not_configured(c: &Colors) -> Stateful<Div> {
+    let (outer, card) = center_card("community-empty-state", 448., c);
+    let parts = [
+        ("Community chat runs on a small standalone ", false),
+        ("chat-server", true),
+        (
+            " \u{2014} institutions typically deploy their own and point Claudius at it. Set ",
+            false,
+        ),
+        ("NEXT_PUBLIC_CLAUDIUS_CHAT_SERVER_URL", true),
+        (" in your ", false),
+        (".env.local", true),
+        (
+            " (or your deployment environment) to the server URL, then restart Claudius. See ",
+            false,
+        ),
+        ("chat-server/README.md", true),
+        (" for how to deploy one.", false),
+    ];
+    outer.child(
+        card.child(
+            div()
+                .text_size(px(16.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Community chat not configured"),
+        )
+        .child(
+            div()
+                .mt(px(8.))
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .child(rich(&parts, h(c.muted))),
+        ),
+    )
+}
+
+impl CommunityScreen {
+    fn consent_prompt(&self, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (outer, card) = center_card("community-consent-prompt", 512., c);
+        let para = |t: &str| {
+            div()
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .text_color(h(c.muted))
+                .child(t.to_owned())
+        };
+        outer.child(
+            card.child(
+                div()
+                    .mb(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("MessagesSquare", 20., h(c.accent)))
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(h(c.foreground))
+                            .child("Connect to the Claudius community?"),
+                    ),
+            )
+            .child(para(
+                "The community page is a real-time chat hosted at a small standalone server. Connecting will open a persistent SSE connection to that server, which lets it see your IP address and the rooms you\u{2019}re viewing.",
+            ))
+            .child(para(
+                "Nothing is sent until you actually post a message, and you can disconnect any time from the sidebar. Your choice is remembered in your Claude user settings, so a fresh install or a switch between desktop and browser won\u{2019}t ask again.",
+            ).mt(px(8.)))
+            .child(
+                div()
+                    .mt(px(16.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        outline_button("community-consent-decline", "No thanks", c)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(CommunityPage::decline, cx)
+                            })),
+                    )
+                    .child(
+                        accent_button("community-consent-accept", "Connect", c).on_click(
+                            cx.listener(|this, _, _, cx| this.act(CommunityPage::accept, cx)),
+                        ),
+                    ),
+            ),
+        )
+    }
+
+    fn opted_out(&self, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (outer, card) = center_card("community-opted-out", 448., c);
+        outer.child(
+            card.child(
+                div()
+                    .mb(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("ShieldOff", 20., h(c.muted)))
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(h(c.foreground))
+                            .child("Community disconnected"),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .text_color(h(c.muted))
+                    .child("Claudius is not connecting to the community chat-server from this device. No requests are being sent."),
+            )
+            .child(
+                div().mt(px(16.)).flex().child(
+                    outline_button("community-reconnect", "Change my mind", c)
+                        .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::reset, cx))),
+                ),
+            ),
+        )
+    }
+
+    fn chat(
+        &mut self,
+        p: &CommunityPage,
+        chat: &Chat,
+        c: &Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rail = self.rail(chat, c, cx);
+        let main = self.main_column(p, chat, c, window, cx);
+        let members = chat.is_admin.then(|| self.members(p, chat, c, cx));
+        let modal = p.nick().is_none().then(|| self.nick_modal(chat, c, cx));
+        let theme = self.theme;
+        let dialog = self
+            .inputs
+            .as_ref()
+            .and_then(|i| i.dialog.as_ref())
+            .map(|d| {
+                d.render(theme, cx, |this: &mut Self, answer, _, cx| {
+                    let ok = answer.ok();
+                    this.act(|p| p.answer_dialog(ok), cx)
+                })
+            });
+        hit("community-page")
+            .relative()
+            .flex()
+            .flex_1()
+            .size_full()
+            .min_h_0()
+            .child(rail)
+            .child(main)
+            .children(members)
+            .children(modal)
+            .children(dialog)
+            .into_any_element()
+    }
+
+    /// The left aside: Rooms, Direct messages, the opt-out.
+    fn rail(&self, chat: &Chat, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let panel_2 = h(c.panel_2);
+        let mut rooms = div().flex().flex_col().gap(px(2.)).p(px(8.));
+        for r in &chat.rooms {
+            let active = r.slug == chat.current_room;
+            let slug = r.slug.clone();
+            let row = hit(format!("community-room-{}", r.slug))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(px(6.))
+                .px(px(8.))
+                .py(px(6.))
+                .text_size(px(14.))
+                .cursor_pointer()
+                .map(|d| {
+                    if active {
+                        d.bg(panel_2)
+                            .text_color(fg)
+                            .border_1()
+                            .border_color(h(c.border))
+                    } else {
+                        d.text_color(muted)
+                            .border_1()
+                            .border_color(gpui_kit::transparent_black())
+                            .hover(move |s| s.bg(panel_2).text_color(fg))
+                    }
+                })
+                .child(icon("Hash", 16., if active { fg } else { muted }))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(fonts::MONO)
+                        .text_size(px(13.))
+                        .child(r.slug.clone()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let s = slug.clone();
+                    this.follow = true;
+                    this.act(|p| p.select_room(&s), cx)
+                }));
+            rooms = rooms.child(row);
+        }
+        let error = chat.rooms_error.as_ref().map(|e| {
+            tag(
+                div()
+                    .px(px(12.))
+                    .text_size(px(10.))
+                    .text_color(h(c.accent))
+                    .child(e.clone()),
+                "community-rooms-error",
+            )
+        });
+        let wifi = if chat.connected {
+            tag(
+                div().child(icon("Wifi", 14., h(c.accent))),
+                "community-connected",
+            )
+        } else {
+            tag(
+                div().child(icon("WifiOff", 14., muted)),
+                "community-disconnected",
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(208.))
+            .h_full()
+            .border_r_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(12.))
+                    .pt(px(12.))
+                    .pb(px(4.))
+                    .child(section_label("Rooms", c))
+                    .child(wifi),
+            )
+            .child(rooms)
+            .children(error)
+            .child(
+                div()
+                    .mt(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(12.))
+                    .pb(px(4.))
+                    .child(section_label("Direct messages", c))
+                    // The new-DM button: U16b's (drawn disabled until then).
+                    .child(
+                        hit("community-dm-new")
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .opacity(0.4)
+                            .child(icon("MessageSquarePlus", 14., muted)),
+                    ),
+            )
+            .child(
+                tag(div().px(px(8.)).pb(px(8.)), "community-dm-list").child(
+                    div()
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .child("No DMs yet. Start one with the \u{201c}+\u{201d} above."),
+                ),
+            )
+            .child(
+                div()
+                    .mt_auto()
+                    .border_t_1()
+                    .border_color(h(c.border))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .child(
+                        hit("community-opt-out")
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .cursor_pointer()
+                            .hover(move |s| s.text_color(fg).underline())
+                            .child("Disconnect from community")
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.act(CommunityPage::decline, cx)),
+                            ),
+                    ),
+            )
+    }
+
+    fn main_column(
+        &mut self,
+        p: &CommunityPage,
+        chat: &Chat,
+        c: &Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let panel_2 = h(c.panel_2);
+        let nick_label = match p.nick() {
+            Some(n) => format!("you: {n}"),
+            None => "no nickname".to_owned(),
+        };
+        let change = p.nick().map(|_| {
+            hit("community-nick-change")
+                .rounded(px(4.))
+                .p(px(4.))
+                .text_size(px(10.))
+                .text_color(muted)
+                .cursor_pointer()
+                .hover(move |s| s.bg(panel_2).text_color(fg).underline())
+                .child("change")
+                .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.set_nick(""), cx)))
+        });
+        let admin = chat.is_admin.then(|| {
+            let open = chat.admin_open;
+            hit("community-admin-toggle")
+                .rounded(px(4.))
+                .p(px(4.))
+                .cursor_pointer()
+                .when(open, |d| d.bg(panel_2))
+                .when(!open, |d| d.hover(move |s| s.bg(panel_2)))
+                .child(icon(
+                    "ShieldCheck",
+                    16.,
+                    if open { h(c.accent) } else { muted },
+                ))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.act(
+                        |p| {
+                            p.toggle_admin();
+                            Vec::new()
+                        },
+                        cx,
+                    )
+                }))
+        });
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .border_b_1()
+            .border_color(h(c.border))
+            .px(px(16.))
+            .py(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(tag(
+                        div()
+                            .font_family(fonts::MONO)
+                            .text_size(px(14.))
+                            .text_color(fg)
+                            .child(chat.room_name()),
+                        "community-room-name",
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(muted)
+                            .child(chat.room_description()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(tag(
+                        div()
+                            .font_family(fonts::MONO)
+                            .text_size(px(12.))
+                            .text_color(muted)
+                            .child(nick_label),
+                        "community-nick-label",
+                    ))
+                    .children(change)
+                    .children(admin),
+            );
+        let offline = (!chat.community_state.enabled).then(|| {
+            let mut text = match &chat.community_state.reason {
+                Some(r) => format!("Reason: {r}."),
+                None => "An admin has temporarily disabled posting.".to_owned(),
+            };
+            if chat.is_admin {
+                text.push_str(" Re-enable from the admin panel (shield icon, top-right).");
+            }
+            tag(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .border_b_1()
+                    .border_color(a(c.accent, 40.))
+                    .bg(a(c.accent, 10.))
+                    .px(px(16.))
+                    .py(px(8.))
+                    .text_size(px(12.))
+                    .text_color(h(c.accent))
+                    .child(div().mt(px(2.)).child(icon("PowerOff", 14., h(c.accent))))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Community is currently offline."),
+                            )
+                            .child(div().text_color(a(c.accent, 80.)).child(text)),
+                    ),
+                "community-offline-banner",
+            )
+        });
+        let pinned = chat
+            .pinned_message()
+            .map(|m| self.pinned_banner(p, chat, m, c, cx));
+        let list = self.message_list(p, chat, c, cx);
+        let composer = self.composer(p, chat, c, window, cx);
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(header)
+            .children(offline)
+            .children(pinned)
+            .child(list)
+            .child(composer)
+    }
+
+    fn nick_button(
+        &self,
+        id: String,
+        nick: &str,
+        color: Hsla,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let peer = nick.to_owned();
+        hit(id)
+            .rounded(px(4.))
+            .font_family(fonts::MONO)
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .cursor_pointer()
+            .hover(|s| s.underline())
+            .child(nick.to_owned())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
+                    cx.emit(CommunityEvent::DirectMessage(t));
+                }
+            }))
+    }
+
+    fn pinned_banner(
+        &self,
+        p: &CommunityPage,
+        chat: &Chat,
+        m: &Message,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let muted = h(c.muted);
+        let own = p
+            .nick()
+            .is_some_and(|n| m.nick.to_lowercase() == n.to_lowercase());
+        let nick: AnyElement = if own {
+            div()
+                .font_family(fonts::MONO)
+                .text_color(muted)
+                .child(m.nick.clone())
+                .into_any_element()
+        } else {
+            self.nick_button("community-pinned-nick".into(), &m.nick, muted, cx)
+                .font_weight(FontWeight::NORMAL)
+                .into_any_element()
+        };
+        let panel = h(c.panel);
+        let unpin = chat.is_admin.then(|| {
+            hit("community-unpin")
+                .ml_auto()
+                .rounded(px(4.))
+                .p(px(2.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(panel))
+                .child(icon("X", 14., muted))
+                .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::unpin, cx)))
+        });
+        tag(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel_2))
+                .px(px(16.))
+                .py(px(8.))
+                .text_size(px(12.))
+                .child(icon("Pin", 14., h(c.accent)))
+                .child(nick)
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(h(c.foreground))
+                        .child(m.body.replace('\n', " ")),
+                )
+                .children(unpin),
+            "community-pinned-banner",
+        )
+    }
+
+    fn message_list(
+        &mut self,
+        p: &CommunityPage,
+        chat: &Chat,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // Stick to the bottom unless the user scrolled up (MessageList.tsx).
+        if self.check_intent {
+            self.check_intent = false;
+            let max = self.scroll.max_offset().y;
+            let off = -self.scroll.offset().y;
+            self.follow = f32::from(max - off) < 80.;
+        }
+        if self.follow {
+            self.scroll.scroll_to_bottom();
+        }
+        let muted = h(c.muted);
+        let fg = h(c.foreground);
+        let panel_2 = h(c.panel_2);
+        let mut content = div().flex().flex_col();
+        if chat.has_more {
+            let loading = chat.loading_older;
+            content = content.child(
+                div().mb(px(12.)).flex().justify_center().child(
+                    hit("community-load-older")
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel))
+                        .px(px(12.))
+                        .py(px(4.))
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .when(loading, |d| d.opacity(0.5))
+                        .when(!loading, |d| {
+                            d.cursor_pointer()
+                                .hover(move |s| s.bg(panel_2).text_color(fg))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.act(CommunityPage::load_older, cx)
+                                }))
+                        })
+                        .child(if loading {
+                            "Loading\u{2026}"
+                        } else {
+                            "Load older messages"
+                        }),
+                ),
+            );
+        }
+        if chat.messages.is_empty() {
+            content = content.child(tag(
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .py(px(24.))
+                    .text_size(px(14.))
+                    .text_color(muted)
+                    .child("No messages yet. Say hi."),
+                "community-no-messages",
+            ));
+        } else {
+            let now = (self.clock)();
+            let mut rows = div().flex().flex_col().gap(px(8.));
+            for m in &chat.messages {
+                rows = rows.child(self.message_row(p, chat, m, now, c, cx));
+            }
+            content = content.child(rows);
+        }
+        hit("community-message-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(16.))
+            .py(px(12.))
+            .on_scroll(cx.listener(|this, _, _, cx| {
+                this.check_intent = true;
+                cx.notify();
+            }))
+            .child(content)
+    }
+
+    fn message_row(
+        &self,
+        p: &CommunityPage,
+        chat: &Chat,
+        m: &Message,
+        now: f64,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let muted = h(c.muted);
+        let deleted = m.is_deleted();
+        let own = p.nick().is_some_and(|n| m.nick == n);
+        let pinned = chat.pinned_id.as_deref() == Some(m.id.as_str());
+        let nick_color = if m.is_admin {
+            h(c.accent)
+        } else {
+            h(c.foreground)
+        };
+        let nick: AnyElement = if !own && !deleted {
+            self.nick_button(
+                format!("community-message-nick-{}", m.nick),
+                &m.nick,
+                nick_color,
+                cx,
+            )
+            .into_any_element()
+        } else {
+            div()
+                .font_family(fonts::MONO)
+                .font_weight(FontWeight::MEDIUM)
+                .map(|d| {
+                    if deleted {
+                        d.text_color(muted).line_through()
+                    } else {
+                        d.text_color(nick_color)
+                    }
+                })
+                .child(m.nick.clone())
+                .into_any_element()
+        };
+        let time = match &self.tz {
+            Some(tz) => types::format_time(now, m.created_at, tz),
+            None => types::format_time(now, m.created_at, &chrono::Local),
+        };
+        let header = div()
+            .mb(px(2.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(11.))
+            .text_color(muted)
+            .child(nick)
+            .when(m.is_admin && !deleted, |d| {
+                d.child(
+                    div()
+                        .rounded(px(4.))
+                        .bg(a(c.accent, 10.))
+                        .px(px(4.))
+                        .py(px(1.))
+                        .font_family(fonts::MONO)
+                        .text_size(px(9.))
+                        .text_color(h(c.accent))
+                        .child("ADMIN"),
+                )
+            })
+            .when(pinned && !deleted, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .font_family(fonts::MONO)
+                        .text_size(px(9.))
+                        .child(icon("Pin", 10., muted))
+                        .child("PINNED"),
+                )
+            })
+            .child(div().font_family(fonts::MONO).child(time));
+        let body: AnyElement = if deleted {
+            tag(
+                div()
+                    .text_size(px(14.))
+                    .italic()
+                    .text_color(muted)
+                    .child("message deleted by admin"),
+                "community-message-deleted",
+            )
+            .into_any_element()
+        } else {
+            message_body(&m.id, &m.body, c, cx)
+        };
+        let controls = (!deleted && chat.is_admin).then(|| {
+            let group = format!("community-row-{}", m.id);
+            let (id_pin, id_del, nick) = (m.id.clone(), m.id.clone(), m.nick.clone());
+            let panel_2 = h(c.panel_2);
+            div()
+                .mt(px(4.))
+                .flex()
+                .justify_end()
+                .gap(px(4.))
+                .invisible()
+                .group_hover(group, |s| s.visible())
+                .child(
+                    hit(format!("community-pin-{}", m.id))
+                        .rounded(px(4.))
+                        .p(px(2.))
+                        .when(pinned, |d| d.opacity(0.3))
+                        .when(!pinned, |d| {
+                            d.cursor_pointer()
+                                .hover(move |s| s.bg(panel_2))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let id = id_pin.clone();
+                                    this.act(|p| p.pin_message(&id), cx)
+                                }))
+                        })
+                        .child(icon("Pin", 14., muted)),
+                )
+                .when(!m.is_admin, |d| {
+                    d.child(
+                        hit(format!("community-ban-{}", m.id))
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(panel_2))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let n = nick.clone();
+                                this.act(
+                                    |p| {
+                                        p.ask_ban(&n);
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            }))
+                            .child(icon("ShieldAlert", 14., muted)),
+                    )
+                })
+                .child(
+                    hit(format!("community-delete-{}", m.id))
+                        .rounded(px(4.))
+                        .p(px(2.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(panel_2))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let id = id_del.clone();
+                            this.act(|p| p.delete_message(&id), cx)
+                        }))
+                        .child(icon("Trash2", 14., muted)),
+                )
+        });
+        let bubble = div()
+            .max_w(relative(0.78))
+            .rounded(px(16.))
+            .border_1()
+            .border_color(h(c.border))
+            .px(px(12.))
+            .py(px(8.))
+            .map(|d| {
+                if deleted {
+                    d.border_dashed()
+                } else if m.is_admin {
+                    d.border_l_2().border_color(h(c.border)).bg(h(c.panel_2))
+                } else if own {
+                    d.bg(h(c.panel_2))
+                } else {
+                    d.bg(h(c.panel))
+                }
+            })
+            .child(header)
+            .child(body)
+            .children(controls);
+        // The admin row's left bar (`border-l-2 border-l-accent`).
+        let bubble = if m.is_admin && !deleted {
+            div()
+                .max_w(relative(0.78))
+                .flex()
+                .child(div().w(px(2.)).rounded_l(px(16.)).bg(h(c.accent)))
+                .child(bubble.max_w(relative(1.)).rounded_l(px(0.)).border_l_0())
+        } else {
+            bubble
+        };
+        hit(format!("community-message-{}", m.id))
+            .group(format!("community-row-{}", m.id))
+            .flex()
+            .w_full()
+            .map(|d| {
+                if own && !deleted {
+                    d.justify_end()
+                } else {
+                    d.justify_start()
+                }
+            })
+            .child(bubble)
+    }
+
+    fn composer(
+        &self,
+        p: &CommunityPage,
+        chat: &Chat,
+        c: &Colors,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let send_off = p.send_disabled();
+        let field: AnyElement = match &self.inputs {
+            Some(i) => tag(div().flex_1().min_w_0(), "community-composer")
+                .child(
+                    Textarea::new(&i.composer)
+                        .appearance(false)
+                        .disabled(!p.can_type())
+                        .text_size(px(14.)),
+                )
+                .into_any_element(),
+            None => div().flex_1().into_any_element(),
+        };
+        let err = chat.composer.err.clone().unwrap_or_default();
+        div()
+            .border_t_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .p(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(px(8.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(h(c.panel_2))
+                    .p(px(8.))
+                    .child(field)
+                    .child(
+                        hit("community-send")
+                            .flex()
+                            .flex_none()
+                            .size(px(32.))
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(8.))
+                            .bg(h(c.accent))
+                            .when(send_off, |d| d.opacity(0.4))
+                            .when(!send_off, |d| {
+                                d.cursor_pointer().on_click(
+                                    cx.listener(|this, _, _, cx| this.act(CommunityPage::send, cx)),
+                                )
+                            })
+                            .child(icon("Send", 16., h(c.background))),
+                    ),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .flex()
+                    .justify_between()
+                    .px(px(4.))
+                    .text_size(px(10.))
+                    .text_color(h(c.muted))
+                    .child(tag(div().child(err), "community-composer-error"))
+                    .child(tag(
+                        div().child(p.composer_count()),
+                        "community-composer-count",
+                    )),
+            )
+    }
+
+    fn members(
+        &self,
+        p: &CommunityPage,
+        chat: &Chat,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let sorted = types::sort_members(&chat.members, p.nick());
+        let my = p.nick().map(str::to_lowercase);
+        let muted = h(c.muted);
+        let panel_2 = h(c.panel_2);
+        let mut list = div().flex().flex_col().px(px(4.)).py(px(4.));
+        for nick in &sorted {
+            let me = my.as_deref() == Some(nick.to_lowercase().as_str());
+            let dot = div()
+                .size(px(6.))
+                .flex_none()
+                .rounded_full()
+                .bg(h(c.accent));
+            let row = hit(format!("community-member-{nick}"))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(4.))
+                .px(px(8.))
+                .py(px(4.))
+                .font_family(fonts::MONO)
+                .text_size(px(12.))
+                .text_color(if me { h(c.accent) } else { h(c.foreground) })
+                .child(dot);
+            let row = if me {
+                row.child(
+                    div().flex().min_w_0().truncate().child(nick.clone()).child(
+                        div()
+                            .ml(px(4.))
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child("(you)"),
+                    ),
+                )
+            } else {
+                let peer = nick.clone();
+                row.cursor_pointer()
+                    .hover(move |s| s.bg(panel_2))
+                    .child(div().min_w_0().truncate().child(nick.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
+                            cx.emit(CommunityEvent::DirectMessage(t));
+                        }
+                    }))
+            };
+            list = list.child(row);
+        }
+        let empty = sorted.is_empty().then(|| {
+            div()
+                .px(px(12.))
+                .py(px(8.))
+                .text_size(px(10.))
+                .text_color(muted)
+                .child("No one connected.")
+        });
+        hit("community-members-list")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(192.))
+            .h_full()
+            .border_l_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .border_b_1()
+                    .border_color(h(c.border))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(icon("Users", 14., muted))
+                            .child(section_label("Members", c)),
+                    )
+                    .child(tag(
+                        div()
+                            .font_family(fonts::MONO)
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(sorted.len().to_string()),
+                        "community-members-count",
+                    )),
+            )
+            .children(empty)
+            .when(!sorted.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id("community-members-scroll")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .child(list),
+                )
+            })
+    }
+
+    fn nick_modal(&self, chat: &Chat, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+        let field: AnyElement = match &self.inputs {
+            Some(i) => tag(
+                div()
+                    .mt(px(16.))
+                    .w_full()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(h(c.panel_2))
+                    .px(px(12.))
+                    .py(px(4.))
+                    .font_family(fonts::MONO),
+                "community-nick-input",
+            )
+            .child(Input::new(&i.nick).appearance(false).text_size(px(14.)))
+            .into_any_element(),
+            None => div().into_any_element(),
+        };
+        let err = chat.nick_modal.err.clone().map(|e| {
+            tag(
+                div()
+                    .mt(px(4.))
+                    .text_size(px(12.))
+                    .text_color(h(c.accent))
+                    .child(e),
+                "community-nick-error",
+            )
+        });
+        hit("community-nick-modal")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui_kit::black().opacity(0.5))
+            .occlude()
+            .child(
+                div()
+                    .w(px(420.))
+                    .max_w(relative(0.92))
+                    .rounded(px(16.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(h(c.panel))
+                    .p(px(20.))
+                    .shadow_2xl()
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(h(c.foreground))
+                            .child("Pick a nickname"),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(14.))
+                            .line_height(px(20.))
+                            .text_color(h(c.muted))
+                            .child("This is how you\u{2019}ll appear in the community chat. You can change it later from this page\u{2019}s settings."),
+                    )
+                    .child(field)
+                    .children(err)
+                    .child(
+                        div().mt(px(16.)).flex().justify_end().child(
+                            accent_button("community-nick-join", "Join", c)
+                                .rounded(px(8.))
+                                .px(px(16.))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.act(CommunityPage::submit_nick, cx)
+                                })),
+                        ),
+                    ),
+            )
+    }
+}
+
+/// `MessageBody`: the text with its `http(s)://` URLs as links, whitespace
+/// kept (`whitespace-pre-wrap break-words text-sm leading-6`).
+fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScreen>) -> AnyElement {
+    let segments = types::linkify_urls(body);
+    let mut text = String::new();
+    let mut runs = Vec::new();
+    let mut links = Vec::new();
+    for seg in &segments {
+        let (t, link) = match seg {
+            Segment::Text(t) => (t.as_str(), false),
+            Segment::Url(u) => (u.as_str(), true),
+        };
+        let start = text.len();
+        text.push_str(t);
+        if link {
+            links.push((start..text.len(), t.to_owned()));
+        }
+        runs.push(TextRun {
+            len: t.len(),
+            font: font(fonts::SANS),
+            color: if link { h(c.accent) } else { h(c.foreground) },
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
+    }
+    let styled = StyledText::new(text).with_runs(runs);
+    let ranges: Vec<_> = links.iter().map(|(r, _)| r.clone()).collect();
+    let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
+    let this = cx.entity().downgrade();
+    tag(
+        div().text_size(px(14.)).line_height(px(24.)),
+        format!("community-message-body-{id}"),
+    )
+    .child(
+        InteractiveText::new(
+            ElementId::Name(format!("community-body-{id}").into()),
+            styled,
+        )
+        .on_click(ranges, move |i, _, cx| {
+            if let Some(u) = urls.get(i) {
+                let u = u.clone();
+                this.update(cx, |_, cx| cx.emit(CommunityEvent::External(u)))
+                    .ok();
+            }
+        }),
+    )
+    .into_any_element()
+}

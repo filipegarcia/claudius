@@ -9,6 +9,7 @@ members = [
     "crates/claudius-app",
     "crates/claudius-assets",
     "crates/claudius-chat",
+    "crates/claudius-community",
     "crates/claudius-composer",
     "crates/claudius-cost",
     "crates/claudius-dialog",
@@ -53,6 +54,9 @@ claudius-core = { path = "../crates/claudius-core" }
 claudius-chat = { path = "crates/claudius-chat" }
 # The composer (U07): the editor, history, drafts, `!` mode and the queue strip.
 claudius-composer = { path = "crates/claudius-composer" }
+# The Community page (U16a): the opt-in, the rooms, the stream and the
+# composer over CommunityData.
+claudius-community = { path = "crates/claudius-community" }
 # The Cost page (U14a): spend, the chart, the breakdowns and the limits.
 claudius-cost = { path = "crates/claudius-cost" }
 # The pages' in-window alert() / confirm() / prompt() (U35).

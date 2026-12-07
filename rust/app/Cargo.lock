@@ -1114,6 +1114,7 @@ dependencies = [
  "claudius-assets",
  "claudius-chat",
  "claudius-client",
+ "claudius-community",
  "claudius-composer",
  "claudius-core",
  "claudius-cost",
@@ -1219,6 +1220,33 @@ dependencies = [
  "serde_json",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "claudius-community"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "claudius-agent",
+ "claudius-core",
+ "claudius-dialog",
+ "claudius-gpui-theme",
+ "claudius-theme",
+ "claudius-transport",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "http",
+ "image",
+ "indexmap",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

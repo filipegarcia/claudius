@@ -68,6 +68,8 @@ use claudius_assets::fixture::FixtureAssetsData;
 use claudius_assets::{AssetsData, TransportAssetsData};
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::{FixtureTranscripts, ids};
+use claudius_community::fixture::FixtureCommunityData;
+use claudius_community::{CommunityData, TransportCommunityData};
 use claudius_composer::fixture::FixtureComposer;
 use claudius_cost::fixture::FixtureCostData;
 use claudius_cost::{CostData, TransportCostData};
@@ -276,6 +278,18 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The Community page (U16a): the engine's community routes and
+            // the chat server next.config.ts names (the process's
+            // NEXT_PUBLIC_CLAUDIUS_CHAT_SERVER_URL, else the canonical one),
+            // or the demo rooms over the fixture.
+            let community: Arc<dyn CommunityData> = match &backend {
+                Some(b) => Arc::new(TransportCommunityData::new(
+                    b.transport(Arc::new(CookieJar::new())),
+                    b.handle(),
+                    &claudius_community::data::configured_server_url(),
+                )),
+                None => Arc::new(FixtureCommunityData::demo()),
+            };
             // macOS file-permission priming (U18f): the GUI process touches
             // the real home's protected folders (on "Allow & set up") and
             // keeps its marker in the app's data dir; over the fixture, the
@@ -436,6 +450,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_community_data(community, cx);
                     s.set_file_permissions(file_permissions, cx);
                     s.set_notifications_data(notifications, cx);
                     s.set_overlay_data(overlay_data, cx);

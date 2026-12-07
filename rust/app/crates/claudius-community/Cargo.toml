@@ -1,0 +1,45 @@
+[package]
+name = "claudius-community"
+description = "The Community page (U16a): app/community/page.tsx's consent router over components/community/CommunityChat.tsx and lib/client/use-community.ts (rooms, the per-room event stream, the message cache, the composer, the nickname picker, the pinned banner and the admin's members list) as a model over the CommunityData trait and its GPUI view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# `ChatHttp` implements claudius-transport's `Transport`.
+async-trait = "0.1"
+bytes = "1"
+# Message.tsx's `toLocaleString` in the local zone.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# `JSON.parse` / `JSON.stringify`, `String(v)`, JS `trim` and truthiness.
+claudius-agent.workspace = true
+# The chat server's URL and the `?client=` id (`claudius_core::community`),
+# `encodeURIComponent`.
+claudius-core.workspace = true
+claudius-dialog.workspace = true
+claudius-gpui-theme.workspace = true
+claudius-theme.workspace = true
+# The live `CommunityData`: the app's routes through a `Transport`, the chat
+# server through `ChatHttp`, its stream through the transport's EventSource.
+claudius-transport.workspace = true
+futures = "0.3"
+gpui-kit.workspace = true
+indexmap = "2"
+# The chat server over HTTP(S), as claudius-core's outbound client (same
+# version and features: already in the tree).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# reqwest's TLS crypto provider (ring), as claudius-core's.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+http = "1"
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }
