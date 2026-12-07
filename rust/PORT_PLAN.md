@@ -1369,6 +1369,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 **Shell-level page screenshots (U36)**
 - Gaps: the native window has no minimum size (U36a); the Memory page's narrow editor tab row overflows, as in the TS (U36b, the user's call); no shot shows the composer and status line (U36e). Left as the TS: at narrow width the new-workspace footer scrolls with the form, the nav rail clips at 600 px high, the hooks search placeholder clips.
 
+**Native updater and packaging (U19, U20; researched, not built)**
+- The contract to keep: every mac client self-replaces from `github.com/filipegarcia/claudius` releases (`/releases/latest` JSON → tag → `download/<tag>/latest-mac.yml`, `semver` plus the `.N` re-release counter, sha512 base64 per zip, the swap script and the pending marker). The native app is to read a sibling `latest-native-mac.yml` in the same shape, so `latest-mac.yml` stays Electron's (U19a decides).
+- Integrity is sha512 from the same release, no signature, as today; Ed25519 is U19g, if the user wants it.
+- The bundle's CLI sits at `Contents/Helpers/claude` and must be passed as `EngineOptions.claude_bin`: `binary::locate` can't find it from `Contents/MacOS`. No Next tree, migrations or `bin/claudius` inside (the engine is in-process); no `preview-runtime` (existing gap).
+- The workspace `Cargo.toml` says `repository = "https://github.com/claudius-network/claudius"`, but the release feed is `filipegarcia/claudius`: the updater must not read Cargo metadata.
+
 **Native UI accessibility (U22)**
 - gpui-pre 0.3.12 has AccessKit built in, but the app exposes only the text fields and math (`claudius-chat` `math_view.rs`) to VoiceOver, and Tab reaches only text fields, `claudius-select` and `claudius-dialog`. The rest is U22c–U22m.
 - Transcript prose has no accessibility nodes: gpui-kit's markdown `TextView` writes none (U22a, U22f).
