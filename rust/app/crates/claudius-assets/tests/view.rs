@@ -3,19 +3,21 @@
 //! the type filter, the scope toggle (the Account note and its broken
 //! thumbnails), the search, Re-index, Load more, the detail (its uses, a
 //! use's link, Escape), the delete with its confirm (ok, cancelled and
-//! failed), a file's Open, loading, empty, the error, the Chat link and the
-//! unmount. macOS (the CoreText text system).
+//! failed; `claudius-dialog`'s keys: Escape, Enter, Tab, Space), a file's
+//! Open, loading, empty, the error, the Chat link, the unmount, and the
+//! mono family wherever the TS has `font-mono`. macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};
 
 use claudius_assets::AssetsData;
-use claudius_assets::fixture::{Call, DEMO_CWD, FixtureAssetsData, Gate, demo_hash};
+use claudius_assets::fixture::{Call, DEMO_CWD, FixtureAssetsData, Gate, demo_hash, file_row};
 use claudius_assets::page::AssetsPage;
 use claudius_assets::types::{Scope, TypeFilter};
 use claudius_assets::view::{AssetsEvent, AssetsScreen, Thumb, columns};
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -404,4 +406,181 @@ fn the_chat_link_and_the_unmount() {
     ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx));
     assert_eq!(ui.lists().len(), 2);
     assert!(ui.drawn("assets-header"));
+}
+
+// U12d3: the delete `confirm()` is `claudius-dialog`'s, with the browser's
+// keys.
+
+fn deletes(data: &FixtureAssetsData) -> usize {
+    data.calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Delete { .. }))
+        .count()
+}
+
+#[test]
+fn escape_cancels_the_delete_confirm_and_leaves_the_detail_open() {
+    let mut app = app();
+    let data = FixtureAssetsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("assets-tile-0");
+    ui.click("asset-delete");
+    assert!(ui.drawn("assets-confirm"));
+    assert!(ui.drawn("assets-confirm-message"));
+    // Escape is Cancel (`confirm()` returns false): only the dialog closes.
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(!ui.drawn("assets-confirm"));
+    assert!(ui.drawn("asset-detail"));
+    assert!(ui.page(|p| p.detail.as_ref().is_some_and(|d| !d.confirm)));
+    assert_eq!(deletes(&data), 0);
+    // The focus went back to the detail: Escape closes it now.
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(ui.page(|p| p.detail.is_none()));
+    assert!(!ui.drawn("asset-detail"));
+    assert_eq!(deletes(&data), 0);
+}
+
+#[test]
+fn enter_confirms_the_delete_and_the_focus_starts_on_ok() {
+    let mut app = app();
+    let data = FixtureAssetsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("assets-tile-0");
+    // Cancel, OK in that order, as the browser's `confirm()`.
+    ui.click("asset-delete");
+    let cancel = ui.cx.debug_bounds("assets-confirm-cancel").unwrap();
+    let ok = ui.cx.debug_bounds("assets-confirm-ok").unwrap();
+    assert!(cancel.right() <= ok.left());
+    assert_eq!(cancel.origin.y, ok.origin.y);
+    // Tab from OK (the default button, focused on open) reaches Cancel;
+    // Space presses it.
+    ui.cx.simulate_keystrokes("tab space");
+    ui.settle();
+    assert!(!ui.drawn("assets-confirm"));
+    assert_eq!(deletes(&data), 0);
+    assert!(ui.drawn("asset-detail"));
+
+    // Space on the focus as it opens presses OK. A refused delete keeps
+    // the detail, with its focus back.
+    data.fail_delete(true);
+    ui.click("asset-delete");
+    ui.cx.simulate_keystrokes("space");
+    ui.settle();
+    assert!(!ui.drawn("assets-confirm"));
+    assert_eq!(deletes(&data), 1);
+    assert!(ui.page(|p| p.detail.is_some()));
+    // Enter is OK wherever the focus is in the dialog (Cancel too), as on
+    // macOS.
+    ui.click("asset-delete");
+    ui.cx.simulate_keystrokes("tab enter");
+    ui.settle();
+    assert_eq!(deletes(&data), 2);
+
+    // Enter deletes: the list refreshes and the detail closes.
+    data.fail_delete(false);
+    ui.click("asset-delete");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(deletes(&data), 3);
+    assert!(!ui.drawn("assets-confirm"));
+    assert!(ui.page(|p| p.detail.is_none()));
+    assert_eq!(ui.page(|p| p.items.len()), 10);
+}
+
+// U12d1: every `font-mono` on the page (FileGrid.tsx:56 and :60,
+// FileDetail.tsx:85 and :118, page.tsx:91) is the theme's mono family,
+// Geist Mono, and the text around it stays the page's sans. The two are
+// told apart by width (Geist's `f`, `1`, `/` and `.` are narrower).
+
+/// How wide `text` shapes at `size` in `family` (CoreText, the bundled
+/// faces).
+fn shaped_width(ui: &mut Ui, family: &'static str, size: f32, text: &str) -> f32 {
+    let text: gpui::SharedString = text.to_owned().into();
+    ui.cx.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: gpui::font(family),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        f32::from(
+            window
+                .text_system()
+                .shape_line(text.clone(), px(size), &[run], None)
+                .width(),
+        )
+    })
+}
+
+/// `selector` is one line of `text` at `size` in `family`, and not in the
+/// other family.
+fn assert_family(ui: &mut Ui, selector: &str, text: &str, size: f32, mono: bool) {
+    let want = shaped_width(ui, if mono { fonts::MONO } else { fonts::SANS }, size, text);
+    let other = shaped_width(ui, if mono { fonts::SANS } else { fonts::MONO }, size, text);
+    assert!(
+        (want - other).abs() > 4.,
+        "{text:?} tells the families apart: {want} vs {other}"
+    );
+    let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+    let drawn = f32::from(ui.cx.debug_bounds(s).unwrap().size.width);
+    assert!(
+        (drawn - want).abs() < 1.,
+        "{selector} ({text:?}) is {drawn}px wide: {want}px in the {} family, {other}px in the other",
+        if mono { "mono" } else { "sans" }
+    );
+}
+
+#[test]
+fn the_hover_strip_draws_the_hash_in_the_mono_font() {
+    let mut app = app();
+    // A hash whose `f`s and `1`s are narrower in Geist than in Geist Mono
+    // (the demo's hex is about as wide in either, so the hover shot can't
+    // tell).
+    let data = FixtureAssetsData::empty();
+    let mut row = file_row(1, "application/pdf", 2_048., 0.);
+    row.hash = "f1".repeat(32);
+    data.put_row(row.clone());
+    let mut ui = open(&mut app, data);
+    assert!(!ui.drawn("assets-strip-0"));
+    ui.screen(|s, _, cx| s.set_hovered(Some(row.key()), cx));
+    assert!(ui.drawn("assets-strip-0"));
+    assert_family(&mut ui, "assets-strip-hash-0", "f1f1f1f1", 10., true);
+    // The size beside it has no `font-mono`.
+    assert_family(&mut ui, "assets-strip-size-0", "2.0 KB", 10., false);
+    // The file tile's type.
+    assert_family(&mut ui, "assets-tile-type-0", "application/pdf", 10., true);
+
+    // The detail's hash (`block break-all`): Geist Mono's 6.6px a
+    // character at 11px fits 20 in the 132px cell, so the 64 wrap to 4
+    // lines (Geist's narrower `f1` would take 3).
+    ui.click("assets-tile-0");
+    let line = ui.cx.debug_bounds("asset-row-type").unwrap().size.height;
+    let hash = ui.cx.debug_bounds("asset-hash").unwrap().size;
+    assert!(
+        (hash.height - line * 4.).abs() < px(1.),
+        "the hash is {hash:?}, a line {line:?}"
+    );
+}
+
+#[test]
+fn the_uses_and_the_account_note_draw_their_mono_parts() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureAssetsData::demo());
+    ui.click("assets-tile-0");
+    let session = ui.page(|p| p.detail.as_ref().unwrap().uses.as_ref().unwrap()[0].short_session());
+    assert_family(&mut ui, "asset-use-session-0", &session, 11., true);
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    ui.click("assets-scope-account");
+    assert_family(
+        &mut ui,
+        "assets-account-note-path",
+        "~/.claude/projects/",
+        11.,
+        true,
+    );
 }

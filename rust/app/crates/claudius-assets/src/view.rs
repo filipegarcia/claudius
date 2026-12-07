@@ -15,7 +15,9 @@
 //! - the grid's columns follow the window's width at Tailwind's
 //!   breakpoints (2, then 3 from `sm`, 4 `md`, 5 `lg`, 6 `xl`), as the
 //!   media queries do;
-//! - `confirm()` is a dialog over the page, as the Hooks and Skills pages';
+//! - `confirm()` is `claudius-dialog`'s dialog over the page (the
+//!   browser's keys: Escape cancels, Enter confirms, Tab cycles; focus
+//!   moves to OK and back to the detail);
 //! - every thumbnail of the listed page loads at once (`loading="lazy"`
 //!   loads the ones near the viewport);
 //! - the detail's "Open" for a file that isn't an image (a new browser tab
@@ -26,6 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use chrono::Local;
+use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -91,6 +94,8 @@ pub struct AssetsScreen {
     focus: FocusHandle,
     /// The detail just opened: focus it on the next frame (Escape closes).
     focus_detail: bool,
+    /// The delete `confirm()`, while open.
+    dialog: Option<PageDialog>,
 }
 
 impl EventEmitter<AssetsEvent> for AssetsScreen {}
@@ -140,6 +145,7 @@ impl AssetsScreen {
             hovered: None,
             focus: cx.focus_handle(),
             focus_detail: false,
+            dialog: None,
         }
     }
 
@@ -436,6 +442,13 @@ impl Render for AssetsScreen {
             self.focus_detail = false;
             self.focus.focus(window, cx);
         }
+        // The delete `confirm()`, with the ids the page's own dialog had.
+        let confirm = self
+            .page()
+            .and_then(|p| p.detail.as_ref())
+            .filter(|d| d.confirm)
+            .map(|_| Spec::confirm(DELETE_CONFIRM, Ids::page("assets", "confirm")));
+        claudius_dialog::sync(&mut self.dialog, confirm, window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("assets-screen")
@@ -496,11 +509,7 @@ impl Render for AssetsScreen {
             .overflow_y_scroll()
             .child(inner);
         let detail = p.detail.as_ref().map(|d| self.detail(d, window, cx));
-        let confirm = p
-            .detail
-            .as_ref()
-            .filter(|d| d.confirm)
-            .map(|_| self.confirm(&c, cx));
+        let confirm = self.confirm(cx);
         root.child(header)
             .child(filters)
             .children(note)
@@ -529,7 +538,11 @@ fn account_note(c: &Colors) -> Div {
             "Local to this machine. Nothing is uploaded \u{2014} these are the files Claudius has \
              indexed from\u{a0}",
         )
-        .child(div().font_family(fonts::MONO).child("~/.claude/projects/"))
+        .child(
+            tag(div(), "assets-account-note-path")
+                .font_family(fonts::MONO)
+                .child("~/.claude/projects/"),
+        )
         .child(".")
 }
 
@@ -771,7 +784,7 @@ impl AssetsScreen {
                     muted,
                 ))
                 .child(
-                    div()
+                    tag(div(), format!("assets-tile-type-{index}"))
                         .font_family(fonts::MONO)
                         .text_size(px(10.))
                         .child(asset.media_type.clone()),
@@ -799,13 +812,17 @@ impl AssetsScreen {
                     linear_color_stop(a(step("black"), 0.), 1.),
                 ))
                 .child(
-                    div()
+                    tag(div(), format!("assets-strip-hash-{index}"))
                         .min_w_0()
                         .truncate()
                         .font_family(fonts::MONO)
                         .child(asset.short_hash(8)),
                 )
-                .child(div().flex_none().child(fmt_size(asset.size_bytes)))
+                .child(
+                    tag(div(), format!("assets-strip-size-{index}"))
+                        .flex_none()
+                        .child(fmt_size(asset.size_bytes)),
+                )
         });
         let hover_key = key.clone();
         hit(format!("assets-tile-{index}"))
@@ -924,7 +941,7 @@ impl AssetsScreen {
             .text_size(px(11.))
             .child(row(
                 "Hash",
-                div()
+                tag(div(), "asset-hash")
                     .font_family(fonts::MONO)
                     .child(asset.hash.clone())
                     .into_any_element(),
@@ -1067,7 +1084,11 @@ impl AssetsScreen {
                             .text_size(px(11.))
                             .cursor_pointer()
                             .hover(move |d| d.bg(panel_2))
-                            .child(div().font_family(fonts::MONO).child(row.short_session()))
+                            .child(
+                                tag(div(), format!("asset-use-session-{i}"))
+                                    .font_family(fonts::MONO)
+                                    .child(row.short_session()),
+                            )
                             .child(div().text_color(muted).child(row.detail(&tz)))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.act(|p| p.open_use(i), cx)),
@@ -1093,66 +1114,12 @@ impl AssetsScreen {
             .child(list)
     }
 
-    /// The delete `confirm()`.
-    fn confirm(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            let (panel, panel_2) = (h(c.panel), h(c.panel_2));
-            hit(id)
-                .px(px(12.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(h(c.accent))
-                        .text_color(h(step("white")))
-                        .border_color(h(c.accent))
-                })
-                .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-                .child(label)
-        };
-        let card = div()
-            .debug_selector(|| "assets-confirm".into())
-            .w(px(420.))
-            .p(px(16.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .text_color(h(c.foreground))
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).child(DELETE_CONFIRM))
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(button("assets-confirm-cancel", "Cancel", false).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(false), cx)),
-                    ))
-                    .child(button("assets-confirm-ok", "OK", true).on_click(
-                        cx.listener(|this, _, _, cx| this.act(|p| p.answer_delete(true), cx)),
-                    )),
-            );
-        deferred(
-            div()
-                .id("assets-dialog")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(a(step("black"), 40.))
-                .occlude()
-                .child(card),
-        )
-        .with_priority(2)
-        .into_any_element()
+    /// The delete `confirm()` (`claudius-dialog`).
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            this.act(|p| p.answer_delete(answer.ok()), cx)
+        }))
     }
 }
 

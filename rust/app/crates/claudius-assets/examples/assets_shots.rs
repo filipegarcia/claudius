@@ -4,8 +4,9 @@
 //! tile, the image and file filters, a search, the Account scope (its note
 //! and the broken thumbnails of another project's cwd), Load more, the
 //! detail of an image (its uses), of a PDF (no uses) and while its uses
-//! load, the delete confirm and "Deleting…", and the empty, loading and
-//! error states.
+//! load, the delete confirm (and after Tab: Cancel focused from the
+//! keyboard, U12d3) and "Deleting…", and the empty, loading and error
+//! states.
 //!
 //! `cargo run -p claudius-assets --example assets_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-assets-<scene>.png` at 2x. macOS only.
@@ -32,8 +33,8 @@ mod shots {
     use claudius_assets::view::AssetsScreen;
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Keystroke,
+        Window, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -44,6 +45,8 @@ mod shots {
         data: fn() -> FixtureAssetsData,
         width: f32,
         steps: Vec<Step>,
+        /// Keys pressed after the steps.
+        keys: &'static [&'static str],
     }
 
     fn step(
@@ -62,6 +65,7 @@ mod shots {
             data: FixtureAssetsData::demo,
             width: 1280.,
             steps,
+            keys: &[],
         }
     }
 
@@ -105,6 +109,13 @@ mod shots {
                 "confirm",
                 vec![page(|p| p.select(0)), page(AssetsPage::ask_delete)],
             ),
+            Scene {
+                keys: &["tab"],
+                ..scene(
+                    "confirm-tab",
+                    vec![page(|p| p.select(0)), page(AssetsPage::ask_delete)],
+                )
+            },
             Scene {
                 data: || {
                     let f = FixtureAssetsData::demo();
@@ -187,6 +198,12 @@ mod shots {
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {
                 screen.update(cx, |s, cx| f(s, window, cx))
+            })?;
+            draw(&mut cx, handle)?;
+        }
+        for key in scene.keys {
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_keystroke(Keystroke::parse(key).expect("a key"), cx);
             })?;
             draw(&mut cx, handle)?;
         }

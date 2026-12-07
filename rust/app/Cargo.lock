@@ -1166,6 +1166,7 @@ dependencies = [
  "bytes",
  "chrono",
  "claudius-agent",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-overlays",
  "claudius-theme",

@@ -12,6 +12,8 @@ publish = false
 claudius-agent.workspace = true
 # The local dates (`toLocaleString()`).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The delete `confirm()`: the pages' shared keyboard dialog (U35).
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 # The detail's `Overlay` frame (components/overlays/Overlay.tsx).
 claudius-overlays.workspace = true
