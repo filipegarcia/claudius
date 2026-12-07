@@ -8,7 +8,8 @@
 //!   pointer (`WorkspaceSwitcher.tsx:396`); a change reloads the list (a
 //!   deleted workspace's pages then go to `/`, as the TS reloads `/`).
 //! - `/welcome` (no workspace yet) shows the [`WelcomeScreen`]; its "Open a
-//!   workspace" opens the same form.
+//!   workspace" opens the same form, and its sign-in's authorize page opens
+//!   in the system browser (`cx.open_url`: GPUI's test platform records it).
 //! - A tile dragged onto another moves there (`WorkspaceSwitcher`'s
 //!   `onDrop`, then `useWorkspaces.reorder`: the rail takes the order at
 //!   once, `POST /api/workspaces/reorder`, then the list is re-read).
@@ -237,6 +238,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             let sub = cx.subscribe(&w, |this: &mut Shell, _, ev: &WelcomeEvent, cx| match ev {
                 WelcomeEvent::CreateWorkspace => this.open_new_workspace(cx),
                 WelcomeEvent::Navigate(url) => this.open_url(url, cx),
+                WelcomeEvent::External(url) => cx.open_url(url),
             });
             shell.workspaces_ui.welcome = Some((w, sub));
         }

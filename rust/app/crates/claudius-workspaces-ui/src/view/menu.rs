@@ -5,6 +5,12 @@
 //! `window.prompt` and Delete's `window.confirm` are `claudius-dialog`'s
 //! dialog (the browser's keys: Escape cancels, Enter confirms, Tab cycles,
 //! the name starts selected).
+//!
+//! The panel is placed by the estimated size on its first frame, measured
+//! as it's laid out (`on_children_prepainted`), and drawn from the next
+//! frame on at the spot clamped by that size, as the TS re-clamps in a
+//! layout effect before the browser paints: the first frame draws it
+//! transparent, so the estimated spot never shows.
 
 use std::sync::Arc;
 
@@ -20,7 +26,7 @@ use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 
 use super::{Colors, a, h, hex, hit, icon, step, tag};
 use crate::data::WorkspacesData;
-use crate::menu::{Dialog, EST_HEIGHT, EST_WIDTH, MenuModel, Out, clamp};
+use crate::menu::{Dialog, MenuModel, Out};
 use crate::types::{PRESET_COLORS, WorkspaceInfo};
 
 /// What the menu asks its host for.
@@ -46,6 +52,8 @@ pub struct WorkspaceMenu {
     focus: FocusHandle,
     /// The open rename prompt or delete confirm.
     dialog: Option<PageDialog>,
+    /// The last frame drew the panel (at its measured spot).
+    shown: bool,
 }
 
 impl EventEmitter<MenuEvent> for WorkspaceMenu {}
@@ -67,7 +75,14 @@ impl WorkspaceMenu {
             theme,
             focus: cx.focus_handle(),
             dialog: None,
+            shown: false,
         }
+    }
+
+    /// Whether the last frame drew the panel: from the frame after its
+    /// measurement on, with no other event needed (tests).
+    pub fn shown(&self) -> bool {
+        self.shown
     }
 
     pub fn model(&self) -> &MenuModel {
@@ -191,16 +206,10 @@ impl Render for WorkspaceMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_dialog(window, cx);
         let c = Colors::of(self.theme);
-        let m = &self.model;
         let vp = window.viewport_size();
-        let (left, top) = clamp(
-            m.x,
-            m.y,
-            EST_WIDTH,
-            EST_HEIGHT,
-            f32::from(vp.width),
-            f32::from(vp.height),
-        );
+        let (left, top) = self.model.place(f32::from(vp.width), f32::from(vp.height));
+        self.shown = self.model.measured;
+        let m = &self.model;
         if m.dialog.is_none() && !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
         }
@@ -296,6 +305,7 @@ impl Render for WorkspaceMenu {
             .text_size(px(12.))
             .line_height(px(16.))
             .shadow_lg()
+            .when(!m.measured, |d| d.opacity(0.))
             .occlude()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" && this.model.dialog.is_none() {
@@ -420,11 +430,32 @@ impl Render for WorkspaceMenu {
                 })),
             );
         let dialog = self.dialog(cx);
+        let entity = cx.entity().downgrade();
         div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
+            // The panel (the first child) as laid out: its measured size.
+            .on_children_prepainted(move |bounds, window, cx| {
+                let Some(b) = bounds.first() else {
+                    return;
+                };
+                let vp = window.viewport_size();
+                let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+                let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
+                let first = entity
+                    .update(cx, |this, _| this.model.measured(w, h, vw, vh))
+                    .unwrap_or(false);
+                if first {
+                    // A `notify` while drawing is dropped: ask once this
+                    // frame is done, so the next one draws the panel.
+                    let entity = entity.clone();
+                    cx.defer(move |cx| {
+                        entity.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            })
             .child(panel)
             .children(dialog)
     }

@@ -1,20 +1,31 @@
 //! [`WelcomeScreen`]: `WelcomeSplash.tsx`'s page on screen, the content of
-//! `/welcome` while no workspace exists: the mark, the steps and the two
-//! calls to action. "Open a workspace" asks the host for the form
-//! ([`WelcomeEvent::CreateWorkspace`]: the host's form, the same as the
-//! rail's "+"), the community link navigates.
+//! `/welcome` while no workspace exists: the mark, the steps, the sign-in
+//! (no account yet) and the two calls to action. "Open a workspace" asks
+//! the host for the form ([`WelcomeEvent::CreateWorkspace`]: the host's
+//! form, the same as the rail's "+"), the community link navigates.
+//!
+//! "Sign in with Claude" signs in in place, as the TS does
+//! ([`crate::welcome::WelcomeModel`]): the start request, the authorize page
+//! in the system browser ([`WelcomeEvent::External`]: the host opens it, so
+//! tests record it instead), the code box, then complete.
 
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, EventEmitter, FontWeight, Image, ImageFormat, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
+    AppContext as _, Context, Entity, EventEmitter, Focusable as _, FontWeight, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, img, px,
 };
 
-use super::{Colors, a, h, hit, icon, tag};
+use super::{Colors, a, h, hit, icon, spinner, step, tag};
 use crate::data::WorkspacesData;
-use crate::welcome::{COMMUNITY, CREATE, LEAD, SIGN_IN_NOTE, TITLE, steps};
+use crate::welcome::{
+    CANCEL, CODE_PLACEHOLDER, COMMUNITY, COMPLETE_LABEL, COMPLETE_NOTE, COMPLETE_TITLE, CONFIRM,
+    CREATE, LEAD, Out, Panel, REOPEN, SIGN_IN, SIGN_IN_NOTE, TITLE, WelcomeModel,
+};
 
 /// The Claudius silhouette (`public/claudius.svg`, `fill="#000"`).
 const MARK_SVG: &str = include_str!("../../assets/claudius.svg");
@@ -24,15 +35,23 @@ const MARK_SVG: &str = include_str!("../../assets/claudius.svg");
 pub enum WelcomeEvent {
     /// "Open a workspace": the new-workspace form.
     CreateWorkspace,
-    /// A link (`/community`, and `/usage` for the sign-in).
+    /// An app link (`/community`).
     Navigate(String),
+    /// The sign-in page (`window.open(authUrl, "_blank")`): the system
+    /// browser.
+    External(String),
 }
 
 /// See the module docs.
 pub struct WelcomeScreen {
+    data: Arc<dyn WorkspacesData>,
     theme: ThemeName,
-    /// `null` while `/api/accounts` loads, then whether any is configured.
-    has_accounts: Option<bool>,
+    model: WelcomeModel,
+    /// The code box, while it shows (a new one each time, empty as
+    /// `oauthCode` is then), and whether it still wants the focus
+    /// (`autoFocus`).
+    code: Option<(Entity<InputState>, Subscription)>,
+    focus_code: bool,
     mark: Option<(ThemeName, Arc<Image>)>,
 }
 
@@ -45,27 +64,142 @@ impl WelcomeScreen {
         cx.spawn(async move |this, cx| {
             let has = fut.await;
             this.update(cx, |this, cx| {
-                this.has_accounts = Some(has);
+                this.model.accounts_read(has);
                 cx.notify();
             })
             .ok();
         })
         .detach();
         WelcomeScreen {
+            data,
             theme,
-            has_accounts: None,
+            model: WelcomeModel::default(),
+            code: None,
+            focus_code: false,
             mark: None,
         }
     }
 
     pub fn has_accounts(&self) -> Option<bool> {
-        self.has_accounts
+        self.model.has_accounts
+    }
+
+    pub fn model(&self) -> &WelcomeModel {
+        &self.model
     }
 
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
             cx.notify();
+        }
+    }
+
+    /// Runs `f` on the model and carries out what it asks for.
+    pub fn act(&mut self, f: impl FnOnce(&mut WelcomeModel) -> Vec<Out>, cx: &mut Context<Self>) {
+        let outs = f(&mut self.model);
+        self.run(outs, cx);
+    }
+
+    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+        for out in outs {
+            match out {
+                Out::Start => {
+                    let fut = self.data.oauth_start();
+                    cx.spawn(async move |this, cx| {
+                        let answer = fut.await;
+                        this.update(cx, |this, cx| {
+                            let outs = this.model.started(answer);
+                            this.run(outs, cx);
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Complete { flow_id, code } => {
+                    let fut = self.data.oauth_complete(&flow_id, &code, COMPLETE_LABEL);
+                    cx.spawn(async move |this, cx| {
+                        let answer = fut.await;
+                        this.update(cx, |this, cx| {
+                            this.model.completed(answer);
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::Open(url) => cx.emit(WelcomeEvent::External(url)),
+            }
+        }
+        cx.notify();
+    }
+
+    /// "Sign in with Claude" (nothing while it's disabled).
+    pub fn sign_in(&mut self, cx: &mut Context<Self>) {
+        if self.model.can_start() {
+            self.act(WelcomeModel::start, cx);
+        }
+    }
+
+    /// Confirm (nothing while it's disabled).
+    pub fn confirm(&mut self, cx: &mut Context<Self>) {
+        if self.model.can_confirm() {
+            self.act(WelcomeModel::complete, cx);
+        }
+    }
+
+    /// Types `text` into the code box, as the user would.
+    pub fn type_code(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_code(window, cx);
+        if let Some((i, _)) = &self.code {
+            let t = text.to_owned();
+            i.update(cx, |s, cx| s.set_value(t, window, cx));
+        }
+        self.model.set_code(text);
+        cx.notify();
+    }
+
+    /// The code box's text as shown (tests).
+    pub fn code_text(&self, cx: &gpui_kit::App) -> Option<String> {
+        self.code
+            .as_ref()
+            .map(|(i, _)| i.read(cx).value().to_string())
+    }
+
+    /// Makes the code box when its panel shows (focused, as `autoFocus`),
+    /// drops it when the panel goes.
+    fn sync_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.panel() != Panel::Code {
+            self.code = None;
+            self.focus_code = false;
+            return;
+        }
+        if self.code.is_none() {
+            let i = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(CODE_PLACEHOLDER)
+                    .masked(true)
+            });
+            let sub = cx.subscribe(&i, |this: &mut Self, i, ev: &InputEvent, cx| match ev {
+                InputEvent::Change => {
+                    let t = i.read(cx).value().to_string();
+                    if this.model.code != t {
+                        this.model.set_code(&t);
+                        cx.notify();
+                    }
+                }
+                // `onKeyDown` Enter: `completeLogin()`, busy or not.
+                InputEvent::PressEnter { .. } => this.act(WelcomeModel::complete, cx),
+                _ => {}
+            });
+            self.code = Some((i, sub));
+            self.focus_code = true;
+        }
+        if self.focus_code
+            && let Some((i, _)) = &self.code
+        {
+            self.focus_code = false;
+            i.update(cx, |s, cx| s.focus(window, cx));
         }
     }
 
@@ -82,16 +216,189 @@ impl WelcomeScreen {
         self.mark = Some((self.theme, m.clone()));
         m
     }
+
+    /// The red line under a panel (`mt-2 text-xs text-red-400`).
+    fn error_line(&self) -> Option<gpui_kit::Div> {
+        self.model.error.as_ref().map(|e| {
+            tag(div(), "welcome-login-error")
+                .mt(px(8.))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(h(step("red-400")))
+                .child(e.clone())
+        })
+    }
+
+    /// The sign-in panel (`notLoggedIn && !oauthFlow`).
+    fn sign_in_panel(&self, c: &Colors, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let (muted, accent, bg_fg) = (h(c.muted), h(c.accent), h(c.background));
+        let busy = self.model.busy;
+        panel_frame("welcome-sign-in", c)
+            .child(
+                div()
+                    .mb(px(12.))
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(muted)
+                    .child(SIGN_IN_NOTE),
+            )
+            .child(
+                div().flex().child(
+                    hit("welcome-login-btn")
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(px(6.))
+                        .bg(accent)
+                        .px(px(16.))
+                        .py(px(8.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(bg_fg)
+                        .when(busy, |d| d.opacity(0.5))
+                        .when(!busy, |d| d.cursor_pointer())
+                        .child(if busy {
+                            spinner(16., bg_fg, "welcome-login-spinner")
+                        } else {
+                            icon("LogIn", 16., bg_fg)
+                        })
+                        .child(SIGN_IN)
+                        .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
+                ),
+            )
+            .children(self.error_line())
+    }
+
+    /// The code-paste step (`notLoggedIn && oauthFlow`).
+    fn code_panel(&self, c: &Colors, focused: bool, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let (muted, fg, accent, bg_fg) =
+            (h(c.muted), h(c.foreground), h(c.accent), h(c.background));
+        let busy = self.model.busy;
+        let can_confirm = self.model.can_confirm();
+        let field = match &self.code {
+            Some((i, _)) => tag(div(), "welcome-oauth-code")
+                .flex_1()
+                .min_w_0()
+                .rounded(px(6.))
+                .border_1()
+                // `focus:ring-1 focus:ring-[var(--accent)]`, on the border.
+                .border_color(if focused { accent } else { h(c.border) })
+                .bg(h(c.panel_2))
+                // `px-3 py-1.5 text-sm` (the input's own padding, replaced).
+                .child(
+                    Input::new(i)
+                        .appearance(false)
+                        .px(px(12.))
+                        .py(px(6.))
+                        .h(px(32.))
+                        .text_size(px(14.)),
+                )
+                .into_any_element(),
+            None => div().flex_1().into_any_element(),
+        };
+        panel_frame("welcome-oauth", c)
+            .child(
+                div()
+                    .mb(px(4.))
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(COMPLETE_TITLE),
+            )
+            .child(
+                div()
+                    .mb(px(12.))
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(muted)
+                    .child(COMPLETE_NOTE),
+            )
+            .child(
+                div().flex().gap(px(8.)).child(field).child(
+                    hit("welcome-oauth-confirm")
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .rounded(px(6.))
+                        .bg(accent)
+                        .px(px(12.))
+                        .py(px(6.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(bg_fg)
+                        .when(!can_confirm, |d| d.opacity(0.5))
+                        .when(can_confirm, |d| d.cursor_pointer())
+                        .child(if busy {
+                            spinner(16., bg_fg, "welcome-oauth-spinner")
+                        } else {
+                            div().child(CONFIRM).into_any_element()
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
+                ),
+            )
+            .child(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .child(
+                        hit("welcome-oauth-reopen")
+                            .text_color(accent)
+                            .underline()
+                            .cursor_pointer()
+                            .child(REOPEN)
+                            .on_click(cx.listener(|this, _, _, cx| this.act(|m| m.reopen(), cx))),
+                    )
+                    .child(
+                        hit("welcome-oauth-cancel")
+                            .text_color(muted)
+                            .cursor_pointer()
+                            .hover(move |d| d.text_color(fg))
+                            .child(CANCEL)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(
+                                    |m| {
+                                        m.cancel();
+                                        Vec::new()
+                                    },
+                                    cx,
+                                )
+                            })),
+                    ),
+            )
+            .children(self.error_line())
+    }
+}
+
+/// A sign-in panel's box: `mb-4 w-full rounded-md border
+/// border-[var(--accent)]/30 bg-[var(--accent)]/5 px-4 py-4 text-left`.
+fn panel_frame(selector: &str, c: &Colors) -> gpui_kit::Div {
+    tag(div(), selector)
+        .mb(px(16.))
+        .w_full()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(a(c.accent, 30.))
+        .bg(a(c.accent, 5.))
+        .px(px(16.))
+        .py(px(16.))
+        .text_align(gpui_kit::TextAlign::Left)
 }
 
 impl Render for WelcomeScreen {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_code(window, cx);
         let c = Colors::of(self.theme);
         let mark = self.mark(&c);
         let (muted, fg, accent) = (h(c.muted), h(c.foreground), h(c.accent));
-        let not_logged_in = self.has_accounts == Some(false);
         let mut list = div().mb(px(32.)).w_full().flex().flex_col().gap(px(16.));
-        for s in steps(self.has_accounts) {
+        for s in self.model.steps() {
             list = list.child(
                 tag(div(), format!("welcome-step-{}", s.n))
                     .flex()
@@ -133,47 +440,19 @@ impl Render for WelcomeScreen {
                     ),
             );
         }
+        let panel = match self.model.panel() {
+            Panel::None => None,
+            Panel::SignIn => Some(self.sign_in_panel(&c, cx)),
+            Panel::Code => {
+                let focused = self
+                    .code
+                    .as_ref()
+                    .is_some_and(|(i, _)| i.read(cx).focus_handle(cx).is_focused(window));
+                Some(self.code_panel(&c, focused, cx))
+            }
+        };
         let bg_fg = h(c.background);
-        let sign_in = not_logged_in.then(|| {
-            tag(div(), "welcome-sign-in")
-                .mb(px(16.))
-                .w_full()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(a(c.accent, 30.))
-                .bg(a(c.accent, 5.))
-                .px(px(16.))
-                .py(px(16.))
-                .child(
-                    div()
-                        .mb(px(12.))
-                        .text_size(px(12.))
-                        .text_color(muted)
-                        .child(SIGN_IN_NOTE),
-                )
-                .child(
-                    hit("welcome-login-btn")
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .w(gpui_kit::relative(1.))
-                        .max_w(px(200.))
-                        .rounded(px(6.))
-                        .bg(accent)
-                        .px(px(16.))
-                        .py(px(8.))
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(bg_fg)
-                        .cursor_pointer()
-                        .child(icon("LogIn", 16., bg_fg))
-                        .child("Sign in with Claude")
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(WelcomeEvent::Navigate("/usage".into()))
-                        })),
-                )
-        });
-        let (panel, panel_2) = (h(c.panel), h(c.panel_2));
+        let (panel_bg, panel_2) = (h(c.panel), h(c.panel_2));
         let actions = div()
             .flex()
             .w_full()
@@ -206,7 +485,7 @@ impl Render for WelcomeScreen {
                     .rounded(px(6.))
                     .border_1()
                     .border_color(h(c.border))
-                    .bg(panel)
+                    .bg(panel_bg)
                     .px(px(16.))
                     .py(px(8.))
                     .text_size(px(14.))
@@ -248,7 +527,7 @@ impl Render for WelcomeScreen {
                     .child(LEAD),
             )
             .child(list.text_align(gpui_kit::TextAlign::Left))
-            .children(sign_in)
+            .children(panel)
             .child(actions);
         div()
             .id("welcome-splash")

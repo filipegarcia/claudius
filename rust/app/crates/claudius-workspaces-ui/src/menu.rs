@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 
 use crate::types::{Icon, PRESET_COLORS, WorkspaceInfo, letter_fallback};
 
-/// The estimated size the first clamp uses (`EST_WIDTH`, `EST_HEIGHT`).
+/// The estimated size the first clamp uses (`EST_WIDTH`, `EST_HEIGHT`);
+/// the drawn panel's measured size replaces it ([`MenuModel::measured`]).
 pub const EST_WIDTH: f32 = 240.;
 pub const EST_HEIGHT: f32 = 260.;
 
@@ -65,6 +66,11 @@ pub struct MenuModel {
     pub dialog: Option<Dialog>,
     /// A request is in flight (the menu closes when it settles).
     pub busy: bool,
+    /// Where the panel sits (`pos`): `None` before the first frame, then
+    /// the estimate's clamp ([`Self::place`]), then the measured one.
+    pub pos: Option<(f32, f32)>,
+    /// The drawn panel was measured (the TS's `useLayoutEffect` ran).
+    pub measured: bool,
 }
 
 impl MenuModel {
@@ -77,7 +83,33 @@ impl MenuModel {
             unread,
             dialog: None,
             busy: false,
+            pos: None,
+            measured: false,
         }
+    }
+
+    /// Where the panel sits in a `vw` x `vh` window. The first call clamps
+    /// by the estimated size (`useState(() => clamp(x, y, EST_WIDTH,
+    /// EST_HEIGHT))`, WorkspaceContextMenu.tsx:84); later ones keep the
+    /// spot, as `pos` only changes on the measurement (a resize doesn't
+    /// move the open menu).
+    pub fn place(&mut self, vw: f32, vh: f32) -> (f32, f32) {
+        *self
+            .pos
+            .get_or_insert_with(|| clamp(self.x, self.y, EST_WIDTH, EST_HEIGHT, vw, vh))
+    }
+
+    /// The drawn panel's size (`el.getBoundingClientRect()` in the
+    /// `useLayoutEffect`, WorkspaceContextMenu.tsx:86-92): clamps again by
+    /// it, once (its deps are the click point, which an open menu keeps).
+    /// True the first time: the host draws the measured spot next.
+    pub fn measured(&mut self, width: f32, height: f32, vw: f32, vh: f32) -> bool {
+        if self.measured {
+            return false;
+        }
+        self.measured = true;
+        self.pos = Some(clamp(self.x, self.y, width, height, vw, vh));
+        true
     }
 
     /// `aria-label`.

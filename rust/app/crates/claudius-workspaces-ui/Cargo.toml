@@ -27,6 +27,9 @@ gpui-kit.workspace = true
 serde_json.workspace = true
 # The transport's futures need the engine's runtime (as the shell's do).
 tokio.workspace = true
+# The welcome page's sign-in: the Account page's `POST /api/accounts/oauth`
+# requests and its `OAuthFlow` (U14b).
+claudius-usage.workspace = true
 
 [dev-dependencies]
 anyhow = "1"

@@ -5,29 +5,34 @@
 //! letter, the agents, Save disabled / "Saving…", the error, create with a
 //! letter and with an image, a failed upload, Browse…, the model list,
 //! Advanced, an edit's PATCH), the context menu (its items, rename,
-//! colors, the letter switch, delete, settings, a click outside), the
-//! welcome page (its steps, the sign-in, the two calls to action) and the
-//! move-sessions prompt. macOS (the CoreText text system).
+//! colors, the letter switch, delete, settings, a click outside, the clamp
+//! by its measured size near the window's edges), the welcome page (its
+//! steps, the sign-in in place: start, the page in the browser, the code
+//! box, complete, the busy and error states, Cancel; the two calls to
+//! action) and the move-sessions prompt. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
-use claudius_workspaces_ui::fixture::{FixtureWorkspacesData, sample_workspace};
+use claudius_workspaces_ui::fixture::{
+    DEMO_FLOW_ID, FIELDS_REQUIRED, FixtureWorkspacesData, sample_workspace,
+};
 use claudius_workspaces_ui::form::{Field, IconKind};
 use claudius_workspaces_ui::move_sessions::MoveSessionsPreview;
 use claudius_workspaces_ui::types::WorkspaceInfo;
 use claudius_workspaces_ui::view::Colors;
 use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
+use claudius_workspaces_ui::welcome::{OAuthFlow, Panel, Phase};
 use claudius_workspaces_ui::{
     DirectoryPicker, FormEvent, MenuEvent, PickerEvent, WelcomeEvent, WelcomeScreen, WorkspaceForm,
     WorkspaceMenu, WorkspacesData,
 };
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, IntoElement, Modifiers, MouseButton,
+    AppContext as _, Bounds, Context, Entity, EventEmitter, IntoElement, Modifiers, MouseButton,
     MouseDownEvent, MouseUpEvent, Render, TestAppContext, TestDispatcher, VisualTestContext,
-    Window, WindowOptions, px, size,
+    Window, WindowBounds, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -68,9 +73,16 @@ where
     let d: Arc<dyn WorkspacesData> = Arc::new(data.clone());
     let (handle, view) = app
         .update(|cx| {
-            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
-                cx.new(|cx| make(d, cx))
-            })
+            // The size from the start: the context menu places itself on
+            // its first frame.
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    gpui::point(px(0.), px(0.)),
+                    size(px(1280.), px(2400.)),
+                ))),
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(options, cx, |_window, cx| cx.new(|cx| make(d, cx)))
         })
         .unwrap();
     let mut cx = VisualTestContext::from_window(handle, app);
@@ -703,6 +715,10 @@ type MenuUi = Ui<WorkspaceMenu, MenuEvent>;
 const WS_ID: &str = "wks_000000000001";
 
 fn menu(app: &mut TestAppContext, icon: Value, active: bool) -> MenuUi {
+    menu_at(app, icon, active, (60., 120.))
+}
+
+fn menu_at(app: &mut TestAppContext, icon: Value, active: bool, at: (f32, f32)) -> MenuUi {
     let data = FixtureWorkspacesData::demo();
     let mut w = sample_workspace(
         WS_ID,
@@ -714,8 +730,83 @@ fn menu(app: &mut TestAppContext, icon: Value, active: bool) -> MenuUi {
     data.add_workspace(w.clone());
     let info = WorkspaceInfo::from_json(&w).unwrap();
     open(app, data, move |d, cx| {
-        WorkspaceMenu::new(d, info, (60., 120.), active, 0, ThemeName::Dark, cx)
+        WorkspaceMenu::new(d, info, at, active, 0, ThemeName::Dark, cx)
     })
+}
+
+fn menu_bounds(ui: &mut MenuUi) -> gpui::Bounds<gpui::Pixels> {
+    ui.cx
+        .debug_bounds(Box::leak(
+            format!("workspace-context-menu-{WS_ID}").into_boxed_str(),
+        ))
+        .unwrap()
+}
+
+#[test]
+fn the_measured_menu_shows_on_the_next_frame_by_itself() {
+    // No `window.refresh()` here: the measurement itself asks for the
+    // frame that draws the panel (the first one draws it transparent).
+    let app = app();
+    let data = FixtureWorkspacesData::demo();
+    let w = sample_workspace(
+        WS_ID,
+        "Claudius",
+        "/Users/demo/projects/claudius",
+        "#5588dd",
+    );
+    data.add_workspace(w.clone());
+    let info = WorkspaceInfo::from_json(&w).unwrap();
+    let d: Arc<dyn WorkspacesData> = Arc::new(data);
+    let (handle, view) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| WorkspaceMenu::new(d, info, (60., 120.), false, 0, ThemeName::Dark, cx))
+            })
+        })
+        .unwrap();
+    let cx = VisualTestContext::from_window(handle, &app);
+    cx.run_until_parked();
+    assert!(cx.read(|cx| view.read(cx).model().measured));
+    assert!(cx.read(|cx| view.read(cx).shown()));
+}
+
+#[test]
+fn the_menu_clamps_by_its_measured_size_near_the_edges() {
+    // WorkspaceContextMenu.tsx:84-92 and :296: the 8px gutter, by the drawn
+    // rect (not the 240 x 260 estimate). The window is 1280 x 2400.
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = menu_at(app, letter_icon(), false, (1279., 2399.));
+    let b = menu_bounds(&mut ui);
+    let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+    assert_eq!(w, 240.);
+    assert!(h > 100. && h < 260., "a letter icon's menu is shorter: {h}");
+    assert_eq!(f32::from(b.origin.x), 1280. - 240. - 8.);
+    assert_eq!(f32::from(b.origin.y), (2400. - h - 8.).round());
+    assert!(ui.read(|m| m.model().measured));
+    // An image icon adds "Use letter icon": measured taller, placed higher.
+    let mut ui = menu_at(
+        app,
+        json!({"kind": "image", "ext": "png"}),
+        false,
+        (1279., 2399.),
+    );
+    let b2 = menu_bounds(&mut ui);
+    assert!(b2.size.height > b.size.height);
+    assert_eq!(
+        f32::from(b2.origin.y),
+        (2400. - f32::from(b2.size.height) - 8.).round()
+    );
+    // The top-left corner: the gutter.
+    let mut ui = menu_at(app, letter_icon(), false, (2., 3.));
+    let b = menu_bounds(&mut ui);
+    assert_eq!((b.origin.x, b.origin.y), (px(8.), px(8.)));
+    // A resize doesn't move the open menu (the TS has no resize handler).
+    let mut ui = menu_at(app, letter_icon(), false, (1279., 2399.));
+    let before = menu_bounds(&mut ui).origin;
+    ui.cx.simulate_resize(size(px(900.), px(700.)));
+    ui.settle();
+    assert_eq!(menu_bounds(&mut ui).origin, before);
 }
 
 fn letter_icon() -> Value {
@@ -840,11 +931,39 @@ fn settings_and_a_click_outside() {
 type WelcomeUi = Ui<WelcomeScreen, WelcomeEvent>;
 
 fn welcome(app: &mut TestAppContext, accounts: bool) -> WelcomeUi {
+    welcome_over(app, accounts, |_| {})
+}
+
+fn welcome_over(
+    app: &mut TestAppContext,
+    accounts: bool,
+    setup: impl FnOnce(&FixtureWorkspacesData),
+) -> WelcomeUi {
     let data = FixtureWorkspacesData::new("/Users/demo");
     data.set_accounts(accounts);
+    setup(&data);
     open(app, data, |d, cx| {
         WelcomeScreen::new(d, ThemeName::Dark, cx)
     })
+}
+
+const OAUTH: &str = "POST /api/accounts/oauth";
+
+fn phase(ui: &mut WelcomeUi) -> (Panel, Phase) {
+    ui.read(|w| (w.model().panel(), w.model().phase()))
+}
+
+fn oauth_bodies(ui: &WelcomeUi) -> Vec<Value> {
+    ui.data
+        .log()
+        .into_iter()
+        .filter(|l| l.request == OAUTH)
+        .map(|l| l.body)
+        .collect()
+}
+
+fn demo_url() -> String {
+    FixtureWorkspacesData::demo_flow().auth_url
 }
 
 #[test]
@@ -875,8 +994,139 @@ fn welcome_without_an_account_asks_to_sign_in_first() {
     let mut ui = welcome(app, false);
     assert!(ui.drawn("welcome-step-3"));
     assert!(ui.drawn("welcome-sign-in"));
+    assert!(ui.drawn("welcome-login-btn"));
+    assert!(!ui.drawn("welcome-oauth"));
+    assert!(!ui.drawn("welcome-login-error"));
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Idle));
+}
+
+#[test]
+fn sign_in_opens_the_page_then_the_code_box_sends_the_code() {
+    // WelcomeSplash.tsx:51-102 over the fixture (the route's checks).
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = welcome(app, false);
     ui.click("welcome-login-btn");
-    assert_eq!(ui.take_events(), [WelcomeEvent::Navigate("/usage".into())]);
+    assert_eq!(oauth_bodies(&ui), [json!({"action": "start"})]);
+    // The authorize page, in the browser (the host opens it).
+    assert_eq!(ui.take_events(), [WelcomeEvent::External(demo_url())]);
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+    assert!(!ui.drawn("welcome-sign-in"));
+    for s in [
+        "welcome-oauth",
+        "welcome-oauth-code",
+        "welcome-oauth-confirm",
+        "welcome-oauth-reopen",
+        "welcome-oauth-cancel",
+    ] {
+        assert!(ui.drawn(s), "{s}");
+    }
+    // The steps keep the sign-in step.
+    assert!(ui.drawn("welcome-step-3"));
+    // Confirm is disabled without a code.
+    ui.click("welcome-oauth-confirm");
+    assert_eq!(oauth_bodies(&ui).len(), 1);
+    // "Re-open sign-in page".
+    ui.click("welcome-oauth-reopen");
+    assert_eq!(ui.take_events(), [WelcomeEvent::External(demo_url())]);
+    ui.with(|w, win, cx| w.type_code("  abc123#xyz ", win, cx));
+    ui.click("welcome-oauth-confirm");
+    // The trimmed code and the empty label (WelcomeSplash.tsx:84), which
+    // the route refuses before any exchange: back to "Sign in".
+    assert_eq!(
+        oauth_bodies(&ui)[1],
+        json!({"action": "complete", "flowId": DEMO_FLOW_ID, "code": "abc123#xyz", "label": ""})
+    );
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Failed));
+    assert!(ui.drawn("welcome-login-error"));
+    assert!(!ui.drawn("welcome-oauth"));
+    assert_eq!(
+        ui.read(|w| w.model().error.clone()).as_deref(),
+        Some(FIELDS_REQUIRED)
+    );
+    assert!(ui.take_events().is_empty());
+    // Signing in again clears the error.
+    ui.click("welcome-login-btn");
+    assert!(!ui.drawn("welcome-login-error"));
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+    // A fresh, empty code box.
+    let view = ui.view.clone();
+    let code = ui.cx.read(|cx| view.read(cx).code_text(cx));
+    assert_eq!(code.as_deref(), Some(""));
+}
+
+#[test]
+fn the_sign_in_is_busy_while_its_requests_are_out() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = welcome_over(app, false, |d| {
+        d.hold_oauth(true);
+        d.set_oauth_complete(Some(Ok(())));
+    });
+    ui.click("welcome-login-btn");
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Starting));
+    // Disabled: a second click sends nothing.
+    ui.click("welcome-login-btn");
+    assert_eq!(oauth_bodies(&ui).len(), 1);
+    assert!(ui.take_events().is_empty());
+    ui.data.release_oauth();
+    ui.settle();
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+    assert_eq!(ui.take_events(), [WelcomeEvent::External(demo_url())]);
+    ui.data.hold_oauth(true);
+    ui.with(|w, win, cx| w.type_code("abc#xyz", win, cx));
+    ui.click("welcome-oauth-confirm");
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::Completing));
+    // Confirm is disabled while busy.
+    ui.click("welcome-oauth-confirm");
+    assert_eq!(oauth_bodies(&ui).len(), 2);
+    ui.data.release_oauth();
+    ui.settle();
+    // Signed in: no sign-in step, no panel.
+    assert_eq!(phase(&mut ui), (Panel::None, Phase::Idle));
+    assert_eq!(ui.read(|w| w.has_accounts()), Some(true));
+    assert!(!ui.drawn("welcome-step-3"));
+    assert!(!ui.drawn("welcome-sign-in"));
+    assert!(!ui.drawn("welcome-oauth"));
+}
+
+#[test]
+fn enter_in_the_code_box_confirms_and_cancel_starts_over() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = welcome_over(app, false, |d| d.set_oauth_complete(Some(Ok(()))));
+    ui.click("welcome-login-btn");
+    ui.take_events();
+    ui.click("welcome-oauth-cancel");
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Idle));
+    assert!(ui.take_events().is_empty());
+    ui.click("welcome-login-btn");
+    // `autoFocus`: typing goes into the code box, Enter confirms.
+    ui.cx.simulate_input("abc#xyz");
+    ui.settle();
+    assert_eq!(ui.read(|w| w.model().code.clone()), "abc#xyz");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(oauth_bodies(&ui).last().unwrap()["code"], json!("abc#xyz"));
+    assert_eq!(phase(&mut ui), (Panel::None, Phase::Idle));
+}
+
+#[test]
+fn a_failed_start_shows_its_message() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = welcome_over(app, false, |d| {
+        d.set_oauth_start(Some(Err("Failed to fetch".into())))
+    });
+    ui.click("welcome-login-btn");
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Failed));
+    assert!(ui.drawn("welcome-login-error"));
+    assert!(ui.take_events().is_empty());
+    // A start answer without a page: the code box, nothing opened.
+    ui.data.set_oauth_start(Some(Ok(OAuthFlow::default())));
+    ui.click("welcome-login-btn");
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+    assert!(ui.take_events().is_empty());
 }
 
 // ---- the move-sessions prompt --------------------------------------------------------

@@ -15,6 +15,13 @@
 //! | [`WorkspacesData::models`] | `GET /api/models` | ModelPicker (`source="global"`) |
 //! | [`WorkspacesData::has_accounts`] | `GET /api/accounts` | WelcomeSplash.tsx:43 |
 //! | [`WorkspacesData::move_preview`] | `GET /api/workspaces/<id>/move-sessions` | workspace/page.tsx:189 (U25) |
+//! | [`WorkspacesData::oauth_start`] | `POST /api/accounts/oauth` `{action: "start"}` | WelcomeSplash.tsx:55 |
+//! | [`WorkspacesData::oauth_complete`] | `POST /api/accounts/oauth` `{action: "complete", flowId, code, label}` | WelcomeSplash.tsx:77 |
+//!
+//! The sign-in sends the Account page's requests
+//! (`claudius_usage::data::request`), read as the welcome page reads them
+//! ([`read_oauth_start`], [`read_oauth_complete`]: no status check on the
+//! start, `"Sign-in failed"` for a refusal without an `error`).
 //!
 //! [`TransportWorkspacesData`] sends them through a [`Transport`];
 //! [`crate::fixture::FixtureWorkspacesData`] answers from memory (and never
@@ -31,6 +38,7 @@ use serde_json::{Value, json};
 use crate::form::{Reply, SubmitInput, agent_names_from_json};
 use crate::move_sessions::PreviewCounts;
 use crate::types::{DirsReply, ModelOption};
+use crate::welcome::{OAuthFlow, SIGN_IN_FAILED};
 
 /// The dialogs' requests (see the module docs).
 pub trait WorkspacesData: Send + Sync + 'static {
@@ -59,6 +67,15 @@ pub trait WorkspacesData: Send + Sync + 'static {
     fn has_accounts(&self) -> BoxFuture<'static, bool>;
     /// The move-sessions preview (`None`: not ok, or failed).
     fn move_preview(&self, id: &str) -> BoxFuture<'static, Option<PreviewCounts>>;
+    /// The welcome page's sign-in start: the flow, or the message it shows.
+    fn oauth_start(&self) -> BoxFuture<'static, Result<OAuthFlow, String>>;
+    /// The welcome page's sign-in complete: done, or the message it shows.
+    fn oauth_complete(
+        &self,
+        flow_id: &str,
+        code: &str,
+        label: &str,
+    ) -> BoxFuture<'static, Result<(), String>>;
 }
 
 /// `encodeURIComponent`.
@@ -229,6 +246,33 @@ pub fn read_models(res: &Response) -> Result<Vec<ModelOption>, String> {
     }
 }
 
+/// `startLogin`'s read (WelcomeSplash.tsx:60-64): `await res.json()` with
+/// no status check, then `flow.authUrl` (which throws on a `null` body).
+pub fn read_oauth_start(res: &Response) -> Result<OAuthFlow, String> {
+    let flow = res_json(res)?;
+    if flow.is_null() {
+        return Err("Cannot read properties of null (reading 'authUrl')".into());
+    }
+    Ok(serde_json::from_value(flow).unwrap_or_default())
+}
+
+/// `completeLogin`'s read (WelcomeSplash.tsx:87-88): `await res.json()`,
+/// then a refusal throws `data.error ?? "Sign-in failed"` (reading `.error`
+/// off a `null` body throws itself).
+pub fn read_oauth_complete(res: &Response) -> Result<(), String> {
+    let data = res_json(res)?;
+    if res.ok() {
+        return Ok(());
+    }
+    if data.is_null() {
+        return Err("Cannot read properties of null (reading 'error')".into());
+    }
+    Err(match data.get("error") {
+        None | Some(Value::Null) => SIGN_IN_FAILED.to_owned(),
+        Some(e) => js::to_string(Some(e)),
+    })
+}
+
 /// A rejected fetch's `err.message` (the transport's page text without
 /// `TypeError: `).
 pub fn rejection_message(page_text: &str) -> String {
@@ -362,5 +406,22 @@ impl WorkspacesData for TransportWorkspacesData {
             res_json(&r).ok().map(|v| PreviewCounts::from_json(&v))
         }
         .boxed()
+    }
+
+    fn oauth_start(&self) -> BoxFuture<'static, Result<OAuthFlow, String>> {
+        let res = self.send(claudius_usage::data::request::oauth_start());
+        async move { read_oauth_start(&res.await?) }.boxed()
+    }
+
+    fn oauth_complete(
+        &self,
+        flow_id: &str,
+        code: &str,
+        label: &str,
+    ) -> BoxFuture<'static, Result<(), String>> {
+        let res = self.send(claudius_usage::data::request::oauth_complete(
+            flow_id, code, label,
+        ));
+        async move { read_oauth_complete(&res.await?) }.boxed()
     }
 }

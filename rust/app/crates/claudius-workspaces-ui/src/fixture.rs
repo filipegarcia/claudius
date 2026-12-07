@@ -3,7 +3,10 @@
 //! made-up home (`/Users/demo`): it never reads or writes the disk. It
 //! answers as the routes do (the `needsAck` sentinel for a protected
 //! folder without `ack=1`, `folder already exists`, `rootPath does not
-//! exist`) and logs every request.
+//! exist`) and logs every request. Its sign-in never leaves it: the start
+//! hands out the Account page's placeholder flow
+//! (`claudius_usage::fixture::DEMO_AUTH_URL`), and the complete answers as
+//! the route's checks do (an empty label is refused before any exchange).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -15,6 +18,18 @@ use crate::data::WorkspacesData;
 use crate::form::{Reply, SubmitInput};
 use crate::move_sessions::PreviewCounts;
 use crate::types::{DirEntry, DirListing, DirsReply, ModelOption, NeedsAck, categorize_from_home};
+use crate::welcome::OAuthFlow;
+
+/// The fixture's sign-in flow id.
+pub const DEMO_FLOW_ID: &str = "oauth_0123456789abcdef";
+
+/// The route's refusal of a complete without a truthy `flowId`, `code` and
+/// `label` (route.ts:47-51).
+pub const FIELDS_REQUIRED: &str = "flowId, code, label required";
+
+/// A sign-in answer the fixture holds back until
+/// [`FixtureWorkspacesData::release_oauth`]: where it goes, and what.
+type Held<T> = Option<(futures::channel::oneshot::Sender<T>, T)>;
 
 /// One logged request: `"<METHOD> <url>"` and its body.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +53,14 @@ struct State {
     fail_upload: bool,
     fail_list: Option<String>,
     preview: Option<PreviewCounts>,
+    /// The start's answer (`None`: the demo flow).
+    oauth_start: Option<Result<OAuthFlow, String>>,
+    /// The complete's answer (`None`: as the route's checks).
+    oauth_complete: Option<Result<(), String>>,
+    /// Hold the sign-in answers until released (the busy states).
+    hold_oauth: bool,
+    held_start: Held<Result<OAuthFlow, String>>,
+    held_complete: Held<Result<(), String>>,
 }
 
 /// See the module docs.
@@ -139,6 +162,49 @@ impl FixtureWorkspacesData {
 
     pub fn set_preview(&self, p: Option<PreviewCounts>) {
         self.state.lock().unwrap().preview = p;
+    }
+
+    /// The sign-in start's answer (`None`: the demo flow).
+    pub fn set_oauth_start(&self, answer: Option<Result<OAuthFlow, String>>) {
+        self.state.lock().unwrap().oauth_start = answer;
+    }
+
+    /// The sign-in complete's answer (`None`: as the route's checks).
+    pub fn set_oauth_complete(&self, answer: Option<Result<(), String>>) {
+        self.state.lock().unwrap().oauth_complete = answer;
+    }
+
+    /// Holds the sign-in answers until [`Self::release_oauth`].
+    pub fn hold_oauth(&self, on: bool) {
+        self.state.lock().unwrap().hold_oauth = on;
+    }
+
+    /// Lets the held sign-in answers go.
+    pub fn release_oauth(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.hold_oauth = false;
+        let (start, complete) = (s.held_start.take(), s.held_complete.take());
+        drop(s);
+        if let Some((tx, answer)) = start {
+            let _ = tx.send(answer);
+        }
+        if let Some((tx, answer)) = complete {
+            let _ = tx.send(answer);
+        }
+    }
+
+    /// The demo flow.
+    pub fn demo_flow() -> OAuthFlow {
+        OAuthFlow {
+            flow_id: DEMO_FLOW_ID.into(),
+            auth_url: claudius_usage::fixture::DEMO_AUTH_URL.into(),
+        }
+    }
+
+    fn start_answer(s: &State) -> Result<OAuthFlow, String> {
+        s.oauth_start
+            .clone()
+            .unwrap_or_else(|| Ok(Self::demo_flow()))
     }
 
     pub fn add_workspace(&self, ws: Value) {
@@ -364,6 +430,50 @@ impl WorkspacesData for FixtureWorkspacesData {
             Value::Null,
         );
         ready(self.state.lock().unwrap().preview.clone()).boxed()
+    }
+
+    fn oauth_start(&self) -> BoxFuture<'static, Result<OAuthFlow, String>> {
+        self.record(
+            "POST /api/accounts/oauth".into(),
+            json!({ "action": "start" }),
+        );
+        let mut s = self.state.lock().unwrap();
+        let answer = Self::start_answer(&s);
+        if s.hold_oauth {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            s.held_start = Some((tx, answer));
+            return async move { rx.await.unwrap_or_else(|_| Err("dropped".into())) }.boxed();
+        }
+        ready(answer).boxed()
+    }
+
+    fn oauth_complete(
+        &self,
+        flow_id: &str,
+        code: &str,
+        label: &str,
+    ) -> BoxFuture<'static, Result<(), String>> {
+        self.record(
+            "POST /api/accounts/oauth".into(),
+            json!({ "action": "complete", "flowId": flow_id, "code": code, "label": label }),
+        );
+        let mut s = self.state.lock().unwrap();
+        let answer = match &s.oauth_complete {
+            Some(a) => a.clone(),
+            None if flow_id.is_empty() || code.is_empty() || label.is_empty() => {
+                Err(FIELDS_REQUIRED.into())
+            }
+            None => Ok(()),
+        };
+        if answer.is_ok() {
+            s.accounts = true;
+        }
+        if s.hold_oauth {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            s.held_complete = Some((tx, answer));
+            return async move { rx.await.unwrap_or_else(|_| Err("dropped".into())) }.boxed();
+        }
+        ready(answer).boxed()
     }
 }
 

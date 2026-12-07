@@ -5,8 +5,10 @@
 //! list, an image icon, a refused create, an edit), the directory picker
 //! (home, a folder, New folder with its error, the TCC heads-up, empty,
 //! error), the context menu (its items, the rename prompt, the delete
-//! confirm), the welcome page (with and without an account) and the
-//! move-sessions prompt.
+//! confirm, opened at the window's bottom-right corner and clamped by its
+//! measured size), the welcome page (with and without an account, and the
+//! sign-in: starting, the code box empty and filled, completing, the
+//! route's refusal) and the move-sessions prompt.
 //!
 //! `cargo run -p claudius-workspaces-ui --example workspaces_shots --
 //! <out-dir>` (from rust/app) writes `<theme>-workspaces-<scene>.png` at 2x.
@@ -78,6 +80,7 @@ mod shots {
     type FormStep = fn(&mut WorkspaceForm, &mut Window, &mut Context<WorkspaceForm>);
     type PickerStep = fn(&mut DirectoryPicker, &mut Window, &mut Context<DirectoryPicker>);
     type MenuStep = fn(&mut WorkspaceMenu, &mut Window, &mut Context<WorkspaceMenu>);
+    type WelcomeStep = fn(&mut WelcomeScreen, &mut Window, &mut Context<WelcomeScreen>);
 
     fn png() -> Vec<u8> {
         let img = image::RgbaImage::from_fn(64, 64, |x, y| {
@@ -140,6 +143,10 @@ mod shots {
     }
 
     fn menu(steps: Vec<MenuStep>) -> Make {
+        menu_at((24., 40.), steps)
+    }
+
+    fn menu_at(at: (f32, f32), steps: Vec<MenuStep>) -> Make {
         Box::new(move |data, theme, _, cx| {
             let ws = WorkspaceInfo::from_json(&sample_workspace(
                 "wks_000000000001",
@@ -149,7 +156,7 @@ mod shots {
             ))
             .unwrap();
             let e: Entity<WorkspaceMenu> =
-                cx.new(|cx| WorkspaceMenu::new(data, ws, (24., 40.), true, 0, theme, cx));
+                cx.new(|cx| WorkspaceMenu::new(data, ws, at, true, 0, theme, cx));
             let steps = steps.clone();
             let m = e.clone();
             let run: Step = Box::new(move |i, window, cx| {
@@ -162,11 +169,30 @@ mod shots {
     }
 
     fn welcome() -> Make {
-        Box::new(|data, theme, _, cx| {
+        welcome_steps(vec![])
+    }
+
+    fn welcome_steps(steps: Vec<WelcomeStep>) -> Make {
+        Box::new(move |data, theme, _, cx| {
             let e: Entity<WelcomeScreen> = cx.new(|cx| WelcomeScreen::new(data, theme, cx));
-            (e.into(), Box::new(|_, _, _| false))
+            let steps = steps.clone();
+            let w = e.clone();
+            let run: Step = Box::new(move |i, window, cx| {
+                let Some(s) = steps.get(i) else { return false };
+                w.update(cx, |w, cx| s(w, window, cx));
+                true
+            });
+            (e.into(), run)
         })
     }
+
+    fn signed_out() -> FixtureWorkspacesData {
+        let f = FixtureWorkspacesData::demo();
+        f.set_accounts(false);
+        f
+    }
+
+    const CODE: &str = "Xq7v2kR9pL4mN8sT1wY6zB3cD5fG0hJ#s7Kp2Lq9";
 
     struct MoveHost {
         theme: ThemeName,
@@ -424,6 +450,71 @@ mod shots {
                 },
                 make: welcome(),
                 size: wide,
+            },
+            Scene {
+                name: "welcome-starting",
+                data: || {
+                    let f = signed_out();
+                    f.hold_oauth(true);
+                    f
+                },
+                make: welcome_steps(vec![|w, _, cx| w.sign_in(cx)]),
+                size: wide,
+            },
+            Scene {
+                name: "welcome-code",
+                data: signed_out,
+                make: welcome_steps(vec![|w, _, cx| w.sign_in(cx)]),
+                size: wide,
+            },
+            Scene {
+                name: "welcome-code-filled",
+                data: signed_out,
+                make: welcome_steps(vec![|w, _, cx| w.sign_in(cx), |w, window, cx| {
+                    w.type_code(CODE, window, cx)
+                }]),
+                size: wide,
+            },
+            Scene {
+                name: "welcome-completing",
+                data: || {
+                    let f = signed_out();
+                    f.set_oauth_complete(Some(Ok(())));
+                    f
+                },
+                make: welcome_steps(vec![
+                    |w, _, cx| w.sign_in(cx),
+                    |w, window, cx| w.type_code(CODE, window, cx),
+                    // The request out (the fixture answers at once).
+                    |w, _, cx| {
+                        w.act(
+                            |m| {
+                                m.busy = true;
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    },
+                ]),
+                size: wide,
+            },
+            Scene {
+                name: "welcome-refused",
+                data: signed_out,
+                make: welcome_steps(vec![
+                    |w, _, cx| w.sign_in(cx),
+                    |w, window, cx| w.type_code(CODE, window, cx),
+                    |w, _, cx| w.confirm(cx),
+                ]),
+                size: wide,
+            },
+            Scene {
+                name: "menu-edge",
+                data: FixtureWorkspacesData::demo,
+                // A right-click at the bottom-right corner: the panel
+                // clamped 8 px in by its drawn size.
+                make: menu_at((636., 416.), vec![]),
+                size: (640., 420.),
             },
             Scene {
                 name: "move-sessions",

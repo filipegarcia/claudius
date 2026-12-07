@@ -1,8 +1,8 @@
 //! The models' rules against the TS (each test names its line): the form
 //! (WorkspaceForm.tsx), the picker (DirectoryPicker.tsx), the context menu
 //! (WorkspaceContextMenu.tsx with WorkspaceSwitcher's handlers), the
-//! move-sessions prompt, the welcome steps, and the requests and their
-//! readers.
+//! move-sessions prompt, the welcome steps and its sign-in
+//! (WelcomeSplash.tsx), and the requests and their readers.
 
 use claudius_transport::Response;
 use claudius_workspaces_ui::data::{self, request};
@@ -16,7 +16,9 @@ use claudius_workspaces_ui::picker::{Out as PickOut, PickerModel};
 use claudius_workspaces_ui::types::{
     self, DirEntry, DirListing, DirsReply, Icon, NeedsAck, WorkspaceInfo,
 };
-use claudius_workspaces_ui::welcome;
+use claudius_workspaces_ui::welcome::{
+    self, OAuthFlow, Out as WelcomeOut, Panel, Phase, WelcomeModel,
+};
 use serde_json::{Value, json};
 
 fn res(status: u16, body: &str) -> Response {
@@ -844,6 +846,43 @@ fn the_menu_clamps_into_the_viewport() {
     assert_eq!(menu::clamp(10.5, 10.4, 240., 260., 1280., 800.), (11., 10.));
     // A viewport smaller than the menu pins it to the gutter.
     assert_eq!(menu::clamp(50., 50., 240., 260., 200., 200.), (8., 8.));
+    // Exactly at the edge: `vw - width - 8` is the limit, kept.
+    assert_eq!(
+        menu::clamp(1032., 532., 240., 260., 1280., 800.),
+        (1032., 532.)
+    );
+    assert_eq!(
+        menu::clamp(1033., 533., 240., 260., 1280., 800.),
+        (1032., 532.)
+    );
+}
+
+#[test]
+fn the_menu_places_by_the_estimate_then_by_the_measured_size() {
+    // WorkspaceContextMenu.tsx:84-92: `useState(() => clamp(x, y, EST_*))`,
+    // then the layout effect's `clamp(x, y, rect.width, rect.height)`.
+    let mut m = MenuModel::new(letter_ws(), 1270., 790., false, 0);
+    assert_eq!((m.pos, m.measured), (None, false));
+    // 1280 - 240 - 8, 800 - 260 - 8.
+    assert_eq!(m.place(1280., 800.), (1032., 532.));
+    // The spot stays until measured (a resize doesn't move it).
+    assert_eq!(m.place(640., 400.), (1032., 532.));
+    assert!(m.measured(240., 206.5, 1280., 800.));
+    // 800 - 206.5 - 8 = 585.5, rounded half up.
+    assert_eq!(m.pos, Some((1032., 586.)));
+    assert_eq!(m.place(1280., 800.), (1032., 586.));
+    // Once: a later layout changes nothing.
+    assert!(!m.measured(240., 300., 1280., 800.));
+    assert_eq!(m.pos, Some((1032., 586.)));
+    // A roomy spot keeps the click point either way.
+    let mut m = MenuModel::new(letter_ws(), 60., 120., false, 0);
+    assert_eq!(m.place(1280., 800.), (60., 120.));
+    assert!(m.measured(240., 206., 1280., 800.));
+    assert_eq!(m.pos, Some((60., 120.)));
+    // Measured before any frame placed it: the measured clamp.
+    let mut m = MenuModel::new(letter_ws(), 5000., 5000., false, 0);
+    assert!(m.measured(200., 100., 1000., 500.));
+    assert_eq!(m.place(1000., 500.), (792., 392.));
 }
 
 #[test]
@@ -1115,6 +1154,177 @@ fn the_welcome_steps_number_after_the_sign_in() {
     assert!(welcome::has_accounts(Some(&json!({"profiles": [{}]}))));
 }
 
+fn flow() -> OAuthFlow {
+    OAuthFlow {
+        flow_id: "oauth_0123".into(),
+        auth_url: "https://claude.ai/oauth/authorize?state=s".into(),
+    }
+}
+
+fn signed_out() -> WelcomeModel {
+    let mut m = WelcomeModel::default();
+    m.accounts_read(false);
+    m
+}
+
+#[test]
+fn the_sign_in_panels_follow_the_accounts_and_the_flow() {
+    // WelcomeSplash.tsx:139 (`notLoggedIn && !oauthFlow`), :164.
+    let mut m = WelcomeModel::default();
+    assert_eq!((m.panel(), m.phase()), (Panel::None, Phase::Idle));
+    assert!(!m.not_logged_in());
+    m.accounts_read(true);
+    assert_eq!(m.panel(), Panel::None);
+    m.flow = Some(flow());
+    assert_eq!(m.panel(), Panel::None);
+    let mut m = signed_out();
+    assert!(m.not_logged_in());
+    assert_eq!(m.panel(), Panel::SignIn);
+    assert_eq!(m.steps().len(), 3);
+    m.flow = Some(flow());
+    assert_eq!(m.panel(), Panel::Code);
+}
+
+#[test]
+fn sign_in_starts_then_opens_the_page_and_waits_for_the_code() {
+    // startLogin, WelcomeSplash.tsx:51-70.
+    let mut m = signed_out();
+    m.error = Some("old".into());
+    assert!(m.can_start());
+    assert_eq!(m.start(), [WelcomeOut::Start]);
+    assert_eq!(m.phase(), Phase::Starting);
+    assert!(m.busy);
+    assert_eq!(m.error, None);
+    assert!(!m.can_start());
+    assert_eq!(m.panel(), Panel::SignIn);
+    let f = flow();
+    assert_eq!(
+        m.started(Ok(f.clone())),
+        [WelcomeOut::Open(f.auth_url.clone())]
+    );
+    assert_eq!(m.phase(), Phase::WaitingForCode);
+    assert_eq!(m.panel(), Panel::Code);
+    assert!(!m.busy);
+    assert_eq!(m.flow, Some(f.clone()));
+    // "Re-open sign-in page".
+    assert_eq!(m.reopen(), [WelcomeOut::Open(f.auth_url)]);
+}
+
+#[test]
+fn a_failed_start_shows_its_message_under_the_button() {
+    let mut m = signed_out();
+    m.start();
+    assert!(m.started(Err("Failed to fetch".into())).is_empty());
+    assert_eq!(m.phase(), Phase::Failed);
+    assert_eq!(m.panel(), Panel::SignIn);
+    assert_eq!(m.error.as_deref(), Some("Failed to fetch"));
+    assert!(!m.busy);
+    assert!(m.reopen().is_empty());
+    // Trying again clears it.
+    m.start();
+    assert_eq!(m.error, None);
+    // A flow without a page opens nothing (`window.open(undefined)`).
+    let mut m = signed_out();
+    m.start();
+    let blank = OAuthFlow {
+        flow_id: "f".into(),
+        auth_url: String::new(),
+    };
+    assert!(m.started(Ok(blank)).is_empty());
+    assert_eq!(m.panel(), Panel::Code);
+    assert!(m.reopen().is_empty());
+}
+
+#[test]
+fn confirm_needs_a_code_and_sends_it_trimmed() {
+    // completeLogin, WelcomeSplash.tsx:72-86; Confirm's `disabled`, :186.
+    let mut m = signed_out();
+    assert!(m.complete().is_empty(), "no flow");
+    m.start();
+    m.started(Ok(flow()));
+    assert!(!m.can_confirm());
+    assert!(m.complete().is_empty(), "no code");
+    m.set_code(" \u{a0}\t");
+    assert!(!m.can_confirm());
+    assert!(m.complete().is_empty(), "a blank code");
+    assert!(!m.busy);
+    m.set_code("  abc#xyz\n");
+    assert!(m.can_confirm());
+    m.error = Some("old".into());
+    assert_eq!(
+        m.complete(),
+        [WelcomeOut::Complete {
+            flow_id: "oauth_0123".into(),
+            code: "abc#xyz".into()
+        }]
+    );
+    assert_eq!(m.phase(), Phase::Completing);
+    assert_eq!(m.error, None);
+    assert!(!m.can_confirm());
+    // Enter while busy sends again (only the button is disabled).
+    assert_eq!(m.complete().len(), 1);
+}
+
+#[test]
+fn a_completed_sign_in_drops_the_panels() {
+    let mut m = signed_out();
+    m.start();
+    m.started(Ok(flow()));
+    m.set_code("abc#xyz");
+    m.complete();
+    m.completed(Ok(()));
+    assert_eq!(m.has_accounts, Some(true));
+    assert_eq!((m.panel(), m.phase()), (Panel::None, Phase::Idle));
+    assert_eq!((m.flow.clone(), m.code.as_str(), m.busy), (None, "", false));
+    // The sign-in step goes, the others renumber.
+    assert_eq!(m.steps()[0].title, "Open your workspace");
+    assert_eq!(m.steps().len(), 2);
+}
+
+#[test]
+fn a_refused_code_starts_over_with_the_error() {
+    // WelcomeSplash.tsx:92-98: the flow is spent, back to "Sign in".
+    let mut m = signed_out();
+    m.start();
+    m.started(Ok(flow()));
+    m.set_code("abc#xyz");
+    m.complete();
+    m.completed(Err("flowId, code, label required".into()));
+    assert_eq!(m.has_accounts, Some(false));
+    assert_eq!((m.panel(), m.phase()), (Panel::SignIn, Phase::Failed));
+    assert_eq!(m.error.as_deref(), Some("flowId, code, label required"));
+    assert_eq!((m.flow.clone(), m.code.as_str(), m.busy), (None, "", false));
+}
+
+#[test]
+fn cancel_drops_the_flow_the_code_and_the_error() {
+    // WelcomeSplash.tsx:204-208.
+    let mut m = signed_out();
+    m.start();
+    m.started(Ok(flow()));
+    m.set_code("abc");
+    m.error = Some("x".into());
+    m.cancel();
+    assert_eq!((m.panel(), m.phase()), (Panel::SignIn, Phase::Idle));
+    assert_eq!(
+        (m.flow.clone(), m.code.as_str(), m.error.clone()),
+        (None, "", None)
+    );
+    // Mid-complete (Cancel isn't disabled): the answer still lands.
+    let mut m = signed_out();
+    m.start();
+    m.started(Ok(flow()));
+    m.set_code("abc");
+    m.complete();
+    m.cancel();
+    assert!(m.busy);
+    m.completed(Err("nope".into()));
+    assert_eq!(
+        (m.phase(), m.error.as_deref()),
+        (Phase::Failed, Some("nope"))
+    );
+}
+
 // ---- the requests ----------------------------------------------------------------
 
 #[test]
@@ -1160,6 +1370,23 @@ fn the_requests_are_the_ts_fetches() {
     assert_eq!(
         request::move_preview("w").url,
         "/api/workspaces/w/move-sessions"
+    );
+    // The welcome sign-in: the Account page's requests (key order of
+    // WelcomeSplash.tsx:58, :80-85), the label empty.
+    let r = claudius_usage::data::request::oauth_start();
+    assert_eq!(
+        (r.method.as_str(), r.url.as_str(), body(&r).as_str()),
+        ("POST", "/api/accounts/oauth", r#"{"action":"start"}"#)
+    );
+    assert_eq!(
+        r.headers,
+        [("Content-Type".to_owned(), "application/json".to_owned())]
+    );
+    let r =
+        claudius_usage::data::request::oauth_complete("oauth_1", "c#s", welcome::COMPLETE_LABEL);
+    assert_eq!(
+        body(&r),
+        r#"{"action":"complete","flowId":"oauth_1","code":"c#s","label":""}"#
     );
 }
 
@@ -1227,5 +1454,55 @@ fn the_readers_read_what_the_ts_reads() {
         data::rejection_message("TypeError: Failed to fetch"),
         "Failed to fetch"
     );
+    // The sign-in start: no status check, `flow.authUrl` off a null throws.
+    assert_eq!(
+        data::read_oauth_start(&res(
+            200,
+            r#"{"flowId":"oauth_1","authUrl":"https://claude.ai/x","state":"s"}"#
+        )),
+        Ok(OAuthFlow {
+            flow_id: "oauth_1".into(),
+            auth_url: "https://claude.ai/x".into()
+        })
+    );
+    assert_eq!(
+        data::read_oauth_start(&res(500, r#"{"error":"boom"}"#)),
+        Ok(OAuthFlow::default())
+    );
+    assert_eq!(
+        data::read_oauth_start(&res(200, "null")),
+        Err("Cannot read properties of null (reading 'authUrl')".into())
+    );
+    assert_eq!(
+        data::read_oauth_start(&res(500, "")),
+        Err("Unexpected end of JSON input".into())
+    );
+    // The complete: `data.error ?? "Sign-in failed"` when not ok.
+    assert_eq!(
+        data::read_oauth_complete(&res(200, r#"{"state":{},"emailAddress":null}"#)),
+        Ok(())
+    );
+    assert_eq!(data::read_oauth_complete(&res(200, "null")), Ok(()));
+    assert_eq!(
+        data::read_oauth_complete(&res(400, r#"{"error":"flowId, code, label required"}"#)),
+        Err("flowId, code, label required".into())
+    );
+    assert_eq!(
+        data::read_oauth_complete(&res(400, r#"{"error":null}"#)),
+        Err("Sign-in failed".into())
+    );
+    assert_eq!(
+        data::read_oauth_complete(&res(400, "[1]")),
+        Err("Sign-in failed".into())
+    );
+    assert_eq!(
+        data::read_oauth_complete(&res(400, r#"{"error":7}"#)),
+        Err("7".into())
+    );
+    assert_eq!(
+        data::read_oauth_complete(&res(400, "null")),
+        Err("Cannot read properties of null (reading 'error')".into())
+    );
+    assert!(data::read_oauth_complete(&res(200, "<html>")).is_err());
     assert_eq!(data::rejection_message("other"), "other");
 }

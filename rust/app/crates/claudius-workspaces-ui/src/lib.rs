@@ -1,8 +1,8 @@
 //! Workspace management (U24), 1:1 with the React components:
 //! `components/workspaces/{WorkspaceForm,DirectoryPicker,
 //! WorkspaceContextMenu,MoveSessionsPrompt}.tsx`, their call sites in
-//! `components/nav/WorkspaceSwitcher.tsx`, and the create path of
-//! `components/welcome/WelcomeSplash.tsx`.
+//! `components/nav/WorkspaceSwitcher.tsx`, and
+//! `components/welcome/WelcomeSplash.tsx` (its create path and its sign-in).
 //!
 //! Pure models first, each rule citing its TS line:
 //! - [`types`]: the JSON the dialogs read, the icon palette,
@@ -11,7 +11,7 @@
 //! - [`picker`]: the directory picker (reused by U25).
 //! - [`menu`]: the rail's context menu and the drag reorder.
 //! - [`move_sessions`]: the move-sessions prompt's rules (for U25).
-//! - [`welcome`]: the first-run page's steps.
+//! - [`welcome`]: the first-run page's steps and its sign-in in place.
 //!
 //! Then the requests ([`data::WorkspacesData`], over the transport or the
 //! in-memory [`fixture`]) and the views ([`view`]).
