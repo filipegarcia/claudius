@@ -5,7 +5,9 @@
 //! source, and a prompt's dollars stay as typed; scrolling through more
 //! formulas than the cache holds frees the ones it drops from GPUI's asset
 //! cache and sprite atlas (U05l); a depthless inline formula is drawn, not
-//! shown as its TeX (U05p). macOS (the CoreText text system).
+//! shown as its TeX (U05p); each formula is a Math node named by its TeX, as
+//! drawn (U22c1, through `claudius-a11y`'s probe). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
@@ -442,4 +444,48 @@ fn a_depthless_inline_formula_is_drawn_not_shown_as_tex() {
     // bottoms line up (within the half pixel the floor may lift one).
     let (a, x2) = (image(cx, "A"), image(cx, "x^2"));
     assert!((a.bottom() - x2.bottom()).abs() <= px(1.), "{a:?} {x2:?}");
+}
+
+/// U22c1: both math chains end in `.a11y()`, so the probe sees each drawn
+/// formula: a Math node in the tree, named by its TeX (U05l's mutants M10,
+/// no role, and M11, no label, fail here).
+#[test]
+fn each_drawn_formula_is_a_math_node_named_by_its_tex() {
+    use claudius_a11y::{Role, probe};
+    probe::enable();
+    let mut app = app();
+    let (_, cx) = open(
+        &mut app,
+        "q",
+        "Inline $a^2+b^2=c^2$ and a block:\n\n$$\n\\int_0^1 x\\,dx\n$$",
+    );
+    let math: Vec<(String, Option<Role>, Option<String>, bool)> = cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            .filter(|s| s.path.last().is_some_and(|id| id.starts_with("math-")))
+            .map(|s| {
+                (
+                    s.path.last().unwrap().clone(),
+                    s.role(),
+                    s.name().map(str::to_owned),
+                    s.in_tree(),
+                )
+            })
+            .collect()
+    });
+    assert_eq!(math.len(), 2, "{math:?}");
+    let inline = math
+        .iter()
+        .find(|(id, ..)| id.starts_with("math-inline-"))
+        .expect("the inline formula is probed");
+    assert_eq!(inline.1, Some(Role::Math));
+    assert_eq!(inline.2.as_deref(), Some("a^2+b^2=c^2"));
+    assert!(inline.3, "in the tree");
+    let block = math
+        .iter()
+        .find(|(id, ..)| id.starts_with("math-block-"))
+        .expect("the display formula is probed");
+    assert_eq!(block.1, Some(Role::Math));
+    assert_eq!(block.2.as_deref(), Some("\\int_0^1 x\\,dx"));
+    assert!(block.3, "in the tree");
 }

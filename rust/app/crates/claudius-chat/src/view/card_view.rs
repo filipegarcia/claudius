@@ -17,6 +17,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
 use claudius_gpui_theme::fonts;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -28,7 +29,7 @@ use gpui_kit::{
 };
 
 use super::pre_wrap::PreWrapText;
-use super::{Colors, TranscriptView, a, h, icon, kb, step, text_px};
+use super::{Colors, TranscriptView, a, h, icon, inset_ring, kb, step, text_px};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
     FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PULSE_SECS, PreBox, PreFold,
@@ -60,6 +61,24 @@ fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
 
 fn sid(s: String) -> SharedString {
     SharedString::from(s)
+}
+
+/// A control's accessible name from its content, as the browser computes a
+/// `<button>`'s from its text (U22e): the shown texts, space-separated,
+/// skipping the absent and empty ones.
+pub fn content_name<S: AsRef<str>>(parts: impl IntoIterator<Item = Option<S>>) -> String {
+    let mut name = String::new();
+    for part in parts.into_iter().flatten() {
+        let part = part.as_ref().trim();
+        if part.is_empty() {
+            continue;
+        }
+        if !name.is_empty() {
+            name.push(' ');
+        }
+        name.push_str(part);
+    }
+    name
 }
 
 /// How often a pulse redraws, at most: each frame re-renders the
@@ -271,6 +290,7 @@ impl TranscriptView {
             PreFold::Expanded => "Show less".to_owned(),
         };
         let k = key.to_owned();
+        let expanded = fold == PreFold::Expanded;
         Some(
             div()
                 .flex()
@@ -278,6 +298,12 @@ impl TranscriptView {
                     text_px(div(), 11., 16.)
                         .id(sid(format!("more-{key}")))
                         .debug_selector(|| "card-more".into())
+                        // The native fold (U00a): a button named by its text,
+                        // `expanded` while the whole text shows.
+                        .pressable(AxRole::Button, text.clone(), c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .disclosure(expanded)
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle(k.clone(), cx)))
                         .mt(px(4.))
                         .px(px(8.))
                         .py(px(2.))
@@ -294,7 +320,7 @@ impl TranscriptView {
                                 .debug_selector(move || format!("card-more-label:{label}"))
                                 .child(text)
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle(k.clone(), cx))),
+                        .a11y(),
                 )
                 .into_any_element(),
         )
@@ -340,6 +366,13 @@ impl TranscriptView {
         text_px(div(), 10., 14.)
             .id(sid(format!("details-{}", d.key)))
             .debug_selector(move || format!("details:{}", d.summary))
+            // A `<summary>` (TaskBlock.tsx:227-228, 257-258,
+            // WorkflowBlock.tsx:261-290): a disclosure triangle named by its
+            // text (the DOM's case; CSS uppercases it), `expanded` while its
+            // `<details>` is open.
+            .pressable(AxRole::DisclosureTriangle, d.summary, c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .disclosure(open)
             .flex()
             .gap(px(4.))
             .cursor_pointer()
@@ -347,6 +380,7 @@ impl TranscriptView {
             .child(if open { "▾" } else { "▸" })
             .child(d.summary.to_uppercase())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
+            .a11y()
             .into_any_element()
     }
 
@@ -387,10 +421,20 @@ impl TranscriptView {
                 text_px(div(), 10., 14.)
                     .id(sid(format!("json-fold-{}", j.key)))
                     .debug_selector(|| "json-block-fold".into())
+                    // JsonBlock.tsx:58-60: the `<summary>`, `expanded` while
+                    // the dump shows.
+                    .pressable(
+                        AxRole::DisclosureTriangle,
+                        format!("{} lines — click to expand", j.lines),
+                        c.accent,
+                    )
+                    .focus_visible(inset_ring(c.accent))
+                    .disclosure(!j.collapsed)
                     .cursor_pointer()
                     .text_color(h(c.muted))
                     .child(format!("{} lines — click to expand", j.lines))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
+                    .a11y(),
             );
         }
         if let Some(tokens) = &j.tokens {
@@ -433,9 +477,21 @@ impl TranscriptView {
     ) -> AnyElement {
         let key = t.key.clone();
         let name = t.name.clone();
+        // ToolCall.tsx:240-261: the toggle is a button named by its text
+        // (the tool, "— Plan", "— <action>"); the native one also says
+        // whether the card is open.
+        let toggle_name = content_name([
+            Some(t.title.clone()),
+            t.plan_suffix.then(|| "— Plan".to_owned()),
+            t.schedule_action.as_ref().map(|act| format!("— {act}")),
+        ]);
         let toggle = div()
             .id(sid(format!("toggle-{}", t.key)))
             .debug_selector(move || format!("tool-toggle:{name}"))
+            .pressable(AxRole::Button, toggle_name, c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .disclosure(t.open)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -472,7 +528,7 @@ impl TranscriptView {
                         .child(format!("— {act}")),
                 )
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)));
+            .a11y();
         let path = t.path.as_ref().map(|p| {
             let row = text_px(div(), 10., 14.)
                 .id(sid(format!("path-{}", t.key)))
@@ -495,15 +551,20 @@ impl TranscriptView {
                 .child(div().flex_none().whitespace_nowrap().child(p.tail.clone()))
                 .tooltip(tip(p.full.clone()));
             match &p.files {
+                // ToolCall.tsx:263-273: a link named by the path it shows.
                 Some(link) => {
                     let link = link.clone();
-                    row.cursor_pointer()
+                    row.pressable(AxRole::Link, p.full.clone(), c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .cursor_pointer()
                         .hover(|s| s.text_color(h(c.accent)))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.act(CardAction::OpenFiles(link.clone()), window, cx)
                         }))
+                        .a11y()
+                        .into_any_element()
                 }
-                None => row,
+                None => row.into_any_element(),
             }
         });
         let answer = t.answer.map(|pill| {
@@ -517,6 +578,11 @@ impl TranscriptView {
             let pill_el = text_px(div(), 10., 14.)
                 .id(sid(format!("answer-{}", t.key)))
                 .debug_selector(|| "tool-call-answer-pill".into())
+                // ToolCall.tsx:285-300: a button named by its text, its
+                // `title` the description.
+                .pressable(AxRole::Button, pill.label(), c.accent)
+                .focus_visible(inset_ring(c.accent))
+                .aria_description(pill.title())
                 .flex()
                 .items_center()
                 .gap(px(4.))
@@ -540,7 +606,8 @@ impl TranscriptView {
                         window,
                         cx,
                     )
-                }));
+                }))
+                .a11y();
             // A live ask's pill pulses (`animate-pulse`); a historic one is still.
             if pill.live {
                 pulsing(pill_el, pulse_key, "tool-call-answer-pulse").into_any_element()
@@ -563,6 +630,10 @@ impl TranscriptView {
             .child(status);
         let name = t.name.clone();
         let mut card = div()
+            .id(sid(format!("card-{}", t.key)))
+            // A group named by the tool it shows (U22e).
+            .role(AxRole::Group)
+            .aria_label(t.title.clone())
             .debug_selector(move || format!("tool-call:{name}"))
             .my(px(CARD_MY))
             .rounded(px(8.))
@@ -579,7 +650,7 @@ impl TranscriptView {
         if let Some(body) = &t.body {
             card = card.child(self.call_body(body, t.status, c, cx));
         }
-        card.into_any_element()
+        card.a11y().into_any_element()
     }
 
     /// The header's right-hand cluster: badges, then the status.
@@ -760,6 +831,11 @@ impl TranscriptView {
                             text_px(div(), 10., 14.)
                                 .id("tool-call-open")
                                 .debug_selector(|| "tool-call-open".into())
+                                // ToolCall.tsx:428-434: a link named "Open",
+                                // its `title` the description.
+                                .pressable(AxRole::Link, "Open", c.accent)
+                                .focus_visible(inset_ring(c.accent))
+                                .aria_description(title.clone())
                                 .ml_auto()
                                 .flex()
                                 .items_center()
@@ -778,7 +854,8 @@ impl TranscriptView {
                                 .tooltip(tip(title))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.act(CardAction::OpenInEditor(link.clone()), window, cx)
-                                })),
+                                }))
+                                .a11y(),
                         )
                     });
                 section().child(head).child(self.pre(
@@ -855,6 +932,17 @@ impl TranscriptView {
         let head = text_px(div(), 11., 16.)
             .id(sid(format!("preview-{}", p.key)))
             .debug_selector(|| "file-preview-toggle".into())
+            // FilePreview.tsx:48-67: a button named by its text (the file
+            // and "preview" / "render" / "html preview"); the native one
+            // also says whether it is open.
+            .pressable(
+                AxRole::Button,
+                content_name([Some(p.file_name.as_str()), Some(p.label())]),
+                c.accent,
+            )
+            .focus_visible(inset_ring(c.accent))
+            .disclosure(p.open)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -889,7 +977,7 @@ impl TranscriptView {
                     .text_color(h(c.muted))
                     .child(p.label().to_uppercase()),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)));
+            .a11y();
         let body = p.open.then(|| {
             let inner = match p.kind {
                 PreviewType::Image => {
@@ -943,9 +1031,26 @@ impl TranscriptView {
     fn task(&mut self, t: &TaskCard, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let key = t.key.clone();
         let muted = h(c.muted);
+        // TaskBlock.tsx:151-210: a button named by its text; the native
+        // one also says whether the card is open.
+        let header_name = content_name([
+            Some(t.agent.clone()),
+            t.title.as_ref().map(|title| match &t.activity {
+                Some(act) => format!("— {title} · {act}"),
+                None => format!("— {title}"),
+            }),
+            t.retrying.as_ref().map(|(text, _)| text.clone()),
+            t.disconnected.then(|| "disconnected".to_owned()),
+            Some(t.chip.label.clone()),
+            t.stats.clone(),
+        ]);
         let header = text_px(div(), 12., 16.)
             .id(sid(format!("task-{}", t.key)))
             .debug_selector(|| "task-toggle".into())
+            .pressable(AxRole::Button, header_name, c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .disclosure(t.open)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
             .w_full()
             .min_w_0()
@@ -1003,7 +1108,7 @@ impl TranscriptView {
                         d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
                     }),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)));
+            .a11y();
         let body = t.body.as_ref().map(|body| {
             let mut d = div()
                 .debug_selector(|| "task-body".into())
@@ -1095,6 +1200,11 @@ impl TranscriptView {
             d
         });
         div()
+            .id(sid(format!("card-{}", t.key)))
+            // A group named by its agent (the pill "is the title",
+            // TaskBlock.tsx:161-162).
+            .role(AxRole::Group)
+            .aria_label(t.agent.clone())
             .debug_selector(|| "task-block".into())
             .my(px(CARD_MY))
             .rounded(px(8.))
@@ -1105,6 +1215,7 @@ impl TranscriptView {
             .flex_col()
             .child(header)
             .children(body)
+            .a11y()
             .into_any_element()
     }
 
@@ -1170,9 +1281,23 @@ impl TranscriptView {
     fn workflow(&mut self, w: &WorkflowCard, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let key = w.key.clone();
         let muted = h(c.muted);
+        // WorkflowBlock.tsx:133-170: a button named by its text; the native
+        // one also says whether the card is open.
+        let header_name = content_name([
+            Some("Workflow".to_owned()),
+            Some(w.name.clone()),
+            w.phases_label.clone(),
+            w.size.clone(),
+            Some(w.chip.label.clone()),
+            w.stats.clone(),
+        ]);
         let header = text_px(div(), 12., 16.)
             .id(sid(format!("workflow-{}", w.key)))
             .debug_selector(|| "workflow-toggle".into())
+            .pressable(AxRole::Button, header_name, c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .disclosure(w.open)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
             .w_full()
             .min_w_0()
@@ -1217,7 +1342,7 @@ impl TranscriptView {
                         d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
                     }),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)));
+            .a11y();
         let body = w.body.as_ref().map(|b| {
             let mut d = text_px(div(), 11., 16.)
                 .debug_selector(|| "workflow-body".into())
@@ -1396,6 +1521,10 @@ impl TranscriptView {
             d
         });
         div()
+            .id(sid(format!("card-{}", w.key)))
+            // A group named as its header starts: "Workflow <name>".
+            .role(AxRole::Group)
+            .aria_label(format!("Workflow {}", w.name))
             .debug_selector(|| "workflow-block".into())
             .my(px(CARD_MY))
             .rounded(px(8.))
@@ -1406,6 +1535,7 @@ impl TranscriptView {
             .flex_col()
             .child(header)
             .children(body)
+            .a11y()
             .into_any_element()
     }
 }
@@ -1436,9 +1566,20 @@ fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElemen
             h(step("emerald-300")),
         ),
     };
+    // ProposeGoalBlock.tsx:85-115: a button named by its text; the native
+    // one also says whether the card is open.
+    let header_name = content_name([
+        Some("Proposed goal"),
+        g.condition.as_deref(),
+        Some(g.state.label()),
+    ]);
     let header = text_px(div(), 12., 16.)
         .id(sid(format!("goal-{}", g.key)))
         .debug_selector(|| "propose-goal-toggle".into())
+        .pressable(AxRole::Button, header_name, c.accent)
+        .focus_visible(inset_ring(c.accent))
+        .disclosure(g.open)
+        .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
         .flex()
         .w_full()
         .min_w_0()
@@ -1483,7 +1624,7 @@ fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElemen
                     .child(g.state.label()),
             ),
         )
-        .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)));
+        .a11y();
     let body = g.body.as_ref().map(|b| {
         text_px(div(), 11., 16.)
             .border_t_1()
@@ -1514,6 +1655,10 @@ fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElemen
             )
     });
     div()
+        .id(sid(format!("card-{}", g.key)))
+        // A group named as its header starts.
+        .role(AxRole::Group)
+        .aria_label("Proposed goal")
         .debug_selector(|| "propose-goal-block".into())
         .my(px(CARD_MY))
         .rounded(px(8.))
@@ -1524,5 +1669,6 @@ fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElemen
         .flex_col()
         .child(header)
         .children(body)
+        .a11y()
         .into_any_element()
 }

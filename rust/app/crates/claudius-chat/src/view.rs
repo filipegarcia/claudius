@@ -30,7 +30,7 @@ pub mod pre_wrap;
 mod prompt_actions;
 mod working_view;
 
-pub use card_view::CardAction;
+pub use card_view::{CardAction, content_name};
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
@@ -40,6 +40,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -54,7 +55,8 @@ use gpui_kit::{
     FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
     InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
     ObjectFit, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Subscription, Task, Window, div, img, list, point, px, relative,
+    StyleRefinement, Styled as _, StyledImage as _, Subscription, Task, Window, div, img, list,
+    point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
@@ -120,6 +122,25 @@ fn tone(c: &Colors, t: Tone) -> Hsla {
         Tone::Amber => h(step("amber-400")),
         Tone::Violet => h(step("violet-400")),
         Tone::Red => h(step("red-400")),
+    }
+}
+
+/// The keyboard focus ring inside a control (Tailwind's `ring-2
+/// ring-inset`), which overrides `claudius-a11y`'s outer `ring-2` on the
+/// transcript's controls: GPUI paints a drop shadow as a filled box under
+/// the element (it isn't cut to outside the border box, as CSS's is), so on
+/// the controls without an opaque background (the card toggles, the
+/// `<summary>`s, the pill toggles) the outer ring fills the whole control
+/// with the accent. An inset shadow is painted over the background and cut
+/// to the element: a 2 px ring along its inside edge.
+fn inset_ring(c: Rgba) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
+    let color = hsla(c);
+    move |s| {
+        s.shadow(vec![
+            BoxShadow::new(px(0.), px(0.), color)
+                .spread_radius(px(claudius_a11y::press::RING_WIDTH))
+                .inset(),
+        ])
     }
 }
 
@@ -1135,6 +1156,7 @@ impl TranscriptView {
         let covered = pinned.is_some() && self.pin_stuck;
         let max_pin = window.viewport_size().height * 0.2;
         let hoverable = matches!(row, Row::User(_) | Row::Assistant(_));
+        let article = Self::article(&row);
         let body = match row {
             Row::Older { loading } => centered_note(
                 &c,
@@ -1177,6 +1199,11 @@ impl TranscriptView {
         let id = SharedString::from(format!("row-{key}"));
         div()
             .id(id)
+            .when_some(article, |d, (name, time)| {
+                d.role(AxRole::Article)
+                    .aria_label(name)
+                    .when_some(time, |d, t| d.aria_description(t))
+            })
             .w_full()
             .px(px(16.))
             .when(hoverable, |d| {
@@ -1185,7 +1212,23 @@ impl TranscriptView {
                 )
             })
             .child(column.child(body))
+            .a11y()
             .into_any_element()
+    }
+
+    /// A message row's Article (U22e): "You" or "Claude", with its time as
+    /// the description, as the bubble's stamp names it (`aria-label={`Sent
+    /// ${stamp.full}`}`, UserMessage.tsx:186, AssistantMessage.tsx:129).
+    /// The React rows are `<div data-message-role>` (MessageList.tsx:674-677);
+    /// the role is the native list's, so VoiceOver reads who said what.
+    fn article(row: &Row) -> Option<(&'static str, Option<String>)> {
+        let (name, at) = match row {
+            Row::User(u) => ("You", u.created_at),
+            Row::Assistant(m) => ("Claude", m.created_at),
+            _ => return None,
+        };
+        let time = at.and_then(message_full_stamp).map(|t| format!("Sent {t}"));
+        Some((name, time))
     }
 
     /// The pinned prompt stuck to the top of the list (`sticky top-0 z-10
@@ -1367,6 +1410,16 @@ impl TranscriptView {
                 div()
                     .id(SharedString::from(format!("peer-{}", u.uuid)))
                     .debug_selector(|| "peer-header".into())
+                    // PeerMessageHeader.tsx:129-143: a button named by its
+                    // preview, `aria-expanded`.
+                    .pressable(AxRole::Button, preview.clone(), c.accent)
+                    .focus_visible(inset_ring(c.accent))
+                    .disclosure(*open)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        // `stopPropagation`: not the bubble's jump.
+                        cx.stop_propagation();
+                        this.toggle(key.clone(), cx)
+                    }))
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -1376,11 +1429,7 @@ impl TranscriptView {
                     .children(icon("Users", 12., h(c.accent)))
                     .child(div().min_w_0().child(preview.clone()))
                     .child(if *open { "▾" } else { "▸" })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        // `stopPropagation`: not the bubble's jump.
-                        cx.stop_propagation();
-                        this.toggle(key.clone(), cx)
-                    })),
+                    .a11y(),
             );
         }
         for (n, seg) in u.body.iter().enumerate() {
@@ -1446,6 +1495,16 @@ impl TranscriptView {
                 mono(div())
                     .id(SharedString::from(format!("bash-{uuid}-{n}")))
                     .debug_selector(|| "bash-header".into())
+                    // UserMessage.tsx:359-370: a button named by its
+                    // `$ command`, its `title` the description.
+                    .pressable(AxRole::Button, format!("$ {command}"), c.accent)
+                    .focus_visible(inset_ring(c.accent))
+                    .aria_description(if open {
+                        "Collapse output"
+                    } else {
+                        "Expand output"
+                    })
+                    .disclosure(open)
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -1462,7 +1521,8 @@ impl TranscriptView {
                         // `stopPropagation`: not the bubble's jump.
                         cx.stop_propagation();
                         this.toggle(key.clone(), cx)
-                    })),
+                    }))
+                    .a11y(),
             )
             .when(open, |d| {
                 let empty = stdout.is_empty() && stderr.is_empty();
@@ -1530,6 +1590,17 @@ impl TranscriptView {
                             div()
                                 .id(SharedString::from(format!("thumb-{uuid}-{n}-{k}")))
                                 .debug_selector(|| "user-thumb-button".into())
+                                // UserMessage.tsx:273-285: a button named by
+                                // its image's `alt`, its `title` the
+                                // description.
+                                // The image covers it: the toolkit's outer ring.
+                                .pressable(AxRole::Button, format!("Image #{ord}"), c.accent)
+                                .aria_description(format!("Click to zoom \u{b7} Image #{ord}"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_lightbox(&zoom_uuid, zoom.clone(), cx);
+                                    window.focus(&this.lightbox_focus, cx);
+                                }))
                                 .relative()
                                 .size(px(48.))
                                 .overflow_hidden()
@@ -1553,11 +1624,7 @@ impl TranscriptView {
                                         .inset_0()
                                         .hover(|d| d.bg(gpui_kit::white().opacity(0.1))),
                                 )
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.open_lightbox(&zoom_uuid, zoom.clone(), cx);
-                                    window.focus(&this.lightbox_focus, cx);
-                                })),
+                                .a11y(),
                         )
                         .child(
                             div()
@@ -1604,6 +1671,7 @@ impl TranscriptView {
             return md;
         };
         let toggle = Toggle::Fold(uuid.to_owned(), index).key();
+        let expanded = matches!(fold, Fold::Expanded);
         div()
             .flex()
             .flex_col()
@@ -1612,6 +1680,12 @@ impl TranscriptView {
                 div().flex().child(
                     text_px(div(), 11., 16.)
                         .id(SharedString::from(format!("fold-{uuid}-{index}")))
+                        // A native fold (U00a, no React counterpart): a
+                        // button named by its text, `expanded` while the
+                        // whole text shows.
+                        .pressable(AxRole::Button, label.clone(), c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .disclosure(expanded)
                         .debug_selector(move || {
                             if matches!(label.as_str(), "Show less") {
                                 "fold-less".into()
@@ -1639,7 +1713,8 @@ impl TranscriptView {
                             // A prompt's fold isn't its bubble's jump.
                             cx.stop_propagation();
                             this.toggle(toggle.clone(), cx)
-                        })),
+                        }))
+                        .a11y(),
                 ),
             )
             .into_any_element()
@@ -1844,6 +1919,19 @@ impl TranscriptView {
                                         d.child(
                                             text_px(div(), 10., 14.)
                                                 .id(toggle_id.clone())
+                                                // SystemPill.tsx:396-404 (the
+                                                // ▸ / ▾ is `expanded`'s).
+                                                .pressable(
+                                                    AxRole::Button,
+                                                    if open {
+                                                        "hide summary"
+                                                    } else {
+                                                        "show summary"
+                                                    },
+                                                    c.accent,
+                                                )
+                                                .focus_visible(inset_ring(c.accent))
+                                                .disclosure(open)
                                                 .rounded(px(4.))
                                                 .border_1()
                                                 .border_color(h(c.border))
@@ -1858,7 +1946,8 @@ impl TranscriptView {
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.toggle(key.clone(), cx)
-                                                })),
+                                                }))
+                                                .a11y(),
                                         )
                                     }),
                             )
@@ -1931,6 +2020,21 @@ impl TranscriptView {
                 .child(
                     div()
                         .id(toggle_id)
+                        // SystemPill.tsx:277-288: named by its text, its
+                        // `title` the description, `aria-expanded`.
+                        .pressable(
+                            AxRole::Button,
+                            format!("System reminder — {title}"),
+                            c.accent,
+                        )
+                        .focus_visible(inset_ring(c.accent))
+                        .aria_description(if *expanded {
+                            "Hide reminder text"
+                        } else {
+                            "Show reminder text"
+                        })
+                        .disclosure(*expanded)
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
                         .flex()
                         .items_center()
                         .gap(px(8.))
@@ -1943,7 +2047,7 @@ impl TranscriptView {
                         .child(div().opacity(0.9).child("System reminder"))
                         .child(div().opacity(0.6).child(format!("— {title}")))
                         .child(div().opacity(0.5).child(if *expanded { "▾" } else { "▸" }))
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx))),
+                        .a11y(),
                 )
                 .when(*expanded, |d| {
                     d.child(
@@ -1967,6 +2071,13 @@ impl TranscriptView {
                 expanded,
             } => {
                 let has_stderr = stderr.as_deref().is_some_and(|s| !s.is_empty());
+                // SystemPill.tsx:311-322: named by its text; with stderr
+                // its `title` the description and `aria-expanded`, else a
+                // disabled button.
+                let name = match detail {
+                    Some(t) => format!("{label} — {t}"),
+                    None => label.clone(),
+                };
                 base.debug_selector(|| "hook-failure-pill".into())
                     .text_color(h(step("red-300")))
                     .flex()
@@ -1980,8 +2091,19 @@ impl TranscriptView {
                             .px(px(4.))
                             .py(px(2.))
                             .rounded(px(4.))
+                            .when(!has_stderr, |d| {
+                                d.role(AxRole::Button).aria_label(name.clone())
+                            })
                             .when(has_stderr, |d| {
-                                d.cursor_pointer()
+                                d.pressable(AxRole::Button, name.clone(), c.accent)
+                                    .focus_visible(inset_ring(c.accent))
+                                    .aria_description(if *expanded {
+                                        "Show less of the hook output"
+                                    } else {
+                                        "Show all of the hook output"
+                                    })
+                                    .disclosure(*expanded)
+                                    .cursor_pointer()
                                     .hover(|s| s.bg(a(step("red-500"), 10.)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.toggle(key.clone(), cx)
@@ -1998,7 +2120,8 @@ impl TranscriptView {
                                 } else {
                                     "▸"
                                 }))
-                            }),
+                            })
+                            .a11y_disabled(!has_stderr),
                     )
                     .when(*expanded && has_stderr, |d| {
                         d.child(
@@ -2050,7 +2173,12 @@ impl TranscriptView {
             })
             .collect();
         let head = match self.transcript.placeholder {
+            // `role="status"` (MessageList.tsx:559, 567): a polite live
+            // region whose value is its line.
             Placeholder::CatchingUp { disconnected: true } => div()
+                .id("transcript-catching-up-disconnected")
+                .role(AxRole::Status)
+                .aria_value("Disconnected — reconnecting…")
                 .debug_selector(|| "catching-up-disconnected".into())
                 .flex()
                 .items_center()
@@ -2058,14 +2186,21 @@ impl TranscriptView {
                 .text_size(px(14.))
                 .text_color(h(c.muted))
                 .children(icon("WifiOff", 14., h(step("amber-300"))))
-                .child("Disconnected — reconnecting…"),
+                .child("Disconnected — reconnecting…")
+                .a11y_live(Live::Polite)
+                .into_any_element(),
             Placeholder::CatchingUp {
                 disconnected: false,
             } => div()
+                .id("transcript-catching-up")
+                .role(AxRole::Status)
+                .aria_value("Catching up…")
                 .debug_selector(|| "catching-up".into())
                 .text_size(px(14.))
                 .text_color(h(c.muted))
-                .child("Catching up…"),
+                .child("Catching up…")
+                .a11y_live(Live::Polite)
+                .into_any_element(),
             _ => div()
                 .debug_selector(|| "splash".into())
                 .flex()
@@ -2085,7 +2220,8 @@ impl TranscriptView {
                         .text_size(px(13.))
                         .text_color(h(c.muted))
                         .child("Start a conversation in the composer."),
-                ),
+                )
+                .into_any_element(),
         };
         let mut col = div()
             .flex()
@@ -2197,6 +2333,11 @@ fn thinking(
         .child(
             text_px(div(), 12., 16.)
                 .id(id)
+                // ThinkingBlock.tsx:52-68: a button named by its text; the
+                // native one also says whether it is open.
+                .pressable(AxRole::Button, label, c.accent)
+                .focus_visible(inset_ring(c.accent))
+                .disclosure(open)
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -2215,7 +2356,8 @@ fn thinking(
                     h(c.muted),
                 ))
                 .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx))),
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
+                .a11y(),
         )
         .when(open, |d| {
             let inner = match body {
@@ -2298,6 +2440,10 @@ impl Render for TranscriptView {
                         .child(
                             text_px(div(), 11., 16.)
                                 .id("jump-to-latest")
+                                // MessageList.tsx:761-765.
+                                // Opaque (the accent), so the toolkit's outer
+                                // ring shows as a ring.
+                                .pressable(AxRole::Button, "Jump to latest", c.accent)
                                 .debug_selector(|| "jump-to-latest".into())
                                 .flex()
                                 .items_center()
@@ -2313,7 +2459,8 @@ impl Render for TranscriptView {
                                 .cursor_pointer()
                                 .children(icon("ChevronDown", 12., h(step("white"))))
                                 .child("Jump to latest")
-                                .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx))),
+                                .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
+                                .a11y(),
                         ),
                 )
             })
@@ -2323,6 +2470,22 @@ impl Render for TranscriptView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The transcript's focus ring is one 2 px unblurred inset shadow in the
+    /// accent (U22e; why inset: [`inset_ring`]).
+    #[test]
+    fn the_focus_ring_is_a_two_pixel_inset_accent_ring() {
+        let accent = Tokens::of(ThemeName::Dark).palette.accent;
+        let s = inset_ring(accent)(StyleRefinement::default());
+        let shadows = s.box_shadow.expect("a shadow");
+        assert_eq!(shadows.len(), 1);
+        let ring = &shadows[0];
+        assert!(ring.inset, "inside the control, not under it");
+        assert_eq!(ring.spread_radius, px(2.));
+        assert_eq!(ring.blur_radius, px(0.));
+        assert_eq!(ring.offset, point(px(0.), px(0.)));
+        assert_eq!(ring.color, hsla(accent));
+    }
 
     #[test]
     fn kb_has_one_decimal_under_ten() {

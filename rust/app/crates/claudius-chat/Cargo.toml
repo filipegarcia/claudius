@@ -22,6 +22,8 @@ required-features = ["bench"]
 # Only with `bench` (see above).
 gpui = { package = "gpui-pre", version = "=0.3.12", optional = true, features = ["bench-support"] }
 criterion = { version = "0.8.2", optional = true, default-features = false }
+# The rows' and cards' roles, names and keyboard focus (U22e).
+claudius-a11y.workspace = true
 # The message stamps' local time (`formatMessageTime`).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # `js::number_to_string` (the countdown's `${n}`); claudius-core already

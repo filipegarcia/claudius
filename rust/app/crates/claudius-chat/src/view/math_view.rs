@@ -28,6 +28,7 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use claudius_a11y::A11yExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
@@ -301,6 +302,8 @@ impl InlineMath {
                         move || format!("{INLINE}:{tex}")
                     })
                     .child(el)
+                    // The probe sees the drawn node (U22c1).
+                    .a11y()
                     .into_any_element(),
                 Some(px(ascent)),
             ),
@@ -386,6 +389,8 @@ impl MarkdownPlugin for BlockMath {
                 .overflow_x_scroll()
                 .py(px(text_px * 0.25))
                 .child(div().flex_none().mx_auto().child(el))
+                // The probe sees the drawn node (U22c1).
+                .a11y()
                 .into_any_element(),
             Err(e) => error_text(p, node, &e, cx.theme().muted_foreground)
                 .w_full()

@@ -3,7 +3,9 @@
 //!
 //! `cargo run -p claudius-chat --example transcript_shots -- <out-dir> [prefix]`
 //! (from rust/app) writes `<theme>-<scene>.png` at 2x, only the scenes whose
-//! name starts with `prefix` when one is given. macOS only.
+//! name starts with `prefix` when one is given. The `u22e-focus-*` scene
+//! moves the keyboard focus onto a card's toggle first, so its ring shows.
+//! macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -32,7 +34,7 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, FollowMode, HeadlessAppContext,
-        ListOffset, WindowBounds, WindowOptions, px, size,
+        Keystroke, ListOffset, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -499,6 +501,20 @@ mod shots {
         ]
     }
 
+    /// U22e: scenes with the keyboard focus on a control, `back` tab stops
+    /// from the end (Shift-Tab's order), so its accent ring shows.
+    fn focus_scenes() -> Vec<(Scene, usize)> {
+        vec![(
+            Scene {
+                name: "u22e-focus-card-toggle",
+                session: "cards",
+                height: 1000.,
+                setup: |_, _| {},
+            },
+            2,
+        )]
+    }
+
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
         // Markdown parses (some in the background) and the list measures.
         for _ in 0..6 {
@@ -517,6 +533,7 @@ mod shots {
         scene: &Scene,
         src: &Arc<FixtureTranscripts>,
         out: &Path,
+        back: usize,
     ) -> anyhow::Result<PathBuf> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
@@ -553,6 +570,17 @@ mod shots {
         draw(&mut cx, handle)?;
         cx.update(|cx| view.update(cx, |v, cx| (scene.setup)(v, cx)));
         draw(&mut cx, handle)?;
+        if back > 0 {
+            cx.update_window(handle, |_, window, cx| {
+                for _ in 0..back {
+                    window.focus_prev(cx);
+                }
+                // A key no one binds: the keyboard is the last input, so
+                // `focus_visible` (the ring) applies.
+                window.dispatch_keystroke(Keystroke::parse("f19").expect("a key"), cx);
+            })?;
+            draw(&mut cx, handle)?;
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-{}.png", theme.id(), scene.name));
         image.save(&path)?;
@@ -568,8 +596,9 @@ mod shots {
         std::fs::create_dir_all(&out)?;
         let src = source();
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            for scene in scenes().into_iter().filter(|s| s.name.starts_with(&only)) {
-                let path = shoot(theme, &scene, &src, &out)?;
+            let all = scenes().into_iter().map(|s| (s, 0)).chain(focus_scenes());
+            for (scene, back) in all.filter(|(s, _)| s.name.starts_with(&only)) {
+                let path = shoot(theme, &scene, &src, &out, back)?;
                 println!("{}", path.display());
             }
         }
