@@ -170,6 +170,30 @@ impl ShellState {
         self.data.get(workspace).is_some_and(|d| d.loaded)
     }
 
+    /// The restored tab a live chat mounting on `workspace` should rest on
+    /// rather than resume (U23): the session its boot would resume from the
+    /// strip (its bound tab, else the saved `activeId`: the boot's
+    /// `/api/sessions/open-tabs` fallback), when the server doesn't hold it
+    /// (no live row). `None` for an explicit `?session=` (the user asked
+    /// for it), a strip with nothing to resume (the boot makes a new
+    /// session) and a session already live here (resuming it starts no
+    /// CLI).
+    pub fn restored_tab(&self, workspace: &str) -> Option<String> {
+        let explicit = match self.route() {
+            Route::Workspace {
+                id,
+                page: WorkspacePage::Chat { session },
+            } if id == workspace => session.is_some(),
+            _ => return None,
+        };
+        let d = self.data.get(workspace).filter(|d| d.loaded && !explicit)?;
+        // Neither is ever empty: `workspace_loaded` drops an empty saved id,
+        // and the chat never binds one.
+        let id = d.strip.bound().or(d.saved_active.as_deref())?;
+        let held = d.sessions.iter().any(|s| s.id == id && s.status.is_some());
+        (!held).then(|| id.to_owned())
+    }
+
     /// The active workspace's tabs as drawn, in strip order.
     pub fn tab_views(
         &self,

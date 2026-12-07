@@ -20,6 +20,11 @@
 //! (a message removed or moved, a session switch) →
 //! [`Changed::Everything`]. A reader that saw an older revision gets the
 //! union of the changes since, while the log reaches back ([`CHANGE_LOG`]).
+//!
+//! **A resting chat (U23).** While the chat rests on a restored tab
+//! ([`LiveChat::resting`]), the tab's session reads the picture of its
+//! transcript off disk, and a change of the picture (it landed, the strip
+//! moved) wakes its readers like a snapshot does.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -144,21 +149,16 @@ impl LiveTranscripts {
             }
             std::mem::replace(&mut inner.chat, chat)
         };
-        if let Some(id) = old.and_then(|c| c.session_id()) {
+        if let Some(id) = old.as_ref().and_then(shown) {
             self.send(id);
         }
         self.changed();
     }
 
-    /// The chat published a new snapshot: its bound session reads again.
+    /// The chat published a new snapshot: its bound session (or the one it
+    /// rests on) reads again.
     pub fn changed(&self) {
-        let id = self
-            .inner
-            .lock()
-            .unwrap()
-            .chat
-            .as_ref()
-            .and_then(LiveChat::session_id);
+        let id = self.inner.lock().unwrap().chat.as_ref().and_then(shown);
         if let Some(id) = id {
             self.send(id);
         }
@@ -171,6 +171,25 @@ impl LiveTranscripts {
             .unwrap()
             .subscribers
             .retain(|tx| tx.unbounded_send(change.clone()).is_ok());
+    }
+}
+
+/// The session the chat shows: the one it rests on (U23), else the bound
+/// one.
+fn shown(chat: &LiveChat) -> Option<String> {
+    match chat.resting() {
+        Some(r) => Some(r.session),
+        None => chat.session_id(),
+    }
+}
+
+/// What `session_id` reads on the chat: the picture of a resting chat's
+/// tab once it landed (U23), the chat's state while it is bound to it.
+pub(crate) fn shown_state(chat: &LiveChat, session_id: &str) -> Option<Arc<ChatState>> {
+    let snap = chat.snapshot();
+    match snap.resting {
+        Some(r) => r.transcript.filter(|_| r.session == session_id),
+        None => (snap.state.session_id.as_deref() == Some(session_id)).then_some(snap.state),
     }
 }
 
@@ -187,10 +206,9 @@ impl TranscriptSource for LiveTranscripts {
     ) -> bool {
         let chat = self.inner.lock().unwrap().chat.clone();
         let Some(chat) = chat else { return false };
-        let state = chat.state();
-        if state.session_id.as_deref() != Some(session_id) {
+        let Some(state) = shown_state(&chat, session_id) else {
             return false;
-        }
+        };
         let (rev, changed) = self.inner.lock().unwrap().revisions.read(&state, since);
         f(&state, rev, &changed);
         true

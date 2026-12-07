@@ -41,11 +41,13 @@ impl LiveComposer {
         }
     }
 
-    /// The mounted chat, when it is bound to `session_id`.
+    /// The mounted chat, when it is bound to `session_id`, or rests on it
+    /// (U23: the call wakes it).
     fn chat_for(&self, session_id: &str) -> Option<LiveChat> {
-        self.transcripts
-            .chat()
-            .filter(|c| c.session_id().as_deref() == Some(session_id))
+        self.transcripts.chat().filter(|c| match c.resting() {
+            Some(r) => r.session == session_id,
+            None => c.session_id().as_deref() == Some(session_id),
+        })
     }
 
     /// Hands the chat's `ActionResolved` to the call waiting on it; whether
@@ -80,10 +82,33 @@ impl ComposerTarget for LiveComposer {
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
         match self.transcripts.chat() {
+            // `!` bash needs the session live (U23): a resting chat wakes,
+            // and the command goes once its boot bound the session.
+            Some(chat) if chat.is_resting() && is_bash(&req) => {
+                let (tx, rx) = oneshot::channel();
+                let (transport, rt) = chat.transport();
+                chat.act(move |_, _| {
+                    rt.spawn(async move {
+                        let _ = tx.send(transport.fetch_outcome(&req).await);
+                    });
+                    Vec::new()
+                });
+                rx
+            }
             Some(chat) => chat.fetch(req),
             None => closed(),
         }
     }
+}
+
+/// The composer's `!` command: `POST /api/sessions/<id>/bash`.
+pub(crate) fn is_bash(req: &FetchRequest) -> bool {
+    req.method == "POST"
+        && req
+            .url
+            .strip_prefix("/api/sessions/")
+            .and_then(|rest| rest.strip_suffix("/bash"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 /// The prompt cards over the live chat (U08c): a [`PromptTarget`] per tab
@@ -264,6 +289,30 @@ mod tests {
         FetchOutcome::Response {
             status,
             body: body.to_owned(),
+        }
+    }
+
+    #[test]
+    fn only_the_bash_post_wakes_a_resting_chat() {
+        let req = |method: &'static str, url: &str| FetchRequest {
+            id: claudius_client::effect::FetchId(1),
+            method,
+            url: url.to_owned(),
+            headers: Vec::new(),
+            body: None,
+        };
+        assert!(is_bash(&req("POST", "/api/sessions/s%201/bash")));
+        // Not the command: the draft, the color, another verb or route.
+        for (m, u) in [
+            ("GET", "/api/sessions/s1/bash"),
+            ("PUT", "/api/sessions/s1/prompt-draft"),
+            ("POST", "/api/sessions/s1/prompt-color"),
+            ("POST", "/api/sessions//bash"),
+            ("POST", "/api/sessions/s1/x/bash"),
+            ("POST", "/api/other/s1/bash"),
+            ("POST", "/api/sessions/s1/bash/x"),
+        ] {
+            assert!(!is_bash(&req(m, u)), "{m} {u}");
         }
     }
 

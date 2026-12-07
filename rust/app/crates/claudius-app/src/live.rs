@@ -10,6 +10,7 @@
 //! | `create_session` | `POST /api/sessions` with `{}` |
 //! | `workspace_icon` | `GET /api/workspaces/<id>/icon` |
 //! | `customizations` | `GET /api/customizations` |
+//! | `open_resting_chat` | `GET /api/sessions/transcript/<id>` (U23; the chat's own once woken) |
 //!
 //! **Cookies.** The open-tabs routes and a cwd-less `POST /api/sessions`
 //! scope to the `claudius.workspace` cookie, which the front door sets when
@@ -327,6 +328,48 @@ impl ShellData for TransportShellData {
             pathname,
             page,
         );
+        Some(self.watch_chat(workspace_id, chat, ui))
+    }
+
+    fn open_resting_chat(
+        &self,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: TabPage,
+        session: &str,
+    ) -> Option<ChatPage> {
+        let (chat, ui) = LiveChat::spawn_resting(
+            &self.backend.handle(),
+            self.page(workspace_id),
+            workspace_id,
+            href,
+            pathname,
+            page,
+            session,
+        );
+        Some(self.watch_chat(workspace_id, chat, ui))
+    }
+
+    fn has_live_chat(&self) -> bool {
+        true
+    }
+
+    fn subscribe(&self) -> UnboundedReceiver<ShellChange> {
+        let (tx, rx) = unbounded();
+        self.subscribers.lock().expect("subscribers lock").push(tx);
+        rx
+    }
+}
+
+impl TransportShellData {
+    /// A mounted chat's page, its session list watched.
+    fn watch_chat(
+        &self,
+        workspace_id: &str,
+        chat: LiveChat,
+        ui: UnboundedReceiver<claudius_client::effect::Effect>,
+    ) -> ChatPage {
         // The chat's session list moving is the shell's cue to re-read the
         // workspace's (see the module docs).
         let mut changes = chat.changes();
@@ -347,17 +390,7 @@ impl ShellData for TransportShellData {
                 }
             }
         });
-        Some(ChatPage { chat, ui })
-    }
-
-    fn has_live_chat(&self) -> bool {
-        true
-    }
-
-    fn subscribe(&self) -> UnboundedReceiver<ShellChange> {
-        let (tx, rx) = unbounded();
-        self.subscribers.lock().expect("subscribers lock").push(tx);
-        rx
+        ChatPage { chat, ui }
     }
 }
 

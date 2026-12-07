@@ -28,18 +28,40 @@
 //! The UI's effects (`history.replaceState`, a page load, `window`
 //! events, console output) come out of [`LiveChat::spawn`]'s receiver, in
 //! order.
+//!
+//! **Resting on a restored tab (U23).** [`LiveChat::spawn_resting`] mounts
+//! a chat that doesn't boot yet: the strip's restored tab may be a session
+//! another process is running (the desktop app), and the boot's
+//! `POST /api/sessions { resume }` would start a second CLI on it. Until
+//! the user acts in the tab, the chat only reads the session's transcript
+//! off disk (`GET /api/sessions/transcript/<id>`, the history view's read)
+//! into a picture of the session ([`Resting::transcript`], never driven),
+//! and the machine stays unmounted: no boot, no stream, nothing bound. A
+//! tab click while resting rests on that tab instead
+//! ([`LiveChat::rest_on`]). The first [`LiveChat::act`] (a send, any of
+//! the composer's or the pickers' calls) wakes it: the machine mounts at
+//! the page's URL with `?session=<the tab>` (the boot then resumes that
+//! session, one CLI), and that act and any after it run once the boot has
+//! bound a session (or failed), as the TS's actions wait for
+//! `sessionIdRef`. "+" on a resting chat mounts at `?new=1` instead
+//! ([`LiveChat::start_fresh`]): a fresh session, no resume. The page's own
+//! calls that aren't the user's ([`LiveChat::observe`]: visibility) don't
+//! wake it; they reach the machine right after its mount.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use claudius_client::effect::Effect;
+use claudius_client::event::ServerEvent;
 use claudius_client::lifecycle::Mount;
 use claudius_client::state::ChatState;
 use claudius_client::{ClientEnv, SystemEnv};
-use claudius_transport::Transport;
 use claudius_transport::driver::Driver;
+use claudius_transport::{Request, Transport};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
 use crate::data::ActiveSessionState;
@@ -85,13 +107,38 @@ pub struct ChatSnapshot {
     pub state: Arc<ChatState>,
     /// The last [`LiveChat::act`] the state includes (0: none yet).
     pub applied: u64,
+    /// Set while the chat rests on a restored tab (U23, see the module
+    /// docs): `state` is then the unmounted machine's.
+    pub resting: Option<Resting>,
+}
+
+/// What a resting chat shows (U23): the tab's session, and its transcript
+/// read off disk once that answered.
+#[derive(Clone, Debug)]
+pub struct Resting {
+    pub session: String,
+    /// The session as its replay would draw it: `session_id` bound,
+    /// `ready`, idle. A picture: nothing drives it.
+    pub transcript: Option<Arc<ChatState>>,
 }
 
 type ActFn = Box<dyn FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send>;
 
+/// A call into the chat's task.
+enum Call {
+    /// The user's: wakes a resting chat.
+    Act(ActFn),
+    /// The page's own: run now, or right after a resting chat's mount.
+    Observe(ActFn),
+    /// The strip moved while the chat rests.
+    RestOn(String),
+    /// "+": a fresh session (a resting chat boots one instead of resuming).
+    Fresh,
+}
+
 struct Inner {
     workspace_id: String,
-    tx: mpsc::UnboundedSender<(u64, ActFn)>,
+    tx: mpsc::UnboundedSender<(u64, Call)>,
     snapshots: watch::Receiver<ChatSnapshot>,
     next: AtomicU64,
     /// The page's own requests ([`LiveChat::fetch`]): its transport, on
@@ -232,11 +279,43 @@ impl LiveChat {
         pathname: &str,
         page: TabPage,
     ) -> (LiveChat, UnboundedReceiver<Effect>) {
+        Self::start(rt, transport, workspace_id, href, pathname, page, None)
+    }
+
+    /// [`Self::spawn_on`], resting on `session` until the user acts (U23,
+    /// see the module docs): nothing boots, and `session`'s transcript is
+    /// read off disk.
+    pub fn spawn_resting(
+        rt: &tokio::runtime::Handle,
+        transport: Arc<dyn Transport>,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: TabPage,
+        session: &str,
+    ) -> (LiveChat, UnboundedReceiver<Effect>) {
+        let rest = Some(session.to_owned());
+        Self::start(rt, transport, workspace_id, href, pathname, page, rest)
+    }
+
+    fn start(
+        rt: &tokio::runtime::Handle,
+        transport: Arc<dyn Transport>,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: TabPage,
+        rest: Option<String>,
+    ) -> (LiveChat, UnboundedReceiver<Effect>) {
         let mut state = ChatState::new(new_tab_id());
         state.pathname = Some(pathname.to_owned());
         let (snap_tx, snapshots) = watch::channel(ChatSnapshot {
             state: Arc::new(state.clone()),
             applied: 0,
+            resting: rest.clone().map(|session| Resting {
+                session,
+                transcript: None,
+            }),
         });
         let (tx, rx) = mpsc::unbounded_channel();
         let (ui_tx, ui_rx) = unbounded();
@@ -246,6 +325,7 @@ impl LiveChat {
             transport.clone(),
             href,
             page,
+            rest,
             rx,
             snap_tx,
             ui_tx,
@@ -347,77 +427,274 @@ impl LiveChat {
 
     /// Runs `f` on the machine (an action, `switch_session`, ...) after
     /// every earlier call, and the effects it asks for; its sequence number
-    /// (see [`ChatSnapshot::applied`]).
+    /// (see [`ChatSnapshot::applied`]). A resting chat wakes for it, and
+    /// runs it once its boot has bound a session (U23).
     pub fn act(
         &self,
         f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
     ) -> u64 {
+        self.call(Call::Act(Box::new(f)))
+    }
+
+    /// [`Self::act`] for the page's own calls (`visibilitychange`): a
+    /// resting chat keeps them for its mount and doesn't wake.
+    pub fn observe(
+        &self,
+        f: impl FnOnce(&mut ChatState, &mut AppEnv) -> Vec<Effect> + Send + 'static,
+    ) -> u64 {
+        self.call(Call::Observe(Box::new(f)))
+    }
+
+    /// The strip bound `session` while the chat rests: rest on it (its
+    /// transcript is read). A no-op once the chat is awake.
+    pub fn rest_on(&self, session: &str) -> u64 {
+        self.call(Call::RestOn(session.to_owned()))
+    }
+
+    /// "+": `createNewSession()`; a resting chat boots a fresh session
+    /// (`?new=1`) instead, without resuming the one it rests on.
+    pub fn start_fresh(&self) -> u64 {
+        self.call(Call::Fresh)
+    }
+
+    /// While the chat rests on a restored tab (U23): the tab's session and
+    /// its transcript.
+    pub fn resting(&self) -> Option<Resting> {
+        self.inner.snapshots.borrow().resting.clone()
+    }
+
+    pub fn is_resting(&self) -> bool {
+        self.inner.snapshots.borrow().resting.is_some()
+    }
+
+    fn call(&self, call: Call) -> u64 {
         let seq = self.inner.next.fetch_add(1, Ordering::SeqCst);
-        let _ = self.inner.tx.send((seq, Box::new(f)));
+        let _ = self.inner.tx.send((seq, call));
         seq
     }
 }
 
-/// The chat's task: mount, then act on calls and run the driver until the
-/// handles are gone, then unmount.
+/// `encodeURIComponent`.
+fn encode_component(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The URL a resting chat mounts at when it wakes: the page's, its query
+/// replaced by `query` (`session=<id>` to resume the tab, `new=1` for a
+/// fresh session).
+pub fn wake_href(href: &str, query: &str) -> String {
+    let end = href.find(['?', '#']).unwrap_or(href.len());
+    format!("{}?{query}", &href[..end])
+}
+
+/// A resting chat's picture of `session` (U23): the transcript route's
+/// messages through the reducer as the stream's replay delivers them
+/// (`{ type: "sdk", message, at }`, `at` the message's time or one past
+/// the last), then `replay_done` and `ready`. Its effects are dropped:
+/// nothing drives it.
+pub fn rest_picture(session: &str, tab_id: &str, messages: &[Value]) -> ChatState {
+    let mut state = ChatState::new(tab_id);
+    state.session_id = Some(session.to_owned());
+    let mut env = AppEnv::default();
+    let mut carried: Option<i64> = None;
+    for m in messages {
+        let parsed = m
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(claudius_core::js_date::date_parse);
+        let at = match parsed {
+            Some(p) => Some(p),
+            None => carried.map(|c| c + 1),
+        };
+        carried = at.or(carried);
+        let mut ev = json!({"type": "sdk", "message": m});
+        if let Some(a) = at {
+            ev["at"] = json!(a);
+        }
+        claudius_client::apply::apply(&mut state, ServerEvent::from_value(ev), &mut env);
+    }
+    for ev in [
+        json!({"type": "replay_done", "hasMoreAbove": false}),
+        json!({"type": "ready", "sessionId": session}),
+    ] {
+        claudius_client::apply::apply(&mut state, ServerEvent::from_value(ev), &mut env);
+    }
+    state
+}
+
+/// The transcript route's `messages` (`[]` for a reply that isn't one).
+async fn read_transcript(transport: &Arc<dyn Transport>, session: &str) -> Vec<Value> {
+    let url = format!("/api/sessions/transcript/{}", encode_component(session));
+    let Ok(res) = transport.fetch(Request::get(url)).await else {
+        return Vec::new();
+    };
+    if !res.ok() {
+        return Vec::new();
+    }
+    let text = res.text();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(mut o)) => match o.remove("messages") {
+            Some(Value::Array(list)) => list,
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// Reads `session`'s picture on the runtime, for the chat's task.
+fn load_picture(
+    transport: &Arc<dyn Transport>,
+    session: String,
+    tab_id: String,
+    tx: &mpsc::UnboundedSender<(String, Arc<ChatState>)>,
+) {
+    let (transport, tx) = (transport.clone(), tx.clone());
+    tokio::spawn(async move {
+        let messages = read_transcript(&transport, &session).await;
+        let picture = rest_picture(&session, &tab_id, &messages);
+        let _ = tx.send((session, Arc::new(picture)));
+    });
+}
+
+/// A resting chat's boot is over: a session is bound, or its create
+/// failed. The acts that woke it can run.
+fn boot_settled(state: &ChatState) -> bool {
+    state.session_id.as_deref().is_some_and(|s| !s.is_empty()) || state.create_error.is_some()
+}
+
+/// The chat's task: mount (or rest, U23), then act on calls and run the
+/// driver until the handles are gone, then unmount.
+#[allow(clippy::too_many_arguments)]
 async fn host(
     state: ChatState,
     transport: Arc<dyn Transport>,
     href: String,
     page: TabPage,
-    mut rx: mpsc::UnboundedReceiver<(u64, ActFn)>,
+    rest: Option<String>,
+    mut rx: mpsc::UnboundedReceiver<(u64, Call)>,
     snap_tx: watch::Sender<ChatSnapshot>,
     ui_tx: UnboundedSender<Effect>,
 ) {
     let env = AppEnv {
         storage: page.storage,
     };
-    let mut driver = Driver::new(state, env, transport, move |e| {
+    let tab_id = state.my_tab_id.clone();
+    let mut driver = Driver::new(state, env, transport.clone(), move |e| {
         let _ = ui_tx.unbounded_send(e);
     });
     let page_load = page.load;
-    driver.act(|s, env| {
-        s.mount(
-            Mount {
-                href: &href,
-                page_load,
-            },
-            env,
-        )
-    });
+    let mount = move |driver: &mut Driver<AppEnv>, href: &str| {
+        driver.act(|s, env| s.mount(Mount { href, page_load }, env));
+    };
+    let (pic_tx, mut pic_rx) = mpsc::unbounded_channel();
+    let mut resting = match rest {
+        Some(session) => {
+            load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
+            Some(Resting {
+                session,
+                transcript: None,
+            })
+        }
+        None => {
+            mount(&mut driver, &href);
+            None
+        }
+    };
+    // The page's own calls while resting, for the mount.
+    let mut observed: Vec<ActFn> = Vec::new();
+    // The acts that woke the chat (and any after), until its boot binds.
+    let mut held: VecDeque<(u64, ActFn)> = VecDeque::new();
     let mut applied = 0;
     // A shallow copy: the messages stay shared until the machine writes one.
-    let publish = |driver: &Driver<AppEnv>, applied: u64| {
+    let publish = |driver: &Driver<AppEnv>, applied: u64, resting: &Option<Resting>| {
         snap_tx.send_replace(ChatSnapshot {
             state: Arc::new(driver.state.clone()),
             applied,
+            resting: resting.clone(),
         });
     };
-    publish(&driver, applied);
+    publish(&driver, applied, &resting);
     let mut due: Option<tokio::time::Instant> = None;
     loop {
-        let busy = driver.busy();
+        let busy = resting.is_none() && driver.busy();
         tokio::select! {
             call = rx.recv() => match call {
-                Some((seq, f)) => {
-                    driver.act(f);
-                    applied = seq;
-                }
+                Some((seq, call)) => match call {
+                    Call::Observe(f) if resting.is_some() => observed.push(f),
+                    Call::Observe(f) => {
+                        driver.act(f);
+                        applied = seq;
+                    }
+                    Call::RestOn(session) => {
+                        if let Some(r) = resting.as_mut().filter(|r| r.session != session) {
+                            load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
+                            *r = Resting { session, transcript: None };
+                        }
+                    }
+                    Call::Fresh => {
+                        if resting.take().is_some() {
+                            mount(&mut driver, &wake_href(&href, "new=1"));
+                            for f in observed.drain(..) {
+                                driver.act(f);
+                            }
+                        } else {
+                            driver.act(|s, env| s.create_new_session(env));
+                        }
+                        applied = seq;
+                    }
+                    Call::Act(f) => {
+                        if let Some(r) = resting.take() {
+                            let query = format!("session={}", encode_component(&r.session));
+                            mount(&mut driver, &wake_href(&href, &query));
+                            for f in observed.drain(..) {
+                                driver.act(f);
+                            }
+                            held.push_back((seq, f));
+                        } else if !held.is_empty() {
+                            held.push_back((seq, f));
+                        } else {
+                            driver.act(f);
+                            applied = seq;
+                        }
+                    }
+                },
                 None => break,
             },
             _ = driver.step(), if busy => {}
+            Some((session, picture)) = pic_rx.recv() => {
+                if let Some(r) = resting.as_mut().filter(|r| r.session == session) {
+                    r.transcript = Some(picture);
+                }
+            }
             _ = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
-                publish(&driver, applied);
+                publish(&driver, applied, &resting);
                 due = None;
                 continue;
+            }
+        }
+        if !held.is_empty() && boot_settled(&driver.state) {
+            for (seq, f) in held.drain(..) {
+                driver.act(f);
+                applied = seq;
             }
         }
         if due.is_none() {
             due = Some(tokio::time::Instant::now() + PUBLISH_EVERY);
         }
     }
-    driver.act(|s, _| s.unmount());
-    publish(&driver, applied);
+    if resting.is_none() {
+        driver.act(|s, _| s.unmount());
+    }
+    publish(&driver, applied, &resting);
 }
 
 #[cfg(test)]
@@ -436,6 +713,7 @@ mod tests {
         ChatSnapshot {
             state: Arc::new(state),
             applied,
+            resting: None,
         }
     }
 

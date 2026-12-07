@@ -15,6 +15,16 @@
 //! window mounts shares the window's `sessionStorage` ([`WindowTab`],
 //! U04f).
 //!
+//! **A restored tab rests (U23).** A chat mounting where its boot would
+//! resume a strip's restored tab that the server doesn't hold
+//! ([`ShellState::restored_tab`]: at launch, every tab) mounts resting on
+//! it ([`ShellData::open_resting_chat`]): the strip binds the tab, the
+//! transcript shows it off disk, and no CLI starts until the user acts in
+//! it (a send, the composer's calls); a tab click while resting rests on
+//! that tab, and "+" boots a fresh session without resuming it. The desktop
+//! app may be running that session: resuming it here would start a second
+//! CLI on it.
+//!
 //! The window coming to the front re-reads the workspaces and the
 //! customizations (`useWorkspaces`' focus refetch); its visibility is the
 //! chat's `document.hidden`. Focus mode and the route memory persist in
@@ -881,6 +891,11 @@ impl Shell {
         let Some(slot) = self.chat.as_ref().filter(|c| c.workspace == workspace) else {
             return self.data.active_session_state(workspace);
         };
+        // A resting chat's tab isn't held by the server (U23): its row's
+        // dot ("background").
+        if slot.chat.is_resting() {
+            return None;
+        }
         let bound = self.state.strip(workspace).and_then(|s| s.bound());
         Some(bound_tab_state(&slot.chat.state(), bound))
     }
@@ -1096,7 +1111,7 @@ impl Shell {
                     // "+" on a live chat: `session.createNewSession()`; the
                     // strip follows what it binds.
                     if let Some(slot) = &self.chat {
-                        slot.chat.act(|s, env| s.create_new_session(env));
+                        slot.chat.start_fresh();
                     }
                 }
                 Effect::CreateSession(id) => {
@@ -1415,6 +1430,11 @@ impl Shell {
         };
         let bound = self.state.strip(&slot.workspace).and_then(|s| s.bound());
         if let Some(id) = slot.sync.on_strip(bound) {
+            // A resting chat rests on the tab instead (U23).
+            if slot.chat.is_resting() {
+                slot.chat.rest_on(&id);
+                return;
+            }
             let seq = slot.chat.act(move |s, env| s.switch_session(&id, env));
             slot.sync.switching(seq);
         }
@@ -1424,13 +1444,19 @@ impl Shell {
         let route = self.state.route();
         let href = format!("{PAGE_ORIGIN}{}", route.path());
         let page = self.tab.page(claudius_core::now_ms() as f64);
-        let Some(ChatPage { chat, mut ui }) =
-            self.data.open_chat_on(ws, &href, &route.pathname(), page)
-        else {
+        // A restored tab the server doesn't hold rests (U23).
+        let rest = self.state.restored_tab(ws);
+        let opened = match &rest {
+            Some(id) => self
+                .data
+                .open_resting_chat(ws, &href, &route.pathname(), page, id),
+            None => self.data.open_chat_on(ws, &href, &route.pathname(), page),
+        };
+        let Some(ChatPage { chat, mut ui }) = opened else {
             return;
         };
         if self.window_hidden {
-            chat.act(|s, env| s.visibility_changed(true, env));
+            chat.observe(|s, env| s.visibility_changed(true, env));
         }
         let mut changes = chat.changes();
         let workspace = ws.to_owned();
@@ -1453,18 +1479,25 @@ impl Shell {
             }
         });
         // The strip's bound tab is where the chat's boot lands anyway (the
-        // route persisted it); the chat binds on its own.
-        let synced = self
-            .state
-            .strip(ws)
-            .and_then(|s| s.bound())
-            .map(str::to_owned);
+        // route persisted it); the chat binds on its own. A resting chat's
+        // tab is bound here (its boot waits for the user).
+        let resting = rest.filter(|_| chat.is_resting());
+        let synced = resting.clone().or_else(|| {
+            self.state
+                .strip(ws)
+                .and_then(|s| s.bound())
+                .map(str::to_owned)
+        });
         self.chat = Some(ChatSlot {
             workspace: ws.to_owned(),
             chat,
             sync: ChatSync::new(synced),
             _task: task,
         });
+        if let Some(id) = resting {
+            let effects = self.state.chat_bound(ws, &id);
+            self.run(effects, cx);
+        }
     }
 
     /// The live chat changed (`None`) or asked the page for something.
@@ -1535,7 +1568,7 @@ impl Shell {
         self.window_hidden = hidden;
         if let Some(slot) = &self.chat {
             slot.chat
-                .act(move |s, env| s.visibility_changed(hidden, env));
+                .observe(move |s, env| s.visibility_changed(hidden, env));
         }
         cx.notify();
     }

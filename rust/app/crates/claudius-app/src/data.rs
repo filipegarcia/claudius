@@ -12,6 +12,7 @@
 //! | [`ShellData::workspace_icon`] | `GET /api/workspaces/<id>/icon` | [`IconImage`] |
 //! | [`ShellData::customizations`] | `GET /api/customizations` | the enabled names |
 //! | [`ShellData::open_chat`] | the chat's own requests | a [`ChatPage`] |
+//! | [`ShellData::open_resting_chat`] | `GET /api/sessions/transcript/<id>`, then the chat's own | a [`ChatPage`] resting on a restored tab (U23) |
 //!
 //! The open-tabs routes scope to the active workspace's cwd through the
 //! `claudius.workspace` cookie. The trait names the workspace instead:
@@ -368,6 +369,21 @@ pub trait ShellData: Send + Sync + 'static {
     ) -> Option<ChatPage> {
         let _ = page;
         self.open_chat(workspace_id, href, pathname)
+    }
+    /// [`Self::open_chat_on`], the chat resting on the restored tab
+    /// `session` until the user acts in it (U23,
+    /// [`crate::chat::LiveChat::spawn_resting`]). By default it boots as
+    /// [`Self::open_chat_on`] does.
+    fn open_resting_chat(
+        &self,
+        workspace_id: &str,
+        href: &str,
+        pathname: &str,
+        page: crate::tab_store::TabPage,
+        session: &str,
+    ) -> Option<ChatPage> {
+        let _ = session;
+        self.open_chat_on(workspace_id, href, pathname, page)
     }
     /// Whether [`Self::open_chat`] mounts chats (the shell then lets them
     /// boot the strip).
