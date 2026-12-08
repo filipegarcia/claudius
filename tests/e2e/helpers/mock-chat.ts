@@ -35,7 +35,7 @@ export async function mockChatBackend(
       body: sseBody([...events, { type: "ready", sessionId }]),
     }),
   );
-  await page.route("**/api/sessions/open-tabs", async (route: Route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route: Route) => {
     if (route.request().method() !== "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     }

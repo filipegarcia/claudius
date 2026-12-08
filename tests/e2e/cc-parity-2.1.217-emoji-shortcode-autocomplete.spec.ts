@@ -97,7 +97,7 @@ test.beforeEach(async ({ page }) => {
   // Same open-tabs stub as the 2.1.207 spec — this file navigates to "/"
   // more than once, and each visit would otherwise persist another tab into
   // the shared per-cwd store.
-  await page.route("**/api/sessions/open-tabs", async (route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
     if (route.request().method() === "PUT") {
       return route.fulfill({
         status: 200,

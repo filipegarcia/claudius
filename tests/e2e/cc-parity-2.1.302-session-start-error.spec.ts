@@ -24,7 +24,7 @@ async function mockFailingCreate(page: Page, fail: (route: Route) => Promise<voi
     if (route.request().method() !== "POST") return route.fallback();
     return fail(route);
   });
-  await page.route("**/api/sessions/open-tabs", (route: Route) =>
+  await page.route("**/api/sessions/open-tabs*", (route: Route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ activeId: null, tabs: [] }) }),
   );
 }

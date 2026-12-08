@@ -1377,6 +1377,13 @@ export type PermissionDecision =
 
 export type CreateSessionRequest = {
   cwd?: string;
+  /**
+   * Workspace the requesting chat is showing. Gives the session its cwd when
+   * no `cwd` is sent and (for a resume) the session's own cwd can't be found,
+   * ahead of the shared active-workspace cookie. Resolved against the
+   * workspace store; an unknown id is ignored.
+   */
+  workspaceId?: string;
   model?: string;
   /**
    * Main-thread agent name (SDK Options.agent / `--agent`). Applies the named

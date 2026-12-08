@@ -69,6 +69,7 @@ import { PlanOverlay } from "@/components/overlays/PlanOverlay";
 import { WorktreesOverlay } from "@/components/overlays/WorktreesOverlay";
 import type { AttachedImage, SendResult, SessionInfo } from "@/lib/client/types";
 import { useSession } from "@/lib/client/use-session";
+import { openTabsUrl } from "@/lib/client/open-tabs-scope";
 import { isTypingTarget, matchBinding, useBindingPlatform, useShortcut } from "@/lib/client/shortcuts";
 import { useClaudius, useElectronAction, useElectronSubscription } from "@/lib/client/useElectron";
 import { ChatPaneContext, type ChatPane, type ChatPaneVariant } from "@/lib/client/chat-pane";
@@ -316,6 +317,9 @@ export default function ChatSurface({
     // A detached window opened without ?session= must not resume the main
     // window's active tab (that session is already live there).
     restoreLastActive: !isWindow,
+    // Scope the last-active lookup and fresh-session cwd to this page's own
+    // workspace / customization, not the shared active-context cookie.
+    context: { kind, id: contextId },
   });
   // ── Split view (main chat only) ───────────────────────────────────────
   // The remembered split session + pane ratio (see lib/client/split-view.ts).
@@ -800,6 +804,12 @@ export default function ChatSurface({
   //      falls out of the merge and would otherwise show its id prefix
   //      until the user clicks it (and SSE delivers `session_title`).
   const [openTabTitles, setOpenTabTitles] = useState<Record<string, string>>({});
+  // Every open-tabs read and write names this page's context. The server used
+  // to pick the DB from the active-context cookie, which all windows share and
+  // which a workspace switch, another window or a prefetched link into another
+  // workspace can move — this window then loaded another workspace's strip and
+  // saved its own tabs over that workspace's (see the open-tabs route).
+  const tabsUrl = useMemo(() => openTabsUrl({ kind, id: contextId }), [kind, contextId]);
   // Hydrate once on mount. Main chat only: the strip (and its persisted
   // open-tab list) belongs to the main window — a split pane or detached
   // window never hydrates, so `tabsHydrated` stays false and the persist
@@ -809,7 +819,7 @@ export default function ChatSurface({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/sessions/open-tabs");
+        const res = await fetch(tabsUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
           tabs?: unknown;
@@ -854,18 +864,27 @@ export default function ChatSurface({
     return () => {
       cancelled = true;
     };
-  }, [isMain]);
+  }, [isMain, tabsUrl]);
 
-  const onTabLabelWidthChange = useCallback((width: number) => {
-    setTabLabelMaxWidth(width);
-    void fetch("/api/sessions/open-tabs", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ labelMaxWidth: width }),
-    }).catch(() => {
-      // Best-effort — next reload falls back to default if the save failed.
-    });
-  }, []);
+  const onTabLabelWidthChange = useCallback(
+    (width: number) => {
+      setTabLabelMaxWidth(width);
+      void fetch(tabsUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ labelMaxWidth: width }),
+      }).catch(() => {
+        // Best-effort — next reload falls back to default if the save failed.
+      });
+    },
+    [tabsUrl],
+  );
+  // The last strip this window saved (URL + body). The persist effect below
+  // re-runs on every `session.sessions` refresh — the 30 s poll, every
+  // visibilitychange, every turn end — and used to PUT the whole strip each
+  // time even when nothing changed. Skipping identical saves keeps a window
+  // from re-asserting a stale strip over and over.
+  const lastSavedTabsRef = useRef<string | null>(null);
   // Persist on change. Skip until hydrated so the boot-time empty state
   // can't clobber the saved list before we've read it.
   //
@@ -904,14 +923,27 @@ export default function ChatSurface({
     // foreign-session filter, so a pin can never reference a tab that isn't
     // in the saved strip.
     const persistPinned = pinnedTabs.filter((id) => persistTabs.includes(id));
-    void fetch("/api/sessions/open-tabs", {
+    const body = JSON.stringify({ tabs: persistTabs, activeId, pinned: persistPinned });
+    const key = `${tabsUrl}\n${body}`;
+    if (lastSavedTabsRef.current === key) return;
+    lastSavedTabsRef.current = key;
+    const forget = () => {
+      // Let the next change retry instead of treating this one as saved.
+      if (lastSavedTabsRef.current === key) lastSavedTabsRef.current = null;
+    };
+    void fetch(tabsUrl, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tabs: persistTabs, activeId, pinned: persistPinned }),
-    }).catch(() => {
-      // Best-effort — a failed save just means the next reload sees the
-      // last successfully persisted strip.
-    });
+      body,
+    })
+      .then((res) => {
+        if (!res.ok) forget();
+      })
+      .catch(() => {
+        // Best-effort — a failed save just means the next reload sees the
+        // last successfully persisted strip.
+        forget();
+      });
   }, [
     openTabs,
     pinnedTabs,
@@ -919,6 +951,7 @@ export default function ChatSurface({
     session.sessionId,
     session.sessions,
     contextRoot,
+    tabsUrl,
   ]);
   // Auto-add the active session id to the strip the moment it changes.
   // No cwd check here on purpose — the foreign-leak protection moved

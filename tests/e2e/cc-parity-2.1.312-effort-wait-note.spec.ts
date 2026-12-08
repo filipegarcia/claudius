@@ -124,7 +124,7 @@ async function mockChatBackend(page: Page): Promise<{ effortPosts: string[] }> {
     effortPosts.push(body.level ?? "");
     return route.fulfill({ json: { ok: true } });
   });
-  await page.route("**/api/sessions/open-tabs", (route: Route) =>
+  await page.route("**/api/sessions/open-tabs*", (route: Route) =>
     route.fulfill({ json: { activeId: null, tabs: [] } }),
   );
   await page.route(`**/api/sessions/${FAKE_SESSION_ID}/pending-prompts`, (route: Route) =>

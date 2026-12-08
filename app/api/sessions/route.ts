@@ -103,6 +103,19 @@ export async function POST(req: Request) {
       // fall through to workspace resolution
     }
   }
+  if (!cwd && typeof body.workspaceId === "string" && body.workspaceId) {
+    // The chat names the workspace it's showing. Prefer that to the cookie:
+    // the cookie is shared by every window and can point at another
+    // workspace (see app/api/sessions/open-tabs/route.ts), which put a new
+    // tab's session in the wrong project, and the strip then dropped it as
+    // foreign on the next save. Store lookup only; an unknown id falls
+    // through to the cookie as before.
+    const ws = await getWorkspace(body.workspaceId).catch(() => null);
+    if (ws) {
+      cwd = ws.rootPath;
+      originWs = ws;
+    }
+  }
   if (!cwd) {
     // Active-customization cookie wins over the workspace cookie — a chat
     // opened inside a customization must run against its mirror.

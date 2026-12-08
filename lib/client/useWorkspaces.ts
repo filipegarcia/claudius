@@ -48,20 +48,36 @@ function setSnapshot(patch: Partial<Snapshot>): void {
   emit();
 }
 
+/** Workspace id at the start of the page's path (`/wks_xxx/...`), if any. */
+function readUrlWorkspaceId(): string | null {
+  if (typeof window === "undefined") return null;
+  const first = window.location.pathname.split("/")[1] ?? "";
+  return /^wks_[a-f0-9]{12}$/.test(first) ? first : null;
+}
+
 function resolveActiveId(
   workspaces: Workspace[],
   serverActiveId: string | null | undefined,
 ): string | null {
-  // Resolution order matches the server's `resolveActiveWorkspace`: cookie wins
+  // On a workspace-scoped page (`/<wks_id>/...`) the URL names the workspace
+  // this page is showing, and wins. The cookie is shared by every window and
+  // can lag or point elsewhere (another window, a prefetched link into another
+  // workspace). Reading it first made the rail's links and the chat's file
+  // links target that other workspace; prefetching them then kept the cookie
+  // there, and the open-tab strip loaded and saved against it.
+  //
+  // Elsewhere the order matches the server's `resolveActiveWorkspace`: cookie
   // → server hint (workspaces.json activeId) → first workspace. Falling back to
   // the first item used to disagree with the server whenever there was no
   // cookie (fresh browser, incognito, Playwright).
+  const fromUrl = readUrlWorkspaceId();
+  const urlMatch = fromUrl && workspaces.some((w) => w.id === fromUrl) ? fromUrl : null;
   const cookie = readCookie();
   const cookieMatch = cookie && workspaces.some((w) => w.id === cookie) ? cookie : null;
   const serverHint =
     serverActiveId && workspaces.some((w) => w.id === serverActiveId) ? serverActiveId : null;
   const fallback = workspaces[0]?.id ?? null;
-  return cookieMatch ?? serverHint ?? fallback;
+  return urlMatch ?? cookieMatch ?? serverHint ?? fallback;
 }
 
 /**

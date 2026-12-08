@@ -103,7 +103,7 @@ test.beforeEach(async ({ page }) => {
   // cc-parity-2.1.204-token-expiring-notice.spec.ts). Stub the PUT so this
   // spec's runs don't add accumulated tabs that slow other specs' reload
   // polls in a full-suite run.
-  await page.route("**/api/sessions/open-tabs", async (route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
     if (route.request().method() === "PUT") {
       return route.fulfill({
         status: 200,

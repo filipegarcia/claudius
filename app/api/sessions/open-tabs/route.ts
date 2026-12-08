@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { resolveActiveCwd } from "@/lib/server/active-customization";
+import { customizationSrcDir, getCustomization } from "@/lib/server/customizations-store";
+import { getWorkspace, listWorkspaces } from "@/lib/server/workspaces-store";
 import {
   getActiveTab,
   getOpenTabs,
@@ -11,7 +13,7 @@ import {
   setTabLabelMaxWidth,
   TAB_LABEL_DEFAULT,
 } from "@/lib/server/open-tabs-db";
-import { getSessionTitlesByCwd } from "@/lib/server/sessions-db";
+import { getSessionTitlesByCwd, listIndexedSessions } from "@/lib/server/sessions-db";
 
 export const runtime = "nodejs";
 
@@ -20,12 +22,20 @@ export const runtime = "nodejs";
  * per-cwd `.claudius.db` so closing the browser and coming back later
  * restores the same tabs.
  *
- * cwd resolution mirrors the active-workspace path used by /api/sessions:
- * cookie → bootstrap hint → fall back to process.cwd() if no workspace is
- * configured. The DB file itself is keyed by cwd, so a workspace switch
- * naturally swaps the saved list — useWorkspaces.select() already does a
- * full reload after switching, so the client picks the new list up on the
- * next mount.
+ * Which cwd: the chat names its own context in the query string
+ * (`?workspaceId=` or `?customizationId=`, resolved against the stores —
+ * never a caller-supplied path). Without one we fall back to the active
+ * context cookie, for older callers.
+ *
+ * The cookie used to be the only source, and it is shared by every window
+ * and tab of the browser / Electron session. Anything that moved it away
+ * from the page's workspace — another window, a workspace switch racing an
+ * in-flight save, a prefetched `<Link>` into another workspace (the proxy
+ * syncs the cookie on prefetches too) — made this window read another
+ * workspace's strip and write its own strip over that workspace's saved
+ * tabs. The user saw their tabs vanish and sessions from other workspaces
+ * appear, repeatedly. Scoping by the page's own id makes the strip immune
+ * to wherever the cookie happens to point.
  *
  * v1: last-write-wins. If two browser windows are open against the same
  * workspace, whichever closes/opens a tab last clobbers the other's view.
@@ -34,18 +44,68 @@ export const runtime = "nodejs";
  * extra plumbing.
  */
 
-async function activeCwd(): Promise<string> {
-  return (await resolveActiveCwd()).cwd;
+type Scope = { ok: true; cwd: string } | { ok: false; status: number; error: string };
+
+async function resolveScope(req: Request): Promise<Scope> {
+  const url = new URL(req.url);
+  const customizationId = url.searchParams.get("customizationId");
+  const workspaceId = url.searchParams.get("workspaceId");
+  if (customizationId) {
+    const cust = await getCustomization(customizationId).catch(() => null);
+    if (!cust) return { ok: false, status: 404, error: "unknown customization" };
+    return { ok: true, cwd: customizationSrcDir(cust.id) };
+  }
+  if (workspaceId) {
+    const ws = await getWorkspace(workspaceId).catch(() => null);
+    if (!ws) return { ok: false, status: 404, error: "unknown workspace" };
+    return { ok: true, cwd: ws.rootPath };
+  }
+  return { ok: true, cwd: (await resolveActiveCwd()).cwd };
 }
 
-export async function GET() {
-  const cwd = await activeCwd();
-  const [tabs, activeId, labelWidth, pinned] = await Promise.all([
+/**
+ * Saved tab ids that are sessions of a *different* registered workspace.
+ *
+ * Heals strips an older build contaminated: while the strip followed the
+ * cookie, one workspace's tabs were saved over another's, so a workspace's
+ * saved strip (and its last-active tab, which the boot resumes) can hold
+ * another workspace's sessions. Only ids positively indexed under another
+ * workspace's root are dropped. Ids we can't place stay: a brand-new
+ * session has no index row yet, and dropping those is what made the old
+ * strict `id ∈ listIndexedSessions(cwd)` filter lose real tabs.
+ */
+async function foreignTabIds(cwd: string, ids: string[]): Promise<Set<string>> {
+  const foreign = new Set<string>();
+  if (ids.length === 0) return foreign;
+  const want = new Set(ids);
+  const workspaces = await listWorkspaces().catch(() => []);
+  const seen = new Set<string>([cwd]);
+  for (const ws of workspaces) {
+    const root = ws.rootPath;
+    if (!root || seen.has(root)) continue;
+    seen.add(root);
+    const rows = await listIndexedSessions(root).catch(() => []);
+    for (const r of rows) if (want.has(r.id) && r.cwd === root) foreign.add(r.id);
+  }
+  return foreign;
+}
+
+export async function GET(req: Request) {
+  const scope = await resolveScope(req);
+  if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: scope.status });
+  const { cwd } = scope;
+  const [savedTabs, savedActiveId, labelWidth, savedPinned] = await Promise.all([
     getOpenTabs(cwd),
     getActiveTab(cwd),
     getTabLabelMaxWidth(cwd),
     getPinnedTabs(cwd),
   ]);
+  // Drop another workspace's sessions from the strip (see `foreignTabIds`).
+  // Read-time only: the chat saves the cleaned strip back on its next save.
+  const foreign = await foreignTabIds(cwd, savedTabs).catch(() => new Set<string>());
+  const tabs = foreign.size ? savedTabs.filter((id) => !foreign.has(id)) : savedTabs;
+  const pinned = foreign.size ? savedPinned.filter((id) => !foreign.has(id)) : savedPinned;
+  const activeId = savedActiveId && foreign.has(savedActiveId) ? null : savedActiveId;
   // Resolve persisted titles for every tab id, so the strip can render
   // proper names from the first paint — without waiting for the client's
   // `refreshSessions` to come back. `refreshSessions` already enriches
@@ -83,15 +143,16 @@ export async function GET() {
       // handles "no title" by rendering the id prefix.
     }
   }
-  // Pass the persisted strip through verbatim. Foreign-session-leak
-  // protection used to live here as an `id ∈ listIndexedSessions(cwd)`
-  // strict filter, but that turned out to drop legitimate ids the client
-  // hadn't indexed yet (brand-new sessions whose `init` row was still
-  // in-flight; synthetic ids the e2e suite seeds for backgrounded-tab
-  // tests). The protection now lives client-side in the chat page's
-  // persist effect, which filters tabs whose live `session.cwd` doesn't
-  // match the workspace `rootPath` *before* PUT — same end state for
-  // real users, but synthetic/test ids are no longer collateral damage.
+  // Apart from the targeted heal above, the strip passes through as saved.
+  // Foreign-session-leak protection used to live here as an
+  // `id ∈ listIndexedSessions(cwd)` strict filter, but that turned out to
+  // drop legitimate ids the client hadn't indexed yet (brand-new sessions
+  // whose `init` row was still in-flight; synthetic ids the e2e suite seeds
+  // for backgrounded-tab tests). The main protection lives client-side in
+  // the chat page's persist effect, which filters tabs whose live
+  // `session.cwd` doesn't match the workspace `rootPath` *before* PUT. The
+  // heal only drops ids indexed under ANOTHER workspace, so unknown and
+  // synthetic ids are never collateral damage.
   return NextResponse.json({
     tabs,
     activeId,
@@ -120,7 +181,9 @@ export async function PUT(req: Request) {
   } catch {
     return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
   }
-  const cwd = await activeCwd();
+  const scope = await resolveScope(req);
+  if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: scope.status });
+  const { cwd } = scope;
   // Each field is independently optional so the client can update either
   // the strip or the active marker without re-sending the other.
   if (body.tabs !== undefined) {

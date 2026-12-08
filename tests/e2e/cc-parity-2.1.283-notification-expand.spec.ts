@@ -57,7 +57,7 @@ async function clearAllWorkspacesUnread(req: APIRequestContext, baseURL?: string
 
 test.beforeEach(async ({ page }) => {
   await activateClaudiusWorkspace(page);
-  await page.route("**/api/sessions/open-tabs", async (route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
     if (route.request().method() === "PUT") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
     }

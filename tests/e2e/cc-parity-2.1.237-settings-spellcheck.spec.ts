@@ -63,7 +63,7 @@ async function clearSpellcheckSetting(page: Page): Promise<void> {
 test.beforeEach(async ({ page }) => {
   await activateClaudiusWorkspace(page);
   await clearSpellcheckSetting(page);
-  await page.route("**/api/sessions/open-tabs", async (route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
     if (route.request().method() === "PUT") {
       return route.fulfill({
         status: 200,

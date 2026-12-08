@@ -90,7 +90,7 @@ async function mockChatBackend(page: Page, events: SdkEvent[]): Promise<Counters
       body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
     }),
   );
-  await page.route("**/api/sessions/open-tabs", (route: Route) => route.fulfill({ json: { activeId: null, tabs: [] } }));
+  await page.route("**/api/sessions/open-tabs*", (route: Route) => route.fulfill({ json: { activeId: null, tabs: [] } }));
   await page.route(`**/api/sessions/${FAKE_SESSION_ID}/pending-prompts`, (route: Route) =>
     route.fulfill({ json: { asks: [], permissions: [] } }),
   );

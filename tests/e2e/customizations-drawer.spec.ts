@@ -148,7 +148,7 @@ async function mountFixtureWorkspaces(page: Page): Promise<void> {
   // workspace page sees a server-persisted activeId from previous tests,
   // resumes that session, and its SSE/navigation state can interfere with
   // the drawer's Escape handler or race the fixture-data load.
-  await page.route("**/api/sessions/open-tabs", async (route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await route.fulfill({
       status: 200,

@@ -16,6 +16,7 @@ import {
 } from "@/lib/client/boot-guard";
 import { usePathname } from "next/navigation";
 import { navIntentSeq } from "./nav-intent";
+import { openTabsUrl, type ChatContextRef } from "./open-tabs-scope";
 import type { PermissionMode, SDKStartupFailureReason } from "@anthropic-ai/claude-agent-sdk";
 import type {
   AuthFailedNudgeEvent,
@@ -1129,15 +1130,32 @@ export function useSession(opts?: {
    * two windows.
    */
   restoreLastActive?: boolean;
+  /**
+   * The workspace / customization this chat belongs to (from its URL). Scopes
+   * the boot's last-active-tab lookup, and gives a fresh workspace session its
+   * cwd, instead of trusting the shared active-context cookie — which another
+   * window, a workspace switch or a prefetched link can point elsewhere.
+   */
+  context?: ChatContextRef | null;
 }): ChatState & ChatActions {
   // The cwd to use when creating a *fresh* session (no resume). Workspaces
-  // leave this null and let the server resolve cwd from the active-workspace
-  // cookie; customizations pass their mirror src dir so a brand-new chat lands
+  // leave this null and send their `context` workspace id instead (the server
+  // resolves the cwd from it, not from the shared cookie); customizations
+  // pass their mirror src dir so a brand-new chat lands
   // in the right place even on a direct deeplink (no cookie dependency). Held
   // in a ref so the create callbacks always read the latest without being
   // re-created on every prop change.
   const defaultCwdRef = useRef<string | null>(opts?.defaultCwd ?? null);
   defaultCwdRef.current = opts?.defaultCwd ?? null;
+  // The chat's own context (see `context`), read by the boot effect and
+  // `createSession`. Seeded at mount; kept current by the effect below (the
+  // option is a fresh object each render, so sync on its fields).
+  const contextRef = useRef<ChatContextRef | null>(opts?.context ?? null);
+  const contextKind = opts?.context?.kind ?? null;
+  const contextId = opts?.context?.id ?? null;
+  useEffect(() => {
+    contextRef.current = contextKind && contextId ? { kind: contextKind, id: contextId } : null;
+  }, [contextKind, contextId]);
   // Frozen at mount (lazy useState) — see the `pane` option doc above.
   const [paneBoot] = useState(() => (opts?.pane ? { sessionId: opts.pane.sessionId } : null));
   const isPane = paneBoot !== null;
@@ -5704,11 +5722,19 @@ export function useSession(opts?: {
       setCreateError(null);
       try {
         let res: Response;
+        // A workspace chat names its workspace so the server doesn't fall
+        // back to the shared cookie for the cwd (an explicit cwd still wins,
+        // and a resume still uses the session's own cwd server-side).
+        const ctx = contextRef.current;
+        const payload: CreateSessionRequest =
+          !opts.cwd && !opts.workspaceId && ctx?.kind === "workspace" && ctx.id
+            ? { ...opts, workspaceId: ctx.id }
+            : opts;
         try {
           res = await fetch("/api/sessions", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(opts),
+            body: JSON.stringify(payload),
           });
         } catch {
           // CC 2.1.302 — say "connection lost", not the browser's raw
@@ -5896,7 +5922,7 @@ export function useSession(opts?: {
       // chat window (the main window's active tab is already live there).
       if (!resume && !forceNew && !paneBoot && restoreLastActive) {
         try {
-          const r = await fetch("/api/sessions/open-tabs");
+          const r = await fetch(openTabsUrl(contextRef.current));
           if (r.ok) {
             const data = (await r.json()) as { activeId?: unknown };
             if (typeof data.activeId === "string" && data.activeId) {

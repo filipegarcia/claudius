@@ -513,6 +513,11 @@ function ProjectLabel({ project }: { project: OverviewProject }) {
   return (
     <Link
       href={`/${project.workspaceId}/cost`}
+      // No prefetch: every project here is a different workspace, and the
+      // proxy syncs the shared active-workspace cookie on prefetch requests
+      // too, so prefetching these rows moved the cookie to whichever
+      // workspace was listed last.
+      prefetch={false}
       className="block truncate hover:underline"
       title={`${project.cwd ?? project.label} — open its Cost page`}
     >
