@@ -1,7 +1,15 @@
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
-import { pathFor, readSettings, withSettingsFileLock, writeSettings } from "./settings";
+import { basename, dirname, join, resolve } from "node:path";
+import { claudeGlobalConfigPath } from "./claude-global-config";
+import {
+  pathFor,
+  readSettings,
+  withSettingsFileLock,
+  writeSettings,
+  type ClaudeSettings,
+  type SettingsScope,
+} from "./settings";
 import { assertWithin } from "./safe-path";
 
 export type McpStdioConfig = {
@@ -61,6 +69,12 @@ export type ConfiguredServer = {
    * `disabledMcpjsonServers` in any settings file. The engine never starts
    * it, so it's missing from the live status on purpose. */
   rejected?: true;
+  /** `"claude-json"`: the server comes from `~/.claude.json`, where the
+   * `claude` CLI keeps `claude mcp add` servers (user scope at the top
+   * level, local scope under `projects[cwd]`). Claudius shows these but
+   * never writes that file (the CLI rewrites it constantly), so they are
+   * read-only here. Omitted for servers in Claudius's own config files. */
+  source?: "claude-json";
 };
 
 const HAS_EDGE_WHITESPACE = /^\s|\s$/;
@@ -215,6 +229,17 @@ export async function listConfigured(cwd: string): Promise<ConfiguredServer[]> {
     out.push({ scope: "local", name, config: cfg as McpServerConfig });
   }
 
+  // `claude mcp add` servers from the terminal CLI's `~/.claude.json`.
+  // Sessions get them through `bridgedMcpServers`. A name already listed
+  // above wins: the page keys rows by name.
+  const cli = await readCliMcpServers(claudeGlobalConfigPath(), cwd);
+  for (const [scope, servers] of [["user", cli.user], ["local", cli.local]] as const) {
+    for (const [name, cfg] of Object.entries(servers)) {
+      if (out.some((s) => s.name === name)) continue;
+      out.push({ scope, name, config: cfg, source: "claude-json" });
+    }
+  }
+
   // CC 2.1.327 — `disabledMcpjsonServers` merges across user / project /
   // local, and a listed `.mcp.json` server is never started by the engine.
   // A project settings.json that doesn't load just contributes nothing here
@@ -232,6 +257,111 @@ export async function listConfigured(cwd: string): Promise<ConfiguredServer[]> {
     if (server.scope === "project" && rejected.has(server.name)) server.rejected = true;
   }
 
+  return out;
+}
+
+type CliGlobalConfigShape = {
+  mcpServers?: Record<string, McpServerConfig>;
+  projects?: Record<string, { mcpServers?: Record<string, McpServerConfig> }>;
+};
+
+function serverRecord(value: unknown): Record<string, McpServerConfig> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, McpServerConfig> = {};
+  for (const [name, cfg] of Object.entries(value as Record<string, unknown>)) {
+    if (cfg && typeof cfg === "object" && !Array.isArray(cfg)) out[name] = cfg as McpServerConfig;
+  }
+  return out;
+}
+
+/**
+ * The MCP servers a `claude` CLI global config (`.claude.json`) defines for
+ * `cwd`: user scope is its top-level `mcpServers`, local scope is
+ * `projects[cwd].mcpServers`. A missing, empty or malformed file yields
+ * none. Claudius only reads this file: the CLI rewrites it all the time.
+ */
+export async function readCliMcpServers(
+  configPath: string,
+  cwd: string,
+): Promise<{ user: Record<string, McpServerConfig>; local: Record<string, McpServerConfig> }> {
+  let json: CliGlobalConfigShape | null = null;
+  try {
+    json = await readJson<CliGlobalConfigShape>(configPath);
+  } catch {
+    json = null;
+  }
+  const project = json?.projects && typeof json.projects === "object" ? json.projects[cwd] : undefined;
+  return { user: serverRecord(json?.mcpServers), local: serverRecord(project?.mcpServers) };
+}
+
+async function settingsServers(scope: SettingsScope, cwd: string): Promise<Record<string, McpServerConfig>> {
+  let settings: ClaudeSettings;
+  try {
+    settings = await readSettings(scope, cwd);
+  } catch {
+    return {};
+  }
+  return serverRecord(settings.mcpServers);
+}
+
+/**
+ * The MCP servers a session must hand to the engine itself (the SDK's
+ * `mcpServers` option), because the engine would not load them on its own:
+ *
+ *  - Claudius's "user" and "local" scopes (`mcpServers` in `~/.claude/
+ *    settings.json`, `~/.claude/mcp.json` and `.claude/settings.local.json`).
+ *    The engine reads `mcpServers` from none of these files.
+ *  - The terminal CLI's `~/.claude.json` servers (`claude mcp add`), when
+ *    the session runs under an account profile. The profile points
+ *    `CLAUDE_CONFIG_DIR` at its own directory, so the engine reads that
+ *    directory's `.claude.json` instead.
+ *
+ * This only fills gaps. A name the engine loads itself (`.mcp.json`, or the
+ * user/local servers of the `.claude.json` it reads) is left out, so those
+ * keep their own config. Among the rest, local beats user, as in the CLI.
+ * `engineConfigDir` is the session's `CLAUDE_CONFIG_DIR`, if it has one.
+ */
+export async function bridgedMcpServers(
+  cwd: string,
+  engineConfigDir: string | undefined,
+): Promise<Record<string, McpServerConfig>> {
+  const homeConfig = claudeGlobalConfigPath();
+  const engineConfig = engineConfigDir ? join(engineConfigDir, ".claude.json") : homeConfig;
+  const engineReadsHome = resolve(engineConfig) === resolve(homeConfig);
+
+  const loadedByEngine = new Set<string>();
+  const engineCli = await readCliMcpServers(engineConfig, cwd);
+  for (const name of [...Object.keys(engineCli.user), ...Object.keys(engineCli.local)]) loadedByEngine.add(name);
+  let projJson: McpJsonShape | null = null;
+  try {
+    projJson = await readJson<McpJsonShape>(projectMcpJsonPath(cwd));
+  } catch {
+    projJson = null;
+  }
+  for (const name of Object.keys(serverRecord(projJson?.mcpServers))) loadedByEngine.add(name);
+
+  const homeCli = engineReadsHome ? { user: {}, local: {} } : await readCliMcpServers(homeConfig, cwd);
+  let userJson: McpJsonShape | null = null;
+  try {
+    userJson = await readJson<McpJsonShape>(userMcpJsonPath());
+  } catch {
+    userJson = null;
+  }
+  // Lowest precedence first; a later source replaces an earlier one's entry.
+  // `~/.claude/mcp.json` sits under settings.json, as in `listConfigured`.
+  const layers = [
+    homeCli.user,
+    serverRecord(userJson?.mcpServers),
+    await settingsServers("user", cwd),
+    homeCli.local,
+    await settingsServers("local", cwd),
+  ];
+  const out: Record<string, McpServerConfig> = {};
+  for (const layer of layers) {
+    for (const [name, cfg] of Object.entries(layer)) {
+      if (!loadedByEngine.has(name)) out[name] = cfg;
+    }
+  }
   return out;
 }
 

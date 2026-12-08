@@ -3,6 +3,7 @@ import { stampUserRejectedToolResults } from "@/lib/shared/user-rejected-stamp";
 import { isEngineResumeGapNotice } from "@/lib/shared/resume-gap-notice";
 import { savedModelAfterPick } from "@/lib/shared/default-model-pick";
 import { withGoalMcpServer, withoutGoalMcpServer } from "./mcp-in-process";
+import { bridgedMcpServers } from "./mcp";
 import { watch as watchFs, readFileSync, type FSWatcher, promises as fsp } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join as pathJoin, resolve as pathResolve, sep as pathSep } from "node:path";
@@ -3234,6 +3235,23 @@ export class Session {
       });
     }
 
+    // MCP servers the engine would not load by itself: Claudius's user/local
+    // scopes (settings files, which the engine never reads `mcpServers` from)
+    // and, under an account profile, the terminal CLI's `~/.claude.json`
+    // (the profile's CLAUDE_CONFIG_DIR has its own). See `bridgedMcpServers`.
+    // A restricted session ignores settings files, so it gets none.
+    let bridgedMcp: Record<string, McpServerConfig> = {};
+    if (!this.restrictedMode) {
+      try {
+        bridgedMcp = (await bridgedMcpServers(
+          this.cwd,
+          buildQueryEnv(envOverride, this.restrictedMode).CLAUDE_CONFIG_DIR,
+        )) as Record<string, McpServerConfig>;
+      } catch (err) {
+        console.error("[session.start] reading MCP server config failed", err);
+      }
+    }
+
     const options: Options = {
       cwd: this.cwd,
       model: this.model,
@@ -3255,7 +3273,13 @@ export class Session {
       // tool runs in this process, so its handler can broadcast straight to
       // SSE subscribers. Registered unconditionally — harmless when no goal is
       // set (the agent is only told to use it when a goal exists).
-      mcpServers: { claudius_goal: this.buildGoalMcpServer() },
+      mcpServers: { ...bridgedMcp, claudius_goal: this.buildGoalMcpServer() },
+      // Bridged servers carry `headers` / `env` secrets: send them over stdin
+      // rather than on the `--mcp-config` command line, which any user of the
+      // machine can read. Claudius runs the bundled Claude Code, which
+      // supports this. Omitted with nothing to bridge, so that path is as
+      // before.
+      ...(Object.keys(bridgedMcp).length > 0 ? { mcpServersDelivery: "initialize" as const } : {}),
       // Single system-prompt spread combining the session goal + workspace
       // systemPromptAppend (see `combinedSystemPromptAppend` above and
       // `buildSystemPromptOption`'s doc comment for the SDK 0.3.265

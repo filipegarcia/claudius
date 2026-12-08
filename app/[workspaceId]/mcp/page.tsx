@@ -44,7 +44,15 @@ const SCOPE_LABELS: Record<McpScope, string> = {
   local: "Local (.claude/settings.local.json)",
 };
 
-function scopeLabel(scope: string): string {
+/** Servers `claude mcp add` wrote to the CLI's `~/.claude.json`. */
+const CLI_SCOPE_LABELS: Record<McpScope, string> = {
+  user: "User (~/.claude.json)",
+  project: "Project (.mcp.json)",
+  local: "Local (~/.claude.json)",
+};
+
+function scopeLabel(scope: string, source?: ConfiguredServer["source"]): string {
+  if (source === "claude-json") return CLI_SCOPE_LABELS[scope as McpScope] ?? scope;
   return SCOPE_LABELS[scope as McpScope] ?? MCP_OTHER_SCOPE_LABELS[scope] ?? scope;
 }
 
@@ -108,12 +116,13 @@ export default function McpPage() {
   );
 
   // CC 2.1.330 — `editable` is whether the server is in a file Claudius
-  // writes (`configured`); a status-only row (claude.ai connector, plugin,
-  // sdk, or a CLI-added server in ~/.claude.json) can't be removed here.
+  // writes (`configured`, minus the `~/.claude.json` servers it only reads);
+  // a status-only row (claude.ai connector, plugin, sdk) or a CLI-added
+  // server in ~/.claude.json can't be removed here.
   const merged = useMemo(() => {
     const map = new Map<string, { server: ConfiguredServer; status?: LiveStatus; editable: boolean }>();
     for (const s of mcp.configured) {
-      map.set(s.name, { server: s, editable: true });
+      map.set(s.name, { server: s, editable: s.source !== "claude-json" });
     }
     for (const st of mcp.status) {
       const ex = map.get(st.name);
@@ -343,7 +352,7 @@ function ServerRow({
             </span>
           )}
           <span className="ml-2 text-[10px] text-[var(--muted)]">
-            {server.name.startsWith("plugin:") ? "Plugin" : scopeLabel(server.scope)}
+            {server.name.startsWith("plugin:") ? "Plugin" : scopeLabel(server.scope, server.source)}
           </span>
           {status?.source && (
             <span

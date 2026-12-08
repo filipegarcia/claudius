@@ -10,6 +10,8 @@ export type ConfiguredServer = {
   warnings?: string[];
   /** Project server listed in `disabledMcpjsonServers` (CC 2.1.327). */
   rejected?: true;
+  /** From the `claude` CLI's `~/.claude.json` (`claude mcp add`): read-only. */
+  source?: "claude-json";
 };
 
 export type LiveStatus = {
@@ -84,7 +86,7 @@ export function mcpRemoveHint(name: string, scope: string): { label: string; tit
   }
   if (scope === "user" || scope === "project" || scope === "local") {
     // e.g. a `claude mcp add` server kept in ~/.claude.json, which
-    // `listConfigured` doesn't read.
+    // `listConfigured` reads but Claudius never writes.
     return {
       label: "Not removable here",
       title: `Not in a config file Claudius edits. Remove it from a terminal with: claude mcp remove "${name}" -s ${scope}`,
