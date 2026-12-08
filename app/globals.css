@@ -206,8 +206,19 @@ html[data-electron] body {
   padding-top: var(--titlebar-height);
 }
 
-* {
-  border-color: var(--border);
+/* The default border color. It must stay in `@layer base`: after Tailwind's
+ * preflight (whose `border: 0 solid` resets it to currentcolor), below
+ * `@layer utilities`. Unlayered, it beat every border color utility
+ * (`border-red-500`, `border-[var(--accent)]`, `focus-within:border-*`).
+ * The selectors are preflight's, as in Tailwind v4's upgrade guide. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border);
+  }
 }
 
 ::selection {
