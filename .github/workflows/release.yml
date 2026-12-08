@@ -153,9 +153,15 @@ jobs:
           NEXT_PUBLIC_CLAUDIUS_RELEASE: ${{ steps.rel.outputs.release }}
         run: bunx next build
 
+      # electron-gen-cert writes build/cert, which electron-builder.yml ships as
+      # Resources/cert for the HTTP/2 loopback proxy. Without it the app falls
+      # back to plain http on a random port every launch, a new origin each
+      # time, so every localStorage preference (tab placement, focus mode,
+      # theme…) reset on restart. `electron:build` (Linux job) already runs it.
       - name: Stage standalone + compile Electron main
         run: |
           node scripts/electron-stage-standalone.mjs
+          node scripts/electron-gen-cert.mjs
           bun run electron:compile
 
       - name: Install create-dmg (for branded DMG)
@@ -420,8 +426,10 @@ jobs:
         # shipping a broken app that only the late packaged-smoke would catch.
         env:
           CLAUDIUS_TARGET_ARCH: x64
+        # electron-gen-cert: see the macos-arm64 job's step of the same name.
         run: |
           node scripts/electron-stage-standalone.mjs
+          node scripts/electron-gen-cert.mjs
           bun run electron:compile
 
       # create-dmg (Tarantsov bash tool) drives Finder via AppleScript so the

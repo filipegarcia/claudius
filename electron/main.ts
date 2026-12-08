@@ -357,49 +357,66 @@ async function resolveStartUrl(): Promise<string> {
   // port. HTTP/2 multiplexes every request + SSE stream over one connection,
   // eliminating Chromium's 6-connections-per-origin limit that stalled
   // navigations for 10-17s once the pool saturated. See electron/proxy.ts.
-  nextServer = await startEmbeddedNextServer(defaultAppDir());
-  console.log(`[electron/main] embedded server listening at ${nextServer.url} (internal)`);
-
-  // Why the PUBLIC (proxy) port must be stable: Chromium keys localStorage /
+  //
+  // Why the PUBLIC port must be stable: Chromium keys localStorage /
   // IndexedDB by origin (scheme + host + port). A random port every launch =
   // a brand-new storage bucket every launch, resetting every localStorage
-  // preference (theme, shortcuts, dismissed banners). Persist + reuse it.
+  // preference (theme, shortcuts, dismissed banners, tab placement). Persist
+  // + reuse it. Load the cert first: whether the proxy can run decides which
+  // server owns that port.
   const preferredPublicPort = await readPersistedPort();
   const certBundle = await loadProxyCert();
 
-  if (certBundle) {
-    try {
-      proxy = await startHttp2Proxy({
-        internalOrigin: nextServer.url,
-        publicPort: preferredPublicPort,
-        key: certBundle.key,
-        cert: certBundle.cert,
-      });
-      appOrigin = new URL(proxy.url).origin;
-      expectedFingerprint = certBundle.fingerprint;
-      if (proxy.port !== preferredPublicPort) {
-        await writePersistedPort(proxy.port);
+  if (!certBundle) {
+    // No cert, so no proxy: the renderer talks to Next directly, so Next
+    // takes the stable port. (Release builds shipped without a cert for
+    // months, and Next sat on a random port, resetting every preference on
+    // each restart.)
+    nextServer = await startEmbeddedNextServer(defaultAppDir(), preferredPublicPort);
+    if (nextServer.port !== preferredPublicPort) {
+      await writePersistedPort(nextServer.port);
+    }
+    appOrigin = new URL(nextServer.url).origin;
+    expectedFingerprint = null;
+    console.log(`[electron/main] no proxy cert, serving http directly at ${nextServer.url}`);
+    return nextServer.url;
+  }
+
+  nextServer = await startEmbeddedNextServer(defaultAppDir());
+  console.log(`[electron/main] embedded server listening at ${nextServer.url} (internal)`);
+
+  try {
+    proxy = await startHttp2Proxy({
+      internalOrigin: nextServer.url,
+      publicPort: preferredPublicPort,
+      key: certBundle.key,
+      cert: certBundle.cert,
+    });
+    appOrigin = new URL(proxy.url).origin;
+    expectedFingerprint = certBundle.fingerprint;
+    if (proxy.port !== preferredPublicPort) {
+      await writePersistedPort(proxy.port);
+    }
+    console.log(`[electron/main] h2 proxy listening at ${proxy.url} (public)`);
+    return proxy.url;
+  } catch (err) {
+    // Proxy init failed (port unbindable, TLS error). Degrade to plain http
+    // rather than brick the app — the 6-connection limit returns, but the
+    // app works. Tear down any half-started proxy first.
+    console.error("[electron/main] h2 proxy failed to start, using http fallback:", err);
+    if (proxy) {
+      try {
+        await proxy.close();
+      } catch {
+        // ignore
       }
-      console.log(`[electron/main] h2 proxy listening at ${proxy.url} (public)`);
-      return proxy.url;
-    } catch (err) {
-      // Proxy init failed (port unbindable, TLS error). Degrade to plain http
-      // rather than brick the app — the 6-connection limit returns, but the
-      // app works. Tear down any half-started proxy first.
-      console.error("[electron/main] h2 proxy failed to start, using http fallback:", err);
-      if (proxy) {
-        try {
-          await proxy.close();
-        } catch {
-          // ignore
-        }
-        proxy = null;
-      }
+      proxy = null;
     }
   }
 
-  // Fallback path (no cert, or proxy failed): serve the internal http URL
-  // directly — today's known-good behavior.
+  // The proxy failed to start: serve the internal http URL directly. Next is
+  // already on an ephemeral port by now, so this launch gets a fresh origin
+  // (and empty localStorage), but the app still works.
   appOrigin = new URL(nextServer.url).origin;
   expectedFingerprint = null;
   console.log(`[electron/main] serving http directly at ${nextServer.url} (proxy disabled)`);
