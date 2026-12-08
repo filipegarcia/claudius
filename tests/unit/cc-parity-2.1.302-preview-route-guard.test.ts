@@ -39,6 +39,22 @@ describe("files preview route — regular files only, 128 MB cap", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toHaveLength(4);
   });
 
+  test("an empty file is served as an empty body, not Node's scratch chunk", async () => {
+    await fs.writeFile(join(root, "empty.txt"), "");
+    const res = await get("empty.txt");
+    expect(res.status).toBe(200);
+    // Before the fix the body was `content.buffer`: the whole 64 KiB
+    // ArrayBuffer behind the empty Buffer, i.e. uninitialized memory.
+    expect(new Uint8Array(await res.arrayBuffer())).toHaveLength(0);
+  });
+
+  test("a file is served as exactly its bytes", async () => {
+    const bytes = Buffer.from("hello preview\n");
+    await fs.writeFile(join(root, "note.txt"), bytes);
+    const res = await get("note.txt");
+    expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
+  });
+
   test("a pipe named like an image is refused without reading it", async () => {
     const fifo = join(root, "shot.png");
     try {
