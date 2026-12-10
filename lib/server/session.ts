@@ -3391,6 +3391,13 @@ export class Session {
         : {}),
       abortController: this.abortController,
       canUseTool: this.canUseTool,
+      // SDK 0.3.339 — where auto mode's safety check can't run (e.g. behind a
+      // gateway that drops it), route the call to `canUseTool` (marked
+      // `autoModeUnchecked`) instead of refusing it. Safe here: every call
+      // that reaches `canUseTool` parks a card for a person (no host-side
+      // auto-allow besides the internal goal tool, which isn't an auto-mode
+      // call), and drains resolve as deny.
+      askWhenAutoModeCannotCheck: true,
       // MCP elicitation (form input / URL sign-in). Without a handler the SDK
       // declines every elicitation, so a server that asks the user to sign in
       // just fails. See `onElicitation`.
@@ -4133,6 +4140,9 @@ export class Session {
         // wider than this one action (suppressAlwaysAllowRule).
         defaultToNo: ctx.defaultToNo,
         suppressAlwaysAllowRule: ctx.suppressAlwaysAllowRule,
+        // SDK 0.3.339 — auto mode's check didn't run; the card says so and
+        // offers a one-shot allow only.
+        autoModeUnchecked: ctx.autoModeUnchecked,
         // SDK 0.3.274 — which MCP server is serving this tool and where its
         // definition came from (source: "sdk" | "plugin" | a config scope).
         // Forwarded as-is so the UI can show it; never used here to bypass
@@ -4320,7 +4330,13 @@ export class Session {
         ? (pending.meta.input as Record<string, unknown>)
         : {};
     const result: PermissionResult = { behavior: "allow", updatedInput: inputRecord };
-    if (decision.kind === "allow_always_session" || decision.kind === "allow_always_save") {
+    // SDK 0.3.339 — an allow on an auto-mode-unchecked call covers that call
+    // only (the SDK drops `updatedPermissions` anyway); never send a standing
+    // grant, even if a stale client posts one.
+    if (
+      !pending.meta.autoModeUnchecked &&
+      (decision.kind === "allow_always_session" || decision.kind === "allow_always_save")
+    ) {
       const destination =
         decision.kind === "allow_always_session" ? "session" : decision.destination;
       // CC 2.1.235 — prefer the SDK's narrow rule suggestions (e.g.

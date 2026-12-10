@@ -1182,6 +1182,16 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     desc: "Maximum effort level. Anything above it is clamped to it, on every provider including Bedrock, Vertex and Foundry.",
   },
   {
+    // SDK 0.3.340 — managed-settings effort pin. Options exclude "max" (the
+    // SDK type is low | medium | high | xhigh). The engine enforces it over
+    // /effort, --effort, CLAUDE_CODE_EFFORT_LEVEL and effortLevel.
+    key: "lockedEffortLevel",
+    type: "enum",
+    section: "Thinking & effort",
+    options: ["low", "medium", "high", "xhigh"],
+    desc: "Effort level that people cannot change: it applies instead of /effort, --effort, CLAUDE_CODE_EFFORT_LEVEL, effortLevel, and the effort of skills and agents. A lower maxEffortLevel in managed settings still applies, and a model without the level runs at the nearest one it has. Intended for managed settings; use effortLevel for a starting value people can change.",
+  },
+  {
     key: "autoCompactEnabled",
     type: "boolean",
     section: "Context & compaction",
@@ -1396,7 +1406,7 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     type: "enum",
     section: "Dialogs & messaging",
     options: ["60s", "5m", "10m", "never"],
-    desc: "Max time a permission/user dialog forwarded to a remote client stays parked awaiting an answer, and how long a HELD cross-session message awaits approval, before either resolves to its safe no-action default (cancelled / dropped-with-denial). Default/absent is 5m; \"never\" disables the deadline. Local-only permission prompts are unaffected.",
+    desc: "Max time a permission/user dialog forwarded to a remote client stays parked awaiting an answer, and how long a HELD cross-session message awaits approval, before either resolves to its safe no-action default (cancelled / dropped-with-denial). Most dialogs default to 5m (default/absent); \"never\" disables the deadline. Local-only permission prompts are unaffected.",
   },
   {
     key: "defaultShell",
@@ -1538,6 +1548,14 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     section: "Authentication",
     placeholder: "/path/to/key-helper.sh",
     desc: "Path to a script that outputs authentication values",
+  },
+  {
+    // SDK 0.3.341 — runs a command whose stdout is a JSON object of headers.
+    key: "customHeadersHelper",
+    type: "string",
+    section: "Authentication",
+    placeholder: "/path/to/headers-helper.sh",
+    desc: "Command that outputs a JSON object of HTTP headers to add to model requests. Set in managed settings (or MDM), it also adds them to sign-in, token refresh and settings requests to a Claude apps gateway; requests that carry them follow no redirect. Re-runs in the background after 5 minutes (CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS).",
   },
   {
     key: "proxyAuthHelper",

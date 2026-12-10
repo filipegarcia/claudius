@@ -36,6 +36,14 @@ export type PermissionRequestEvent = {
    */
   suppressAlwaysAllowRule?: boolean;
   /**
+   * SDK 0.3.339 — auto mode's safety check did not run for this call (e.g.
+   * behind a gateway that drops it). Only sent because Claudius passes
+   * `askWhenAutoModeCannotCheck: true` — a person answers every parked card.
+   * An allow covers this call only: permission updates sent with it are
+   * dropped by the SDK, so the card hides every "Always" affordance.
+   */
+  autoModeUnchecked?: true;
+  /**
    * CC 2.1.235 — the narrow permission rules an "Always allow" click will
    * write, derived from the SDK's `canUseTool` `suggestions` (e.g.
    * `Bash(git status:*)` rather than a blanket `Bash` grant). Shown next to
