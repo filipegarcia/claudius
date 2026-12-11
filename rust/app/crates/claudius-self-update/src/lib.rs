@@ -12,27 +12,40 @@
 //!   electron-updater's `GitHubProvider` as updater.ts drives it;
 //! - [`stage`] (U19d): the download and staging step, updater.ts's
 //!   `startMacSelfReplace` and `downloadFile`: the zip downloaded, verified
-//!   and unpacked with `ditto` into a staging directory.
+//!   and unpacked with `ditto` into a staging directory;
+//! - [`apply`] (U19e): `applyCustomStaged`, the swap script written and
+//!   started detached (the caller quits), and `openAppManagementSettings`;
+//! - [`markers`] (U19e): the pending-update marker, the installed-release
+//!   record and the first check after a launch that reads them, in the
+//!   caller's marker directory (`~/.claude/.claudius/native-app`), and
+//!   clearing earlier stages' bundles.
 //!
 //! Each takes its inputs as parameters (the TS reads `process.platform`,
 //! `process.arch` or Electron's `app`); [`node_platform`] and [`node_arch`]
 //! name the running OS and CPU as Node does. The feed client and the
-//! download are the only network here, and the staging step the only file
-//! writes (inside the caller's staging directory) and processes (`ditto`,
-//! `xattr`, by argv); the swap itself is U19e.
+//! download are the only network here. Files are written only inside the
+//! caller's staging and marker directories; processes are `ditto` and
+//! `xattr` (the stage), the detached swap script and `open` (both with the
+//! `open` command as a parameter), all by argv. Nothing here quits the app.
 //!
 //! JS numbers stay `f64` where the TS does arithmetic or comparisons on them
 //! (release counters, epoch milliseconds, inodes), so a counter past 2^53 or
 //! `Infinity` behaves as it does in the TS; [`js_number`] prints them as
 //! `String(n)` does.
 
+pub mod apply;
 pub mod feed;
 pub mod mac;
+pub mod markers;
 pub mod release;
 pub mod stage;
 pub mod status;
 pub mod updater;
 
+pub use apply::{
+    APP_MANAGEMENT_URL, Applied, ApplyFailure, ApplyOptions, BASH_BIN, PRIVACY_SECURITY_URL,
+    QUIT_DELAY, SWAP_SCRIPT_FILE, apply, open_app_management_settings,
+};
 pub use feed::{
     CheckResult, DEFAULT_MANIFEST, DEV_ENV, FEED_BASE_ENV, FeedClient, GITHUB_BASE,
     REQUEST_TIMEOUT, Running, USER_AGENT, UpdateTarget, classify_check_error, feed_base,
@@ -40,6 +53,11 @@ pub use feed::{
 pub use mac::{
     OPEN_BIN, ReleaseFile, SwapScript, app_bundle_from_exec_path, pick_mac_zip, release_asset_url,
     sha512_base64,
+};
+pub use markers::{
+    INSTALLED_RELEASE_FILE, LaunchCheck, LaunchReport, PENDING_UPDATE_FILE, PendingTarget,
+    SELF_REPLACE_LOG, check_after_launch, clear_staged_bundles, consume_pending_update, marker_dir,
+    persist_pending_update, read_installed_release, write_installed_release,
 };
 pub use release::{
     ParsedReleaseTag, Rerelease, RereleaseCheck, build_label, detect_same_version_rerelease,

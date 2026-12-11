@@ -1,6 +1,6 @@
 [package]
 name = "claudius-self-update"
-description = "The native app's self-updater (U19): its pure halves (U19b): electron/ipc/release-counter.ts (release tags and labels, the same-version re-release check), self-replace-mac.ts (the zip pick, the asset URL, the bundle root, sha512, the swap script) and updater.ts's pure exports (error classification, the post-quit swap check, arming), and the ClaudiusUpdaterStatus union; the feed client (U19c): electron-updater's GitHubProvider check over GitHub Releases; and the download and staging step (U19d): the zip downloaded, verified and unpacked with ditto into a staging directory. No gpui."
+description = "The native app's self-updater (U19): its pure halves (U19b): electron/ipc/release-counter.ts (release tags and labels, the same-version re-release check), self-replace-mac.ts (the zip pick, the asset URL, the bundle root, sha512, the swap script) and updater.ts's pure exports (error classification, the post-quit swap check, arming), and the ClaudiusUpdaterStatus union; the feed client (U19c): electron-updater's GitHubProvider check over GitHub Releases; the download and staging step (U19d): the zip downloaded, verified and unpacked with ditto into a staging directory; and the apply step and the next launch (U19e): the swap script started detached, the pending-update marker, the installed-release record and the post-launch check. No gpui."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,10 @@ publish = false
 [dependencies]
 # The digest form electron-updater records in `latest-mac.yml`.
 base64 = "0.22"
+# The swap script's spawn (U19e): `prepare_fork` and `close_leaked_fds`
+# around its `setsid`, as `claudius_core::shell`; already a dependency of
+# claudius-core.
+claudius-agent.workspace = true
 # `encodeURIComponent` (`js_string::encode_uri_component`).
 claudius-core.workspace = true
 # updater.ts's fixed classifier patterns (never request data).
@@ -17,9 +21,10 @@ regex = "1"
 # The feed client (U19c), as claudius-core's outbound client (same version
 # and features: already in the tree).
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
-# The staging step's read-only volume probe (`statvfs`), safe; already in the
-# tree through tempfile.
-rustix = { version = "1", features = ["fs"] }
+# The staging step's read-only volume probe (`statvfs`), safe, and the swap
+# script's `setsid` (U19e); already in the tree (with both features) through
+# tempfile and others.
+rustix = { version = "1", features = ["fs", "process"] }
 # reqwest's TLS crypto provider (ring), as claudius-core's; the handshake
 # error names a TLS failure.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
