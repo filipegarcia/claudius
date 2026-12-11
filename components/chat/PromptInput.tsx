@@ -2001,16 +2001,28 @@ export function PromptInput({
       });
       setImages((prev) => [...prev, ...created]);
       // Insert `[Image #N] ` tokens at the textarea caret in order.
+      // CC 2.1.340 parity — "Fixed pasted text being lost when you paste
+      // twice in quick succession". Reading the images is async, so this
+      // runs after text pasted or typed meanwhile, or after a second quick
+      // image paste already added its token. Building the draft from the
+      // render-time `value` overwrote all of that. Insert into the latest
+      // draft (functional update) at the live caret instead.
       const el = taRef.current;
-      const caret = el?.selectionStart ?? value.length;
-      const before = value.slice(0, caret);
-      const after = value.slice(caret);
+      const live = el?.value ?? value;
+      const caret = Math.min(el?.selectionStart ?? live.length, live.length);
       const tokens = created.map((img) => `[Image #${img.ordinal}] `).join("");
-      const next = before + tokens + after;
-      setValue(next);
+      setValue((prev) => {
+        const at = Math.min(caret, prev.length);
+        return prev.slice(0, at) + tokens + prev.slice(at);
+      });
+      // Dictation rewrites the box as `baseRef + transcript`; without this
+      // the next transcript wiped the token while the image chip stayed.
+      if (voice.listening) {
+        baseRef.current = (baseRef.current ? baseRef.current + " " : "") + tokens.trimEnd();
+      }
       requestAnimationFrame(() => {
         el?.focus();
-        const pos = before.length + tokens.length;
+        const pos = caret + tokens.length;
         el?.setSelectionRange(pos, pos);
         autosize();
       });
