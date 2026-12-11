@@ -61,7 +61,15 @@ test("WorkspaceForm offers 'Let sandboxed commands read saved logins' under Sand
     await expect(logins).not.toBeChecked();
     await expect(page.getByText("Let sandboxed commands read saved logins")).toBeVisible();
 
+    // Skipping filesystem isolation already exposes them: the option is moot.
+    const noFs = page.getByRole("checkbox", { name: /Skip filesystem isolation/ });
+    await noFs.check();
+    await expect(logins).toBeDisabled();
+    await noFs.uncheck();
+    await expect(logins).toBeEnabled();
+
     await logins.check();
+    await expect(page.getByText(/exposes ~\/\.ssh, ~\/\.aws/)).toBeVisible();
     await logins.scrollIntoViewIfNeeded();
     await page.waitForTimeout(150);
     await page.screenshot({ path: resolve(SHOTS_DIR, "sandbox-saved-logins.png"), fullPage: false });

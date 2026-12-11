@@ -163,7 +163,6 @@ export function WorkspaceForm({
     initialDefaults?.maxTurns ||
     initialDefaults?.sandboxEnabled ||
     initialDefaults?.sandboxFilesystemDisabled ||
-    initialDefaults?.sandboxAllowSavedLogins ||
     initialDefaults?.enable1mContext ||
     initialDefaults?.persistSession === false ||
     initialDefaults?.restrictedMode ||
@@ -268,7 +267,8 @@ export function WorkspaceForm({
       else delete defaults.sandboxEnabled;
       if (defaultSandbox && defaultSandboxNoFs) defaults.sandboxFilesystemDisabled = true;
       else delete defaults.sandboxFilesystemDisabled;
-      if (defaultSandbox && defaultSandboxLogins) defaults.sandboxAllowSavedLogins = true;
+      // Without filesystem isolation saved logins are readable anyway.
+      if (defaultSandbox && !defaultSandboxNoFs && defaultSandboxLogins) defaults.sandboxAllowSavedLogins = true;
       else delete defaults.sandboxAllowSavedLogins;
       // CC 2.1.219 — network allow-list, only when the sandbox is on.
       const sandboxDomains = defaultSandboxDomains
@@ -660,19 +660,22 @@ export function WorkspaceForm({
                   </label>
                 )}
                 {defaultSandbox && (
-                  <label className="mt-2 ml-5 flex cursor-pointer items-center gap-2 text-xs">
+                  <label
+                    className={`mt-2 ml-5 flex items-center gap-2 text-xs ${defaultSandboxNoFs ? "opacity-60" : "cursor-pointer"}`}
+                  >
                     <input
                       type="checkbox"
                       data-testid="workspace-sandbox-saved-logins"
-                      checked={defaultSandboxLogins}
+                      checked={defaultSandboxLogins && !defaultSandboxNoFs}
+                      disabled={defaultSandboxNoFs}
                       onChange={(e) => setDefaultSandboxLogins(e.target.checked)}
                       className="h-3 w-3 rounded border-[var(--border)] bg-[var(--panel-2)]"
                     />
                     <span>Let sandboxed commands read saved logins</span>
                     <span className="text-[10px] text-[var(--muted)]">
-                      SSH keys and cloud CLI sign-ins (<code className="font-mono">~/.ssh</code>,{" "}
-                      <code className="font-mono">~/.aws</code>, gcloud…) are hidden by default, so git over SSH
-                      and cloud CLIs fail in the sandbox.
+                      {defaultSandboxNoFs
+                        ? "Already readable without filesystem isolation."
+                        : "For git over SSH and cloud CLIs: exposes ~/.ssh, ~/.aws, gcloud, GnuPG and Claude's own sign-in."}
                     </span>
                   </label>
                 )}
