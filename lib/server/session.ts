@@ -183,6 +183,7 @@ import { checkToolBudget, resolveCap, toolBudgetKindFor } from "@/lib/shared/too
 import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { hasUltrathinkKeyword, resolveUltrathinkDisabled } from "@/lib/shared/ultrathink-keyword";
 import { permissionModeRecord } from "@/lib/shared/permission-mode-record";
+import { buildUserImageContent } from "@/lib/shared/user-image-content";
 import {
   extractTranscriptTail,
   generateRecap,
@@ -4794,46 +4795,9 @@ export class Session {
       return;
     }
 
-    const byOrdinal = new Map<number, { data: string; mediaType: string }>();
-    for (const img of images) {
-      if (typeof img.ordinal === "number") {
-        byOrdinal.set(img.ordinal, { data: img.data, mediaType: img.mediaType });
-      }
-    }
-
-    const content: ContentBlock[] = [];
-    const tokenRe = /\[Image #(\d+)\]/g;
-    let cursor = 0;
-    let m: RegExpExecArray | null;
-    while ((m = tokenRe.exec(text))) {
-      const ord = Number(m[1]);
-      const img = byOrdinal.get(ord);
-      if (!img) continue; // leave unknown tokens as literal text — fall through
-      const before = text.slice(cursor, m.index);
-      if (before) content.push({ type: "text", text: before });
-      content.push({
-        type: "image",
-        source: { type: "base64", media_type: img.mediaType, data: img.data },
-      });
-      // Mark this ordinal consumed so a duplicate token in the text doesn't
-      // try to inline the same image twice.
-      byOrdinal.delete(ord);
-      cursor = m.index + m[0].length;
-    }
-    const tail = text.slice(cursor);
-    if (tail) content.push({ type: "text", text: tail });
-
-    // Any images that didn't have a token in the text — append at the end so
-    // they aren't silently dropped (mirrors current behavior for ordinal-less
-    // legacy callers).
-    for (const img of images) {
-      if (typeof img.ordinal !== "number") {
-        content.push({
-          type: "image",
-          source: { type: "base64", media_type: img.mediaType, data: img.data },
-        });
-      }
-    }
+    // Inline each `[Image #N]` token's image; images whose token is gone are
+    // appended, never dropped (CC 2.1.341 parity, `user-image-content.ts`).
+    const content: ContentBlock[] = buildUserImageContent(text, images);
 
     const message = { role: "user" as const, content: content as unknown as string };
     this.broadcast({
