@@ -120,8 +120,11 @@ test.describe("Session tabs — '+' button sits flush to the right of the last t
     });
 
     // Narrow viewport mirrors the overflow spec so ~6 tabs are enough to
-    // push some into the chevron menu.
-    await page.setViewportSize({ width: 700, height: 800 });
+    // push some into the chevron menu. 800px (strip ~352px), not 700: at 700
+    // the strip (~252px) barely holds one ~197px tab, and on CI an
+    // unread-notification badge widens it past the strip, leaving no tab
+    // fully visible for this assertion to anchor on.
+    await page.setViewportSize({ width: 800, height: 800 });
 
     await page.goto("/");
     const idA = await waitForBoundSession(page);

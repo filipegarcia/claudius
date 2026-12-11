@@ -34,8 +34,13 @@ test.describe("Session tabs — overflow scrolls, chevron lists out-of-view tabs
       data: { tabs: [], activeId: null },
     });
 
-    // Narrow viewport so even ~6 tabs overflow.
-    await page.setViewportSize({ width: 700, height: 800 });
+    // Narrow viewport so even ~6 tabs overflow — but not so narrow that a
+    // single tab is borderline. At 700px the strip is ~252px and one tab is
+    // ~197px; on CI each session also carries an unread-notification badge
+    // that widens its tab past the strip, so NO tab is ever fully in view and
+    // the hidden count flaps as badges land. At 800px the strip is ~352px:
+    // one tab (badge included) always fits, while 7 tabs (~1380px) still overflow.
+    await page.setViewportSize({ width: 800, height: 800 });
 
     await page.goto("/");
     const idA = await waitForBoundSession(page);
