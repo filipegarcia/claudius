@@ -50,6 +50,7 @@ import {
 } from "@/lib/shared/session-loops";
 import {
   OPUS48_FAST_DEPRECATION_KEY,
+  effectiveFastMode,
   isFastModeCreditsRejectedNotice,
   notificationColor,
   opus48FastDeprecationText,
@@ -1768,6 +1769,10 @@ export function useSession(opts?: {
   // runtime status (off/cooldown/on); this is just the last toggle the user
   // made through the picker.
   const [fastMode, setFastEnabled] = useState<boolean>(false);
+  // CC 2.1.341 — true from a toggle until the engine next reports
+  // `fast_mode_state`; until then the badge shows the click, after that the
+  // engine's state (`effectiveFastMode`).
+  const [fastAwaitingEngine, setFastAwaitingEngine] = useState<boolean>(false);
   // Advisor model the SDK escalates to mid-turn. Same optimistic-mirror
   // pattern as `effort` / `ultracode` / `fastMode`: the SDK doesn't emit a
   // dedicated change event for this either, so the picker's pick is the
@@ -2081,6 +2086,7 @@ export function useSession(opts?: {
     updateEffortWait(NO_EFFORT_WAIT);
     setUltracodeState(false);
     setFastEnabled(false);
+    setFastAwaitingEngine(false);
     setAdvisorModelState(null);
     scratchRef.current.clear();
     scopeMessageIdRef.current = new Map();
@@ -2745,6 +2751,9 @@ export function useSession(opts?: {
         // isn't a Claudius-initiated action worth interrupting the chat for.
         // CC 2.1.218 parity: announce a fast-mode capability change caused by
         // this switch (see `fastModeNowSupported`'s doc in lib/shared/events.ts).
+        // CC 2.1.341 — the new model can't run fast mode, so it is off: drop
+        // the toggle's "on" now instead of showing it until the next result.
+        if (ev.fastModeNowSupported === false) setFastEnabled(false);
         if (ev.fastModeNowSupported !== undefined && ev.model) {
           setFastModeNotice({
             uuid: crypto.randomUUID(),
@@ -4390,6 +4399,7 @@ export function useSession(opts?: {
         };
         if (r.fast_mode_state) {
           setFastModeState(r.fast_mode_state);
+          setFastAwaitingEngine(false);
           // Mirror the reason alongside the state on every observation
           // (not just when a reason string is present) — otherwise a
           // recovery to "on", or a later cooldown that happens to omit the
@@ -6987,6 +6997,7 @@ export function useSession(opts?: {
     const id = sessionIdRef.current;
     if (!id) return;
     setFastEnabled(enabled);
+    setFastAwaitingEngine(true);
     if (enabled) {
       const text = opus48FastDeprecationText(model ?? modelRef.current);
       if (text) setFastModeNotice({ uuid: crypto.randomUUID(), kind: "deprecation", text });
@@ -7299,7 +7310,9 @@ export function useSession(opts?: {
     effortChangeWaits,
     effortChangeWouldWait,
     ultracode,
-    fastMode,
+    // CC 2.1.341 — what the badge/toggle show: the engine's state once it
+    // has reported one since the last toggle (see `effectiveFastMode`).
+    fastMode: effectiveFastMode(fastMode, fastModeState, fastAwaitingEngine),
     advisorModel,
     sessions,
     skills,
