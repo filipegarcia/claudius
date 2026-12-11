@@ -35,6 +35,7 @@ import { expect, test } from "@playwright/test";
 import {
   fetchHeartbeat,
   launchPackaged,
+  PACKAGED_SLOWDOWN,
   teardownPackaged,
   waitForMainWindow,
   type LaunchedPackaged,
@@ -63,7 +64,8 @@ test.skip(
 );
 
 // Cold start = require("next") inside the asar + app.prepare() + first SSR.
-test.describe.configure({ timeout: 150_000 });
+// Doubled for the x64 app under Rosetta: see PACKAGED_SLOWDOWN.
+test.describe.configure({ timeout: 150_000 * PACKAGED_SLOWDOWN });
 
 let launched: LaunchedPackaged;
 
@@ -88,7 +90,7 @@ test("packaged macOS app launches and renders the chat shell", async () => {
   // loaded (better-sqlite3 dlopen succeeded with the right arch) →
   // renderer hydrated.
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
-    timeout: 60_000,
+    timeout: 60_000 * PACKAGED_SLOWDOWN,
   });
 });
 
@@ -108,7 +110,7 @@ test("main process emits no fatal markers to stdout/stderr", async () => {
   const page = await waitForMainWindow(launched.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
-    timeout: 60_000,
+    timeout: 60_000 * PACKAGED_SLOWDOWN,
   });
   // Give Next a beat to finish its post-render flushes — stdio is line-
   // buffered, so a fatal printed during the last SSR can lag the visible
@@ -177,7 +179,7 @@ test("renderer console emits no error-level messages during boot", async () => {
   const page = await waitForMainWindow(launched.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
-    timeout: 60_000,
+    timeout: 60_000 * PACKAGED_SLOWDOWN,
   });
   // Same settling delay as the stdio test — async rejections + microtask
   // errors can land a frame or two after first paint.
