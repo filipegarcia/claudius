@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Check, ListChecks, Maximize2, MessageSquare, Pencil, X, Zap } from "lucide-react";
 import { Overlay } from "./Overlay";
 import { Markdown } from "@/components/chat/Markdown";
+import { isImeComposing } from "@/lib/client/key-match";
 import type { PendingPlan } from "@/lib/client/types";
 
 type Props = {
@@ -23,7 +24,11 @@ type Props = {
    * ExitPlanMode deny message, so the next plan can address it.
    */
   onReject: (feedback?: string) => void;
-  onClose: () => void;
+  /**
+   * The card was closed without a decision (soft reject). `feedback` is the
+   * text typed in the feedback field, if any, so closing doesn't lose it.
+   */
+  onClose: (feedback?: string) => void;
   /**
    * CC 2.1.328 — offer "Accept & use auto mode" (false when the user's
    * `disableAutoMode` is set). The server still falls back to `acceptEdits`
@@ -51,9 +56,9 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
    * the user still sends it. Space and Enter keep activating the button.
    */
   const routeTypingToFeedback = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!(e.target instanceof HTMLButtonElement)) return;
+    if (editing || !(e.target instanceof HTMLButtonElement)) return;
     if (e.key.length !== 1 || e.key === " ") return;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || isImeComposing(e.nativeEvent)) return;
     e.preventDefault();
     setFeedback((prev) => prev + e.key);
     const el = feedbackRef.current;
@@ -95,7 +100,7 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
     <Overlay
       title="Plan ready for review"
       subtitle="ExitPlanMode"
-      onClose={onClose}
+      onClose={() => onClose(trimmedFeedback || undefined)}
       width={1024}
       maxHeightVh={88}
       dismissOnBackdrop={false}
@@ -147,6 +152,9 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
         </div>
       )}
 
+      {/* Hidden while editing the plan: there, Cmd/Ctrl+Enter accepts, and
+          sending feedback would throw the edits away. */}
+      {!editing && (
       <div className="border-t border-[var(--border)] bg-[var(--panel)]/60 px-4 pt-3" data-testid="plan-feedback-row">
         <label
           htmlFor={`plan-feedback-${plan.toolUseId}`}
@@ -170,7 +178,13 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
           rows={2}
           className="w-full resize-none rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-2 text-xs focus:border-[var(--accent)]/60 focus:outline-none"
         />
+        {trimmedFeedback && (
+          <p className="pb-1 text-[10px] text-amber-300/90" data-testid="plan-feedback-accept-hint">
+            Accepting runs the plan as is and doesn&apos;t send this — use Send feedback &amp; keep planning.
+          </p>
+        )}
       </div>
+      )}
 
       <div
         className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[var(--panel-2)]/50 px-4 py-3"

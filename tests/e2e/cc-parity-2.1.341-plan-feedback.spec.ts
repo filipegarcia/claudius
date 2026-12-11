@@ -86,6 +86,8 @@ test("typing on the focused Accept button starts feedback, and Send posts it as 
   // Typing never resolved the plan.
   expect(posted).toHaveLength(0);
   await expect(reject).toHaveText(/Send feedback & keep planning/);
+  // Accepting would drop the feedback, and the card says so.
+  await expect(page.getByTestId("plan-feedback-accept-hint")).toContainText("doesn't send this");
 
   await page.screenshot({ path: resolve(SCREENSHOT_DIR, "plan-feedback.png") });
 
@@ -106,4 +108,24 @@ test("with an empty feedback field, Reject posts no message", async ({ page }) =
   await reject.click();
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0]).toEqual({ requestId: "req-341-plan", decision: { kind: "reject" } });
+});
+
+test("closing the card with feedback typed sends the feedback, not a generic dismissal", async ({ page }) => {
+  const posted = await capturePlanDecisions(page);
+  await page.goto("/");
+
+  const feedback = page.getByTestId("plan-feedback");
+  await expect(feedback).toBeVisible({ timeout: 15_000 });
+  await feedback.fill("Split step 2 into one commit per package");
+  // The plan card ignores Escape (a stray key must not drop the plan); the X closes it.
+  // The plan overlay's own X sits next to its Minimize button.
+  await page
+    .getByRole("button", { name: "Minimize" })
+    .locator("xpath=following-sibling::button[@aria-label='Close']")
+    .click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toEqual({
+    requestId: "req-341-plan",
+    decision: { kind: "reject", message: "Split step 2 into one commit per package" },
+  });
 });

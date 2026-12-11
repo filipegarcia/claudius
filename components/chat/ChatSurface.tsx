@@ -3068,12 +3068,13 @@ export default function ChatSurface({
       {session.pendingPlan && (
         <PlanOverlay
           plan={session.pendingPlan}
-          onClose={() => {
+          onClose={(feedback) => {
             // Closing without an explicit accept/reject is a soft reject —
             // we still have to resolve the SDK's canUseTool promise or the
-            // agent hangs. Send a generic "user dismissed" deny.
-            void session.resolvePlan({ kind: "reject", message: "User dismissed the plan." });
-            showToast("Plan dismissed — still in plan mode");
+            // agent hangs. Send a generic "user dismissed" deny, or the
+            // feedback the user had typed (CC 2.1.341), so closing keeps it.
+            void session.resolvePlan({ kind: "reject", message: feedback ?? "User dismissed the plan." });
+            showToast(feedback ? "Plan closed — feedback sent, still in plan mode" : "Plan dismissed — still in plan mode");
           }}
           // CC 2.1.328 — "Accept & use auto mode" unless `disableAutoMode`.
           autoModeAvailable={!autoModeDisabled}
