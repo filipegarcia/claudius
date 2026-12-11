@@ -1933,6 +1933,8 @@ export class Session {
    */
   readonly sandboxNetworkAllowedDomains?: string[];
   readonly sandboxNetworkStrictAllowlist?: boolean;
+  /** CC 2.1.341 — forwarded as `Options.sandbox.credentials.preset: "none"` under an enabled sandbox. */
+  readonly sandboxAllowSavedLogins?: boolean;
   /**
    * Enable the 1M-token context window beta — when true the Options.betas
    * array carries `context-1m-2025-08-07`. Only meaningful for Sonnet 4/4.5;
@@ -2613,6 +2615,7 @@ export class Session {
     sandboxFilesystemDisabled?: boolean;
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
+    sandboxAllowSavedLogins?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -2647,6 +2650,7 @@ export class Session {
     this.sandboxFilesystemDisabled = opts.sandboxFilesystemDisabled;
     this.sandboxNetworkAllowedDomains = opts.sandboxNetworkAllowedDomains;
     this.sandboxNetworkStrictAllowlist = opts.sandboxNetworkStrictAllowlist;
+    this.sandboxAllowSavedLogins = opts.sandboxAllowSavedLogins;
     this.enable1mContext = opts.enable1mContext;
     this.persistSession = opts.persistSession;
     this.additionalDirectories = opts.additionalDirectories;
@@ -3333,6 +3337,12 @@ export class Session {
               failIfUnavailable: false,
               ...(this.sandboxFilesystemDisabled
                 ? { filesystem: { disabled: true } }
+                : {}),
+              // CC 2.1.341 — sandboxed commands no longer read saved logins
+              // (~/.ssh keys, ~/.aws, gcloud, …) by default. The workspace's
+              // "Let sandboxed commands read saved logins" turns that off.
+              ...(this.sandboxAllowSavedLogins
+                ? { credentials: { preset: "none" as const } }
                 : {}),
               // CC 2.1.219 — network egress allow-list. `allowedDomains`
               // names the hosts the sandboxed process may reach;
@@ -7333,6 +7343,7 @@ export class Session {
     sandboxFilesystemDisabled?: boolean;
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
+    sandboxAllowSavedLogins?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -7356,6 +7367,7 @@ export class Session {
       sandboxFilesystemDisabled: this.sandboxFilesystemDisabled,
       sandboxNetworkAllowedDomains: this.sandboxNetworkAllowedDomains,
       sandboxNetworkStrictAllowlist: this.sandboxNetworkStrictAllowlist,
+      sandboxAllowSavedLogins: this.sandboxAllowSavedLogins,
       enable1mContext: this.enable1mContext,
       persistSession: this.persistSession,
       additionalDirectories: this.additionalDirectories,

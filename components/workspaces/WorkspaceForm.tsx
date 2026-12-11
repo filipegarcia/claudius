@@ -118,6 +118,13 @@ export function WorkspaceForm({
   const [defaultSandboxStrict, setDefaultSandboxStrict] = useState<boolean>(
     initial?.defaults?.sandboxNetworkStrictAllowlist === true,
   );
+  // CC 2.1.341 — Claude Code stopped letting sandboxed commands read saved
+  // logins (SSH keys, cloud CLI credentials) by default. Opt back in per
+  // workspace (`sandbox.credentials.preset: "none"`). Only meaningful when the
+  // sandbox is on — cleared alongside it on save.
+  const [defaultSandboxLogins, setDefaultSandboxLogins] = useState<boolean>(
+    initial?.defaults?.sandboxAllowSavedLogins === true,
+  );
   // 1M-token context beta — off by default; raises cost a lot and is Sonnet-only.
   const [default1m, setDefault1m] = useState<boolean>(
     initial?.defaults?.enable1mContext === true,
@@ -156,6 +163,7 @@ export function WorkspaceForm({
     initialDefaults?.maxTurns ||
     initialDefaults?.sandboxEnabled ||
     initialDefaults?.sandboxFilesystemDisabled ||
+    initialDefaults?.sandboxAllowSavedLogins ||
     initialDefaults?.enable1mContext ||
     initialDefaults?.persistSession === false ||
     initialDefaults?.restrictedMode ||
@@ -260,6 +268,8 @@ export function WorkspaceForm({
       else delete defaults.sandboxEnabled;
       if (defaultSandbox && defaultSandboxNoFs) defaults.sandboxFilesystemDisabled = true;
       else delete defaults.sandboxFilesystemDisabled;
+      if (defaultSandbox && defaultSandboxLogins) defaults.sandboxAllowSavedLogins = true;
+      else delete defaults.sandboxAllowSavedLogins;
       // CC 2.1.219 — network allow-list, only when the sandbox is on.
       const sandboxDomains = defaultSandboxDomains
         .split("\n")
@@ -624,6 +634,7 @@ export function WorkspaceForm({
                       if (!e.target.checked) {
                         setDefaultSandboxNoFs(false);
                         setDefaultSandboxStrict(false);
+                        setDefaultSandboxLogins(false);
                       }
                     }}
                     className="h-3 w-3 rounded border-[var(--border)] bg-[var(--panel-2)]"
@@ -645,6 +656,23 @@ export function WorkspaceForm({
                     <span className="text-[10px] text-[var(--muted)]">
                       Keeps network egress control; commands see the real
                       filesystem.
+                    </span>
+                  </label>
+                )}
+                {defaultSandbox && (
+                  <label className="mt-2 ml-5 flex cursor-pointer items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      data-testid="workspace-sandbox-saved-logins"
+                      checked={defaultSandboxLogins}
+                      onChange={(e) => setDefaultSandboxLogins(e.target.checked)}
+                      className="h-3 w-3 rounded border-[var(--border)] bg-[var(--panel-2)]"
+                    />
+                    <span>Let sandboxed commands read saved logins</span>
+                    <span className="text-[10px] text-[var(--muted)]">
+                      SSH keys and cloud CLI sign-ins (<code className="font-mono">~/.ssh</code>,{" "}
+                      <code className="font-mono">~/.aws</code>, gcloud…) are hidden by default, so git over SSH
+                      and cloud CLIs fail in the sandbox.
                     </span>
                   </label>
                 )}

@@ -51,7 +51,7 @@ describe("claimSlot (real store)", () => {
 
 describe("Scheduler.fire with a slot", () => {
   const query = vi.fn();
-  const claimSlot = vi.fn(async () => true);
+  const claimSlot = vi.fn<(id: string, slot: number) => Promise<boolean>>(async () => true);
   const jobs = new Map<string, Job>();
   const runs: Run[] = [];
 
