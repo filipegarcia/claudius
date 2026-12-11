@@ -131,7 +131,11 @@ export function AskUserQuestionPrompt({
     const visible = [otherInputRef.current, otherInlineInputRef.current].find(
       (el) => el && el.offsetParent !== null,
     );
-    (visible ?? otherInputRef.current)?.focus();
+    const el = visible ?? otherInputRef.current;
+    el?.focus();
+    // Caret at the end, so text routed in from an option row (a paste, or
+    // the first typed key, CC 2.1.339) is followed by what comes next.
+    el?.setSelectionRange(el.value.length, el.value.length);
   }, [w.showOther, focusOtherNonce]);
 
   /**
@@ -153,12 +157,34 @@ export function AskUserQuestionPrompt({
     appendToOther(text);
   }
 
-  function appendToOther(text: string) {
+  /**
+   * CC 2.1.339 parity — "Improved Claude's multiple-choice questions: type on
+   * any option to answer in your own words". A printable key pressed while
+   * an option row (or the Other row) has focus opens Other with that
+   * character, and the rest of the typing follows in the field, as a paste
+   * on a row already does (CC 2.1.314). Space and Enter keep picking the
+   * row. In the modal a bare digit is still a shortcut that answers with
+   * that option, so digits are left to the window handler there.
+   */
+  function onTypeOnOption(e: React.KeyboardEvent<HTMLDivElement>) {
+    const t = e.target;
+    if (!(t instanceof HTMLButtonElement)) return;
+    if (!optionRefs.current.includes(t) && t !== otherButtonRef.current) return;
+    if (e.key.length !== 1 || e.key === " ") return;
+    if (e.metaKey || e.ctrlKey || e.altKey || isImeComposing(e.nativeEvent)) return;
+    if (!inline && answerDigitIndex(e.nativeEvent, q.options.length) !== null) return;
+    e.preventDefault();
+    // Focusing the Other field also clears `resumeOtherRef` (its onFocus).
+    appendToOther(e.key, { join: false });
+  }
+
+  function appendToOther(text: string, opts: { join?: boolean } = {}) {
+    const join = opts.join ?? true;
     update(active, (cur) => ({
       ...cur,
       showOther: true,
       selectedLabels: cur.showOther || q.multiSelect ? cur.selectedLabels : [],
-      custom: cur.custom ? `${cur.custom}${/\s$/.test(cur.custom) ? "" : " "}${text}` : text,
+      custom: cur.custom ? `${cur.custom}${!join || /\s$/.test(cur.custom) ? "" : " "}${text}` : text,
     }));
     setFocusOtherNonce((n) => n + 1);
   }
@@ -412,6 +438,7 @@ export function AskUserQuestionPrompt({
       data-testid="ask-user-question"
       data-inline={inline ? "true" : "false"}
       onPaste={onPaste}
+      onKeyDown={onTypeOnOption}
       onDragOver={(e) => {
         if (!inline && isFilesDrag(e)) e.preventDefault();
       }}
