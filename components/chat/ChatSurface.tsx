@@ -52,6 +52,7 @@ import { TranscriptFindProvider } from "@/lib/client/transcript-find-context";
 import { useReducedMotionSetting } from "@/lib/client/useReducedMotionSetting";
 import { HelpOverlay } from "@/components/overlays/HelpOverlay";
 import { helpTopic, isGoalClear, isHelpRequest } from "@/lib/shared/slash-help";
+import { normalizePathArg } from "@/lib/shared/slash-path-arg";
 import { SkillsOverlay } from "@/components/overlays/SkillsOverlay";
 import { CostOverlay } from "@/components/overlays/CostOverlay";
 import { DiffOverlay } from "@/components/overlays/DiffOverlay";
@@ -2030,7 +2031,9 @@ export default function ChatSurface({
           router.push("/files");
           return true;
         case "add-dir": {
-          const dir = args.trim();
+          // CC 2.1.339 parity: accept a quoted, shell-escaped, dropped
+          // (`@<path>`) or `file://` path.
+          const dir = normalizePathArg(args);
           if (!dir) {
             showToast("Usage: /add-dir <absolute path>");
             return true;
