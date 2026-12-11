@@ -3086,9 +3086,10 @@ export default function ChatSurface({
             const accepted = editedPlan ? "Edited plan accepted" : "Plan accepted";
             showToast(mode === "auto" ? `${accepted} — auto mode requested` : `${accepted} — switched to acceptEdits`);
           }}
-          onReject={() => {
-            void session.resolvePlan({ kind: "reject" });
-            showToast("Plan rejected — keep iterating");
+          onReject={(feedback) => {
+            // CC 2.1.341 — the feedback reaches Claude as the deny message.
+            void session.resolvePlan(feedback ? { kind: "reject", message: feedback } : { kind: "reject" });
+            showToast(feedback ? "Feedback sent — Claude keeps planning" : "Plan rejected — keep iterating");
           }}
         />
       )}
