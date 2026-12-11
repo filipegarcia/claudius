@@ -358,6 +358,10 @@ function buildPreviewEnv(port: number): NodeJS.ProcessEnv {
   env.NEXT_TELEMETRY_DISABLED = "1";
   // Pin the port so a leaked parent PORT can't redirect the child.
   env.PORT = String(port);
+  // CC 2.1.341 parity — the preview is a full Claudius server with the same
+  // HOME, so its scheduler would arm and fire every scheduled job a second
+  // time. The preview is for UI work; leave the user's jobs to the parent.
+  env.CLAUDIUS_SCHEDULER_DISABLED = "1";
 
   const nodeDir = resolveNodeDir();
   if (nodeDir) {
