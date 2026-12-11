@@ -52,6 +52,7 @@ import { TranscriptFindProvider } from "@/lib/client/transcript-find-context";
 import { useReducedMotionSetting } from "@/lib/client/useReducedMotionSetting";
 import { HelpOverlay } from "@/components/overlays/HelpOverlay";
 import { helpTopic, isGoalClear, isHelpRequest } from "@/lib/shared/slash-help";
+import { normalizePathArg } from "@/lib/shared/slash-path-arg";
 import { SkillsOverlay } from "@/components/overlays/SkillsOverlay";
 import { CostOverlay } from "@/components/overlays/CostOverlay";
 import { DiffOverlay } from "@/components/overlays/DiffOverlay";
@@ -2030,7 +2031,9 @@ export default function ChatSurface({
           router.push("/files");
           return true;
         case "add-dir": {
-          const dir = args.trim();
+          // CC 2.1.339 parity: accept a quoted, shell-escaped, dropped
+          // (`@<path>`) or `file://` path.
+          const dir = normalizePathArg(args);
           if (!dir) {
             showToast("Usage: /add-dir <absolute path>");
             return true;
@@ -3065,12 +3068,13 @@ export default function ChatSurface({
       {session.pendingPlan && (
         <PlanOverlay
           plan={session.pendingPlan}
-          onClose={() => {
+          onClose={(feedback) => {
             // Closing without an explicit accept/reject is a soft reject —
             // we still have to resolve the SDK's canUseTool promise or the
-            // agent hangs. Send a generic "user dismissed" deny.
-            void session.resolvePlan({ kind: "reject", message: "User dismissed the plan." });
-            showToast("Plan dismissed — still in plan mode");
+            // agent hangs. Send a generic "user dismissed" deny, or the
+            // feedback the user had typed (CC 2.1.341), so closing keeps it.
+            void session.resolvePlan({ kind: "reject", message: feedback ?? "User dismissed the plan." });
+            showToast(feedback ? "Plan closed — feedback sent, still in plan mode" : "Plan dismissed — still in plan mode");
           }}
           // CC 2.1.328 — "Accept & use auto mode" unless `disableAutoMode`.
           autoModeAvailable={!autoModeDisabled}
@@ -3083,9 +3087,10 @@ export default function ChatSurface({
             const accepted = editedPlan ? "Edited plan accepted" : "Plan accepted";
             showToast(mode === "auto" ? `${accepted} — auto mode requested` : `${accepted} — switched to acceptEdits`);
           }}
-          onReject={() => {
-            void session.resolvePlan({ kind: "reject" });
-            showToast("Plan rejected — keep iterating");
+          onReject={(feedback) => {
+            // CC 2.1.341 — the feedback reaches Claude as the deny message.
+            void session.resolvePlan(feedback ? { kind: "reject", message: feedback } : { kind: "reject" });
+            showToast(feedback ? "Feedback sent — Claude keeps planning" : "Plan rejected — keep iterating");
           }}
         />
       )}

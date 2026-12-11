@@ -193,6 +193,9 @@ test.describe("MCP elicitation (SDK onElicitation)", () => {
   // complete by the server, so opening the link must NOT accept immediately;
   // the prompt waits for the user's "I'm done, continue".
   test("URL prompt with no elicitationId waits for 'I'm done, continue'", async ({ page }) => {
+    // The mocked SSE stream reconnects and remounts the modal; under the full
+    // suite's load the retry loop below can use most of the default 60s.
+    test.slow();
     const posted = await mockChatBackend(
       page,
       [

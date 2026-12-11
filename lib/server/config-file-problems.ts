@@ -1,4 +1,4 @@
-import { frontmatterError, listAgents } from "./agents";
+import { frontmatterError, frontmatterTooLarge, listAgents } from "./agents";
 import { listSkills } from "./skills";
 import { keybindingsPath, readKeybindings } from "./keybindings";
 import { engineEnv } from "./engine-env";
@@ -50,14 +50,18 @@ export async function scopeFileProblems(
   const out: ConfigFileProblem[] = [];
   // Each lister rethrows non-ENOENT readdir errors (EACCES, ENOTDIR) — one
   // unreadable directory must not take the whole report down.
+  // CC 2.1.340 — the engine skips a project file whose frontmatter is over
+  // 64 KB (user-scope files still load), so name it like a broken one.
+  const problemOf = (raw: string) =>
+    frontmatterError(raw) ?? (scope === "project" ? frontmatterTooLarge(raw) : null);
   const agents = await listAgents(scope, projectCwd).catch(() => []);
   for (const a of agents) {
-    const reason = frontmatterError(a.raw);
+    const reason = problemOf(a.raw);
     if (reason) out.push({ kind: "agent", scope, name: a.name, path: a.path, reason, workspace });
   }
   const skills = await listSkills(scope, projectCwd).catch(() => []);
   for (const s of skills) {
-    const reason = frontmatterError(s.raw);
+    const reason = problemOf(s.raw);
     if (reason) out.push({ kind: "skill", scope, name: s.name, path: s.path, reason, workspace });
   }
   return out;

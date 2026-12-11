@@ -271,6 +271,21 @@ export async function readAllScopes(projectCwd: string): Promise<ScopeFile[]> {
 }
 
 /**
+ * The import path of a whole-line `@path` directive, or null.
+ *
+ * CC 2.1.339 parity — "Fixed CLAUDE.md imports of Markdown files not loading
+ * when a comma or period follows". The engine now loads `@notes.md.` and
+ * `@notes.md,` as `notes.md`. Strip that trailing punctuation too, so the
+ * memory viewer and `/doctor` don't report "(missing)". It is only stripped
+ * after a `.md` extension, so a real dotted file name is untouched.
+ */
+export function importPathFromLine(line: string): string | null {
+  const m = /^@(\S+)\s*$/.exec(line.trim());
+  if (!m) return null;
+  return m[1].replace(/(\.md)[.,]+$/i, "$1");
+}
+
+/**
  * Resolves a CLAUDE.md, expanding `@path` import directives recursively. Imports
  * at the start of a line that match `@<path>` are replaced with the file's
  * content (max 5 hops, with cycle detection).
@@ -306,10 +321,9 @@ export async function resolveContent(
   };
 
   for (const line of lines) {
-    const m = /^@(\S+)\s*$/.exec(line.trim());
-    if (m) {
+    const importPath = importPathFromLine(line);
+    if (importPath) {
       flush("(inline)");
-      const importPath = m[1];
       const abs = isAbsolute(importPath) ? importPath : resolve(baseDir, importPath);
       if (visited.has(abs)) {
         segments.push({ scope: "import", source: `${importPath} (cycle)`, content: "", depth });

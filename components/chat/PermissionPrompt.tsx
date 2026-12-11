@@ -109,7 +109,11 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
   // rule". Under that managed policy the engine ignores the rule an Always
   // click writes, so the next identical call would ask again; hide them (and
   // the rule hint and auto-mode tip with them) the same way.
-  const hideAlwaysButtons = !!request.suppressAlwaysAllowRule || !!request.managedRulesOnly;
+  //
+  // SDK 0.3.339 `autoModeUnchecked` — an allow covers this call only (the SDK
+  // drops permission updates sent with it), so the standing grants go too.
+  const hideAlwaysButtons =
+    !!request.suppressAlwaysAllowRule || !!request.managedRulesOnly || !!request.autoModeUnchecked;
   // CC 2.1.235 — the narrow rule(s) an "Always allow" click will actually
   // write, from the SDK's suggestions. Rendered as `Tool(ruleContent)` so the
   // user sees they're granting `Bash(git status:*)`, not all of `Bash`.
@@ -256,6 +260,19 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
                   <span className="min-w-0 break-words">
                     <span className="font-medium">Asked by a hook{hookReasonVis ? ":" : ""}</span>
                     {hookReasonVis && <>{" "}{hookReasonVis.visualized}</>}
+                  </span>
+                </div>
+              )}
+              {request.autoModeUnchecked && (
+                <div
+                  data-testid="permission-auto-mode-unchecked"
+                  title="Auto mode could not run its safety check for this call, so it is asking you instead of refusing"
+                  className="mt-1.5 flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200"
+                >
+                  <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    <span className="font-medium">Auto mode&apos;s safety check didn&apos;t run.</span>{" "}
+                    Allowing covers this call only.
                   </span>
                 </div>
               )}

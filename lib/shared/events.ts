@@ -36,6 +36,14 @@ export type PermissionRequestEvent = {
    */
   suppressAlwaysAllowRule?: boolean;
   /**
+   * SDK 0.3.339 — auto mode's safety check did not run for this call (e.g.
+   * behind a gateway that drops it). Only sent because Claudius passes
+   * `askWhenAutoModeCannotCheck: true` — a person answers every parked card.
+   * An allow covers this call only: permission updates sent with it are
+   * dropped by the SDK, so the card hides every "Always" affordance.
+   */
+  autoModeUnchecked?: true;
+  /**
    * CC 2.1.235 — the narrow permission rules an "Always allow" click will
    * write, derived from the SDK's `canUseTool` `suggestions` (e.g.
    * `Bash(git status:*)` rather than a blanket `Bash` grant). Shown next to
@@ -1417,6 +1425,15 @@ export type CreateSessionRequest = {
    */
   sandboxNetworkAllowedDomains?: string[];
   sandboxNetworkStrictAllowlist?: boolean;
+  /**
+   * CC 2.1.341 — let sandboxed commands read saved logins (SSH keys, cloud
+   * CLI credentials and similar), forwarded as
+   * `Options.sandbox.credentials.preset: "none"`. Claude Code 2.1.341 stopped
+   * letting sandboxed commands read them by default, which breaks git over
+   * SSH and `aws`/`gcloud`/`az` inside the sandbox. Only meaningful with
+   * `sandboxEnabled`; absent/false ⇒ the engine's default (hidden).
+   */
+  sandboxAllowSavedLogins?: boolean;
   /** Enable the 1M-token context beta — SDK Options.betas (Sonnet 4/4.5). */
   enable1mContext?: boolean;
   /** Persist this session to disk — SDK Options.persistSession (false = ephemeral). */

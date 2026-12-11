@@ -208,6 +208,49 @@ function archiveFile(jobId: string): string {
   return join(jobDir(jobId), "runs.archive.jsonl");
 }
 
+/** Claim files older than this are swept (a daily job's slot + slack). */
+const CLAIM_MAX_AGE_MS = 25 * 60 * 60 * 1000;
+
+/**
+ * CC 2.1.341 parity — "Fixed scheduled tasks sometimes running in several
+ * sessions at once". Every Claudius server process (the desktop app, a dev
+ * server, a customization preview's `next dev`) boots its own Scheduler over
+ * this shared directory and arms every enabled job. The in-memory `inFlight`
+ * guard only works within one process, so each process fired every slot.
+ *
+ * Claim a timer slot before running it: an exclusive create (`wx`) of
+ * `claim-<slotMs>` in the job's folder. Exactly one process wins a slot;
+ * the others see EEXIST and stand down. Any other error claims anyway, so
+ * a read-only or odd filesystem never stops a job from running. Old claim
+ * files are swept as a side effect.
+ */
+export async function claimSlot(jobId: string, slotMs: number): Promise<boolean> {
+  const dir = jobDir(jobId);
+  const file = join(dir, `claim-${Math.trunc(slotMs)}`);
+  try {
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(file, String(process.pid), { encoding: "utf8", flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    return true;
+  }
+  void sweepClaims(dir, slotMs);
+  return true;
+}
+
+async function sweepClaims(dir: string, nowSlotMs: number): Promise<void> {
+  try {
+    for (const name of await fs.readdir(dir)) {
+      const m = /^claim-(\d+)$/.exec(name);
+      if (m && nowSlotMs - Number(m[1]) > CLAIM_MAX_AGE_MS) {
+        await fs.rm(join(dir, name), { force: true });
+      }
+    }
+  } catch {
+    // best effort
+  }
+}
+
 export async function appendRun(run: Run): Promise<void> {
   const file = runsFile(run.jobId);
   await fs.mkdir(dirname(file), { recursive: true });

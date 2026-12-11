@@ -14,6 +14,7 @@ import type { ServerEvent } from "@/lib/shared/events";
 import { notificationBus } from "./notification-bus";
 import {
   appendRun,
+  claimSlot,
   getJob,
   listJobs,
   listRuns,
@@ -202,6 +203,10 @@ class Scheduler {
   async arm(job: Job): Promise<void> {
     this.disarm(job.id);
     if (!job.enabled) return;
+    // A process that must never run the user's jobs on a timer: a
+    // customization preview's `next dev` (lib/server/preview-server.ts)
+    // shares HOME, so it would otherwise fire every job a second time.
+    if (process.env.CLAUDIUS_SCHEDULER_DISABLED === "1") return;
     // CC 2.1.299 parity — "Fixed scheduled tasks and loops firing again after
     // every turn, or firing early, during the repeated hour when daylight
     // saving time ends". Every arm path (boot, edit, post-run re-arm, the 24h
@@ -227,7 +232,7 @@ class Scheduler {
       }
       // Fire the job as stored now, not the snapshot taken at arm time.
       void getJob(job.id)
-        .then((current) => (current?.enabled ? this.fire(current) : undefined))
+        .then((current) => (current?.enabled ? this.fire(current, true, fireAt) : undefined))
         .catch((err) => console.error("[scheduler] fire failed", job.id, err));
     }, delay);
     this.timers.set(job.id, t);
@@ -255,9 +260,24 @@ class Scheduler {
     this.disarm(jobId);
   }
 
-  /** Internal: dispatch a one-shot SDK session for the job. */
-  private async fire(job: Job, reArm = true): Promise<{ runId: string }> {
+  /**
+   * Internal: dispatch a one-shot SDK session for the job. `slotMs` is the
+   * cron slot a timer fired for (absent for Run now).
+   */
+  private async fire(job: Job, reArm = true, slotMs?: number): Promise<{ runId: string }> {
     const runId = randomUUID();
+
+    // CC 2.1.341 parity — one run per slot across every Claudius process
+    // sharing ~/.claude/claudius/schedule (see `claimSlot`). A process that
+    // loses the claim records nothing and re-arms for the slot after this
+    // one, anchored on the slot itself: the winner may not have written
+    // `lastRunAt` yet, and re-arming from the stale anchor would land on
+    // this same slot again. Run now never claims: it is an explicit extra run.
+    if (slotMs != null && !(await claimSlot(job.id, slotMs))) {
+      const current = await getJob(job.id);
+      if (current?.enabled) await this.arm({ ...current, lastRunAt: Math.max(current.lastRunAt ?? 0, slotMs) });
+      return { runId };
+    }
 
     if (this.inFlight.has(job.id)) {
       await this.recordSkip(job, runId, SKIP_PREVIOUS_RUN);
@@ -452,6 +472,15 @@ function pickScheduler(): Scheduler {
     typeof (cached as unknown as { recordSkip?: unknown }).recordSkip === "function"
   )
     return cached;
+  // CC 2.1.341 — the stale instance's armed timers would keep firing next
+  // to the fresh instance's: two runs per slot until the process restarts.
+  if (cached) {
+    const stale = (cached as unknown as { timers?: Map<string, ReturnType<typeof setTimeout>> }).timers;
+    if (stale instanceof Map) {
+      for (const t of stale.values()) clearTimeout(t);
+      stale.clear();
+    }
+  }
   const fresh = new Scheduler();
   globalThis.__claudiusScheduler = fresh;
   return fresh;

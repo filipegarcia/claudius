@@ -34,8 +34,13 @@ test.describe("Session tabs — overflow scrolls, chevron lists out-of-view tabs
       data: { tabs: [], activeId: null },
     });
 
-    // Narrow viewport so even ~6 tabs overflow.
-    await page.setViewportSize({ width: 700, height: 800 });
+    // Narrow viewport so even ~6 tabs overflow — but not so narrow that a
+    // single tab is borderline. At 700px the strip is ~252px and one tab is
+    // ~197px; on CI each session also carries an unread-notification badge
+    // that widens its tab past the strip, so NO tab is ever fully in view and
+    // the hidden count flaps as badges land. At 800px the strip is ~352px:
+    // one tab (badge included) always fits, while 7 tabs (~1380px) still overflow.
+    await page.setViewportSize({ width: 800, height: 800 });
 
     await page.goto("/");
     const idA = await waitForBoundSession(page);
@@ -74,16 +79,27 @@ test.describe("Session tabs — overflow scrolls, chevron lists out-of-view tabs
     for (const w of widths) expect(w).toBeGreaterThan(0);
 
     // Total tabs = in view (data-tab-hidden=false) + out of view (true).
-    const visibleTabs = page.locator(
-      '[data-testid="session-tab"][data-tab-hidden="false"]',
-    );
-    const hiddenTabs = page.locator(
-      '[data-testid="session-tab"][data-tab-hidden="true"]',
-    );
-    const visibleCount = await visibleTabs.count();
-    const hiddenCount = await hiddenTabs.count();
-    expect(visibleCount + hiddenCount).toBe(ids.length);
-    expect(hiddenCount).toBe(count);
+    // Read both buckets in ONE evaluateAll (a single synchronous DOM pass) and
+    // poll until the strip stops settling: right after the last tab opens the
+    // strip is still scrolling it into view, so a tab can flip hidden/visible
+    // between two separate count() calls and make the total read N-1 or N+1.
+    const tabs = page.locator('[data-testid="session-tab"]');
+    const readBuckets = () =>
+      tabs.evaluateAll((els) => ({
+        visible: els.filter((el) => el.getAttribute("data-tab-hidden") === "false").length,
+        hidden: els.filter((el) => el.getAttribute("data-tab-hidden") === "true").length,
+      }));
+    await expect
+      .poll(
+        async () => {
+          const b = await readBuckets();
+          const chevron = Number((await overflowBtn.textContent())?.trim());
+          return b.visible + b.hidden === ids.length && b.hidden === chevron;
+        },
+        { timeout: 5_000 },
+      )
+      .toBe(true);
+    const { hidden: hiddenCount } = await readBuckets();
     // The active (most recent) tab must be one of the visible ones.
     const activeVisible = page.locator(
       '[data-testid="session-tab"][data-tab-active="true"][data-tab-hidden="false"]',

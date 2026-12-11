@@ -173,6 +173,14 @@ export function encodeText(text: string, encoding: EditableTextEncoding): Uint8A
   return out;
 }
 
+/** Windows-1252 code points for bytes 0x80–0x9F (undefined slots map to themselves). */
+const WINDOWS_1252_C1 = [
+  "\u20ac", "\u0081", "\u201a", "\u0192", "\u201e", "\u2026", "\u2020", "\u2021",
+  "\u02c6", "\u2030", "\u0160", "\u2039", "\u0152", "\u008d", "\u017d", "\u008f",
+  "\u0090", "\u2018", "\u2019", "\u201c", "\u201d", "\u2022", "\u2013", "\u2014",
+  "\u02dc", "\u2122", "\u0161", "\u203a", "\u0153", "\u009d", "\u017e", "\u0178",
+];
+
 /**
  * Best-effort, lossy decode for showing an `unsupported` file read-only.
  * UTF-16BE is byte-swapped and decoded properly; a legacy code page is shown
@@ -190,15 +198,16 @@ export function decodePreview(bytes: Uint8Array, guess: UnsupportedTextGuess): s
     return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(swapped);
   }
   if (guess === "legacy") {
-    try {
-      return new TextDecoder("windows-1252").decode(bytes);
-    } catch {
-      // Small-ICU builds don't ship windows-1252 — fall back to latin1, which
-      // agrees with it everywhere outside 0x80–0x9F.
-      let s = "";
-      for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-      return s;
+    // Decoded by hand rather than via `TextDecoder("windows-1252")`: some Node
+    // 22.x builds decode that label as plain latin1 (0x80–0x9F come out as C1
+    // control characters, so a "—" at 0x97 vanishes), and small-ICU builds
+    // don't ship it at all. Windows-1252 agrees with latin1 outside 0x80–0x9F.
+    let s = "";
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      s += b >= 0x80 && b <= 0x9f ? WINDOWS_1252_C1[b - 0x80] : String.fromCharCode(b);
     }
+    return s;
   }
   return new TextDecoder("utf-8").decode(bytes);
 }

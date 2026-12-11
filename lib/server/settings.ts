@@ -291,6 +291,15 @@ export type ClaudeSettings = {
   // in the Settings catalog, and the model picker hides tiers above it
   // (`capEffortLevels`).
   maxEffortLevel?: "low" | "medium" | "high" | "xhigh" | "max";
+  // SDK 0.3.340 — `Settings.lockedEffortLevel`: a managed setting for an effort
+  // level people can't change (it applies instead of /effort, --effort,
+  // CLAUDE_CODE_EFFORT_LEVEL, effortLevel and skill/agent effort). The engine
+  // enforces it; surfaced as a Settings catalog row only.
+  lockedEffortLevel?: "low" | "medium" | "high" | "xhigh";
+  // SDK 0.3.341 — `Settings.customHeadersHelper`: a command that prints HTTP
+  // headers as JSON, added to model requests (and, from managed settings, to
+  // requests to a Claude apps gateway). The engine runs it; catalog row only.
+  customHeadersHelper?: string;
   // Claude Code 2.1.232 — "/config rows: Dialog expiry". SDK settings key the
   // bundled `claude` binary reads from `~/.claude/settings.json` (the same file
   // the Settings page catalog edits), so surfacing it as a catalog row is all

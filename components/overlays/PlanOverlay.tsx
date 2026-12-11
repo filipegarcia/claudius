@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, ListChecks, Maximize2, Pencil, X, Zap } from "lucide-react";
+import { Check, ListChecks, Maximize2, MessageSquare, Pencil, X, Zap } from "lucide-react";
 import { Overlay } from "./Overlay";
 import { Markdown } from "@/components/chat/Markdown";
+import { isImeComposing } from "@/lib/client/key-match";
 import type { PendingPlan } from "@/lib/client/types";
 
 type Props = {
@@ -17,8 +18,17 @@ type Props = {
    * "Accept & use auto mode" button.
    */
   onAccept: (editedPlan?: string, mode?: "auto") => void;
-  onReject: () => void;
-  onClose: () => void;
+  /**
+   * Reject and keep planning. `feedback` (CC 2.1.341) is what the user typed
+   * in the "Tell Claude what to change" field; it goes back to Claude as the
+   * ExitPlanMode deny message, so the next plan can address it.
+   */
+  onReject: (feedback?: string) => void;
+  /**
+   * The card was closed without a decision (soft reject). `feedback` is the
+   * text typed in the feedback field, if any, so closing doesn't lose it.
+   */
+  onClose: (feedback?: string) => void;
   /**
    * CC 2.1.328 — offer "Accept & use auto mode" (false when the user's
    * `disableAutoMode` is set). The server still falls back to `acceptEdits`
@@ -31,8 +41,35 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(plan.plan);
   const [minimized, setMinimized] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const feedbackRef = useRef<HTMLTextAreaElement>(null);
 
   const isDirty = editing && draft.trim() !== plan.plan.trim();
+  const trimmedFeedback = feedback.trim();
+  const sendFeedback = () => onReject(trimmedFeedback || undefined);
+
+  /**
+   * CC 2.1.341 parity — "Improved plan approval: if you start typing while
+   * Yes is selected, your words now go to Claude as feedback". A printable
+   * key pressed while one of the card's buttons has focus starts the
+   * feedback instead of being lost. It never accepts or rejects by itself:
+   * the user still sends it. Space and Enter keep activating the button.
+   */
+  const routeTypingToFeedback = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (editing || !(e.target instanceof HTMLButtonElement)) return;
+    if (e.key.length !== 1 || e.key === " ") return;
+    if (e.metaKey || e.ctrlKey || e.altKey || isImeComposing(e.nativeEvent)) return;
+    e.preventDefault();
+    setFeedback((prev) => prev + e.key);
+    const el = feedbackRef.current;
+    if (el) {
+      el.focus();
+      requestAnimationFrame(() => {
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+      });
+    }
+  };
 
   // Minimized: collapse to a restorable pill so the user can read the agent's
   // reasoning behind the overlay without losing the pending plan (and without
@@ -63,7 +100,7 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
     <Overlay
       title="Plan ready for review"
       subtitle="ExitPlanMode"
-      onClose={onClose}
+      onClose={() => onClose(trimmedFeedback || undefined)}
       width={1024}
       maxHeightVh={88}
       dismissOnBackdrop={false}
@@ -115,7 +152,44 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[var(--panel-2)]/50 px-4 py-3">
+      {/* Hidden while editing the plan: there, Cmd/Ctrl+Enter accepts, and
+          sending feedback would throw the edits away. */}
+      {!editing && (
+      <div className="border-t border-[var(--border)] bg-[var(--panel)]/60 px-4 pt-3" data-testid="plan-feedback-row">
+        <label
+          htmlFor={`plan-feedback-${plan.toolUseId}`}
+          className="mb-1 block text-[10px] uppercase tracking-wide text-[var(--muted)]"
+        >
+          Tell Claude what to change (optional)
+        </label>
+        <textarea
+          id={`plan-feedback-${plan.toolUseId}`}
+          ref={feedbackRef}
+          data-testid="plan-feedback"
+          value={feedback}
+          onChange={(e) => setFeedback(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && trimmedFeedback) {
+              e.preventDefault();
+              sendFeedback();
+            }
+          }}
+          placeholder="e.g. Keep the old API as a deprecated alias — sent to Claude, which keeps planning"
+          rows={2}
+          className="w-full resize-none rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-2 text-xs focus:border-[var(--accent)]/60 focus:outline-none"
+        />
+        {trimmedFeedback && (
+          <p className="pb-1 text-[10px] text-amber-300/90" data-testid="plan-feedback-accept-hint">
+            Accepting runs the plan as is and doesn&apos;t send this — use Send feedback &amp; keep planning.
+          </p>
+        )}
+      </div>
+      )}
+
+      <div
+        className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[var(--panel-2)]/50 px-4 py-3"
+        onKeyDown={routeTypingToFeedback}
+      >
         {/* CC 2.1.328 — "Changed plan mode … to use and offer auto mode";
             the CLI's "Yes, and use auto mode" comes first when available. */}
         {autoModeAvailable && (
@@ -160,10 +234,24 @@ export function PlanOverlay({ plan, onAccept, onReject, onClose, autoModeAvailab
           </button>
         )}
         <button
-          onClick={onReject}
-          className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-3 py-1.5 text-sm hover:bg-[var(--panel-2)]"
+          data-testid="plan-reject"
+          onClick={sendFeedback}
+          className={
+            trimmedFeedback
+              ? "flex items-center gap-1 rounded-md border border-violet-500/50 bg-violet-500/15 px-3 py-1.5 text-sm text-violet-100 hover:bg-violet-500/25"
+              : "flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-3 py-1.5 text-sm hover:bg-[var(--panel-2)]"
+          }
+          title={trimmedFeedback ? "Send your feedback to Claude and keep planning (⌘/Ctrl+Enter)" : undefined}
         >
-          <X className="h-3.5 w-3.5" /> Reject &amp; iterate
+          {trimmedFeedback ? (
+            <>
+              <MessageSquare className="h-3.5 w-3.5" /> Send feedback &amp; keep planning
+            </>
+          ) : (
+            <>
+              <X className="h-3.5 w-3.5" /> Reject &amp; iterate
+            </>
+          )}
         </button>
         <span className="ml-auto font-mono text-[10px] text-[var(--muted)]">tool_use_id={plan.toolUseId}</span>
       </div>

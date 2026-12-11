@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils/cn";
 import { parseUnifiedDiff, type DiffRow } from "@/lib/shared/unified-diff";
 
@@ -23,8 +23,24 @@ type Props = {
  */
 type Line = DiffRow;
 
+/**
+ * CC 2.1.341 parity — "Fixed freezes when you expand a very large diff".
+ * Every row is a 4-cell table row with no virtualisation, so a lockfile or
+ * generated-file diff of 100k lines (git allows 16 MB) froze the tab: about
+ * 1.3 s of render plus layout. Render the first `DIFF_ROW_PAGE` rows and let
+ * the user page in more, or everything, from the footer.
+ */
+export const DIFF_ROW_PAGE = 2000;
+
 export function DiffViewer({ diff, binary, loading, error }: Props) {
   const lines = useMemo(() => parseUnifiedDiff(diff), [diff]);
+  // Callers key this component per file, so another file starts from the
+  // first page while a refresh of the same file (Claude editing it) keeps
+  // whatever the user paged in.
+  const [limit, setLimit] = useState(DIFF_ROW_PAGE);
+  const showAllRef = useRef<HTMLButtonElement>(null);
+  const shown = lines.length > limit ? lines.slice(0, limit) : lines;
+  const hidden = lines.length - shown.length;
 
   if (loading) {
     return <div className="flex flex-1 items-center justify-center text-xs text-[var(--muted)]">Loading diff…</div>;
@@ -55,7 +71,7 @@ export function DiffViewer({ diff, binary, loading, error }: Props) {
     <div className="flex-1 overflow-auto bg-[var(--background)] font-mono text-[12px] leading-5 scroll-thin">
       <table className="min-w-full border-collapse">
         <tbody>
-          {lines.map((l, i) => (
+          {shown.map((l, i) => (
             <tr
               key={i}
               className={rowClass(l)}
@@ -76,6 +92,41 @@ export function DiffViewer({ diff, binary, loading, error }: Props) {
           ))}
         </tbody>
       </table>
+      {hidden > 0 && (
+        <div
+          className="sticky left-0 flex items-center gap-3 border-t border-[var(--border)] bg-[var(--panel)] px-3 py-2 font-sans text-[11px] text-[var(--muted)]"
+          data-testid="diff-truncated"
+        >
+          <span>
+            Showing {shown.length.toLocaleString()} of {lines.length.toLocaleString()} rows.
+            {hidden > 20000 && " Showing all of them can take a few seconds."}
+          </span>
+          {hidden > DIFF_ROW_PAGE && (
+            <button
+              type="button"
+              className="rounded border border-[var(--border)] px-2 py-0.5 text-[var(--foreground)] hover:bg-[var(--panel-2)]"
+              data-testid="diff-show-more"
+              onClick={() => {
+                setLimit((n) => n + DIFF_ROW_PAGE);
+                // This button goes away once a page or less is left; keep
+                // keyboard focus in the footer.
+                if (hidden - DIFF_ROW_PAGE <= DIFF_ROW_PAGE) showAllRef.current?.focus();
+              }}
+            >
+              Show {DIFF_ROW_PAGE.toLocaleString()} more
+            </button>
+          )}
+          <button
+            type="button"
+            className="rounded border border-[var(--border)] px-2 py-0.5 text-[var(--foreground)] hover:bg-[var(--panel-2)]"
+            ref={showAllRef}
+            data-testid="diff-show-all"
+            onClick={() => setLimit(lines.length)}
+          >
+            Show all {lines.length.toLocaleString()} rows
+          </button>
+        </div>
+      )}
     </div>
   );
 }

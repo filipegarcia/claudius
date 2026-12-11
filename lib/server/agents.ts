@@ -210,6 +210,26 @@ export function parseFrontmatter(raw: string): { frontmatter: Record<string, unk
   return { frontmatter, body: m[2] };
 }
 
+/** Claude Code 2.1.340 skips a project/plugin file whose frontmatter is larger. */
+export const FRONTMATTER_MAX_BYTES = 64 * 1024;
+
+/**
+ * CC 2.1.340 parity — "Changed skills, commands, and agents from a project or
+ * plugin to not load if the frontmatter at the top of their file is over
+ * 64 KB; /status names the file". The reason for such a file, or null. Size
+ * is the frontmatter block's UTF-8 bytes (between the `---` lines, after the
+ * BOM, as `frontmatterError` reads it). Callers apply it to project scope
+ * only: the engine still loads user-scope files.
+ */
+export function frontmatterTooLarge(raw: string): string | null {
+  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+  const m = FM_RE.exec(text);
+  if (!m) return null;
+  return Buffer.byteLength(m[1], "utf8") > FRONTMATTER_MAX_BYTES
+    ? "Frontmatter is over 64 KB, so Claude Code won't load this file"
+    : null;
+}
+
 /**
  * CC 2.1.327 parity — "/status lists broken agent, skill … files". The
  * reason `parseFrontmatter` above would silently drop a file's frontmatter

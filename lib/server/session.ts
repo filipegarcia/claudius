@@ -183,6 +183,7 @@ import { checkToolBudget, resolveCap, toolBudgetKindFor } from "@/lib/shared/too
 import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { hasUltrathinkKeyword, resolveUltrathinkDisabled } from "@/lib/shared/ultrathink-keyword";
 import { permissionModeRecord } from "@/lib/shared/permission-mode-record";
+import { buildUserImageContent } from "@/lib/shared/user-image-content";
 import {
   extractTranscriptTail,
   generateRecap,
@@ -1932,6 +1933,8 @@ export class Session {
    */
   readonly sandboxNetworkAllowedDomains?: string[];
   readonly sandboxNetworkStrictAllowlist?: boolean;
+  /** CC 2.1.341 — forwarded as `Options.sandbox.credentials.preset: "none"` under an enabled sandbox. */
+  readonly sandboxAllowSavedLogins?: boolean;
   /**
    * Enable the 1M-token context window beta — when true the Options.betas
    * array carries `context-1m-2025-08-07`. Only meaningful for Sonnet 4/4.5;
@@ -2612,6 +2615,7 @@ export class Session {
     sandboxFilesystemDisabled?: boolean;
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
+    sandboxAllowSavedLogins?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -2646,6 +2650,7 @@ export class Session {
     this.sandboxFilesystemDisabled = opts.sandboxFilesystemDisabled;
     this.sandboxNetworkAllowedDomains = opts.sandboxNetworkAllowedDomains;
     this.sandboxNetworkStrictAllowlist = opts.sandboxNetworkStrictAllowlist;
+    this.sandboxAllowSavedLogins = opts.sandboxAllowSavedLogins;
     this.enable1mContext = opts.enable1mContext;
     this.persistSession = opts.persistSession;
     this.additionalDirectories = opts.additionalDirectories;
@@ -3333,6 +3338,12 @@ export class Session {
               ...(this.sandboxFilesystemDisabled
                 ? { filesystem: { disabled: true } }
                 : {}),
+              // CC 2.1.341 — sandboxed commands no longer read saved logins
+              // (~/.ssh keys, ~/.aws, gcloud, …) by default. The workspace's
+              // "Let sandboxed commands read saved logins" turns that off.
+              ...(this.sandboxAllowSavedLogins
+                ? { credentials: { preset: "none" as const } }
+                : {}),
               // CC 2.1.219 — network egress allow-list. `allowedDomains`
               // names the hosts the sandboxed process may reach;
               // `strictAllowlist` makes that list exhaustive (deny everything
@@ -3391,6 +3402,13 @@ export class Session {
         : {}),
       abortController: this.abortController,
       canUseTool: this.canUseTool,
+      // SDK 0.3.339 — where auto mode's safety check can't run (e.g. behind a
+      // gateway that drops it), route the call to `canUseTool` (marked
+      // `autoModeUnchecked`) instead of refusing it. Safe here: every call
+      // that reaches `canUseTool` parks a card for a person (no host-side
+      // auto-allow besides the internal goal tool, which isn't an auto-mode
+      // call), and drains resolve as deny.
+      askWhenAutoModeCannotCheck: true,
       // MCP elicitation (form input / URL sign-in). Without a handler the SDK
       // declines every elicitation, so a server that asks the user to sign in
       // just fails. See `onElicitation`.
@@ -4133,6 +4151,9 @@ export class Session {
         // wider than this one action (suppressAlwaysAllowRule).
         defaultToNo: ctx.defaultToNo,
         suppressAlwaysAllowRule: ctx.suppressAlwaysAllowRule,
+        // SDK 0.3.339 — auto mode's check didn't run; the card says so and
+        // offers a one-shot allow only.
+        autoModeUnchecked: ctx.autoModeUnchecked,
         // SDK 0.3.274 — which MCP server is serving this tool and where its
         // definition came from (source: "sdk" | "plugin" | a config scope).
         // Forwarded as-is so the UI can show it; never used here to bypass
@@ -4320,7 +4341,13 @@ export class Session {
         ? (pending.meta.input as Record<string, unknown>)
         : {};
     const result: PermissionResult = { behavior: "allow", updatedInput: inputRecord };
-    if (decision.kind === "allow_always_session" || decision.kind === "allow_always_save") {
+    // SDK 0.3.339 — an allow on an auto-mode-unchecked call covers that call
+    // only (the SDK drops `updatedPermissions` anyway); never send a standing
+    // grant, even if a stale client posts one.
+    if (
+      !pending.meta.autoModeUnchecked &&
+      (decision.kind === "allow_always_session" || decision.kind === "allow_always_save")
+    ) {
       const destination =
         decision.kind === "allow_always_session" ? "session" : decision.destination;
       // CC 2.1.235 — prefer the SDK's narrow rule suggestions (e.g.
@@ -4778,46 +4805,9 @@ export class Session {
       return;
     }
 
-    const byOrdinal = new Map<number, { data: string; mediaType: string }>();
-    for (const img of images) {
-      if (typeof img.ordinal === "number") {
-        byOrdinal.set(img.ordinal, { data: img.data, mediaType: img.mediaType });
-      }
-    }
-
-    const content: ContentBlock[] = [];
-    const tokenRe = /\[Image #(\d+)\]/g;
-    let cursor = 0;
-    let m: RegExpExecArray | null;
-    while ((m = tokenRe.exec(text))) {
-      const ord = Number(m[1]);
-      const img = byOrdinal.get(ord);
-      if (!img) continue; // leave unknown tokens as literal text — fall through
-      const before = text.slice(cursor, m.index);
-      if (before) content.push({ type: "text", text: before });
-      content.push({
-        type: "image",
-        source: { type: "base64", media_type: img.mediaType, data: img.data },
-      });
-      // Mark this ordinal consumed so a duplicate token in the text doesn't
-      // try to inline the same image twice.
-      byOrdinal.delete(ord);
-      cursor = m.index + m[0].length;
-    }
-    const tail = text.slice(cursor);
-    if (tail) content.push({ type: "text", text: tail });
-
-    // Any images that didn't have a token in the text — append at the end so
-    // they aren't silently dropped (mirrors current behavior for ordinal-less
-    // legacy callers).
-    for (const img of images) {
-      if (typeof img.ordinal !== "number") {
-        content.push({
-          type: "image",
-          source: { type: "base64", media_type: img.mediaType, data: img.data },
-        });
-      }
-    }
+    // Inline each `[Image #N]` token's image; images whose token is gone are
+    // appended, never dropped (CC 2.1.341 parity, `user-image-content.ts`).
+    const content: ContentBlock[] = buildUserImageContent(text, images);
 
     const message = { role: "user" as const, content: content as unknown as string };
     this.broadcast({
@@ -7353,6 +7343,7 @@ export class Session {
     sandboxFilesystemDisabled?: boolean;
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
+    sandboxAllowSavedLogins?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -7376,6 +7367,7 @@ export class Session {
       sandboxFilesystemDisabled: this.sandboxFilesystemDisabled,
       sandboxNetworkAllowedDomains: this.sandboxNetworkAllowedDomains,
       sandboxNetworkStrictAllowlist: this.sandboxNetworkStrictAllowlist,
+      sandboxAllowSavedLogins: this.sandboxAllowSavedLogins,
       enable1mContext: this.enable1mContext,
       persistSession: this.persistSession,
       additionalDirectories: this.additionalDirectories,
