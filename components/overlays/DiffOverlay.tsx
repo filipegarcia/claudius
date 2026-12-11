@@ -258,7 +258,9 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
             ) : diffError ? (
               <div className="p-6 text-sm text-red-400">{diffError}</div>
             ) : (
-              <DiffViewer diff={diff?.diff ?? ""} binary={diff?.binary ?? false} />
+              // Keyed per file, so a page limit the user raised ("Show all")
+              // survives the refetches Claude's edits trigger on this file.
+              <DiffViewer key={diffKey} diff={diff?.diff ?? ""} binary={diff?.binary ?? false} />
             )}
           </div>
         </div>

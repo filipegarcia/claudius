@@ -76,9 +76,9 @@ test.describe("/diff pages in a very large diff (CC 2.1.341 parity)", () => {
     const rows = page.getByTestId("diff-row");
     await expect(rows).toHaveCount(2000, { timeout: 5_000 });
     const footer = page.getByTestId("diff-truncated");
-    await expect(footer).toContainText("Showing 2,000 of 5,005 lines.");
+    await expect(footer).toContainText("Showing 2,000 of 5,005 rows.");
     await expect(page.getByTestId("diff-show-more")).toHaveText("Show 2,000 more");
-    await expect(page.getByTestId("diff-show-all")).toHaveText("Show all 5,005 lines");
+    await expect(page.getByTestId("diff-show-all")).toHaveText("Show all 5,005 rows");
 
     // Scroll the footer into view for the in-context shot.
     await footer.scrollIntoViewIfNeeded();
@@ -87,7 +87,7 @@ test.describe("/diff pages in a very large diff (CC 2.1.341 parity)", () => {
 
     await page.getByTestId("diff-show-more").click();
     await expect(rows).toHaveCount(4000);
-    await expect(footer).toContainText("Showing 4,000 of 5,005 lines.");
+    await expect(footer).toContainText("Showing 4,000 of 5,005 rows.");
     // Fewer than a page left: only "Show all" remains.
     await expect(page.getByTestId("diff-show-more")).toHaveCount(0);
 

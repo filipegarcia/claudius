@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils/cn";
 import { parseUnifiedDiff, type DiffRow } from "@/lib/shared/unified-diff";
 
@@ -34,14 +34,11 @@ export const DIFF_ROW_PAGE = 2000;
 
 export function DiffViewer({ diff, binary, loading, error }: Props) {
   const lines = useMemo(() => parseUnifiedDiff(diff), [diff]);
+  // Callers key this component per file, so another file starts from the
+  // first page while a refresh of the same file (Claude editing it) keeps
+  // whatever the user paged in.
   const [limit, setLimit] = useState(DIFF_ROW_PAGE);
-  // A new diff (another file selected) starts from the first page again.
-  // "Store previous prop in render" keeps this out of an effect.
-  const [prevDiff, setPrevDiff] = useState(diff);
-  if (prevDiff !== diff) {
-    setPrevDiff(diff);
-    setLimit(DIFF_ROW_PAGE);
-  }
+  const showAllRef = useRef<HTMLButtonElement>(null);
   const shown = lines.length > limit ? lines.slice(0, limit) : lines;
   const hidden = lines.length - shown.length;
 
@@ -101,14 +98,20 @@ export function DiffViewer({ diff, binary, loading, error }: Props) {
           data-testid="diff-truncated"
         >
           <span>
-            Showing {shown.length.toLocaleString()} of {lines.length.toLocaleString()} lines.
+            Showing {shown.length.toLocaleString()} of {lines.length.toLocaleString()} rows.
+            {hidden > 20000 && " Showing all of them can take a few seconds."}
           </span>
           {hidden > DIFF_ROW_PAGE && (
             <button
               type="button"
               className="rounded border border-[var(--border)] px-2 py-0.5 text-[var(--foreground)] hover:bg-[var(--panel-2)]"
               data-testid="diff-show-more"
-              onClick={() => setLimit((n) => n + DIFF_ROW_PAGE)}
+              onClick={() => {
+                setLimit((n) => n + DIFF_ROW_PAGE);
+                // This button goes away once a page or less is left; keep
+                // keyboard focus in the footer.
+                if (hidden - DIFF_ROW_PAGE <= DIFF_ROW_PAGE) showAllRef.current?.focus();
+              }}
             >
               Show {DIFF_ROW_PAGE.toLocaleString()} more
             </button>
@@ -116,11 +119,11 @@ export function DiffViewer({ diff, binary, loading, error }: Props) {
           <button
             type="button"
             className="rounded border border-[var(--border)] px-2 py-0.5 text-[var(--foreground)] hover:bg-[var(--panel-2)]"
+            ref={showAllRef}
             data-testid="diff-show-all"
-            title={hidden > 20000 ? "Very large diffs can take a few seconds to render" : undefined}
             onClick={() => setLimit(lines.length)}
           >
-            Show all {lines.length.toLocaleString()} lines
+            Show all {lines.length.toLocaleString()} rows
           </button>
         </div>
       )}
