@@ -135,3 +135,22 @@ test("Space on a focused option still picks it instead of opening Other", async 
   await expect(card.locator(OTHER)).toHaveCount(0);
   await expect(option).toBeFocused();
 });
+
+test("a digit, or typing after a mouse click on a row, doesn't open Other", async ({ page }) => {
+  await page.goto("/");
+  const card = page.getByTestId("ask-user-question");
+  await expect(card).toBeVisible({ timeout: 15_000 });
+
+  // Digits are the rows' pick shortcuts (the number badges), never answer text.
+  const option = page.getByTestId("ask-option-1");
+  await option.focus();
+  await page.keyboard.press("3");
+  await expect(card.locator(OTHER)).toHaveCount(0);
+
+  // A row focused by a mouse click: typing meant for the composer next to the
+  // inline card must not replace the pick.
+  const first = page.getByTestId("ask-option-0");
+  await first.click();
+  await page.keyboard.type("hello");
+  await expect(card.locator(OTHER)).toHaveCount(0);
+});

@@ -163,28 +163,38 @@ export function AskUserQuestionPrompt({
    * an option row (or the Other row) has focus opens Other with that
    * character, and the rest of the typing follows in the field, as a paste
    * on a row already does (CC 2.1.314). Space and Enter keep picking the
-   * row. In the modal a bare digit is still a shortcut that answers with
-   * that option, so digits are left to the window handler there.
+   * row. Digits never start an answer: they are the rows' pick shortcuts
+   * (the number badges). Only a row reached with the keyboard counts: a
+   * row focused by a mouse click (`pointerRowRef`), followed by typing meant
+   * for the composer next to the inline card, must not replace the pick.
    */
   function onTypeOnOption(e: React.KeyboardEvent<HTMLDivElement>) {
     const t = e.target;
     if (!(t instanceof HTMLButtonElement)) return;
+    // Moving with the keyboard makes the focused row a keyboard one again.
+    if (e.key === "Tab" || e.key.startsWith("Arrow")) {
+      pointerRowRef.current = null;
+      return;
+    }
     if (!optionRefs.current.includes(t) && t !== otherButtonRef.current) return;
-    if (e.key.length !== 1 || e.key === " ") return;
+    if (e.key.length !== 1 || e.key === " " || /^[0-9]$/.test(e.key)) return;
     if (e.metaKey || e.ctrlKey || e.altKey || isImeComposing(e.nativeEvent)) return;
-    if (!inline && answerDigitIndex(e.nativeEvent, q.options.length) !== null) return;
+    if (pointerRowRef.current === t) return;
     e.preventDefault();
     // Focusing the Other field also clears `resumeOtherRef` (its onFocus).
-    appendToOther(e.key, { join: false });
+    // An existing draft gets a space before the new word, as a paste does.
+    appendToOther(e.key);
   }
 
-  function appendToOther(text: string, opts: { join?: boolean } = {}) {
-    const join = opts.join ?? true;
+  /** The row a pointer last pressed (see `onTypeOnOption`). */
+  const pointerRowRef = useRef<HTMLElement | null>(null);
+
+  function appendToOther(text: string) {
     update(active, (cur) => ({
       ...cur,
       showOther: true,
       selectedLabels: cur.showOther || q.multiSelect ? cur.selectedLabels : [],
-      custom: cur.custom ? `${cur.custom}${!join || /\s$/.test(cur.custom) ? "" : " "}${text}` : text,
+      custom: cur.custom ? `${cur.custom}${/\s$/.test(cur.custom) ? "" : " "}${text}` : text,
     }));
     setFocusOtherNonce((n) => n + 1);
   }
@@ -439,6 +449,9 @@ export function AskUserQuestionPrompt({
       data-inline={inline ? "true" : "false"}
       onPaste={onPaste}
       onKeyDown={onTypeOnOption}
+      onPointerDownCapture={(e) => {
+        pointerRowRef.current = (e.target as HTMLElement).closest("button");
+      }}
       onDragOver={(e) => {
         if (!inline && isFilesDrag(e)) e.preventDefault();
       }}
@@ -702,6 +715,7 @@ export function AskUserQuestionPrompt({
                     <textarea
                       ref={otherInlineInputRef}
                       data-testid="ask-other-input-inline"
+                      aria-label="Your answer"
                       dir="auto"
                       value={w.custom}
                       onChange={(e) => setCustom(e.target.value)}
@@ -775,7 +789,7 @@ export function AskUserQuestionPrompt({
               ) : isReady(active) ? (
                 "Pick the remaining answers"
               ) : (
-                "Pick an option to answer"
+                "Pick an option, or type your own answer"
               )
             ) : (
               <>
@@ -852,6 +866,7 @@ function OtherPane({
       <textarea
         ref={textareaRef}
         data-testid="ask-other-input"
+        aria-label="Your answer"
         dir="auto"
         value={value}
         onChange={(e) => onChange(e.target.value)}
