@@ -343,6 +343,37 @@ export async function worktreeWriteEscape(
 }
 
 /**
+ * CC 2.1.341 parity — "Fixed Claude working outside its worktree after you
+ * rewind or edit a message". Rewinding forks the session at a message
+ * (`POST /api/sessions/fork` with `upToMessageId`). The new session's cwd is
+ * then resolved from this index, keyed by session id, or else from the
+ * transcript's first recorded cwd. A session running in a `/fork` worktree
+ * was itself forked from one that ran on the main checkout, so its
+ * transcript starts there, and the rewound copy resumed on the main checkout.
+ * Copy the source's worktree association to the new fork, so it resumes in
+ * the same worktree. Best-effort, like the record in `createForkWorktree`:
+ * a failure leaves the fork on the transcript's cwd. Returns the worktree
+ * cwd inherited, or null.
+ */
+export async function inheritForkWorktree(sourceId: string, forkId: string): Promise<string | null> {
+  try {
+    const idx = await readIndex();
+    const assoc = idx.forks[sourceId];
+    if (!assoc || idx.forks[forkId]) return null;
+    idx.forks[forkId] = { ...assoc };
+    await writeIndex(idx);
+    return assoc.cwd;
+  } catch (err) {
+    console.warn(
+      `[fork-worktrees] couldn't carry ${sourceId}'s worktree over to ${forkId}: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+    return null;
+  }
+}
+
+/**
  * The worktree cwd registered for a forked session, if it still exists on
  * disk. Server-derived (never from the request), so callers may trust it
  * directly — matching how the session's JSONL cwd is trusted.

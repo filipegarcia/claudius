@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { fork } from "@/lib/server/sessions-store";
-import { createForkWorktree } from "@/lib/server/fork-worktrees";
+import { createForkWorktree, inheritForkWorktree } from "@/lib/server/fork-worktrees";
 import { resolveTrustedCwd } from "@/lib/server/trusted-cwd";
 import { sessionManager } from "@/lib/server/session-manager";
 import { mergeSessionState } from "@/lib/server/sessions-db";
@@ -47,6 +47,11 @@ export async function POST(req: Request) {
         if (created?.ok) worktree = created.worktree;
         else if (created?.reason) worktreeError = created.reason;
       }
+    } else if (!body.worktree) {
+      // CC 2.1.341 parity — a rewind (or any fork without its own worktree)
+      // of a session that runs in a `/fork` worktree stays in that worktree,
+      // instead of resuming on the main checkout its transcript starts in.
+      await inheritForkWorktree(body.sessionId, result.sessionId);
     }
     // CC 2.1.334 parity — "Fixed a branch made with /branch under --agent
     // losing the agent when resumed". `forkSession` records nothing about
