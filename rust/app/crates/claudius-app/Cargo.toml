@@ -100,12 +100,15 @@ uuid = { version = "1", features = ["v4"] }
 # clock for the unread feed's backoff.
 async-trait = "0.1"
 bytes = "1"
+# The headless driver (U21b): open, settle, click / press / drag by
+# debug_selector, waits; the shell's view tests run on it.
+claudius-ui-driver = { path = "../claudius-ui-driver" }
 http = "1"
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }
 # `TestAppContext`, `VisualTestContext::debug_bounds` and the headless
-# window's `render_to_image` (as claudius-gpui-theme: gpui-kit's own
-# `test-support` doesn't resolve).
+# window's `render_to_image` (as claudius-gpui-theme; gpui-kit's own
+# `test-support` resolves since U21b, through claudius-ui-driver).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 

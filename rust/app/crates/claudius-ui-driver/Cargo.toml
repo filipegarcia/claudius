@@ -1,0 +1,23 @@
+[package]
+name = "claudius-ui-driver"
+description = "The native UI's headless test driver (U21b), dev-only: open a view in a test window, settle it, find elements by `debug_selector` (or by the React spec's test id, through an alias table) and drive them with clicks, keys, typing, drags and waits; plus gpui-kit's own test API for role and name queries"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Dev-only: no production crate depends on this one; the pages' test suites
+# take it as a `[dev-dependencies]` entry.
+[dependencies]
+# `TestAppContext`, `VisualTestContext` and the simulated input events.
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+# gpui-kit's `test` module (find / click / press by element id, the AccessKit
+# role and label queries, IME composition), re-exported as `kit`. Its
+# `test-support` feature resolves online (U21b): the lock gains the optional
+# `gpui-fast*` crates (never built) and wgpu 30.0.1 (Linux only).
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# CoreText: real glyph widths in `app()`, as the pages' view tests.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

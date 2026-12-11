@@ -14,11 +14,8 @@ use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_gpui_theme::{ThemeName, hsla};
 use claudius_theme::Theme as Tokens;
-use gpui::{
-    Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, WindowAppearance, px,
-    size,
-};
-use gpui_apple::AppleTextSystem;
+use claudius_ui_driver::Drive as _;
+use gpui::{Entity, TestAppContext, VisualTestContext, WindowAppearance, px, size};
 use gpui_kit::component::ActiveTheme as _;
 
 const W1: &str = "wks_3f2a9c81d0e4";
@@ -31,11 +28,7 @@ const UNTITLED: &str = "51c0e8a3-9f7b-4d2c-a1e6-0b9c8d7e6f5a";
 const NO_ROW: &str = "0f4b8c2a-7e6d-4c5b-9a3f-2e1d0c9b8a7f";
 
 fn app() -> TestAppContext {
-    let cx = TestAppContext::build_with_text_system(
-        TestDispatcher::new(0),
-        None,
-        Arc::new(AppleTextSystem::new()),
-    );
+    let cx = claudius_ui_driver::app();
     cx.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     cx
 }
@@ -46,10 +39,9 @@ fn open(
     appearance: Appearance,
 ) -> (Entity<Shell>, &mut VisualTestContext) {
     let data: Arc<dyn ShellData> = data;
-    let (shell, cx) = app.add_window_view(|window, cx| Shell::new(data, appearance, window, cx));
-    cx.simulate_resize(size(px(1440.), px(900.)));
-    settle(cx);
-    (shell, cx)
+    claudius_ui_driver::open(app, size(px(1440.), px(900.)), |window, cx| {
+        Shell::new(data, appearance, window, cx)
+    })
 }
 
 fn builtin(app: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
@@ -58,35 +50,6 @@ fn builtin(app: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) 
         Arc::new(FixtureShellData::builtin()),
         Appearance::Fixed(ThemeName::Dark),
     )
-}
-
-/// Runs the tasks, then draws (twice: the strip measures, then fits).
-fn settle(cx: &mut VisualTestContext) {
-    for _ in 0..3 {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        });
-    }
-    cx.run_until_parked();
-}
-
-fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
-    cx.debug_bounds(selector).is_some()
-}
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let b = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} isn't on screen"));
-    cx.simulate_click(b.center(), Modifiers::none());
-    settle(cx);
-}
-
-fn keys(cx: &mut VisualTestContext, keystrokes: &str) {
-    cx.simulate_keystrokes(keystrokes);
-    settle(cx);
 }
 
 fn route(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Route {
@@ -144,18 +107,18 @@ fn boot_draws_the_rails_the_tabs_and_the_bound_session() {
         "history-back",
         "appearance",
     ] {
-        assert!(drawn(cx, sel), "{sel}");
+        assert!(cx.drawn(sel), "{sel}");
     }
     // The gated tiles hide until the customizations are known.
-    assert!(!drawn(cx, "nav-nav.docker"));
+    assert!(!cx.drawn("nav-nav.docker"));
     // Wide enough for every tab: no overflow chevron.
-    assert!(!drawn(cx, "tabs-overflow"));
+    assert!(!cx.drawn("tabs-overflow"));
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(RUNNING));
     // The rails sit left to right, the tabs over the screen.
-    let ws = cx.debug_bounds("workspace-rail").unwrap();
-    let nav = cx.debug_bounds("nav-rail").unwrap();
-    let strip = cx.debug_bounds("session-tabs").unwrap();
-    let screen = cx.debug_bounds("screen").unwrap();
+    let ws = cx.bounds("workspace-rail");
+    let nav = cx.bounds("nav-rail");
+    let strip = cx.bounds("session-tabs");
+    let screen = cx.bounds("screen");
     assert_eq!(f32::from(ws.size.width), 56.);
     assert_eq!(f32::from(nav.size.width), 56.);
     assert_eq!(f32::from(strip.size.height), 36.);
@@ -164,8 +127,8 @@ fn boot_draws_the_rails_the_tabs_and_the_bound_session() {
     assert!(screen.origin.y >= strip.origin.y + strip.size.height);
     // The pinned tab is compact; the active one is wider than its label's
     // minimum.
-    let pinned = cx.debug_bounds("tab-0").unwrap();
-    let active = cx.debug_bounds("tab-1").unwrap();
+    let pinned = cx.bounds("tab-0");
+    let active = cx.bounds("tab-1");
     assert!(pinned.size.width < px(48.), "{:?}", pinned.size);
     assert!(active.size.width > pinned.size.width);
 }
@@ -174,27 +137,27 @@ fn boot_draws_the_rails_the_tabs_and_the_bound_session() {
 fn nav_tiles_and_history_route() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
-    click(cx, "nav-nav.git");
+    cx.click("nav-nav.git");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
     // The strip is the chat's.
-    assert!(!drawn(cx, "session-tabs"));
-    assert!(drawn(cx, "placeholder"));
-    click(cx, "nav-nav.sessions");
+    assert!(!cx.drawn("session-tabs"));
+    assert!(cx.drawn("placeholder"));
+    cx.click("nav-nav.sessions");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Sessions));
-    click(cx, "history-back");
+    cx.click("history-back");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
-    click(cx, "history-back");
+    cx.click("history-back");
     assert_eq!(route(&shell, cx), Route::chat(W1));
-    assert!(drawn(cx, "session-tabs"));
-    click(cx, "history-forward");
+    assert!(cx.drawn("session-tabs"));
+    cx.click("history-forward");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
-    click(cx, "sys-Plugins");
+    cx.click("sys-Plugins");
     assert_eq!(route(&shell, cx), Route::Plugins);
-    click(cx, "sys-Account");
+    cx.click("sys-Account");
     assert_eq!(route(&shell, cx), Route::Usage);
     // A global page keeps the rails.
-    assert!(drawn(cx, "nav-rail") && drawn(cx, "workspace-rail"));
-    click(cx, "nav-nav.chat");
+    assert!(cx.drawn("nav-rail") && cx.drawn("workspace-rail"));
+    cx.click("nav-nav.chat");
     assert_eq!(route(&shell, cx), Route::chat(W1));
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(RUNNING));
 }
@@ -203,9 +166,9 @@ fn nav_tiles_and_history_route() {
 fn nav_and_history_shortcuts() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
-    keys(cx, "cmd-alt-g");
+    cx.press("cmd-alt-g");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
-    keys(cx, "cmd-alt-f");
+    cx.press("cmd-alt-f");
     assert_eq!(
         route(&shell, cx),
         Route::page(
@@ -216,21 +179,21 @@ fn nav_and_history_shortcuts() {
             }
         )
     );
-    keys(cx, "cmd-alt-w");
+    cx.press("cmd-alt-w");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Workspace));
-    keys(cx, "cmd-alt-m");
+    cx.press("cmd-alt-m");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Memory));
-    keys(cx, "cmd-[");
+    cx.press("cmd-[");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Workspace));
-    keys(cx, "cmd-]");
+    cx.press("cmd-]");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Memory));
-    keys(cx, "cmd-,");
+    cx.press("cmd-,");
     assert_eq!(route(&shell, cx), Route::Settings);
     // The nav shortcuts work off the workspace pages too.
-    keys(cx, "cmd-alt-c");
+    cx.press("cmd-alt-c");
     assert_eq!(route(&shell, cx), Route::chat(W1));
     // A gated tile's shortcut does nothing while it's hidden.
-    keys(cx, "cmd-alt-d");
+    cx.press("cmd-alt-d");
     assert_eq!(route(&shell, cx), Route::chat(W1));
 }
 
@@ -238,25 +201,25 @@ fn nav_and_history_shortcuts() {
 fn tab_clicks_activate_close_and_open() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
-    click(cx, "tab-2");
+    cx.click("tab-2");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(NEEDS));
-    click(cx, "tab-0");
+    cx.click("tab-0");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(PINNED));
     // Active, the pinned tab draws its label and buttons.
-    assert!(drawn(cx, "tab-close-0"));
-    click(cx, "tab-close-0");
+    assert!(cx.drawn("tab-close-0"));
+    cx.click("tab-close-0");
     assert_eq!(tabs(&shell, cx).len(), 5);
     assert!(!tabs(&shell, cx).contains(&PINNED.to_owned()));
     // The first tab's "left neighbour" is the new first tab.
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(RUNNING));
-    click(cx, "tabs-new");
+    cx.click("tabs-new");
     let all = tabs(&shell, cx);
     assert_eq!(all.len(), 6);
     let new = active_tab(&shell, cx).unwrap();
     assert_eq!(all.last(), Some(&new));
-    assert!(drawn(cx, "chat-session"));
+    assert!(cx.drawn("chat-session"));
     // Pin from the strip: it moves first.
-    click(cx, "tab-pin-1");
+    cx.click("tab-pin-1");
     assert_eq!(tabs(&shell, cx)[0], NEEDS);
 }
 
@@ -264,39 +227,39 @@ fn tab_clicks_activate_close_and_open() {
 fn tab_shortcuts() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
-    keys(cx, "cmd-alt-right");
+    cx.press("cmd-alt-right");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(NEEDS));
-    keys(cx, "cmd-alt-left");
-    keys(cx, "cmd-alt-left");
+    cx.press("cmd-alt-left");
+    cx.press("cmd-alt-left");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(PINNED));
-    keys(cx, "cmd-alt-left");
+    cx.press("cmd-alt-left");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(NO_ROW));
-    keys(cx, "cmd-4");
+    cx.press("cmd-4");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(UNTITLED));
-    keys(cx, "cmd-shift-2");
+    cx.press("cmd-shift-2");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(RUNNING));
     // macOS can report ⌘⇧3 as ⌘#.
-    keys(cx, "cmd-#");
+    cx.press("cmd-#");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(NEEDS));
-    keys(cx, "cmd-9");
+    cx.press("cmd-9");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(NO_ROW));
-    keys(cx, "cmd-w");
+    cx.press("cmd-w");
     assert_eq!(tabs(&shell, cx).len(), 5);
     assert_eq!(
         active_tab(&shell, cx).as_deref(),
         Some("e2a96d07-4b1c-4f3e-8d5a-6c7b8a9f0e1d")
     );
-    keys(cx, "cmd-shift-t");
+    cx.press("cmd-shift-t");
     assert_eq!(tabs(&shell, cx).len(), 6);
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(NO_ROW));
-    keys(cx, "cmd-t");
+    cx.press("cmd-t");
     assert_eq!(tabs(&shell, cx).len(), 7);
     // Off the chat the tab shortcuts do nothing.
-    keys(cx, "cmd-alt-g");
+    cx.press("cmd-alt-g");
     let before = tabs(&shell, cx);
-    keys(cx, "cmd-w");
-    keys(cx, "cmd-t");
-    keys(cx, "cmd-1");
+    cx.press("cmd-w");
+    cx.press("cmd-t");
+    cx.press("cmd-1");
     assert_eq!(tabs(&shell, cx), before);
 }
 
@@ -305,31 +268,31 @@ fn workspace_tiles_and_shortcuts_switch() {
     let mut app = app();
     let data = Arc::new(FixtureShellData::builtin());
     let (shell, cx) = open(&mut app, data.clone(), Appearance::Fixed(ThemeName::Dark));
-    click(cx, "ws-1");
+    cx.click("ws-1");
     assert_eq!(workspace(&shell, cx), W2);
     assert_eq!(route(&shell, cx), Route::chat(W2));
     assert_eq!(tabs(&shell, cx).len(), 3);
     // The store heard the selection.
     assert_eq!(data.snapshot().workspaces.active_id.as_deref(), Some(W2));
     // W2's rail is in its saved order: Files third.
-    let files = cx.debug_bounds("nav-nav.files").unwrap();
-    let sessions = cx.debug_bounds("nav-nav.sessions").unwrap();
+    let files = cx.bounds("nav-nav.files");
+    let sessions = cx.bounds("nav-nav.sessions");
     assert!(files.origin.y < sessions.origin.y);
-    keys(cx, "cmd-alt-g");
-    keys(cx, "cmd-shift-]");
+    cx.press("cmd-alt-g");
+    cx.press("cmd-shift-]");
     assert_eq!(route(&shell, cx), Route::chat(W3));
-    keys(cx, "cmd-}");
+    cx.press("cmd-}");
     assert_eq!(workspace(&shell, cx), W1);
-    keys(cx, "cmd-shift-[");
+    cx.press("cmd-shift-[");
     assert_eq!(workspace(&shell, cx), W3);
-    keys(cx, "cmd-{");
+    cx.press("cmd-{");
     // Back on W2: the page last open there.
     assert_eq!(route(&shell, cx), Route::page(W2, WorkspacePage::Git));
-    keys(cx, "cmd-alt-1");
+    cx.press("cmd-alt-1");
     assert_eq!(route(&shell, cx), Route::chat(W1));
-    keys(cx, "cmd-alt-9");
+    cx.press("cmd-alt-9");
     assert_eq!(workspace(&shell, cx), W1);
-    click(cx, "ws-2");
+    cx.click("ws-2");
     assert_eq!(workspace(&shell, cx), W3);
 }
 
@@ -337,49 +300,49 @@ fn workspace_tiles_and_shortcuts_switch() {
 fn focus_mode_hides_the_rails_on_the_chat() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
-    keys(cx, "cmd-.");
+    cx.press("cmd-.");
     assert_eq!(
         cx.read(|cx| shell.read(cx).state().focus()),
         FocusLevel::Focus
     );
-    assert!(!drawn(cx, "nav-rail"));
-    assert!(drawn(cx, "workspace-rail"));
-    keys(cx, "cmd-.");
-    assert!(!drawn(cx, "nav-rail") && !drawn(cx, "workspace-rail"));
+    assert!(!cx.drawn("nav-rail"));
+    assert!(cx.drawn("workspace-rail"));
+    cx.press("cmd-.");
+    assert!(!cx.drawn("nav-rail") && !cx.drawn("workspace-rail"));
     // The strip stays.
-    assert!(drawn(cx, "session-tabs"));
+    assert!(cx.drawn("session-tabs"));
     // Other pages show the rails, and ⌘. does nothing there.
-    keys(cx, "cmd-alt-g");
-    assert!(drawn(cx, "nav-rail") && drawn(cx, "workspace-rail"));
-    keys(cx, "cmd-.");
+    cx.press("cmd-alt-g");
+    assert!(cx.drawn("nav-rail") && cx.drawn("workspace-rail"));
+    cx.press("cmd-.");
     assert_eq!(
         cx.read(|cx| shell.read(cx).state().focus()),
         FocusLevel::Zen
     );
-    keys(cx, "cmd-alt-c");
-    assert!(!drawn(cx, "nav-rail"));
-    keys(cx, "cmd-.");
-    assert!(drawn(cx, "nav-rail") && drawn(cx, "workspace-rail"));
+    cx.press("cmd-alt-c");
+    assert!(!cx.drawn("nav-rail"));
+    cx.press("cmd-.");
+    assert!(cx.drawn("nav-rail") && cx.drawn("workspace-rail"));
 }
 
 #[test]
 fn close_all_asks_first() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
-    click(cx, "tabs-close-all");
+    cx.click("tabs-close-all");
     let message = cx.read(|cx| shell.read(cx).confirm().map(|c| c.message.clone()));
     assert_eq!(
         message.as_deref(),
         Some("Close 5 unpinned tabs? 1 pinned tab and sessions on disk remain.")
     );
-    assert!(drawn(cx, "confirm-yes"));
-    click(cx, "confirm-no");
+    assert!(cx.drawn("confirm-yes"));
+    cx.click("confirm-no");
     assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
     assert_eq!(tabs(&shell, cx).len(), 6);
-    click(cx, "tabs-close-all");
-    click(cx, "confirm-yes");
+    cx.click("tabs-close-all");
+    cx.click("confirm-yes");
     assert_eq!(tabs(&shell, cx), [PINNED]);
-    assert!(!drawn(cx, "confirm-yes"));
+    assert!(!cx.drawn("confirm-yes"));
     // The bound session lingers: the chat still shows it, no tab is active.
     assert_eq!(active_tab(&shell, cx), None);
 }
@@ -393,32 +356,32 @@ fn close_all_confirm_has_the_browsers_keys() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
     let before = cx.update(|window, cx| window.focused(cx));
-    click(cx, "tabs-close-all");
-    let card = cx.debug_bounds("confirm-card").expect("the card");
+    cx.click("tabs-close-all");
+    let card = cx.bounds("confirm-card");
     assert_eq!(f32::from(card.size.width), 380.);
     // Over the whole window (1440 wide), in its middle.
     assert_eq!(f32::from(card.center().x), 720.);
-    assert!(drawn(cx, "confirm-message"));
-    assert!(drawn(cx, "confirm-no"));
+    assert!(cx.drawn("confirm-message"));
+    assert!(cx.drawn("confirm-no"));
     let focused = cx.update(|window, cx| window.focused(cx));
     assert!(focused.is_some() && focused != before, "OK has focus");
 
-    keys(cx, "escape");
+    cx.press("escape");
     assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
-    assert!(!drawn(cx, "confirm-card"));
+    assert!(!cx.drawn("confirm-card"));
     assert_eq!(tabs(&shell, cx).len(), 6);
     assert_eq!(cx.update(|window, cx| window.focused(cx)), before);
 
     // OK → Tab → Cancel; Space presses Cancel.
-    click(cx, "tabs-close-all");
-    keys(cx, "tab");
-    keys(cx, "space");
+    cx.click("tabs-close-all");
+    cx.press("tab");
+    cx.press("space");
     assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
     assert_eq!(tabs(&shell, cx).len(), 6);
 
     // Space on open presses OK.
-    click(cx, "tabs-close-all");
-    keys(cx, "space");
+    cx.click("tabs-close-all");
+    cx.press("space");
     assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
     assert_eq!(tabs(&shell, cx), [PINNED]);
     assert_eq!(cx.update(|window, cx| window.focused(cx)), before);
@@ -430,11 +393,11 @@ fn close_all_confirm_has_the_browsers_keys() {
 fn close_all_confirm_enter_closes_the_tabs() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
-    click(cx, "tabs-close-all");
-    keys(cx, "tab");
-    keys(cx, "enter");
+    cx.click("tabs-close-all");
+    cx.press("tab");
+    cx.press("enter");
     assert!(cx.read(|cx| shell.read(cx).confirm().is_none()));
-    assert!(!drawn(cx, "confirm-card"));
+    assert!(!cx.drawn("confirm-card"));
     assert_eq!(tabs(&shell, cx), [PINNED]);
 }
 
@@ -443,57 +406,46 @@ fn narrow_windows_overflow_into_the_menu() {
     let mut app = app();
     let (shell, cx) = builtin(&mut app);
     cx.simulate_resize(size(px(760.), px(600.)));
-    settle(cx);
+    cx.settle();
     let hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
     assert!(!hidden.is_empty());
     assert!(
         !hidden.contains(&RUNNING.to_owned()),
         "the active tab stays"
     );
-    assert!(drawn(cx, "tabs-overflow"));
+    assert!(cx.drawn("tabs-overflow"));
     // The drawn tabs fit the strip minus the trailer.
-    let strip = cx.debug_bounds("session-tabs").unwrap();
+    let strip = cx.bounds("session-tabs");
     let last = (0..6)
         .rev()
-        .find_map(|i| {
-            let sel: &'static str = ["tab-0", "tab-1", "tab-2", "tab-3", "tab-4", "tab-5"][i];
-            cx.debug_bounds(sel)
-        })
+        .find_map(|i| cx.try_bounds(&format!("tab-{i}")))
         .unwrap();
     assert!(last.origin.x + last.size.width <= strip.origin.x + strip.size.width);
-    click(cx, "tabs-overflow");
+    cx.click("tabs-overflow");
     assert!(cx.read(|cx| shell.read(cx).overflow_open()));
-    assert!(drawn(cx, "overflow-5"));
-    click(cx, "overflow-5");
+    assert!(cx.drawn("overflow-5"));
+    cx.click("overflow-5");
     assert_eq!(active_tab(&shell, cx).as_deref(), Some(NO_ROW));
     assert!(!cx.read(|cx| shell.read(cx).overflow_open()));
     // The newly active tab is drawn now; something else is hidden.
-    assert!(drawn(cx, "tab-5"));
+    assert!(cx.drawn("tab-5"));
     let hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
     assert!(!hidden.contains(&NO_ROW.to_owned()));
     // Closing a hidden tab from the menu keeps the menu open.
-    click(cx, "tabs-overflow");
+    cx.click("tabs-overflow");
     let first_hidden = cx.read(|cx| shell.read(cx).hidden_tabs()[0].clone());
     let idx = tabs(&shell, cx)
         .iter()
         .position(|t| *t == first_hidden)
         .unwrap();
-    let sel: &'static str = [
-        "overflow-close-0",
-        "overflow-close-1",
-        "overflow-close-2",
-        "overflow-close-3",
-        "overflow-close-4",
-        "overflow-close-5",
-    ][idx];
-    click(cx, sel);
+    cx.click(&format!("overflow-close-{idx}"));
     assert!(!tabs(&shell, cx).contains(&first_hidden));
     assert!(cx.read(|cx| shell.read(cx).overflow_open()));
     // Wide again: everything fits.
     cx.simulate_resize(size(px(1600.), px(900.)));
-    settle(cx);
+    cx.settle();
     assert!(cx.read(|cx| shell.read(cx).hidden_tabs().is_empty()));
-    assert!(!drawn(cx, "tabs-overflow"));
+    assert!(!cx.drawn("tabs-overflow"));
 }
 
 #[test]
@@ -512,16 +464,16 @@ fn appearance_follows_the_system_and_switches() {
         cx.read(|cx| cx.theme().background),
         hsla(Tokens::of(expect).palette.background)
     );
-    click(cx, "appearance");
+    cx.click("appearance");
     assert_eq!(theme(cx), ThemeName::Light);
     assert_eq!(
         cx.read(|cx| cx.theme().background),
         hsla(Tokens::of(ThemeName::Light).palette.background)
     );
-    keys(cx, "cmd-alt-shift-l");
+    cx.press("cmd-alt-shift-l");
     assert_eq!(theme(cx), ThemeName::Dark);
     assert!(cx.read(|cx| cx.theme().mode.is_dark()));
-    click(cx, "appearance");
+    cx.click("appearance");
     assert_eq!(
         cx.read(|cx| shell.read(cx).appearance()),
         Appearance::System
@@ -563,7 +515,7 @@ fn data_changes_reach_the_screen() {
             s.title = Some("Renamed elsewhere".into());
         },
     );
-    settle(cx);
+    cx.settle();
     let label = cx.read(|cx| {
         let views = shell.read(cx).state().tab_views(None, 2026);
         views
@@ -581,10 +533,10 @@ fn data_changes_reach_the_screen() {
         w.name = "added".into();
         f.workspaces.workspaces.push(w);
     });
-    settle(cx);
-    assert!(drawn(cx, "ws-3"));
+    cx.settle();
+    assert!(cx.drawn("ws-3"));
     // The tab changes were saved as they happened.
-    click(cx, "tab-3");
+    cx.click("tab-3");
     assert_eq!(
         data.snapshot().open_tabs[W1].active_id.as_deref(),
         Some(UNTITLED)

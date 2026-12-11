@@ -26,12 +26,11 @@ use claudius_client::state::ChatState;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::{ComposerTarget, SessionCall};
 use claudius_gpui_theme::ThemeName;
+use claudius_ui_driver::Drive as _;
 use futures::channel::{mpsc, oneshot};
 use gpui::{
-    Bounds, Entity, Focusable as _, Modifiers, Pixels, TestAppContext, TestDispatcher,
-    VisualTestContext, point, px, size,
+    Bounds, Entity, Focusable as _, Pixels, TestAppContext, VisualTestContext, point, px, size,
 };
-use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
 
 /// What the test lays over every session the fixture's transcripts read:
@@ -239,11 +238,7 @@ impl ComposerTarget for Limits {
 }
 
 fn app() -> TestAppContext {
-    TestAppContext::build_with_text_system(
-        TestDispatcher::new(0),
-        None,
-        Arc::new(AppleTextSystem::new()),
-    )
+    claudius_ui_driver::app()
 }
 
 /// The fixture shell on its chat route over the noticing transcripts and
@@ -259,7 +254,7 @@ fn open<'a>(
     app.update(|cx| cx.set_reduce_motion(true));
     let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
     let transcripts: Arc<dyn TranscriptSource> = notes.clone();
-    let (shell, cx) = app.add_window_view(|window, cx| {
+    let (shell, cx) = claudius_ui_driver::window(app, size(px(1440.), px(900.)), |window, cx| {
         Shell::with_transcripts(
             data,
             transcripts,
@@ -268,35 +263,13 @@ fn open<'a>(
             cx,
         )
     });
-    cx.simulate_resize(size(px(1440.), px(900.)));
     let sink = notes.sink();
     shell.update(cx, |s, cx| {
         s.set_notice_sink(sink);
         s.set_composer_target(target, cx);
     });
-    settle(cx);
+    cx.settle();
     (shell, cx)
-}
-
-fn settle(cx: &mut VisualTestContext) {
-    for _ in 0..3 {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        });
-    }
-    cx.run_until_parked();
-}
-
-fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
-    cx.debug_bounds(selector)
-}
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let b = drawn(cx, selector).unwrap_or_else(|| panic!("{selector} isn't on screen"));
-    cx.simulate_click(b.center(), Modifiers::none());
-    settle(cx);
 }
 
 fn bound_tab(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
@@ -335,43 +308,48 @@ fn the_panels_show_in_chat_surface_s_order_and_dismiss() {
     let (shell, cx) = open(&mut app, &notes, fx);
     let tab = bound_tab(&shell, cx);
     for k in NoticeKind::ALL {
-        assert!(drawn(cx, k.pane()).is_none(), "{k:?} without a notice");
+        assert!(cx.try_bounds(k.pane()).is_none(), "{k:?} without a notice");
     }
     for k in NoticeKind::ALL {
         notes.set(k, sample(k, "1"));
     }
-    settle(cx);
+    cx.settle();
     // ChatSurface.tsx:2635–2659, one under the other, above the composer.
     let mut last: Option<Bounds<Pixels>> = None;
     for k in NoticeKind::ALL {
-        let b = drawn(cx, k.pane()).unwrap_or_else(|| panic!("{k:?} on screen"));
+        let b = cx
+            .try_bounds(k.pane())
+            .unwrap_or_else(|| panic!("{k:?} on screen"));
         assert!(b.size.height < px(40.), "{k:?} one line at 1440 px: {b:?}");
         if let Some(prev) = last {
             assert!(prev.bottom() <= b.top(), "{k:?} under the one before");
         }
         // The muted detail shows at 1440 px (`sm:inline`).
-        assert!(drawn(cx, k.detail_selector()).is_some(), "{k:?}'s detail");
+        assert!(
+            cx.try_bounds(k.detail_selector()).is_some(),
+            "{k:?}'s detail"
+        );
         last = Some(b);
     }
-    let composer = drawn(cx, "composer").expect("the composer");
+    let composer = cx.try_bounds("composer").expect("the composer");
     assert!(last.unwrap().bottom() <= composer.top());
     // The × sits at the row's right (`ml-auto`), after Re-enable.
-    let advisor = drawn(cx, "advisor-disabled-notice").unwrap();
-    let re = drawn(cx, "advisor-disabled-notice-re-enable").unwrap();
-    let x = drawn(cx, "advisor-disabled-notice-dismiss").unwrap();
+    let advisor = cx.try_bounds("advisor-disabled-notice").unwrap();
+    let re = cx.try_bounds("advisor-disabled-notice-re-enable").unwrap();
+    let x = cx.try_bounds("advisor-disabled-notice-dismiss").unwrap();
     assert!(re.left() > advisor.left() + px(400.));
     assert!(x.left() >= re.right());
 
     // Each × runs its own dismiss; the others stay.
     for (i, k) in NoticeKind::ALL.into_iter().enumerate() {
-        click(cx, k.dismiss_selector());
+        cx.click(k.dismiss_selector());
         assert_eq!(
             notes.acts().last().cloned(),
             Some((tab.clone(), NoticeAct::Dismiss(k)))
         );
-        assert!(drawn(cx, k.pane()).is_none(), "{k:?} dismissed");
+        assert!(cx.try_bounds(k.pane()).is_none(), "{k:?} dismissed");
         for later in &NoticeKind::ALL[i + 1..] {
-            assert!(drawn(cx, later.pane()).is_some(), "{later:?} stays");
+            assert!(cx.try_bounds(later.pane()).is_some(), "{later:?} stays");
         }
     }
     assert_eq!(notes.acts().len(), 6);
@@ -387,8 +365,8 @@ fn re_enable_turns_the_advisor_back_on() {
         NoticeKind::AdvisorDisabled,
         sample(NoticeKind::AdvisorDisabled, "1"),
     );
-    settle(cx);
-    click(cx, "advisor-disabled-notice-re-enable");
+    cx.settle();
+    cx.click("advisor-disabled-notice-re-enable");
     assert_eq!(
         notes.acts(),
         [(
@@ -398,7 +376,7 @@ fn re_enable_turns_the_advisor_back_on() {
     );
     // `reEnableAdvisor`: the notice goes and the advisor route gets it.
     assert!(notes.notice(NoticeKind::AdvisorDisabled).is_null());
-    assert!(drawn(cx, "advisor-disabled-notice").is_none());
+    assert!(cx.try_bounds("advisor-disabled-notice").is_none());
     let o = notes.overlay.lock().unwrap();
     let posts: Vec<_> = o
         .effects
@@ -424,10 +402,7 @@ fn each_panel_fades_after_its_delay() {
     let mut app = app();
     let (notes, fx) = fixture();
     let (shell, cx) = open(&mut app, &notes, fx);
-    let advance = |cx: &mut VisualTestContext, ms: u64| {
-        cx.executor().advance_clock(Duration::from_millis(ms));
-        settle(cx);
-    };
+    let advance = |cx: &mut VisualTestContext, ms: u64| cx.advance(Duration::from_millis(ms));
     for (kind, ms) in [
         (NoticeKind::FastMode, 8_000),
         (NoticeKind::ModelSwitch, 8_000),
@@ -437,12 +412,15 @@ fn each_panel_fades_after_its_delay() {
         (NoticeKind::ModeChangeRefused, 10_000),
     ] {
         notes.set(kind, sample(kind, "a"));
-        settle(cx);
+        cx.settle();
         assert_eq!(cx.read(|cx| shell.read(cx).notice_fades()), [kind]);
         advance(cx, ms - 1);
-        assert!(drawn(cx, kind.pane()).is_some(), "{kind:?} before {ms} ms");
+        assert!(
+            cx.try_bounds(kind.pane()).is_some(),
+            "{kind:?} before {ms} ms"
+        );
         advance(cx, 1);
-        assert!(drawn(cx, kind.pane()).is_none(), "{kind:?} at {ms} ms");
+        assert!(cx.try_bounds(kind.pane()).is_none(), "{kind:?} at {ms} ms");
         assert_eq!(
             notes.acts().last().map(|a| &a.1),
             Some(&NoticeAct::Dismiss(kind))
@@ -453,32 +431,30 @@ fn each_panel_fades_after_its_delay() {
     // A new notice (a new uuid) starts its own timer (the effect's deps).
     let k = NoticeKind::FastMode;
     notes.set(k, sample(k, "b"));
-    settle(cx);
+    cx.settle();
     advance(cx, 5_000);
     notes.set(k, sample(k, "c"));
-    settle(cx);
+    cx.settle();
     advance(cx, 5_000);
-    assert!(drawn(cx, k.pane()).is_some(), "the new notice's 8 s");
+    assert!(cx.try_bounds(k.pane()).is_some(), "the new notice's 8 s");
     advance(cx, 3_000);
-    assert!(drawn(cx, k.pane()).is_none());
+    assert!(cx.try_bounds(k.pane()).is_none());
     assert_eq!(notes.acts().len(), 7);
 
     // The chat-command switch with its unrecognized-model warning stays.
     let warned = json!({"uuid": "w", "model": "claude-x-9", "reason": "chat_command",
                         "unrecognizedModelWarning": "Unknown model."});
     notes.set(NoticeKind::ModelChatCommand, warned);
-    settle(cx);
+    cx.settle();
     assert!(cx.read(|cx| shell.read(cx).notice_fades()).is_empty());
     advance(cx, 9_000);
-    assert!(drawn(cx, "model-chat-command-notice").is_some());
-    assert!(drawn(cx, "model-unrecognized-warning").is_some());
+    assert!(cx.try_bounds("model-chat-command-notice").is_some());
+    assert!(cx.try_bounds("model-unrecognized-warning").is_some());
     // Its link opens the docs.
-    let text = drawn(cx, "model-unrecognized-warning-text").expect("the warning's text");
-    cx.simulate_click(
-        point(text.right() - px(12.), text.center().y),
-        Modifiers::none(),
-    );
-    settle(cx);
+    let text = cx
+        .try_bounds("model-unrecognized-warning-text")
+        .expect("the warning's text");
+    cx.click(point(text.right() - px(12.), text.center().y));
     assert_eq!(
         cx.opened_url().as_deref(),
         Some(UNKNOWN_MODEL_WINDOW_DOCS_URL)
@@ -488,7 +464,7 @@ fn each_panel_fades_after_its_delay() {
     // Off the chat route no timer runs; back on it, the panel starts anew.
     let k = NoticeKind::AutoModeOff;
     notes.set(k, sample(k, "d"));
-    settle(cx);
+    cx.settle();
     advance(cx, 6_000);
     let ws = cx.read(|cx| {
         shell
@@ -502,24 +478,24 @@ fn each_panel_fades_after_its_delay() {
     shell.update(cx, |s, cx| {
         s.navigate(Route::page(&ws, WorkspacePage::Git), cx)
     });
-    settle(cx);
+    cx.settle();
     assert!(cx.read(|cx| shell.read(cx).notice_fades()).is_empty());
     advance(cx, 9_000);
     assert!(!notes.notice(k).is_null(), "nothing faded off the chat");
     shell.update(cx, |s, cx| {
         s.navigate(Route::page(&ws, WorkspacePage::Chat { session: None }), cx)
     });
-    settle(cx);
+    cx.settle();
     advance(cx, 7_999);
-    assert!(drawn(cx, k.pane()).is_some());
+    assert!(cx.try_bounds(k.pane()).is_some());
     advance(cx, 1);
-    assert!(drawn(cx, k.pane()).is_none());
+    assert!(cx.try_bounds(k.pane()).is_none());
 
     // A timer that fires before a render saw its notice replaced leaves the
     // new one alone (React runs the old effect's cleanup first).
     let k = NoticeKind::ModeChangeRefused;
     notes.set(k, sample(k, "e"));
-    settle(cx);
+    cx.settle();
     let acts = notes.acts().len();
     cx.executor().advance_clock(Duration::from_millis(9_999));
     notes.set(k, sample(k, "f"));
@@ -529,8 +505,8 @@ fn each_panel_fades_after_its_delay() {
         acts,
         "the old timer dismissed the new notice"
     );
-    settle(cx);
-    assert!(drawn(cx, k.pane()).is_some());
+    cx.settle();
+    assert!(cx.try_bounds(k.pane()).is_some());
 }
 
 #[test]
@@ -542,19 +518,19 @@ fn a_narrow_window_hides_the_details() {
         notes.set(k, sample(k, "1"));
     }
     cx.simulate_resize(size(px(639.), px(900.)));
-    settle(cx);
+    cx.settle();
     for k in NoticeKind::ALL {
-        assert!(drawn(cx, k.pane()).is_some(), "{k:?}");
+        assert!(cx.try_bounds(k.pane()).is_some(), "{k:?}");
         assert!(
-            drawn(cx, k.detail_selector()).is_none(),
+            cx.try_bounds(k.detail_selector()).is_none(),
             "{k:?}'s detail below sm"
         );
     }
     cx.simulate_resize(size(px(640.), px(900.)));
-    settle(cx);
+    cx.settle();
     for k in NoticeKind::ALL {
         assert!(
-            drawn(cx, k.detail_selector()).is_some(),
+            cx.try_bounds(k.detail_selector()).is_some(),
             "{k:?}'s detail at sm"
         );
     }
@@ -590,7 +566,7 @@ fn open_capped(app: &mut TestAppContext, cap: Value, spent: Value) -> Capped<'_>
     shell.update(cx, |s, _| {
         s.set_limits_today(Arc::new(move || t.lock().unwrap().clone()))
     });
-    settle(cx);
+    cx.settle();
     (shell, notes, limits, today, cx)
 }
 
@@ -612,12 +588,12 @@ fn type_and_send(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) 
         let f = c.read(cx).focus_handle(cx);
         window.focus(&f, cx);
     });
-    settle(cx);
+    cx.settle();
     cx.simulate_input(text);
-    settle(cx);
+    cx.settle();
     let c = cx.read(|cx| shell.read(cx).composer().expect("the composer"));
     c.update_in(cx, |v, window, cx| v.submit(window, cx));
-    settle(cx);
+    cx.settle();
 }
 
 const URL: &str = "/api/limits?cwd=%2Fproj";
@@ -667,9 +643,9 @@ fn the_cap_pauses_send_until_the_override() {
     assert_eq!(audits, Some(1));
 
     // The banner over the composer; Send is paused.
-    let banner = drawn(cx, "cap-breach-banner").expect("the banner");
-    assert!(banner.bottom() <= drawn(cx, "composer").unwrap().top());
-    assert!(drawn(cx, "cap-breach-override").is_some());
+    let banner = cx.try_bounds("cap-breach-banner").expect("the banner");
+    assert!(banner.bottom() <= cx.try_bounds("composer").unwrap().top());
+    assert!(cx.try_bounds("cap-breach-override").is_some());
     let facts = cx.read(|cx| shell.read(cx).cap_facts().cloned()).unwrap();
     assert!(facts.breached && !facts.overridden);
     assert_eq!(
@@ -684,7 +660,7 @@ fn the_cap_pauses_send_until_the_override() {
     // audit with the day; the cap lifts (on the override's own answer: the
     // audit fails here) and Send works again.
     *limits.fail_audits.lock().unwrap() = true;
-    click(cx, "cap-breach-override");
+    cx.click("cap-breach-override");
     let reqs = limits.requests();
     assert_eq!(reqs.len(), 4, "{reqs:?}");
     assert_eq!(
@@ -715,19 +691,19 @@ fn the_cap_pauses_send_until_the_override() {
     );
     assert_eq!(ev["kind"], "override");
     assert_eq!(ev["overrideDay"], "2026-12-04");
-    assert!(drawn(cx, "cap-breach-banner").is_none());
+    assert!(cx.try_bounds("cap-breach-banner").is_none());
     *limits.fail_audits.lock().unwrap() = false;
     assert!(!send_disabled(&shell, cx));
     let c = cx.read(|cx| shell.read(cx).composer().unwrap());
     c.update_in(cx, |v, window, cx| v.submit(window, cx));
-    settle(cx);
+    cx.settle();
     assert_eq!(limits.sends(), 1, "the typed prompt goes out");
 
     // The next day the override's key is another: breached again, with no
     // second audit for this session (`auditedSessionRef`).
     *today.lock().unwrap() = "2026-12-05".into();
-    settle(cx);
-    assert!(drawn(cx, "cap-breach-banner").is_some());
+    cx.settle();
+    assert!(cx.try_bounds("cap-breach-banner").is_some());
     assert!(send_disabled(&shell, cx));
     assert_eq!(limits.requests().len(), 4);
 
@@ -745,17 +721,17 @@ fn the_cap_pauses_send_until_the_override() {
     shell.update(cx, |s, cx| {
         s.navigate(Route::page(&ws, WorkspacePage::Git), cx)
     });
-    settle(cx);
+    cx.settle();
     assert!(!send_disabled(&shell, cx));
     shell.update(cx, |s, cx| {
         s.navigate(Route::page(&ws, WorkspacePage::Chat { session: None }), cx)
     });
-    settle(cx);
+    cx.settle();
     let reqs = limits.requests();
     assert_eq!(reqs.len(), 6, "{reqs:?}");
     assert_eq!(reqs[4].0, "GET");
     assert_eq!(reqs[5].2.as_ref().unwrap()["event"]["kind"], "breach");
-    assert!(drawn(cx, "cap-breach-banner").is_some());
+    assert!(cx.try_bounds("cap-breach-banner").is_some());
 }
 
 #[test]
@@ -763,12 +739,12 @@ fn under_the_cap_nothing_shows() {
     let mut app = app();
     let (shell, notes, limits, _today, cx) = open_capped(&mut app, json!(1), json!(0.25));
     assert_eq!(limits.requests().len(), 1, "the GET only");
-    assert!(drawn(cx, "cap-breach-banner").is_none());
+    assert!(cx.try_bounds("cap-breach-banner").is_none());
     assert!(!send_disabled(&shell, cx));
     // The spend reaches the cap: the banner, the audit.
     notes.overlay.lock().unwrap().usage = json!({"totalCostUsd": 1});
-    settle(cx);
-    assert!(drawn(cx, "cap-breach-banner").is_some());
+    cx.settle();
+    assert!(cx.try_bounds("cap-breach-banner").is_some());
     assert!(send_disabled(&shell, cx));
     assert_eq!(limits.requests().len(), 2);
 }
@@ -792,14 +768,14 @@ fn a_failed_get_keeps_no_cap() {
         (st.clone(), e.map(str::to_owned))
     });
     assert_eq!((state, error.as_deref()), (Value::Null, Some("HTTP 400")));
-    assert!(drawn(cx, "cap-breach-banner").is_none());
+    assert!(cx.try_bounds("cap-breach-banner").is_none());
     assert!(!send_disabled(&shell, cx));
     // A new cwd asks again; its answer is the state.
     notes.overlay.lock().unwrap().cwd = json!("/proj two");
-    settle(cx);
+    cx.settle();
     let reqs = limits.requests();
     assert_eq!(reqs.last().unwrap().1, "/api/limits?cwd=%2Fproj%20two");
-    assert!(drawn(cx, "cap-breach-banner").is_some());
+    assert!(cx.try_bounds("cap-breach-banner").is_some());
     // `setState(d); setError(null)`.
     let error = cx.read(|cx| shell.read(cx).limits_state().1.map(str::to_owned));
     assert_eq!(error, None);

@@ -38,6 +38,7 @@ members = [
     "crates/claudius-settings",
     "crates/claudius-skills",
     "crates/claudius-status",
+    "crates/claudius-ui-driver",
     "crates/claudius-usage",
     "crates/claudius-workspaces-ui",
     "crates/claudius-workspace-page",
