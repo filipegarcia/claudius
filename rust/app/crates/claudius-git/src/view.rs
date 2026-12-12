@@ -2542,6 +2542,35 @@ pub fn diff_viewer(diff: &str, binary: bool, theme: ThemeName) -> AnyElement {
     }
 }
 
+/// `rowClass` (DiffViewer.tsx:116) in `theme`: a row's background (not yet
+/// laid over the viewer's `--background`) and its text color; `None` is no
+/// class, so the page shows through and the text inherits.
+///
+/// The `+` and `-` rows are `bg-emerald-500/10 text-emerald-100` and
+/// `bg-red-500/10 text-red-100` in every theme: the TS has no light
+/// variant, so on the light themes their text is 1.00:1 to 1.08:1 on its
+/// row, here as in the browser (U12j; `tests/u12j_diff_colors.rs` holds
+/// the numbers). The fix belongs in the TSX first, then here.
+pub fn diff_row_colors(line: &Line, theme: ThemeName) -> (Option<Rgba>, Option<Rgba>) {
+    row_colors(line, &Colors::of(theme))
+}
+
+fn row_colors(line: &Line, c: &Colors) -> (Option<Rgba>, Option<Rgba>) {
+    match line {
+        Line::Add { .. } => (
+            Some(color::with_opacity(step("emerald-500"), 10.)),
+            Some(step("emerald-100")),
+        ),
+        Line::Del { .. } => (
+            Some(color::with_opacity(step("red-500"), 10.)),
+            Some(step("red-100")),
+        ),
+        Line::Hunk { .. } => (Some(color::with_opacity(c.panel_2, 60.)), Some(c.muted)),
+        Line::Meta { .. } => (None, Some(c.muted)),
+        Line::Ctx { .. } => (None, None),
+    }
+}
+
 /// The `DiffViewer` table (DiffViewer.tsx:96).
 fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
     let muted = h(c.muted);
@@ -2562,16 +2591,8 @@ fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
             .unwrap_or(1),
     );
     let rows = lines.iter().enumerate().map(|(i, l)| {
-        let (bg, fg) = match l {
-            Line::Add { .. } => (
-                Some(a(step("emerald-500"), 10.)),
-                Some(h(step("emerald-100"))),
-            ),
-            Line::Del { .. } => (Some(a(step("red-500"), 10.)), Some(h(step("red-100")))),
-            Line::Hunk { .. } => (Some(a(c.panel_2, 60.)), Some(muted)),
-            Line::Meta { .. } => (None, Some(muted)),
-            Line::Ctx { .. } => (None, None),
-        };
+        let (bg, fg) = row_colors(l, c);
+        let (bg, fg) = (bg.map(h), fg.map(h));
         let gutter = |text: String, w: Pixels| {
             div()
                 .flex_none()
