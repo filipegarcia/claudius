@@ -35,6 +35,8 @@ claudius-usage.workspace = true
 
 [dev-dependencies]
 anyhow = "1"
+# The probe: the mode select's option names as its AccessKit nodes give them.
+claudius-a11y.workspace = true
 # The answer readers' tests build `Response`s.
 bytes = "1"
 http = "1"

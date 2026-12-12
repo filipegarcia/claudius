@@ -1264,3 +1264,51 @@ fn the_mode_and_agent_selects_take_the_browsers_keys() {
         json!({"permissionMode": "plan", "agent": first})
     );
 }
+
+/// `cc-parity-2.1.321-default-permission-mode`, test 1: the create form's
+/// Permission mode select names its unset option "(auto — Claudius
+/// default)" (WorkspaceForm.tsx:524), and no option says "(inherit)". The
+/// names are read from the options' accessibility nodes.
+#[test]
+fn the_unset_mode_option_says_auto_claudius_default() {
+    use claudius_a11y::probe;
+    probe::enable();
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = form(app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-mode");
+    assert_eq!(ui.read(|f| f.select_open()), Some(FormSelect::Mode));
+    let mut names = Vec::new();
+    for i in 0.. {
+        let id = format!("ws-form-mode-{i}");
+        if !ui.drawn(&id) {
+            break;
+        }
+        let name = ui
+            .cx
+            .update(|window, _| probe::find(window, &id))
+            .and_then(|n| n.name().map(str::to_owned))
+            .unwrap_or_else(|| panic!("{id} has no name"));
+        names.push(name);
+    }
+    assert_eq!(
+        names,
+        [
+            "(auto \u{2014} Claudius default)",
+            "default",
+            "acceptEdits",
+            "plan",
+            "bypassPermissions",
+        ]
+    );
+    assert!(!names.iter().any(|n| n.to_lowercase().contains("inherit")));
+    // Picking it leaves the mode unset, and the closed select shows it.
+    ui.click("ws-form-mode-0");
+    assert_eq!(ui.read(|f| f.select_open()), None);
+    assert_eq!(ui.read(|f| f.model().default_mode.clone()), "");
+    let shown = ui
+        .cx
+        .update(|window, _| probe::find(window, "ws-form-mode"))
+        .and_then(|n| n.value().map(str::to_owned));
+    assert_eq!(shown.as_deref(), Some("(auto \u{2014} Claudius default)"));
+}

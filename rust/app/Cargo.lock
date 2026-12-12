@@ -1994,6 +1994,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytes",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",

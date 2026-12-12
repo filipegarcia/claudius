@@ -106,6 +106,13 @@ impl Job {
             last_skip_at: num_of(v, "lastSkipAt"),
         }
     }
+
+    /// The job page's Effort stat (`job-effort`, page.tsx:625-627):
+    /// `job.effort &&`, so a job left on "Default" (no effort, or an empty
+    /// one) has no stat.
+    pub fn effort_stat(&self) -> Option<&str> {
+        self.effort.as_deref().filter(|e| !e.is_empty())
+    }
 }
 
 /// `RunWithLive` (page.tsx:44): a stored `Run` plus the runs route's
@@ -192,6 +199,92 @@ impl Run {
     pub fn key(&self) -> String {
         format!("{}:{}", self.id, self.status.as_str())
     }
+
+    /// The runs list's `run-live-kind-<id>` chip (page.tsx:686-705, CC
+    /// 2.1.221): only a running run has one, and it says whether a tab has
+    /// the run's live stream open.
+    pub fn live_kind(&self) -> Option<LiveKind> {
+        if self.status != RunStatus::Running {
+            return None;
+        }
+        Some(if self.attached {
+            LiveKind {
+                label: "attached",
+                tooltip: "Attached — a tab has this run's live stream open",
+                icon: "Eye",
+            }
+        } else {
+            LiveKind {
+                label: "unattended",
+                tooltip: "Unattended — running with no live viewer",
+                icon: "EyeOff",
+            }
+        })
+    }
+
+    /// `RunTranscript`'s stats, in order (page.tsx:811-821): the selector's
+    /// suffix, the label and the value. `attached` is deliberately not one
+    /// of them (page.tsx:801-810): opening the pane is what attaches.
+    pub fn stats<Tz: TimeZone>(&self, tz: &Tz) -> Vec<RunStat> {
+        let mut out = vec![RunStat {
+            key: "started",
+            label: "Started",
+            value: locale_string(tz, self.started_at),
+        }];
+        // `run.endedAt &&`: 0 is falsy.
+        if let Some(e) = self.ended_at.filter(|e| *e != 0.0) {
+            out.push(RunStat {
+                key: "ended",
+                label: "Ended",
+                value: locale_string(tz, e),
+            });
+        }
+        out.push(RunStat {
+            key: "status",
+            label: "Status",
+            value: self.status.as_str().into(),
+        });
+        if self.cost_usd.is_some() {
+            out.push(RunStat {
+                key: "cost",
+                label: "Cost",
+                value: fmt_usd(self.cost_usd),
+            });
+        }
+        if let Some(n) = self.input_tokens {
+            out.push(RunStat {
+                key: "in",
+                label: "In tok",
+                value: locale_number(n),
+            });
+        }
+        if let Some(n) = self.output_tokens {
+            out.push(RunStat {
+                key: "out",
+                label: "Out tok",
+                value: locale_number(n),
+            });
+        }
+        out
+    }
+}
+
+/// A live run's chip: see [`Run::live_kind`]. `label` is drawn upper-cased
+/// (`uppercase`), `tooltip` is the `title`, `icon` the lucide name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveKind {
+    pub label: &'static str,
+    pub tooltip: &'static str,
+    pub icon: &'static str,
+}
+
+/// One of a run's stats: see [`Run::stats`]. Drawn as
+/// `schedule-stat-<key>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunStat {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub value: String,
 }
 
 /// `Math.round`: half up, toward +∞.

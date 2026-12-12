@@ -1597,7 +1597,8 @@ fn chat_slider_field(
 }
 
 /// A switch row: the label and its description, and On or Off. A click
-/// flips the flag in the draft.
+/// flips the flag in the draft. Tests find the row as `flag-<key>` and its
+/// state as `flag-<key>-on` or `flag-<key>-off`.
 fn flag_row(
     scope: Scope,
     key: &'static str,
@@ -1609,6 +1610,7 @@ fn flag_row(
 ) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("flag-{key}")))
+        .debug_selector(move || format!("flag-{key}"))
         .flex()
         .items_start()
         .gap(px(12.))
@@ -1640,6 +1642,7 @@ fn flag_row(
         )
         .child(
             div()
+                .debug_selector(move || format!("flag-{key}-{}", if on { "on" } else { "off" }))
                 .flex_none()
                 .text_size(px(11.))
                 .text_color(if on { c.accent } else { c.muted })

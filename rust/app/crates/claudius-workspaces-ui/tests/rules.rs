@@ -1506,3 +1506,16 @@ fn the_readers_read_what_the_ts_reads() {
     assert!(data::read_oauth_complete(&res(200, "<html>")).is_err());
     assert_eq!(data::rejection_message("other"), "other");
 }
+
+/// `cc-parity-2.1.321-default-permission-mode`, test 1: the unset option's
+/// text (WorkspaceForm.tsx:524), and the modes after it (:525-528).
+#[test]
+fn the_unset_mode_label_is_auto_claudius_default() {
+    use claudius_workspaces_ui::form::{MODE_UNSET_LABEL, PERMISSION_MODES};
+    assert_eq!(MODE_UNSET_LABEL, "(auto \u{2014} Claudius default)");
+    assert!(!MODE_UNSET_LABEL.contains("inherit"));
+    assert_eq!(
+        PERMISSION_MODES,
+        ["default", "acceptEdits", "plan", "bypassPermissions"]
+    );
+}

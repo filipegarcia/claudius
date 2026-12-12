@@ -581,3 +581,72 @@ fn the_search_box_fits_the_header() {
     let clear = ui.cx.debug_bounds("ws-page-search-clear").unwrap();
     assert_eq!(clear.top() - search.top(), search.bottom() - clear.bottom());
 }
+
+/// The demo workspace with its default permission mode replaced (`None`:
+/// no mode at all).
+fn with_mode(app: &mut TestAppContext, mode: Option<&str>) -> Ui {
+    let ws = claudius_workspaces_ui::fixture::FixtureWorkspacesData::demo();
+    let mut w = claudius_workspace_page::fixture::demo_workspace();
+    match mode {
+        Some(m) => w["defaults"]["permissionMode"] = m.into(),
+        None => {
+            w["defaults"]
+                .as_object_mut()
+                .unwrap()
+                .remove("permissionMode");
+        }
+    }
+    ws.add_workspace(w);
+    open(app, FixtureWorkspacePageData::new(ws))
+}
+
+/// Which mode radios draw their checked dot.
+fn checked_modes(ui: &mut Ui) -> Vec<&'static str> {
+    let mut all = vec!["unset"];
+    all.extend(claudius_status::modes::PERMISSION_MODE_ORDER);
+    all.into_iter()
+        .filter(|m| ui.drawn(&format!("ws-page-mode-{m}-checked")))
+        .collect()
+}
+
+/// `cc-parity-2.1.321-default-permission-mode`, test 2: for a workspace
+/// stamped `auto` (what an unset create form gives), the "Not set" radio
+/// is there and unchecked, Auto is the checked one, and there is a radio
+/// per mode and no other.
+#[test]
+fn an_auto_workspace_checks_auto_and_not_the_unset_radio() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = with_mode(app, Some("auto"));
+    assert_eq!(ui.read(|v| v.page().mode.clone()), "auto");
+    assert!(ui.drawn("ws-page-mode-unset"));
+    assert!(ui.drawn("ws-page-mode-auto"));
+    assert_eq!(checked_modes(&mut ui), ["auto"]);
+    // The dot sits inside its own radio.
+    let radio = ui.cx.debug_bounds("ws-page-mode-auto").unwrap();
+    let dot = ui.cx.debug_bounds("ws-page-mode-auto-checked").unwrap();
+    assert!(radio.contains(&dot.center()));
+    // "Not set" comes first, then the six modes: seven radios, no eighth
+    // ("Inherit (default)" is gone).
+    for m in claudius_status::modes::PERMISSION_MODE_ORDER {
+        assert!(ui.drawn(&format!("ws-page-mode-{m}")), "{m}");
+    }
+    let unset = ui.cx.debug_bounds("ws-page-mode-unset").unwrap();
+    let first = ui.cx.debug_bounds("ws-page-mode-default").unwrap();
+    assert_eq!(unset.top(), first.top());
+    assert!(unset.right() <= first.left());
+    assert!(!ui.drawn("ws-page-mode-inherit"));
+    // Nothing is dirty: the stamped mode is the stored one.
+    assert!(ui.read(|v| v.page().save_disabled()));
+
+    // No mode stored: "Not set" is the checked one.
+    let mut ui = with_mode(app, None);
+    assert_eq!(ui.read(|v| v.page().mode.clone()), "");
+    assert_eq!(checked_modes(&mut ui), ["unset"]);
+    // A click moves the dot, and back.
+    ui.click("ws-page-mode-auto");
+    assert_eq!(checked_modes(&mut ui), ["auto"]);
+    ui.click("ws-page-mode-unset");
+    assert_eq!(checked_modes(&mut ui), ["unset"]);
+    assert_eq!(ui.read(|v| v.page().mode.clone()), "");
+}

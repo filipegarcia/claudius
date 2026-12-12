@@ -1452,7 +1452,7 @@ impl ScheduleScreen {
         if let Some(m) = job.model.as_deref().filter(|m| !m.is_empty()) {
             stats = stats.child(quarter(stat("model", "Model", m.to_owned(), c)));
         }
-        if let Some(e) = job.effort.as_deref().filter(|e| !e.is_empty()) {
+        if let Some(e) = job.effort_stat() {
             stats = stats.child(quarter(stat("effort", "Effort", e.to_owned(), c)));
         }
         let top = tagged("schedule-detail-top")
@@ -1650,20 +1650,8 @@ impl ScheduleScreen {
                     })
                     .child(upper(r.chip())),
             );
-            if running {
-                let (label, tip, eye) = if r.attached {
-                    (
-                        "attached",
-                        "Attached — a tab has this run's live stream open",
-                        "Eye",
-                    )
-                } else {
-                    (
-                        "unattended",
-                        "Unattended — running with no live viewer",
-                        "EyeOff",
-                    )
-                };
+            if let Some(kind) = r.live_kind() {
+                let (label, tip, eye) = (kind.label, kind.tooltip, kind.icon);
                 head = head.child(
                     hit(format!("run-live-kind-{}", r.id))
                         .flex()
@@ -1729,25 +1717,9 @@ impl ScheduleScreen {
             .gap(px(12.))
             .border_b_1()
             .border_color(h(c.border))
-            .pb(px(8.))
-            .child(stat(
-                "started",
-                "Started",
-                types::locale_string(&tz, r.started_at),
-                c,
-            ));
-        if let Some(e) = r.ended_at.filter(|e| *e != 0.0) {
-            stats = stats.child(stat("ended", "Ended", types::locale_string(&tz, e), c));
-        }
-        stats = stats.child(stat("status", "Status", r.status.as_str(), c));
-        if r.cost_usd.is_some() {
-            stats = stats.child(stat("cost", "Cost", types::fmt_usd(r.cost_usd), c));
-        }
-        if let Some(n) = r.input_tokens {
-            stats = stats.child(stat("in", "In tok", types::locale_number(n), c));
-        }
-        if let Some(n) = r.output_tokens {
-            stats = stats.child(stat("out", "Out tok", types::locale_number(n), c));
+            .pb(px(8.));
+        for s in r.stats(&tz) {
+            stats = stats.child(stat(s.key, s.label, s.value, c));
         }
         let events = p.transcript();
         let body = if events.is_empty() {

@@ -53,8 +53,8 @@ use claudius_dialog::{Ids, Look, PageDialog, Spec};
 
 use crate::data::WorkspacePageData;
 use crate::page::{
-    ActiveWorkspace, Field, Out, PrefixPreview, WorkspacePage, default_kinds, kind_label,
-    opt_in_kinds,
+    ActiveWorkspace, Field, MODE_UNSET_DESCRIPTION, MODE_UNSET_LABEL, Out, PrefixPreview,
+    WorkspacePage, default_kinds, kind_label, opt_in_kinds,
 };
 
 /// What the page asks its host for.
@@ -596,6 +596,8 @@ fn radio(
     c: &Colors,
 ) -> Stateful<Div> {
     let panel_2 = h(c.panel_2);
+    // The checked radio's dot (`aria-checked`), findable as `<id>-checked`.
+    let checked = format!("{id}-checked");
     hit(id)
         .rounded(px(6.))
         .border_1()
@@ -620,7 +622,7 @@ fn radio(
                 .child(label)
                 .when(active, |d| {
                     d.child(
-                        div()
+                        tag(div(), checked)
                             .flex_none()
                             .size(px(6.))
                             .rounded_full()
@@ -899,8 +901,8 @@ impl WorkspaceScreen {
         let mut modes = div().grid().grid_cols(2).gap(px(6.)).child(
             radio(
                 "ws-page-mode-unset".into(),
-                div().child("Not set").into_any_element(),
-                "New chats start in Default; settings.json defaultMode isn't used",
+                div().child(MODE_UNSET_LABEL).into_any_element(),
+                MODE_UNSET_DESCRIPTION,
                 self.page.mode.is_empty(),
                 c,
             )

@@ -698,3 +698,183 @@ fn the_effort_select_takes_the_browsers_keys() {
     ui.click("schedule-new");
     assert!(!ui.drawn("schedule-effort-select-list"));
 }
+
+/// `cc-parity-2.1.221-schedule-run-attached`: the spec's three runs. Each
+/// live run has its chip (attached / unattended), the finished one has
+/// none; a press on the unattended chip opens the run's pane, whose stats
+/// are Started and Status with nothing about its kind.
+#[test]
+fn live_runs_show_their_kind_chip_and_the_pane_does_not_repeat_it() {
+    let mut app = app();
+    let data = FixtureScheduleData::demo();
+    data.set_runs(vec![
+        json!({"id": "e2e-run-attached", "jobId": "job-digest",
+               "startedAt": DEMO_NOW - 4_000.0, "status": "running", "attached": true}),
+        json!({"id": "e2e-run-unattended", "jobId": "job-digest",
+               "startedAt": DEMO_NOW - 20_000.0, "status": "running", "attached": false}),
+        json!({"id": "e2e-run-done", "jobId": "job-digest",
+               "startedAt": DEMO_NOW - 3_600_000.0, "endedAt": DEMO_NOW - 3_590_000.0,
+               "status": "success", "costUsd": 0.0123, "inputTokens": 4200,
+               "outputTokens": 900}),
+    ]);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("schedule-detail-name"));
+    // The chips, and what each reads.
+    assert!(ui.drawn("run-live-kind-e2e-run-attached"));
+    assert!(ui.drawn("run-live-kind-e2e-run-unattended"));
+    assert!(!ui.drawn("run-live-kind-e2e-run-done"));
+    let kinds = ui.page(|p| {
+        p.runs
+            .iter()
+            .map(|r| (r.id.clone(), r.live_kind().map(|k| k.label)))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        kinds,
+        [
+            ("e2e-run-attached".to_owned(), Some("attached")),
+            ("e2e-run-unattended".to_owned(), Some("unattended")),
+            ("e2e-run-done".to_owned(), None),
+        ]
+    );
+    // Each chip sits in its own run's row, after the status chip.
+    for id in ["e2e-run-attached", "e2e-run-unattended"] {
+        let row = ui
+            .cx
+            .debug_bounds(Box::leak(format!("schedule-run-{id}").into_boxed_str()))
+            .unwrap();
+        let status = ui
+            .cx
+            .debug_bounds(Box::leak(
+                format!("schedule-run-status-{id}").into_boxed_str(),
+            ))
+            .unwrap();
+        let chip = ui
+            .cx
+            .debug_bounds(Box::leak(format!("run-live-kind-{id}").into_boxed_str()))
+            .unwrap();
+        assert!(
+            chip.top() >= row.top() && chip.bottom() <= row.bottom(),
+            "{id}"
+        );
+        assert!(chip.left() >= status.right(), "{id}");
+    }
+    // Nothing is open yet.
+    assert!(ui.drawn("schedule-pick-run"));
+    assert!(!ui.drawn("schedule-transcript"));
+    // A press on the unattended chip opens that run's pane.
+    ui.click("run-live-kind-e2e-run-unattended");
+    assert_eq!(
+        ui.page(|p| p.active_run_id.clone()).as_deref(),
+        Some("e2e-run-unattended")
+    );
+    assert!(!ui.drawn("schedule-pick-run"));
+    assert!(ui.drawn("schedule-transcript"));
+    assert!(ui.drawn("schedule-stat-started"));
+    assert!(ui.drawn("schedule-stat-status"));
+    assert_eq!(
+        ui.page(|p| p.active_run().map(|r| r.status.as_str())),
+        Some("running")
+    );
+    // The pane draws the model's stats and no other: no kind, and none of
+    // a finished run's.
+    let keys = ui.page(|p| {
+        p.active_run()
+            .unwrap()
+            .stats(&chrono::Local)
+            .into_iter()
+            .map(|s| s.key)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(keys, ["started", "status"]);
+    for sel in ["kind", "attached", "ended", "cost", "in", "out"] {
+        assert!(!ui.drawn(&format!("schedule-stat-{sel}")), "{sel}");
+    }
+    // The chips stay in the list while the pane is open.
+    assert!(ui.drawn("run-live-kind-e2e-run-attached"));
+    assert!(ui.drawn("run-live-kind-e2e-run-unattended"));
+    // The finished run's pane has all six stats.
+    ui.click("schedule-run-e2e-run-done");
+    for sel in ["started", "ended", "status", "cost", "in", "out"] {
+        assert!(ui.drawn(&format!("schedule-stat-{sel}")), "{sel}");
+    }
+    assert!(!ui.drawn("schedule-stat-kind"));
+}
+
+/// `cc-parity-2.1.312-schedule-effort`, both tests: a job saved with an
+/// effort shows the Effort stat beside its model; one left on Default
+/// sends no effort and has no stat.
+#[test]
+fn a_saved_jobs_effort_stat_follows_the_select() {
+    let created = |ui: &Ui| {
+        ui.data
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::Create(j) => Some(j),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    // Test 1: model + effort `high`.
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::empty());
+    ui.click("schedule-new");
+    assert!(ui.drawn("schedule-effort-select"));
+    // The select starts on Default (the blank value).
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().fields.effort.clone()),
+        ""
+    );
+    ui.fill(Field::Name, "Nightly dependency audit");
+    ui.fill(
+        Field::Prompt,
+        "Check for outdated dependencies and open a summary.",
+    );
+    ui.fill(Field::Model, "claude-opus-5-5");
+    ui.click("schedule-effort-select");
+    ui.click("schedule-effort-high");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().fields.effort.clone()),
+        "high"
+    );
+    ui.click("schedule-form-save");
+    let posted = created(&ui);
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0].model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(posted[0].effort.as_deref(), Some("high"));
+    // The job page lists the effort next to the model.
+    assert!(ui.drawn("schedule-detail"));
+    assert!(ui.drawn("schedule-stat-model"));
+    assert!(ui.drawn("schedule-stat-effort"));
+    assert!(ui.drawn("schedule-stat-effort-value"));
+    assert_eq!(
+        ui.page(|p| p.active().and_then(|j| j.effort_stat().map(str::to_owned)))
+            .as_deref(),
+        Some("high")
+    );
+    let model = ui.cx.debug_bounds("schedule-stat-model").unwrap();
+    let effort = ui.cx.debug_bounds("schedule-stat-effort").unwrap();
+    assert!(effort.left() >= model.right() || effort.top() >= model.bottom());
+
+    // Test 2: Effort left on Default.
+    let mut app = self::app();
+    let mut ui = open(&mut app, FixtureScheduleData::empty());
+    ui.click("schedule-new");
+    ui.fill(Field::Name, "Plain job");
+    ui.fill(Field::Prompt, "Say hi.");
+    ui.click("schedule-form-save");
+    let posted = created(&ui);
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0].effort, None);
+    assert_eq!(posted[0].model, None);
+    assert!(ui.drawn("schedule-detail"));
+    assert!(ui.drawn("schedule-stat-cron"));
+    assert!(!ui.drawn("schedule-stat-effort"));
+    assert!(!ui.drawn("schedule-stat-effort-value"));
+    assert!(!ui.drawn("schedule-stat-model"));
+    assert_eq!(
+        ui.page(|p| p.active().map(|j| j.effort.clone())),
+        Some(None)
+    );
+}

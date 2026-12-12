@@ -10,7 +10,9 @@
 //!
 //! Three tests are one spec each, named after it. The fourth,
 //! `settings_catalog_keys`, is table-driven: one case per settings-catalog
-//! spec (ten specs, fourteen keys), each with its spec's steps.
+//! spec (thirteen specs, seventeen keys), each with its spec's steps. Three
+//! of them are switches (U21k): hand-written rows of the Chat and Plugins
+//! cards (`flag-<key>`), on unless the file says `false`.
 //!
 //! What differs from the specs everywhere:
 //! - A text field applies on Enter natively (catalog_view.rs's module
@@ -20,7 +22,8 @@
 //!   the select's AccessKit nodes (`claudius_a11y::probe`: the trigger's
 //!   value, each option's name). A text field's value is read from the
 //!   page's draft; copy is compared on the function or table the view draws
-//!   it from, with the element checked as drawn by its selector.
+//!   it from, with the element checked as drawn by its selector. A
+//!   switch's state is the drawn `flag-<key>-on` / `flag-<key>-off`.
 //! - A reload is the window closed and a new one on the same store.
 //!
 //! macOS (the CoreText text system).
@@ -693,6 +696,10 @@ enum Control {
     Select(&'static [&'static str]),
     /// A number or string-list `<input>`.
     Text,
+    /// A default-on checkbox (page.tsx's `Toggle`): unchecking it writes
+    /// `false`, checking it removes the key. Its labels here are "On" and
+    /// "Off".
+    Switch,
 }
 
 /// One key of a settings-catalog spec.
@@ -700,7 +707,8 @@ struct Key {
     key: &'static str,
     /// What the spec types into "Search settings" to reach the row.
     search: &'static str,
-    /// The catalog fields that search keeps, in page order.
+    /// The catalog fields that search keeps, in page order (for a switch:
+    /// the switch rows the spec expects on screen under that search).
     shown: &'static [&'static str],
     /// The section the row sits in (the spec's title, or page.tsx's table).
     section: &'static str,
@@ -722,14 +730,14 @@ struct Case {
     keys: Vec<Key>,
     /// The spec sets every key, then saves once.
     one_save: bool,
+    /// Another search the spec types, and the switch rows it expects then.
+    also: Option<(&'static str, &'static [&'static str])>,
 }
 
 const BOOLEAN: &[&str] = &["Default", "On (true)", "Off (false)"];
 
-/// The ten settings-catalog specs whose rows the native page can drive.
-/// (`cc-parity-2.1.237-settings-spellcheck`, `-2.1.275-sync-claude-ai-skills`
-/// and `sdk-update-0.3.246-sync-claude-ai-plugins` are switches without a
-/// selector: see the report.)
+/// The thirteen settings-catalog specs: ten catalog rows, then the three
+/// switches.
 fn cases() -> Vec<Case> {
     vec![
         // cc-parity-2.1.238-keybinding-flavor.spec.ts:61-102: an enum row in
@@ -737,6 +745,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "cc-parity-2.1.238-keybinding-flavor",
             one_save: false,
+            also: None,
             keys: vec![Key {
                 key: "keybindingFlavor",
                 search: "keybindingFlavor",
@@ -757,6 +766,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "cc-parity-2.1.247-feedback-drafts-setting",
             one_save: false,
+            also: None,
             keys: vec![Key {
                 key: "feedbackDrafts",
                 search: "feedbackDrafts",
@@ -778,6 +788,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.219-workflow-size-guideline",
             one_save: false,
+            also: None,
             keys: vec![Key {
                 key: "workflowSizeGuideline",
                 search: "workflowSizeGuideline",
@@ -798,6 +809,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.245-prompt-cache-ttl",
             one_save: true,
+            also: None,
             keys: vec![
                 Key {
                     key: "promptCacheTtl",
@@ -835,6 +847,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.248-desktop-cleanup-days",
             one_save: false,
+            also: None,
             keys: vec![Key {
                 key: "desktopSessionCleanupPeriodDays",
                 search: "desktopSessionCleanupPeriodDays",
@@ -855,6 +868,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.267-max-effort-level",
             one_save: false,
+            also: None,
             keys: vec![Key {
                 key: "maxEffortLevel",
                 search: "maxEffortLevel",
@@ -876,6 +890,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.268-plugin-gateway-settings",
             one_save: true,
+            also: None,
             keys: vec![
                 Key {
                     key: "prependPlugins",
@@ -923,6 +938,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.269-bash-edit-diff-settings",
             one_save: false,
+            also: None,
             keys: vec![Key {
                 key: "bashEditDiffEnabled",
                 search: "bashEditDiffEnabled",
@@ -943,6 +959,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.283-max-prose-width-settings",
             one_save: false,
+            also: None,
             keys: vec![Key {
                 key: "maxProseWidth",
                 search: "maxProseWidth",
@@ -962,6 +979,7 @@ fn cases() -> Vec<Case> {
         Case {
             spec: "sdk-update-0.3.319-shell-reply-settings",
             one_save: false,
+            also: None,
             keys: vec![
                 Key {
                     key: "disableWindowsBashCommandSplit",
@@ -990,6 +1008,75 @@ fn cases() -> Vec<Case> {
                 },
             ],
         },
+        // cc-parity-2.1.237-settings-spellcheck.spec.ts:92-123: the Chat
+        // card's switch, unchecked and saved as `false`. The spec's composer
+        // checks (:84-90, :125-131, the textarea's `spellcheck` attribute)
+        // have no native counterpart: the GPUI composer doesn't spellcheck.
+        Case {
+            spec: "cc-parity-2.1.237-settings-spellcheck",
+            one_save: false,
+            also: None,
+            keys: vec![Key {
+                key: "spellcheckEnabled",
+                // :96
+                search: "spellcheckEnabled",
+                shown: &["spellcheckEnabled"],
+                section: "Chat",
+                control: Control::Switch,
+                says: None,
+                // :108-123: `uncheck()`, Save, `false`.
+                set: ("Off", json!(false)),
+                again: None,
+                clears: false,
+            }],
+        },
+        // cc-parity-2.1.275-sync-claude-ai-skills.spec.ts:56-106: checked
+        // while unset, beside syncClaudeAiPlugins under "sync claude.ai";
+        // unchecked saves `false`, checked again removes the key.
+        Case {
+            spec: "cc-parity-2.1.275-sync-claude-ai-skills",
+            one_save: false,
+            // :69-71
+            also: Some((
+                "sync claude.ai",
+                &["syncClaudeAiPlugins", "syncClaudeAiSkills"],
+            )),
+            keys: vec![Key {
+                key: "syncClaudeAiSkills",
+                // :60
+                search: "syncClaudeAiSkills",
+                shown: &["syncClaudeAiSkills"],
+                section: "Plugins",
+                control: Control::Switch,
+                says: None,
+                // :80-87
+                set: ("Off", json!(false)),
+                again: None,
+                // :92-103
+                clears: true,
+            }],
+        },
+        // sdk-update-0.3.246-sync-claude-ai-plugins.spec.ts:60-102: the
+        // same for the Plugins card's first switch.
+        Case {
+            spec: "sdk-update-0.3.246-sync-claude-ai-plugins",
+            one_save: false,
+            also: None,
+            keys: vec![Key {
+                key: "syncClaudeAiPlugins",
+                // :64
+                search: "syncClaudeAiPlugins",
+                shown: &["syncClaudeAiPlugins"],
+                section: "Plugins",
+                control: Control::Switch,
+                says: None,
+                // :82-87
+                set: ("Off", json!(false)),
+                again: None,
+                // :92-101
+                clears: true,
+            }],
+        },
     ]
 }
 
@@ -1017,18 +1104,67 @@ fn shown_catalog(
     })
 }
 
-/// The row's control: `catalog-<key>` (a select's trigger) or
-/// `catalog-input-catalog:<key>` (a text input).
+/// The row's control: `catalog-<key>` (a select's trigger),
+/// `catalog-input-catalog:<key>` (a text input) or `flag-<key>` (a switch
+/// row, which is its own control).
 fn control_id(k: &Key) -> String {
     match k.control {
         Control::Select(_) => format!("catalog-{}", k.key),
         Control::Text => format!("catalog-input-catalog:{}", k.key),
+        Control::Switch => format!("flag-{}", k.key),
+    }
+}
+
+/// `getByLabel("Search settings").fill(text)`, then
+/// `expect(locator("label", {hasText: <key>})).toBeVisible()` for each
+/// switch row in `rows`.
+fn search_switches(
+    screen: &Entity<SettingsScreen>,
+    cx: &mut VisualTestContext,
+    text: &str,
+    rows: &[&str],
+) {
+    click_at(cx, "settings-search");
+    cx.press("cmd-a backspace");
+    cx.simulate_input(text);
+    cx.settle();
+    assert_eq!(cx.read(|cx| screen.read(cx).query().to_owned()), text);
+    for key in rows {
+        let row = format!("flag-{key}");
+        cx.wait_until_real("the switch row", LIMIT, |cx| cx.drawn(&row));
+    }
+}
+
+/// A switch row's drawn state: `Some(true)` for "On", `Some(false)` for
+/// "Off" (exactly one of the two is drawn).
+fn switch_state(cx: &mut VisualTestContext, key: &str) -> Option<bool> {
+    cx.settle();
+    let on = cx.drawn(&format!("flag-{key}-on"));
+    let off = cx.drawn(&format!("flag-{key}-off"));
+    match (on, off) {
+        (true, false) => Some(true),
+        (false, true) => Some(false),
+        _ => None,
     }
 }
 
 /// The search typed, and the row shown where the TS shows it: in its
 /// section, under its key, with its control.
 fn find_row(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, k: &Key) {
+    if k.control == Control::Switch {
+        // A switch is a hand-written row of its card, not a catalog field:
+        // the search keeps its card, and no catalog field has its key.
+        search_switches(screen, cx, k.search, k.shown);
+        assert!(SDK_SETTINGS_CATALOG.iter().all(|m| m.key != k.key));
+        let shown = shown_catalog(screen, cx);
+        assert!(
+            shown.iter().all(|(_, keys)| !keys.contains(&k.key)),
+            "{}: {shown:?}",
+            k.key
+        );
+        assert!(switch_state(cx, k.key).is_some(), "{}", k.key);
+        return;
+    }
     search_for(screen, cx, k.search, k.key);
     let m = meta(k.key);
     assert_eq!(m.section, k.section, "{}", k.key);
@@ -1068,6 +1204,12 @@ fn row_shows(
 ) {
     let draft = user_draft(screen, cx);
     assert_eq!(draft.get(k.key), value, "{}", k.key);
+    if k.control == Control::Switch {
+        // `checked={draft.<key> !== false}`: on while the key is absent.
+        assert_eq!(label, if value.is_none() { "On" } else { "Off" });
+        assert_eq!(switch_state(cx, k.key), Some(value.is_none()), "{}", k.key);
+        return;
+    }
     assert_eq!(catalog::is_set(draft.get(k.key)), value.is_some());
     if let Control::Select(_) = k.control {
         assert_eq!(
@@ -1090,16 +1232,23 @@ fn set_row(
     match k.control {
         Control::Select(_) => select_option(cx, &control_id(k), label),
         Control::Text => fill_field(cx, &control_id(k), label),
+        // `check()` / `uncheck()`: a click on the row, which must not
+        // already be in the wanted state.
+        Control::Switch => {
+            assert_eq!(switch_state(cx, k.key), Some(label != "On"), "{}", k.key);
+            click_at(cx, &control_id(k));
+        }
     }
     row_shows(screen, cx, k, label, value);
 }
 
 /// The label of a cleared row's control: a select's first option, an empty
-/// input.
+/// input, a switch that is on.
 fn unset_label(k: &Key) -> &'static str {
     match k.control {
         Control::Select(_) => "Default",
         Control::Text => "",
+        Control::Switch => "On",
     }
 }
 
@@ -1118,6 +1267,15 @@ fn run_case(app: &mut TestAppContext, w: &World, n: usize, case: &Case) {
         row_shows(&screen, cx, k, unset_label(k), None);
         if let Control::Select(options) = k.control {
             assert_eq!(select_options(cx, &control_id(k)), options, "{}", k.key);
+        }
+        // The spec's other search, with every row it expects; then back.
+        if let Some((text, rows)) = case.also {
+            search_switches(&screen, cx, text, rows);
+            for key in rows {
+                assert!(switch_state(cx, key).is_some(), "{key}");
+            }
+            find_row(&screen, cx, k);
+            row_shows(&screen, cx, k, unset_label(k), None);
         }
         set_row(&screen, cx, k, k.set.0, Some(&k.set.1));
         if !case.one_save {
@@ -1194,13 +1352,13 @@ fn settings_catalog_keys_flow() {
     let mut app = app();
     probe::enable();
     let cases = cases();
-    // Ten specs, fourteen keys, each a catalog key once.
-    assert_eq!(cases.len(), 10);
+    // Thirteen specs, seventeen keys, each key once.
+    assert_eq!(cases.len(), 13);
     let keys: Vec<&str> = cases
         .iter()
         .flat_map(|c| c.keys.iter().map(|k| k.key))
         .collect();
-    assert_eq!(keys.len(), 14);
+    assert_eq!(keys.len(), 17);
     for (i, key) in keys.iter().enumerate() {
         assert!(!keys[..i].contains(key), "{key} twice");
     }

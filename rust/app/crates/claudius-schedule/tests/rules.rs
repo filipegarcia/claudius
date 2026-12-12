@@ -965,3 +965,110 @@ fn the_requests() {
         "/api/schedule/a/runs/r/stream"
     );
 }
+
+/// `cc-parity-2.1.221-schedule-run-attached` :107-117: an in-flight run's
+/// chip reads "attached" or "unattended" (page.tsx:693-704, with its
+/// `title`); a finished run has none, whatever `attached` says.
+#[test]
+fn a_live_runs_kind_chip_reads_attached_or_unattended() {
+    let attached = run(json!({"id": "a", "startedAt": 1, "status": "running", "attached": true}));
+    let kind = attached.live_kind().expect("a running run has a chip");
+    assert_eq!(kind.label, "attached");
+    assert_eq!(
+        kind.tooltip,
+        "Attached \u{2014} a tab has this run's live stream open"
+    );
+    assert_eq!(kind.icon, "Eye");
+    let unattended =
+        run(json!({"id": "u", "startedAt": 1, "status": "running", "attached": false}));
+    let kind = unattended.live_kind().expect("a running run has a chip");
+    assert_eq!(kind.label, "unattended");
+    assert_eq!(
+        kind.tooltip,
+        "Unattended \u{2014} running with no live viewer"
+    );
+    assert_eq!(kind.icon, "EyeOff");
+    // No `attached` key at all is unattended.
+    let bare = run(json!({"id": "b", "startedAt": 1, "status": "running"}));
+    assert_eq!(bare.live_kind().map(|k| k.label), Some("unattended"));
+    for status in ["success", "error", "cancelled", "skipped"] {
+        let done = run(
+            json!({"id": "d", "startedAt": 1, "endedAt": 2, "status": status, "attached": true}),
+        );
+        assert_eq!(done.live_kind(), None, "{status}");
+    }
+}
+
+/// `cc-parity-2.1.221-schedule-run-attached` :128-130: the run pane has
+/// "Started" and the status, and no stat repeats the chip
+/// (page.tsx:801-821).
+#[test]
+fn a_runs_stats_are_the_ts_ones_and_none_is_its_kind() {
+    let tz = FixedOffset::east_opt(0).unwrap();
+    let texts = |r: &Run| -> Vec<(&'static str, &'static str, String)> {
+        r.stats(&tz)
+            .into_iter()
+            .map(|s| (s.key, s.label, s.value))
+            .collect()
+    };
+    // The spec's unattended run: Started and Status only.
+    let live = run(
+        json!({"id": "u", "startedAt": 1_796_567_400_000.0, "status": "running", "attached": false}),
+    );
+    assert_eq!(
+        texts(&live),
+        [
+            ("started", "Started", "12/6/2026, 2:30:00 PM".to_owned()),
+            ("status", "Status", "running".to_owned()),
+        ]
+    );
+    // Attached changes nothing in the pane.
+    let mut seen = live.clone();
+    seen.attached = true;
+    assert_eq!(texts(&seen), texts(&live));
+    for s in live.stats(&tz) {
+        let text = format!("{} {} {}", s.key, s.label, s.value).to_lowercase();
+        for word in ["background", "attached", "unattended", "kind"] {
+            assert!(!text.contains(word), "{text}");
+        }
+    }
+    // The spec's finished run: every stat, in the TS's order.
+    let done = run(json!({
+        "id": "d", "startedAt": 1_796_567_400_000.0, "endedAt": 1_796_567_410_000.0,
+        "status": "success", "costUsd": 0.0123, "inputTokens": 4200, "outputTokens": 900
+    }));
+    assert_eq!(
+        texts(&done),
+        [
+            ("started", "Started", "12/6/2026, 2:30:00 PM".to_owned()),
+            ("ended", "Ended", "12/6/2026, 2:30:10 PM".to_owned()),
+            ("status", "Status", "success".to_owned()),
+            // `fmtUsd`: three places from a cent up.
+            ("cost", "Cost", "$0.012".to_owned()),
+            ("in", "In tok", "4,200".to_owned()),
+            ("out", "Out tok", "900".to_owned()),
+        ]
+    );
+    // `run.endedAt &&`: 0 is falsy. `costUsd != null`: 0 still shows.
+    let zero =
+        run(json!({"id": "z", "startedAt": 1, "endedAt": 0, "status": "error", "costUsd": 0}));
+    let keys: Vec<_> = zero.stats(&tz).into_iter().map(|s| s.key).collect();
+    assert_eq!(keys, ["started", "status", "cost"]);
+}
+
+/// `cc-parity-2.1.312-schedule-effort` :88 and :100: the job page's Effort
+/// stat is the level as saved; a job left on Default has none
+/// (page.tsx:625-627, `job.effort &&`).
+#[test]
+fn the_effort_stat_is_the_saved_level_and_absent_on_default() {
+    let base = json!({"id": "j", "name": "n", "cron": "* * * * *", "prompt": "p", "cwd": "/"});
+    assert_eq!(job(base.clone()).effort_stat(), None);
+    for level in ["low", "medium", "high", "xhigh", "max"] {
+        let mut v = base.clone();
+        v["effort"] = level.into();
+        assert_eq!(job(v).effort_stat(), Some(level));
+    }
+    let mut v = base.clone();
+    v["effort"] = "".into();
+    assert_eq!(job(v).effort_stat(), None);
+}

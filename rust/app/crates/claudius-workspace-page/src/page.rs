@@ -54,6 +54,13 @@ pub const DEFAULTS_KEYWORDS: &str =
 pub const COMMIT_KEYWORDS: &str = "commit message prefix branch pattern template git test";
 pub const NOTIFY_KEYWORDS: &str = "notifications browser inbox click jump dismiss trigger permission requested question plan session error idle scheduled finished";
 
+/// The unset permission mode's radio (page.tsx:669-670, CC 2.1.321): what
+/// new chats get when the workspace sets no mode. It is not "Inherit":
+/// Claudius always passes a mode and never reads `permissions.defaultMode`.
+pub const MODE_UNSET_LABEL: &str = "Not set";
+pub const MODE_UNSET_DESCRIPTION: &str =
+    "New chats start in Default; settings.json defaultMode isn't used";
+
 /// The pattern error line (page.tsx:156).
 pub const PATTERN_ERROR: &str = "Pattern is empty or has duplicate placeholders.";
 

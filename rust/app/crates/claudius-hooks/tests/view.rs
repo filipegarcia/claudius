@@ -625,3 +625,68 @@ fn the_chat_link_navigates_and_leaving_unmounts() {
     ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx));
     assert_eq!(ui.lists(), 2);
 }
+
+/// `sdk-update-0.3.251-model-switch-hooks`: a "ModelSwitch" search leaves
+/// the "Model switching" section on screen with both events, and only
+/// `PreModelSwitch` carries the "can block" badge.
+#[test]
+fn a_model_switch_search_shows_the_model_switching_section() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    // Before the search the section is one of eleven.
+    assert!(ui.drawn("hooks-category-model"));
+    assert!(ui.drawn("hooks-category-tool"));
+    ui.screen(|s, w, cx| s.search("ModelSwitch", w, cx));
+    assert_eq!(ui.page(|p| p.query.clone()), "ModelSwitch");
+    assert!(ui.drawn("hooks-category-model"));
+    assert!(ui.drawn("hook-row-PreModelSwitch"));
+    assert!(ui.drawn("hook-row-PostModelSwitch"));
+    assert!(ui.drawn("hook-event-PreModelSwitch"));
+    assert!(ui.drawn("hook-event-PostModelSwitch"));
+    assert!(!ui.drawn("hooks-no-match"));
+    // Pre can block; Post can't.
+    assert!(ui.drawn("hook-can-block-PreModelSwitch"));
+    assert!(!ui.drawn("hook-can-block-PostModelSwitch"));
+    // Both rows sit inside the section, Pre above Post.
+    let section = ui.cx.debug_bounds("hooks-category-model").unwrap();
+    let pre = ui.cx.debug_bounds("hook-row-PreModelSwitch").unwrap();
+    let post = ui.cx.debug_bounds("hook-row-PostModelSwitch").unwrap();
+    assert!(pre.top() >= section.top() && post.bottom() <= section.bottom());
+    assert!(pre.bottom() <= post.top());
+    // The badge is in Pre's row.
+    let badge = ui.cx.debug_bounds("hook-can-block-PreModelSwitch").unwrap();
+    assert!(badge.top() >= pre.top() && badge.bottom() <= pre.bottom());
+    // Every other section, and its rows, are gone.
+    for id in [
+        "tool",
+        "permission",
+        "session",
+        "user",
+        "agent",
+        "compaction",
+        "context",
+        "elicitation",
+        "fs",
+        "other",
+    ] {
+        assert!(!ui.drawn(&format!("hooks-category-{id}")), "{id}");
+    }
+    assert!(!ui.drawn("hook-row-PreCompact"));
+    assert!(!ui.drawn("hook-row-PreToolUse"));
+    // What the section and its rows say is the model's text.
+    let shown = ui.page(|p| {
+        p.categories()
+            .into_iter()
+            .map(|c| {
+                (
+                    c.category.label(),
+                    c.visible.iter().map(|s| s.name).collect::<Vec<_>>(),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        shown,
+        [("Model switching", vec!["PreModelSwitch", "PostModelSwitch"])]
+    );
+}

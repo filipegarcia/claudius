@@ -728,3 +728,45 @@ fn the_move_read_takes_a_bad_body_as_empty() {
         }
     );
 }
+
+/// `cc-parity-2.1.321-default-permission-mode` :57-63: the unset radio says
+/// what new chats get, not "Inherit (default) · Use the machine-level
+/// setting." (page.tsx:669-670), and the listed modes follow it.
+#[test]
+fn the_unset_mode_radio_says_new_chats_start_in_default() {
+    use claudius_workspace_page::page::{MODE_UNSET_DESCRIPTION, MODE_UNSET_LABEL};
+    assert_eq!(MODE_UNSET_LABEL, "Not set");
+    assert_eq!(
+        MODE_UNSET_DESCRIPTION,
+        "New chats start in Default; settings.json defaultMode isn't used"
+    );
+    assert!(MODE_UNSET_DESCRIPTION.contains("New chats start in Default"));
+    assert!(MODE_UNSET_DESCRIPTION.contains("settings.json defaultMode isn't used"));
+    // The radios' texts, in the page's order: none is the old "Inherit".
+    let mut texts = vec![(MODE_UNSET_LABEL, MODE_UNSET_DESCRIPTION)];
+    texts.extend(
+        claudius_status::modes::MODE_META
+            .iter()
+            .map(|m| (m.label, m.description)),
+    );
+    for (label, description) in &texts {
+        assert!(!label.contains("Inherit"), "{label}");
+        assert!(!description.contains("machine-level"), "{description}");
+    }
+    let labels: Vec<&str> = texts.iter().map(|t| t.0).collect();
+    assert_eq!(labels[0], "Not set");
+    assert!(labels[1..].contains(&"Auto"));
+    assert!(labels[1..].contains(&"Default"));
+}
+
+/// The same spec, :52 and :65-66: a workspace stamped with `auto` hydrates
+/// on Auto; one with no mode hydrates unset.
+#[test]
+fn a_stamped_auto_mode_hydrates_as_auto() {
+    let mut v = bare();
+    v["defaults"] = json!({"permissionMode": "auto"});
+    let p = page(v);
+    assert_eq!(p.mode, "auto");
+    assert!(!p.dirty());
+    assert_eq!(page(bare()).mode, "");
+}

@@ -1291,3 +1291,45 @@ fn the_answers_read_as_use_hooks_reads_them() {
     );
     assert_eq!(data::rejection_message("boom"), "boom");
 }
+
+/// `sdk-update-0.3.251-model-switch-hooks`: the two events' descriptions
+/// (hook-events.ts:88-89, the spec's "before / after the model changes
+/// mid-session"), and a "ModelSwitch" search leaving only the "Model
+/// switching" section with both rows.
+#[test]
+fn the_model_switch_events_read_as_the_ts_and_a_search_shows_their_section() {
+    let spec = |n: &str| types::event_spec(n).unwrap();
+    let pre = spec("PreModelSwitch");
+    assert_eq!(
+        pre.description,
+        "Before the model changes mid-session (command, picker, or sdk). Can allow, deny, or ask for confirmation \u{2014} a headless session refuses when asked."
+    );
+    assert_eq!(pre.matcher_hint, Some("command | picker | sdk"));
+    assert!(pre.can_block);
+    let post = spec("PostModelSwitch");
+    assert_eq!(
+        post.description,
+        "After the model changes mid-session (command, picker, sdk, automatic fallback, or resume). Can inject additionalContext for the new model's next request."
+    );
+    assert_eq!(
+        post.matcher_hint,
+        Some("command | picker | sdk | auto | resume")
+    );
+    assert!(!post.can_block);
+    // The spec's search, as typed.
+    let mut p = mounted();
+    p.set_query("ModelSwitch");
+    let cats = p.categories();
+    assert_eq!(cats.len(), 1);
+    assert_eq!(cats[0].category, HookCategory::Model);
+    assert_eq!(cats[0].category.label(), "Model switching");
+    let names: Vec<&str> = cats[0].visible.iter().map(|s| s.name).collect();
+    assert_eq!(names, ["PreModelSwitch", "PostModelSwitch"]);
+    assert!(!p.no_matches());
+    // The section's label alone finds both too (a label match keeps the
+    // section whole).
+    p.set_query("model switching");
+    let cats = p.categories();
+    assert_eq!(cats.len(), 1);
+    assert_eq!(cats[0].visible.len(), 2);
+}
