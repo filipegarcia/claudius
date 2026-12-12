@@ -1,0 +1,256 @@
+//! The Doctor page's accessibility (U22i) through claudius-a11y's probe and
+//! the keyboard, over the fixture: the roles and names app/doctor/page.tsx
+//! gives its controls (Chat and a check's link are `<Link>`s, Re-run and Fix
+//! `<button>`s, the sections' `<h2>`s), the Tab order against the DOM's, and
+//! Enter / Space pressing the focused control. macOS (the CoreText text
+//! system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_a11y::{Role, probe};
+use claudius_doctor::data::DoctorData;
+use claudius_doctor::fixture::{self, Answer, Call, DEMO_WS, FixtureDoctorData};
+use claudius_doctor::view::{DoctorEvent, DoctorScreen};
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, ParentElement as _, Render, Styled as _, TestAppContext,
+    TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+/// The page under a focused root, as the shell draws it: gpui-kit's Tab
+/// binding needs a focused element above the controls.
+struct Host {
+    focus: FocusHandle,
+    screen: Entity<DoctorScreen>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.screen.clone())
+    }
+}
+
+struct Ui {
+    data: FixtureDoctorData,
+    events: Arc<Mutex<Vec<DoctorEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixtureDoctorData) -> Ui {
+    probe::enable();
+    let doctor: Arc<dyn DoctorData> = Arc::new(data.clone());
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| Host {
+                    focus: cx.focus_handle(),
+                    screen: cx.new(|cx| DoctorScreen::new(doctor, cx)),
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1200.), px(2400.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|window, cx| {
+        let (focus, screen) = {
+            let h = host.read(cx);
+            (h.focus.clone(), h.screen.clone())
+        };
+        window.focus(&focus, cx);
+        cx.subscribe(&screen, move |_, ev: &DoctorEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| s.sync(Some(None), ThemeName::Dark, cx));
+    });
+    let mut ui = Ui { data, events, cx };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn tab(&mut self, times: usize) {
+        for _ in 0..times {
+            self.cx.simulate_keystrokes("tab");
+            self.settle();
+        }
+    }
+
+    /// A key's press and release (GPUI clicks on the release).
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn find(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    fn events(&self) -> Vec<DoctorEvent> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+/// A control the keyboard reaches: its role and name, a tab stop, clickable.
+#[track_caller]
+fn control(n: &probe::Snapshot, role: Role, name: &str) {
+    assert_eq!((n.role(), n.name()), (Some(role), Some(name)));
+    assert!(n.in_tree() && n.focusable() && n.clickable(), "{name}");
+    assert!(!n.disabled(), "{name}");
+}
+
+#[track_caller]
+fn heading(n: &probe::Snapshot, level: usize, name: &str) {
+    assert_eq!((n.role(), n.name()), (Some(Role::Heading), Some(name)));
+    assert_eq!(n.node().level(), Some(level), "{name}");
+    assert!(n.in_tree() && !n.focusable() && !n.clickable(), "{name}");
+}
+
+#[test]
+fn the_header_is_a_link_a_heading_and_a_button() {
+    let mut app = app();
+    let data = FixtureDoctorData::demo();
+    data.set_report(Answer::Pending);
+    let mut ui = open(&mut app, data);
+    control(&ui.find("doctor-back"), Role::Link, "Chat");
+    heading(&ui.find("doctor-title"), 1, "Doctor");
+    control(&ui.find("doctor-rerun"), Role::Button, "Re-run");
+    assert_eq!(ui.find("doctor-rerun").description(), None);
+}
+
+#[test]
+fn the_sections_are_level_two_headings_and_the_rows_actions_are_named() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureDoctorData::demo());
+    heading(&ui.find("doctor-checks-heading"), 2, "Checks");
+    heading(&ui.find("doctor-prompt-audit-heading"), 2, "Prompt audit");
+    let fix = ui.find("doctor-fix-projects-dir");
+    control(&fix, Role::Button, "Fix");
+    assert_eq!(
+        fix.description(),
+        Some("Create the missing directory for \"~/.claude/projects\"")
+    );
+    for (id, name) in [
+        (format!("claude-md-size:{DEMO_WS}"), "Review in Memory"),
+        (format!("prompt-audit:{DEMO_WS}"), "Review in Memory"),
+        (
+            format!("telemetry-env:{DEMO_WS}"),
+            "Open Settings \u{2192} Environment",
+        ),
+    ] {
+        let link = ui.find(&format!("doctor-link-{id}"));
+        control(&link, Role::Link, name);
+        assert_eq!(link.description(), None);
+    }
+}
+
+#[test]
+fn a_fix_in_flight_is_a_disabled_button_out_of_the_tab_order() {
+    let mut app = app();
+    let data = FixtureDoctorData::new(fixture::failures());
+    data.set_fix(Some(Answer::Pending));
+    let mut ui = open(&mut app, data);
+    // Chat, Re-run, then the first row's Fix.
+    ui.tab(3);
+    ui.press("enter");
+    assert_eq!(
+        ui.data.calls(),
+        [Call::Report, Call::Fix("claude-dir".into())]
+    );
+    let busy = ui.find("doctor-fix-claude-dir");
+    assert_eq!(
+        (busy.role(), busy.name()),
+        (Some(Role::Button), Some("Fixing\u{2026}"))
+    );
+    assert!(busy.disabled() && !busy.focusable());
+    assert_eq!(
+        busy.description(),
+        Some("Create the missing directory for \"~/.claude\"")
+    );
+    // The other row's stays a control.
+    control(&ui.find("doctor-fix-projects-dir"), Role::Button, "Fix");
+}
+
+/// What the `n`th Tab stop does when `key` presses it, on the warnings
+/// report.
+fn nth_stop(n: usize, key: &'static str) -> (Vec<DoctorEvent>, Vec<Call>) {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureDoctorData::demo());
+    ui.tab(n);
+    ui.press(key);
+    (ui.events(), ui.data.calls())
+}
+
+#[test]
+fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
+    let nav = |href: String| (vec![DoctorEvent::Navigate(href)], vec![Call::Report]);
+    for key in ["enter", "space"] {
+        // No stop yet: the key presses nothing.
+        assert_eq!(nth_stop(0, key), (vec![], vec![Call::Report]), "{key}");
+        // page.tsx:111 Chat, :120 Re-run.
+        assert_eq!(nth_stop(1, key), nav("/".into()), "{key}");
+        assert_eq!(
+            nth_stop(2, key),
+            (vec![], vec![Call::Report, Call::Report]),
+            "{key}"
+        );
+        // "Checks", row by row: the Fix, then the two links.
+        assert_eq!(
+            nth_stop(3, key),
+            (
+                vec![],
+                vec![Call::Report, Call::Fix("projects-dir".into()), Call::Report]
+            ),
+            "{key}"
+        );
+        assert_eq!(nth_stop(4, key), nav(format!("/{DEMO_WS}/memory")), "{key}");
+        assert_eq!(nth_stop(5, key), nav("/settings".into()), "{key}");
+        // "Prompt audit".
+        assert_eq!(nth_stop(6, key), nav(format!("/{DEMO_WS}/memory")), "{key}");
+        // Past the last one, Tab is back on Chat.
+        assert_eq!(nth_stop(7, key), nav("/".into()), "{key}");
+    }
+}

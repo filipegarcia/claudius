@@ -19,7 +19,9 @@ use std::time::Duration;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -28,6 +30,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -53,6 +56,14 @@ pub enum FormSelect {
 impl FormSelect {
     /// The trigger's selector; its options are `<it>-<value>`
     /// (`mcp-form-scope-user`, the chips' ids from before).
+    /// The `Field` label that names the `<select>` (page.tsx:459, :470).
+    fn label(self) -> &'static str {
+        match self {
+            FormSelect::Scope => "Scope",
+            FormSelect::Transport => "Transport",
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             FormSelect::Scope => "mcp-form-scope",
@@ -407,6 +418,7 @@ impl McpScreen {
         let spec = |which: FormSelect, labels: Vec<&'static str>, keys: Vec<&'static str>, at| {
             select::Spec::new(select::Ids::new(which.id()).options(which.id()), labels, at)
                 .keys(keys)
+                .label(which.label())
                 .open(open == Some(which))
                 .look(look)
         };
@@ -666,6 +678,26 @@ fn input_frame(selector: String, c: &Colors) -> Div {
         .text_size(px(12.))
 }
 
+/// The form's checkbox labels (page.tsx:547-549, :559-562).
+const ALWAYS_LOAD: &str = "alwaysLoad — load tools immediately at startup (don't defer behind tool search; blocks startup until connected)";
+const BARE_ELICITATION: &str = "bareElicitationCapability — only if this server won't connect: skips advertising URL sign-in prompts (MCP 2025-11-25), which some older servers reject";
+
+/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
+/// multi-line editor binds them to indent and outdent, which would trap the
+/// keyboard in the field (U22i). The frame takes both actions first and
+/// moves the focus on.
+fn tab_leaves(frame: Div) -> Div {
+    frame
+        .capture_action(|_: &IndentInline, window, cx| {
+            window.focus_next(cx);
+            cx.stop_propagation();
+        })
+        .capture_action(|_: &OutdentInline, window, cx| {
+            window.focus_prev(cx);
+            cx.stop_propagation();
+        })
+}
+
 // ---- the page -----------------------------------------------------------------
 
 impl Render for McpScreen {
@@ -767,6 +799,10 @@ impl McpScreen {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let reconnect_count = p.needs_reconnect_count();
+        let reconnect_label = format!("Reconnect all ({reconnect_count})");
+        let reconnect_title = format!(
+            "Retry every server that failed to connect or needs authentication ({reconnect_count})"
+        );
         div()
             .debug_selector(|| "mcp-header".into())
             .flex()
@@ -789,11 +825,25 @@ impl McpScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    // page.tsx:120: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("·"))
             .child(icon("Network", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("MCP"))
+            .child(
+                // page.tsx:125 is a `<span>`: the page has no `<h1>`, so its
+                // title is the level-1 heading (U22i).
+                div()
+                    .id("mcp-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label("MCP")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("MCP")
+                    .a11y(),
+            )
             .child(
                 div()
                     .debug_selector(|| "mcp-count".into())
@@ -829,21 +879,33 @@ impl McpScreen {
                 chip_button("mcp-refresh", c)
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(McpPage::refresh, cx))),
+                    // page.tsx:130-135.
+                    .pressable(Role::Button, "Refresh", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(McpPage::refresh, cx)))
+                    .a11y(),
             )
             .when(p.shows_reconnect_all(), |d| {
                 let busy = p.reconnecting_all;
                 d.child(
                     chip_button("mcp-reconnect-all", c)
                         .when(busy, |d| d.opacity(0.4).cursor_default())
-                        .tooltip(tooltip(format!(
-                            "Retry every server that failed to connect or needs authentication ({reconnect_count})"
-                        )))
+                        .tooltip(tooltip(reconnect_title.clone()))
                         .child(icon("RefreshCw", 12., fg))
-                        .child(format!("Reconnect all ({reconnect_count})"))
+                        .child(reconnect_label.clone())
+                        // page.tsx:137-153: named by its text, described by
+                        // its `title`; `disabled` (no tab stop) while it runs.
+                        .map(|d| {
+                            if busy {
+                                d.role(Role::Button).aria_label(reconnect_label.clone())
+                            } else {
+                                d.pressable(Role::Button, reconnect_label.clone(), c.accent)
+                            }
+                        })
+                        .aria_description(reconnect_title.clone())
                         .on_click(
                             cx.listener(|this, _, _, cx| this.act(McpPage::reconnect_all, cx)),
-                        ),
+                        )
+                        .a11y_disabled(busy),
                 )
             })
             .child(
@@ -861,7 +923,11 @@ impl McpScreen {
                     .hover(|d| d.opacity(0.9))
                     .child(icon("Plus", 12., h(step("white"))))
                     .child("Add")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(McpPage::toggle_add, cx))),
+                    // page.tsx:154-159. The foreground ring: the accent's
+                    // would not show on the accent button.
+                    .pressable(Role::Button, "Add", c.foreground)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(McpPage::toggle_add, cx)))
+                    .a11y(),
             )
     }
 
@@ -874,6 +940,8 @@ impl McpScreen {
         let has_session = p.session_id().is_some();
         let transport = types::transport_tag(&server.config);
 
+        // The button's name is its text content, in order (page.tsx:236-272).
+        let mut said = vec![name.clone(), format!("[{transport}]")];
         let mut toggle = hit(format!("mcp-row-{name}"))
             .flex()
             .flex_1()
@@ -907,6 +975,7 @@ impl McpScreen {
                 // default) on the row.
                 None => (h(c.border), gpui_kit::transparent_black(), h(c.foreground)),
             };
+            said.push(types::react_text(&st.status));
             let sel = format!("mcp-status-badge-{name}");
             toggle = toggle.child(
                 div()
@@ -923,6 +992,7 @@ impl McpScreen {
                     .child(upper(&types::react_text(&st.status))),
             );
         }
+        said.extend(types::scope_label(&server.scope).map(str::to_owned));
         toggle = toggle.child(
             div()
                 .ml(px(8.))
@@ -936,6 +1006,7 @@ impl McpScreen {
             } else {
                 (h(c.border), h(c.panel_2), muted)
             };
+            said.push(source.clone());
             let sel = format!("mcp-source-badge-{name}");
             toggle = toggle.child(
                 div()
@@ -957,6 +1028,7 @@ impl McpScreen {
         }
         let tools = status.map(|s| s.listed_tools()).unwrap_or(&[]);
         if !tools.is_empty() {
+            said.push(format!("· {} tools", tools.len()));
             toggle = toggle.child(
                 div()
                     .ml(px(8.))
@@ -966,16 +1038,21 @@ impl McpScreen {
             );
         }
         let toggle_name = name.clone();
-        let toggle = toggle.on_click(cx.listener(move |this, _, _, cx| {
-            let n = toggle_name.clone();
-            this.act(
-                move |p| {
-                    p.toggle_row(&n);
-                    Vec::new()
-                },
-                cx,
-            )
-        }));
+        // `aria-expanded` is the native page's own: the TS button has none.
+        let toggle = toggle
+            .pressable(Role::Button, said.join(" "), c.accent)
+            .disclosure(open)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let n = toggle_name.clone();
+                this.act(
+                    move |p| {
+                        p.toggle_row(&n);
+                        Vec::new()
+                    },
+                    cx,
+                )
+            }))
+            .a11y();
 
         let mut buttons = div().flex().flex_none().items_center().gap(px(4.));
         if let Some(st) = status.filter(|_| has_session) {
@@ -987,10 +1064,13 @@ impl McpScreen {
                         .tooltip(tooltip("Reconnect".into()))
                         .child(icon("RefreshCw", 12., h(c.foreground)))
                         .child("Reconnect")
+                        // page.tsx:275-281: its `title` is its text.
+                        .pressable(Role::Button, "Reconnect", c.accent)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let n = n.clone();
                             this.act(move |p| p.reconnect(&n), cx)
-                        })),
+                        }))
+                        .a11y(),
                 );
             }
             let disabled = st.is_disabled();
@@ -1025,10 +1105,14 @@ impl McpScreen {
                     }
                 })
                 .child(label)
+                // page.tsx:284-297: "Enable" / "Disable", its `title` the
+                // same text; no pressed state in the TS.
+                .pressable(Role::Button, label, c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let n = n.clone();
                     this.act(move |p| p.toggle(&n), cx)
-                }));
+                }))
+                .a11y();
             buttons = buttons.child(toggle_button);
         }
         let red = step("red-500");
@@ -1048,10 +1132,13 @@ impl McpScreen {
                 .hover(move |d| d.bg(a(red, 20.)))
                 .tooltip(tooltip("Remove from config".into()))
                 .child(icon("Trash2", 12., h(step("red-300"))))
+                // page.tsx:299-305: an icon button, named by its `title`.
+                .pressable(Role::Button, "Remove from config", c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let (scope, n) = (scope.clone(), n.clone());
                     this.act(move |p| p.ask_remove(&scope, &n), cx)
-                })),
+                }))
+                .a11y(),
         );
 
         let item = div()
@@ -1145,6 +1232,10 @@ impl McpScreen {
                 .text_color(muted)
                 .child(if raw_open { "▾" } else { "▸" })
                 .child(upper("Raw config"))
+                // page.tsx:331-334: a `<summary>`, expanded with its
+                // `<details>`.
+                .pressable(Role::Button, "Raw config", c.accent)
+                .disclosure(raw_open)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let n = n.clone();
                     this.act(
@@ -1154,7 +1245,8 @@ impl McpScreen {
                         },
                         cx,
                     )
-                })),
+                }))
+                .a11y(),
         );
         if raw_open {
             d = d.child(
@@ -1264,12 +1356,18 @@ impl McpScreen {
         };
         let scopes = self.form_select(FormSelect::Scope, cx);
         let transports = self.form_select(FormSelect::Transport, cx);
-        let line = |sel: &str, input: &Entity<InputState>| {
-            input_frame(format!("mcp-form-{sel}"), c)
-                .child(Input::new(input).h(px(28.)).text_size(px(12.)))
+        // Each control is named by its `Field`'s `<label>` (page.tsx:591-598).
+        let line = |sel: &str, label: &'static str, input: &Entity<InputState>| {
+            input_frame(format!("mcp-form-{sel}"), c).child(
+                Input::new(input)
+                    .aria_label(label)
+                    .h(px(28.))
+                    .text_size(px(12.)),
+            )
         };
-        let area = |sel: &str, input: &Entity<TextareaState>| {
-            input_frame(format!("mcp-form-{sel}"), c).child(Textarea::new(input).text_size(px(12.)))
+        let area = |sel: &str, label: &'static str, input: &Entity<TextareaState>| {
+            tab_leaves(input_frame(format!("mcp-form-{sel}"), c))
+                .child(Textarea::new(input).aria_label(label).text_size(px(12.)))
         };
         let fields = if f.transport == Transport::Stdio {
             div()
@@ -1277,19 +1375,27 @@ impl McpScreen {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(field("Command", line("command", &i.command), c))
-                .child(field("Args (space-separated)", line("args", &i.args), c))
-                .child(field("Env (JSON object)", area("env", &i.env), c))
+                .child(field("Command", line("command", "Command", &i.command), c))
+                .child(field(
+                    "Args (space-separated)",
+                    line("args", "Args (space-separated)", &i.args),
+                    c,
+                ))
+                .child(field(
+                    "Env (JSON object)",
+                    area("env", "Env (JSON object)", &i.env),
+                    c,
+                ))
         } else {
             div()
                 .mt(px(8.))
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(field("URL", line("url", &i.url), c))
+                .child(field("URL", line("url", "URL", &i.url), c))
                 .child(field(
                     "Headers (JSON object)",
-                    area("headers", &i.headers),
+                    area("headers", "Headers (JSON object)", &i.headers),
                     c,
                 ))
         };
@@ -1321,7 +1427,11 @@ impl McpScreen {
                     .gap(px(8.))
                     .text_size(px(12.))
                     .child(icon("Plug2", 14., h(c.accent)))
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Add MCP server")),
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Add MCP server"),
+                    ),
             )
             .child(
                 div()
@@ -1329,43 +1439,44 @@ impl McpScreen {
                     .gap(px(8.))
                     .child(field("Scope", scopes, c))
                     .child(field("Transport", transports, c))
-                    .child(field("Name", line("name", &i.name), c)),
+                    .child(field("Name", line("name", "Name", &i.name), c)),
             )
             .child(fields)
             .child(
                 div().mt(px(12.)).child(
-                    check(
-                        "mcp-form-always-load",
-                        f.always_load,
-                        "alwaysLoad — load tools immediately at startup (don't defer behind tool search; blocks startup until connected)",
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.act(
-                            |p| {
-                                p.toggle_always_load();
-                                Vec::new()
-                            },
-                            cx,
-                        )
-                    })),
+                    check("mcp-form-always-load", f.always_load, ALWAYS_LOAD)
+                        // page.tsx:540-551: an `<input type="checkbox">`
+                        // named by its `<label>`'s text.
+                        .pressable(Role::CheckBox, ALWAYS_LOAD, c.accent)
+                        .toggle(f.always_load)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.act(
+                                |p| {
+                                    p.toggle_always_load();
+                                    Vec::new()
+                                },
+                                cx,
+                            )
+                        }))
+                        .a11y(),
                 ),
             )
             .child(
                 div().mt(px(6.)).child(
-                    check(
-                        "mcp-bare-elicitation",
-                        f.bare_elicitation,
-                        "bareElicitationCapability — only if this server won't connect: skips advertising URL sign-in prompts (MCP 2025-11-25), which some older servers reject",
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.act(
-                            |p| {
-                                p.toggle_bare_elicitation();
-                                Vec::new()
-                            },
-                            cx,
-                        )
-                    })),
+                    check("mcp-bare-elicitation", f.bare_elicitation, BARE_ELICITATION)
+                        // page.tsx:552-565.
+                        .pressable(Role::CheckBox, BARE_ELICITATION, c.accent)
+                        .toggle(f.bare_elicitation)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.act(
+                                |p| {
+                                    p.toggle_bare_elicitation();
+                                    Vec::new()
+                                },
+                                cx,
+                            )
+                        }))
+                        .a11y(),
                 ),
             )
             .when_some(f.error.clone(), |d, e| {
@@ -1402,9 +1513,12 @@ impl McpScreen {
                             .cursor_pointer()
                             .hover(move |d| d.bg(panel))
                             .child("Cancel")
+                            // page.tsx:572-578.
+                            .pressable(Role::Button, "Cancel", c.accent)
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.act(McpPage::cancel_add, cx)),
-                            ),
+                            )
+                            .a11y(),
                     )
                     .child(
                         hit("mcp-form-save")
@@ -1424,7 +1538,18 @@ impl McpScreen {
                                 }
                             })
                             .child(if f.submitting { "Saving…" } else { "Save" })
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                            // page.tsx:579-585: `disabled` (no tab stop) while
+                            // it saves. The foreground ring: the accent's
+                            // would not show on the accent button.
+                            .map(|d| {
+                                if f.submitting {
+                                    d.role(Role::Button).aria_label("Saving…")
+                                } else {
+                                    d.pressable(Role::Button, "Save", c.foreground)
+                                }
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                            .a11y_disabled(f.submitting),
                     ),
             )
     }

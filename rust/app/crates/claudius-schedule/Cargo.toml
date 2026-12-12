@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Accessibility (U22i): `pressable` controls, roles and names, the probe.
+claudius-a11y.workspace = true
 # `JSON.parse` / `JSON.stringify`, `String(v)`, JS `trim` and number text.
 claudius-agent.workspace = true
 # `validateCron` / `nextFires`, the skip notes, the effort levels and

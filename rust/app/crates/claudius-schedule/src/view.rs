@@ -21,11 +21,23 @@
 //!   `tracking::tracked`;
 //! - the stats grid is four columns (Tailwind's `sm:` width, which the
 //!   native window always has).
+//!
+//! Accessibility (U22i), through claudius-a11y, with the names page.tsx
+//! and CronEditor.tsx give: Chat is a Link; Refresh, "New job" / Cancel,
+//! "Create your first job", Disable / Enable, "Run now", Delete, "Refresh
+//! runs", the cron presets and the form's Cancel and Save are Buttons
+//! (Save disabled until the form can be sent); a loop's X is named by its
+//! `aria-label` and described by its `title`; a job row is a Button named
+//! by its job and described by the rest of its text, a run row one named
+//! by its status and start; the form's fields and its effort select are
+//! named by their `<label>`s; "Schedule" is the page's level-1 Heading,
+//! the `<h2>`s level 2; the skip banner is a polite Status.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Local;
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
 use claudius_gpui_theme::motion::pulse;
@@ -34,7 +46,9 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -499,6 +513,8 @@ impl ScheduleScreen {
                 values.iter().position(|v| *v == value),
             )
             .keys(keys)
+            // page.tsx:515: its `<Field label>`.
+            .label("Effort (optional)")
             .open(self.effort_open)
             .look(select::Look {
                 // As tall as the Model field beside it, the text where
@@ -847,6 +863,22 @@ fn input_frame(sel: &str, border: Hsla, c: &Colors) -> Div {
         .bg(h(c.panel_2))
 }
 
+/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
+/// multi-line editor binds them to indent and outdent, which would trap the
+/// keyboard in the field (U22i). The frame takes both actions first and
+/// moves the focus on.
+fn tab_leaves(frame: Div) -> Div {
+    frame
+        .capture_action(|_: &IndentInline, window, cx| {
+            window.focus_next(cx);
+            cx.stop_propagation();
+        })
+        .capture_action(|_: &OutdentInline, window, cx| {
+            window.focus_prev(cx);
+            cx.stop_propagation();
+        })
+}
+
 /// A `<pre>` line: leading spaces kept.
 fn preserve_indent(line: &str) -> String {
     let indent = line.len() - line.trim_start_matches(' ').len();
@@ -977,6 +1009,8 @@ impl ScheduleScreen {
             .text_size(px(12.))
             .child(
                 hit("schedule-chat-link")
+                    // page.tsx:300: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -985,11 +1019,23 @@ impl ScheduleScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("·"))
             .child(icon("Calendar", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Schedule"))
+            .child(
+                // page.tsx:305 is a `<span>`: the page has no `<h1>`, so its
+                // title is the level-1 heading (U22i).
+                div()
+                    .id("schedule-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label("Schedule")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Schedule")
+                    .a11y(),
+            )
             .child(
                 hit("schedule-count")
                     .text_color(muted)
@@ -1013,19 +1059,31 @@ impl ScheduleScreen {
             .child(div().flex_1())
             .child(
                 chip_button("schedule-refresh", c)
+                    // page.tsx:312-317.
+                    .pressable(Role::Button, "Refresh", c.accent)
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::refresh, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::refresh, cx)))
+                    .a11y(),
             )
             .child(
                 accent_button("schedule-new", c)
+                    // page.tsx:318-324: named by its text. The ring is the
+                    // foreground: the accent's would not show on the accent
+                    // button.
+                    .pressable(
+                        Role::Button,
+                        if p.creating { "Cancel" } else { "New job" },
+                        c.foreground,
+                    )
                     .child(icon(
                         if p.creating { "X" } else { "Plus" },
                         12.,
                         h(step("white")),
                     ))
                     .child(if p.creating { "Cancel" } else { "New job" })
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_new, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_new, cx)))
+                    .a11y(),
             )
     }
 
@@ -1169,6 +1227,21 @@ impl ScheduleScreen {
             let k = key.clone();
             top = top.child(
                 hit(format!("schedule-loop-cancel-{key}"))
+                    // page.tsx:974-991: `aria-label`, and its `title`.
+                    .pressable(
+                        Role::Button,
+                        if wakeup {
+                            "Ask the agent to stop this self-paced loop"
+                        } else {
+                            "Ask the agent to cancel this loop"
+                        },
+                        c.accent,
+                    )
+                    .aria_description(if wakeup {
+                        "Ask the agent to stop the loop (sends a ScheduleWakeup stop request into the owning session)"
+                    } else {
+                        "Ask the agent to cancel (sends a CronDelete request into the owning session)"
+                    })
                     .rounded(px(4.))
                     .p(px(2.))
                     .cursor_pointer()
@@ -1185,7 +1258,8 @@ impl ScheduleScreen {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let k = k.clone();
                         this.act(move |p| p.cancel_loop(&k), cx)
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let mut meta = div()
@@ -1277,6 +1351,8 @@ impl ScheduleScreen {
                     .child("No durable jobs yet.")
                     .child(
                         accent_button("schedule-create-first", c)
+                            // page.tsx:346-351.
+                            .pressable(Role::Button, "Create your first job", c.foreground)
                             .mt(px(8.))
                             .w_full()
                             .justify_center()
@@ -1291,7 +1367,8 @@ impl ScheduleScreen {
                                     },
                                     cx,
                                 )
-                            })),
+                            }))
+                            .a11y(),
                     ),
             );
         }
@@ -1299,6 +1376,19 @@ impl ScheduleScreen {
             let active = p.active_id.as_deref() == Some(j.id.as_str());
             let panel_2 = h(c.panel_2);
             let id = j.id.clone();
+            let times = format!(
+                "next {} · last {}",
+                types::next_short(j.next_run_at, p.due_now, &tz),
+                types::fmt_rel(j.last_run_at, now, &tz)
+            );
+            // page.tsx:357-381: a `<button>`; the job's name names it and
+            // the rest of its text (on / off, the cron, the times)
+            // describes it.
+            let described = format!(
+                "{} {} {times}",
+                if j.enabled { "on" } else { "off" },
+                j.cron
+            );
             let badge = if j.enabled {
                 let e = step("emerald-500");
                 tagged(format!("schedule-job-badge-{}", j.id))
@@ -1364,16 +1454,15 @@ impl ScheduleScreen {
                         tagged(format!("schedule-job-times-{}", j.id))
                             .text_size(px(10.))
                             .text_color(muted)
-                            .child(format!(
-                                "next {} · last {}",
-                                types::next_short(j.next_run_at, p.due_now, &tz),
-                                types::fmt_rel(j.last_run_at, now, &tz)
-                            )),
+                            .child(times),
                     )
+                    .pressable(Role::Button, j.name.clone(), c.accent)
+                    .aria_description(described)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = id.clone();
                         this.act(move |p| p.select(&id), cx)
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         col
@@ -1404,22 +1493,37 @@ impl ScheduleScreen {
             .items_center()
             .gap(px(8.))
             .child(
-                toggle.on_click(
-                    cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_enabled, cx)),
-                ),
+                toggle
+                    // page.tsx:584-594: a plain `<button>` whose text says
+                    // what a press does (no `aria-pressed`).
+                    .pressable(
+                        Role::Button,
+                        if job.enabled { "Disable" } else { "Enable" },
+                        c.accent,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.act(SchedulePage::toggle_enabled, cx)),
+                    )
+                    .a11y(),
             )
             .child(
                 accent_button("schedule-run-now", c)
+                    // page.tsx:595-600.
+                    .pressable(Role::Button, "Run now", c.foreground)
                     .text_size(px(11.))
                     .child(icon("Play", 12., h(step("white"))))
                     .child("Run now")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::run_now, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::run_now, cx)))
+                    .a11y(),
             )
             .child(
                 tone_button("schedule-delete", "red", 30., "300")
+                    // page.tsx:601-606.
+                    .pressable(Role::Button, "Delete", c.accent)
                     .child(icon("Trash2", 12., h(step("red-300"))))
                     .child("Delete")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::ask_delete, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SchedulePage::ask_delete, cx)))
+                    .a11y(),
             );
         let quarter = |d: Div| d.w(gpui_kit::relative(0.25)).pr(px(12.));
         let mut stats = div()
@@ -1470,18 +1574,30 @@ impl ScheduleScreen {
                     .gap(px(8.))
                     .child(
                         tagged("schedule-detail-name")
+                            // page.tsx:582: an `<h2>`.
+                            .id("schedule-detail-name")
+                            .role(Role::Heading)
+                            .aria_level(2)
+                            .aria_label(job.name.clone())
                             .min_w_0()
                             .truncate()
                             .text_size(px(14.))
                             .font_weight(FontWeight::MEDIUM)
-                            .child(job.name.clone()),
+                            .child(job.name.clone())
+                            .a11y(),
                     )
                     .child(buttons),
             )
             .child(stats);
         let skip = types::active_skip(job).map(|s| {
             let amber = step("amber-500");
+            let why = format!("{} · {}", s.text, types::fmt_rel(Some(s.at), now, &tz));
             tagged("schedule-skip-banner")
+                // page.tsx:633-636: `role="status"` (a polite live region),
+                // read as its text.
+                .id("schedule-skip-banner")
+                .role(Role::Status)
+                .aria_label(format!("Last run didn't start {why}"))
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1498,11 +1614,8 @@ impl ScheduleScreen {
                         .font_weight(FontWeight::MEDIUM)
                         .child("Last run didn't start"),
                 )
-                .child(div().min_w_0().truncate().text_color(muted).child(format!(
-                    "{} · {}",
-                    s.text,
-                    types::fmt_rel(Some(s.at), now, &tz)
-                )))
+                .child(div().min_w_0().truncate().text_color(muted).child(why))
+                .a11y_live(Live::Polite)
         });
         let runs = self.runs_list(p, now, c, cx);
         let pane = match p.active_run() {
@@ -1584,6 +1697,9 @@ impl ScheduleScreen {
                     .child(div().flex_1())
                     .child(
                         hit("schedule-runs-refresh")
+                            // page.tsx:651-657: an icon button named by its
+                            // `title`.
+                            .pressable(Role::Button, "Refresh runs", c.accent)
                             .rounded(px(4.))
                             .p(px(2.))
                             .cursor_pointer()
@@ -1592,7 +1708,8 @@ impl ScheduleScreen {
                             .child(icon("RefreshCw", 12., muted))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(SchedulePage::refresh_runs, cx)
-                            })),
+                            }))
+                            .a11y(),
                     ),
             );
         if p.runs.is_empty() {
@@ -1624,6 +1741,15 @@ impl ScheduleScreen {
                 None => (h(c.border), h(c.panel_2), muted),
             };
             let running = r.status == RunStatus::Running;
+            let started = types::fmt_rel(Some(r.started_at), now, &tz);
+            // page.tsx:667-712: a `<button>`; its status and start name it,
+            // the rest of its text (attached / unattended, the duration,
+            // cost and note) describes it.
+            let named = format!("{} {started}", r.chip());
+            let described = match r.live_kind() {
+                Some(kind) => format!("{} {}", kind.label, r.line()),
+                None => r.line(),
+            };
             let mut head = div().flex().w_full().items_center().gap(px(8.)).child(
                 tagged(format!("schedule-run-status-{}", r.id))
                     .flex()
@@ -1676,7 +1802,7 @@ impl ScheduleScreen {
                     .font_family(fonts::MONO)
                     .text_size(px(10.))
                     .text_color(muted)
-                    .child(types::fmt_rel(Some(r.started_at), now, &tz)),
+                    .child(started),
             );
             col = col.child(
                 hit(format!("schedule-run-{}", r.id))
@@ -1699,10 +1825,13 @@ impl ScheduleScreen {
                             .text_color(muted)
                             .child(r.line()),
                     )
+                    .pressable(Role::Button, named, c.accent)
+                    .aria_description(described)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = id.clone();
                         this.act(move |p| p.select_run(&id), cx)
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         col
@@ -1759,9 +1888,11 @@ impl ScheduleScreen {
         let Some(i) = &self.inputs else {
             return div().id("schedule-form");
         };
-        let line = |sel: &str, input: &Entity<InputState>, mono: bool| {
+        // Each field is named by its `<Field label>` (page.tsx:834-840).
+        let line = |sel: &str, label: &'static str, input: &Entity<InputState>, mono: bool| {
             input_frame(sel, h(c.border), c).child(
                 Input::new(input)
+                    .aria_label(label)
                     .h(px(30.))
                     .text_size(px(if mono { 12. } else { 14. }))
                     .when(mono, |d| d.font_family(fonts::MONO)),
@@ -1784,23 +1915,34 @@ impl ScheduleScreen {
             .overflow_y_scroll()
             .p(px(24.))
             .child(
+                // page.tsx:474: an `<h2>`.
                 div()
+                    .id("schedule-form-title")
+                    .role(Role::Heading)
+                    .aria_level(2)
+                    .aria_label("New scheduled job")
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
-                    .child("New scheduled job"),
+                    .child("New scheduled job")
+                    .a11y(),
             )
-            .child(field("Name", line("name", &i.name, false), c))
+            .child(field("Name", line("name", "Name", &i.name, false), c))
             .child(field("Cron expression", self.cron_editor(&v.cron, i, c, cx), c))
             .child(field(
                 "Prompt (or /slash command)",
-                input_frame("prompt", h(c.border), c).child(
+                tab_leaves(input_frame("prompt", h(c.border), c)).child(
                     Textarea::new(&i.prompt)
+                        .aria_label("Prompt (or /slash command)")
                         .text_size(px(12.))
                         .font_family(fonts::MONO),
                 ),
                 c,
             ))
-            .child(field("Working directory", line("cwd", &i.cwd, true), c))
+            .child(field(
+                "Working directory",
+                line("cwd", "Working directory", &i.cwd, true),
+                c,
+            ))
             .child(
                 div()
                     .flex()
@@ -1809,7 +1951,11 @@ impl ScheduleScreen {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(field("Model (optional)", line("model", &i.model, true), c)),
+                            .child(field(
+                                "Model (optional)",
+                                line("model", "Model (optional)", &i.model, true),
+                                c,
+                            )),
                     )
                     .child(
                         hit("schedule-effort")
@@ -1830,6 +1976,8 @@ impl ScheduleScreen {
                     .pt(px(12.))
                     .child(
                         hit("schedule-form-cancel")
+                            // page.tsx:533-539.
+                            .pressable(Role::Button, "Cancel", c.accent)
                             .rounded(px(6.))
                             .border_1()
                             .border_color(h(c.border))
@@ -1848,7 +1996,8 @@ impl ScheduleScreen {
                                     },
                                     cx,
                                 )
-                            })),
+                            }))
+                            .a11y(),
                     )
                     .child(
                         accent_button("schedule-form-save", c)
@@ -1858,7 +2007,19 @@ impl ScheduleScreen {
                             .when(!can, |d| d.opacity(0.4).cursor_default())
                             .child(icon("Save", 12., h(step("white"))))
                             .child(if form.submitting { "Saving…" } else { "Save" })
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                            // page.tsx:540-546: `disabled={!canSubmit}` (no
+                            // tab stop); the foreground ring, as on the
+                            // other accent buttons.
+                            .map(|d| {
+                                let name = if form.submitting { "Saving…" } else { "Save" };
+                                if can {
+                                    d.pressable(Role::Button, name, c.foreground)
+                                } else {
+                                    d.role(Role::Button).aria_label(name)
+                                }
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                            .a11y_disabled(!can),
                     ),
             )
             .text_color(h(c.foreground))
@@ -1881,6 +2042,8 @@ impl ScheduleScreen {
             let cron: &'static str = cron;
             presets = presets.child(
                 hit(format!("schedule-preset-{n}"))
+                    // CronEditor.tsx:31-43: a `<button>` named by its label.
+                    .pressable(Role::Button, *label, c.accent)
                     .rounded(px(6.))
                     .border_1()
                     .border_color(if selected { h(c.accent) } else { h(c.border) })
@@ -1894,7 +2057,8 @@ impl ScheduleScreen {
                     .child(*label)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.pick_preset(cron, window, cx)),
-                    ),
+                    )
+                    .a11y(),
             );
         }
         let result = match &validation {
@@ -1957,6 +2121,9 @@ impl ScheduleScreen {
             .child(
                 input_frame("cron", border, c).child(
                     Input::new(&i.cron)
+                        // The `<Field label>` around the editor names its
+                        // first control, this field.
+                        .aria_label("Cron expression")
                         .h(px(30.))
                         .text_size(px(14.))
                         .font_family(fonts::MONO),

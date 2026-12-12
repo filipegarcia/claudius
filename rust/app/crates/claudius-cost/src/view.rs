@@ -17,11 +17,21 @@
 //!
 //! Links ask the host ([`CostEvent`]): app routes (`/`, `/?session=`) and
 //! the Anthropic dashboard (a new browser tab in the TS).
+//!
+//! Accessibility (U22i), through claudius-a11y: every control is a Link or
+//! a Button named by its TS text and described by its `title`; the
+//! `ScopeToggle` is a RadioGroup named "Scope" of two RadioButtons with
+//! their checked state; "Cost" is the page's level-1 Heading, the `<h2>`s
+//! and the `<h3>` Headings of their level; the two `<table>`s are Tables of
+//! Rows, ColumnHeaders and Cells named by their text; the limits fields
+//! are named by their `<label>`. Tab visits the controls in the DOM's
+//! order.
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -33,10 +43,11 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Corners, Div, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _,
-    Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    StyledText, Subscription, Task, TextRun, Window, div, font, point, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Corners, Div, ElementId, Entity,
+    EventEmitter, FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement,
+    ParentElement as _, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, TextRun, Window, div,
+    font, point, px,
 };
 
 use crate::data::CostData;
@@ -482,14 +493,29 @@ fn notice(text: &str, py: f32, color: Hsla, c: &Colors) -> Div {
         .child(text.to_owned())
 }
 
-/// A section heading (`mb-2 text-[11px] font-medium uppercase tracking-wide`).
-fn heading(text: &str, c: &Colors) -> Div {
+/// A section heading (`mb-2 text-[11px] font-medium uppercase tracking-wide`),
+/// an `<h2>`.
+fn heading(id: &'static str, text: &str, c: &Colors) -> A11yExtra<Stateful<Div>> {
     div()
+        .id(id)
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(text.to_owned())
         .mb(px(8.))
         .map(text_px(11., 16.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
         .child(text.to_uppercase())
+        .a11y()
+}
+
+/// `d` as a table part (a Row, a ColumnHeader or a Cell) the probe sees,
+/// named by its text where it has one.
+fn part(d: Div, role: Role, id: String, name: Option<String>) -> A11yExtra<Stateful<Div>> {
+    d.id(ElementId::Name(id.into()))
+        .role(role)
+        .when_some(name, |d, n| d.aria_label(n))
+        .a11y()
 }
 
 /// Text in runs: `(text, mono, color)`.
@@ -598,6 +624,8 @@ impl CostScreen {
             .map(text_px(12., 16.))
             .child(
                 hit("cost-back")
+                    // page.tsx:76: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -608,29 +636,52 @@ impl CostScreen {
                     .child("Chat")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.emit(CostEvent::Navigate("/".into()), cx);
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("BarChart3", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Cost"))
+            .child(
+                // page.tsx:81 is a `<span>`: the page has no `<h1>`, so its
+                // title is the level-1 heading (U22i).
+                div()
+                    .id("cost-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label("Cost")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Cost")
+                    .a11y(),
+            )
             .child(
                 segments(c)
                     .child(
-                        segment("cost-view-spend", "Spend", p.view == View::Spend, c).on_click(
-                            cx.listener(|this, _, _, cx| this.act(|p| p.set_view(View::Spend), cx)),
-                        ),
+                        // page.tsx:83-106: two plain `<button>`s (no pressed
+                        // state in the TS).
+                        segment("cost-view-spend", "Spend", p.view == View::Spend, c)
+                            .pressable(Role::Button, "Spend", c.accent)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(|p| p.set_view(View::Spend), cx)
+                            }))
+                            .a11y(),
                     )
                     .child(
-                        segment("cost-view-limits", "Limits", p.view == View::Limits, c).on_click(
-                            cx.listener(|this, _, _, cx| {
+                        segment("cost-view-limits", "Limits", p.view == View::Limits, c)
+                            .pressable(Role::Button, "Limits", c.accent)
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(|p| p.set_view(View::Limits), cx)
-                            }),
-                        ),
+                            }))
+                            .a11y(),
                     ),
             )
             .when(p.view == View::Spend, |d| {
                 d.child(
+                    // ScopeToggle.tsx:31-73: `role="radiogroup"` labelled
+                    // "Scope", two `role="radio"` with `aria-checked`.
                     segments(c)
+                        .id("cost-scope")
+                        .role(Role::RadioGroup)
+                        .aria_label("Scope")
                         .child(
                             segment(
                                 "cost-scope-workspace",
@@ -638,9 +689,12 @@ impl CostScreen {
                                 p.scope == Scope::Workspace,
                                 c,
                             )
+                            .pressable(Role::RadioButton, "Workspace", c.accent)
+                            .toggle(p.scope == Scope::Workspace)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(|p| p.set_scope(Scope::Workspace), cx)
-                            })),
+                            }))
+                            .a11y(),
                         )
                         .child(
                             segment(
@@ -649,10 +703,14 @@ impl CostScreen {
                                 p.scope == Scope::Account,
                                 c,
                             )
+                            .pressable(Role::RadioButton, "Account", c.accent)
+                            .toggle(p.scope == Scope::Account)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(|p| p.set_scope(Scope::Account), cx)
-                            })),
-                        ),
+                            }))
+                            .a11y(),
+                        )
+                        .a11y(),
                 )
             })
             .when(p.loading, |d| {
@@ -667,19 +725,27 @@ impl CostScreen {
             })
             .child(
                 outline_button("cost-account-usage", c)
+                    // page.tsx:110-118: an `<a>` named by its text, described
+                    // by its `title`.
+                    .pressable(Role::Link, "View account usage", c.accent)
+                    .aria_description("Open Anthropic account usage in a new tab")
                     .ml_auto()
                     .tooltip(tooltip("Open Anthropic account usage in a new tab".into()))
                     .child("View account usage")
                     .child(icon("ExternalLink", 12., fg))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.emit(CostEvent::External(ACCOUNT_USAGE_URL.into()), cx);
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(
                 outline_button("cost-refresh", c)
+                    // page.tsx:119-124: a `<button>` named by its text.
+                    .pressable(Role::Button, "Refresh", c.accent)
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(CostPage::refresh, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(CostPage::refresh, cx)))
+                    .a11y(),
             )
     }
 
@@ -694,11 +760,17 @@ impl CostScreen {
                 .flex_col()
                 .items_center()
                 .child(
+                    // page.tsx:132: an `<h2>`.
                     div()
+                        .id("cost-account-heading")
+                        .role(Role::Heading)
+                        .aria_level(2)
+                        .aria_label("Account-wide usage")
                         .mb(px(8.))
                         .map(text_px(18., 28.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Account-wide usage"),
+                        .child("Account-wide usage")
+                        .a11y(),
                 )
                 .child(
                     div()
@@ -712,6 +784,8 @@ impl CostScreen {
                 )
                 .child(
                     hit("cost-account-open")
+                        // page.tsx:137-144: an `<a>` named by its text.
+                        .pressable(Role::Link, "Open Anthropic usage dashboard", c.foreground)
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -727,7 +801,8 @@ impl CostScreen {
                         .child(icon("ExternalLink", 12., h(step("white"))))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.emit(CostEvent::External(ACCOUNT_USAGE_URL.into()), cx);
-                        })),
+                        }))
+                        .a11y(),
                 ),
         )
     }
@@ -794,25 +869,31 @@ impl CostScreen {
                 .child(tiles)
                 .child(
                     div()
-                        .child(heading("Daily spend (last 60 days)", c))
+                        .child(heading(
+                            "cost-heading-daily",
+                            "Daily spend (last 60 days)",
+                            c,
+                        ))
                         .child(chart_box),
                 )
                 .child(
                     div()
-                        .child(heading("Per session", c))
+                        .child(heading("cost-heading-sessions", "Per session", c))
                         .child(session_table(sessions, accounts, &table, now, c, cx)),
                 )
-                .child(div().child(heading("Per model", c)).child(model_breakdown(
-                    data.map(|d| d.by_model.as_slice()).unwrap_or_default(),
-                    c,
-                )))
-                .child(div().child(heading("Loops", c)).child(loops_table(
-                    &loops.rows,
-                    loops.error.as_deref(),
-                    now,
-                    c,
-                    cx,
-                )))
+                .child(
+                    div()
+                        .child(heading("cost-heading-models", "Per model", c))
+                        .child(model_breakdown(
+                            data.map(|d| d.by_model.as_slice()).unwrap_or_default(),
+                            c,
+                        )),
+                )
+                .child(
+                    div()
+                        .child(heading("cost-heading-loops", "Loops", c))
+                        .child(loops_table(&loops.rows, loops.error.as_deref(), now, c, cx)),
+                )
                 .child(self.footer(p, c, cx)),
         )
     }
@@ -831,23 +912,38 @@ impl CostScreen {
         let link = "your Anthropic usage dashboard \u{2197}";
         let start = lead.len();
         let end = start + link.len();
-        let paragraph = InteractiveText::new(
-            "cost-footer-note",
-            runs(&[
-                (&lead, false, muted),
-                (link, false, accent),
-                (".", false, muted),
-            ]),
-        )
-        .on_click(std::iter::once(start..end).collect(), {
-            let this = cx.entity().downgrade();
-            move |_, _, cx| {
-                this.update(cx, |this, cx| {
+        // page.tsx:207-215: the paragraph's inline `<a>`. The text is one
+        // `InteractiveText` (the pointer clicks the link's range), so the
+        // paragraph's box is the Link the keyboard reaches: Enter / Space
+        // (and VoiceOver's press) open it, a pointer click outside the
+        // link's words still does nothing.
+        let paragraph = hit("cost-footer-link")
+            .pressable(Role::Link, link, c.accent)
+            .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                if matches!(ev, ClickEvent::Keyboard(_)) {
                     this.emit(CostEvent::External(ACCOUNT_USAGE_URL.into()), cx);
-                })
-                .ok();
-            }
-        });
+                }
+            }))
+            .child(
+                InteractiveText::new(
+                    "cost-footer-note",
+                    runs(&[
+                        (&lead, false, muted),
+                        (link, false, accent),
+                        (".", false, muted),
+                    ]),
+                )
+                .on_click(std::iter::once(start..end).collect(), {
+                    let this = cx.entity().downgrade();
+                    move |_, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.emit(CostEvent::External(ACCOUNT_USAGE_URL.into()), cx);
+                        })
+                        .ok();
+                    }
+                }),
+            )
+            .a11y();
         let busy = p.price_busy;
         let fg = h(c.foreground);
         div()
@@ -886,6 +982,17 @@ impl CostScreen {
                     )
                     .child(
                         outline_button("cost-refresh-prices", c)
+                            // page.tsx:238-247: named by its text, described
+                            // by its `title`; `disabled` (no tab stop) while
+                            // the fetch runs.
+                            .map(|d| {
+                                if busy {
+                                    d.role(Role::Button).aria_label("Fetching\u{2026}")
+                                } else {
+                                    d.pressable(Role::Button, "Refresh prices", c.accent)
+                                }
+                            })
+                            .aria_description("Fetch the latest model list prices from LiteLLM")
                             .text_color(fg)
                             .tooltip(tooltip("Fetch the latest model list prices from LiteLLM".into()))
                             .when(busy, |d| d.opacity(0.5).cursor_default())
@@ -900,7 +1007,8 @@ impl CostScreen {
                             .child(if busy { "Fetching\u{2026}" } else { "Refresh prices" })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(CostPage::refresh_prices, cx);
-                            })),
+                            }))
+                            .a11y_disabled(busy),
                     )
                     .when_some(p.price_msg.clone(), |d, m| {
                         d.child(tagged("cost-price-msg").child(m))
@@ -955,7 +1063,10 @@ impl CostScreen {
                     .py(px(4.))
                     .debug_selector(move || (*id).into())
                     .child(
+                        // LimitsPanel.tsx:214-218: the `<label>` wraps the
+                        // field; its first line names it.
                         Input::new(&inputs[i])
+                            .aria_label(*label)
                             .appearance(false)
                             .font_family(fonts::MONO)
                             .h(px(20.))
@@ -1001,6 +1112,16 @@ impl CostScreen {
                 })
                 .child(
                     hit("limits-save")
+                        // LimitsPanel.tsx:157-163: named by its text;
+                        // `disabled` (no tab stop) while saving or loading.
+                        .map(|d| {
+                            let name = if l.saving { "Saving\u{2026}" } else { "Save" };
+                            if blocked {
+                                d.role(Role::Button).aria_label(name)
+                            } else {
+                                d.pressable(Role::Button, name, c.foreground)
+                            }
+                        })
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -1014,9 +1135,8 @@ impl CostScreen {
                         .when(!blocked, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)))
                         .child(icon("Save", 12., h(step("white"))))
                         .child(if l.saving { "Saving\u{2026}" } else { "Save" })
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.act(CostPage::save_limits, cx)),
-                        ),
+                        .on_click(cx.listener(|this, _, _, cx| this.act(CostPage::save_limits, cx)))
+                        .a11y_disabled(blocked),
                 ),
         );
         let audit = l.audit_rows();
@@ -1102,10 +1222,16 @@ impl CostScreen {
                         .gap(px(8.))
                         .child(icon("Shield", 16., h(c.accent)))
                         .child(
+                            // LimitsPanel.tsx:66: an `<h2>`.
                             div()
+                                .id("limits-heading")
+                                .role(Role::Heading)
+                                .aria_level(2)
+                                .aria_label("Spending limits")
                                 .map(text_px(16., 24.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child("Spending limits"),
+                                .child("Spending limits")
+                                .a11y(),
                         )
                         .when_some(l.error.clone().filter(|e| !e.is_empty()), |d, e| {
                             d.child(
@@ -1147,12 +1273,18 @@ impl CostScreen {
                 .child(
                     div()
                         .child(
+                            // LimitsPanel.tsx:168-170: an `<h3>`.
                             div()
+                                .id("limits-audit-heading")
+                                .role(Role::Heading)
+                                .aria_level(3)
+                                .aria_label("Audit log")
                                 .mb(px(8.))
                                 .map(text_px(11., 16.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
-                                .child("AUDIT LOG"),
+                                .child("AUDIT LOG")
+                                .a11y(),
                         )
                         .child(audit_list),
                 ),
@@ -1191,7 +1323,8 @@ fn tile(label: &str, value: String, accent: bool, c: &Colors) -> Div {
 }
 
 /// A session's cell: the title over the short id, or the short id (both a
-/// link to the chat).
+/// link to the chat). The Link is named by its text and described by its
+/// `title` (SessionCostTable.tsx:99-114, LoopsBreakdown.tsx:107-122).
 fn session_cell(
     id_prefix: &str,
     session_id: &str,
@@ -1199,8 +1332,12 @@ fn session_cell(
     tip: String,
     c: &Colors,
     cx: &mut Context<CostScreen>,
-) -> Stateful<Div> {
+) -> A11yExtra<Stateful<Div>> {
     let short = format::first_units(session_id, 8);
+    let name = match title {
+        Some(t) => format!("{t} {short}"),
+        None => short.clone(),
+    };
     let url = format!("/?session={session_id}");
     let accent = h(c.accent);
     hit(format!("{id_prefix}-{session_id}"))
@@ -1209,7 +1346,7 @@ fn session_cell(
         .min_w_0()
         .cursor_pointer()
         .hover(move |s| s.text_color(accent))
-        .tooltip(tooltip(tip))
+        .tooltip(tooltip(tip.clone()))
         .map(|d| match title {
             Some(t) => d
                 .child(div().max_w(px(220.)).truncate().child(t.to_owned()))
@@ -1222,9 +1359,12 @@ fn session_cell(
                 ),
             None => d.child(div().font_family(fonts::MONO).child(short)),
         })
+        .pressable(Role::Link, name, c.accent)
+        .aria_description(tip)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.emit(CostEvent::Navigate(url.clone()), cx);
         }))
+        .a11y()
 }
 
 /// A table cell (`px-3 py-1.5`), `width` px or the rest.
@@ -1291,11 +1431,19 @@ fn session_table(
 ) -> Div {
     let show_accounts = accounts > 1.0;
     let muted = h(c.muted);
+    let th = |d: Div, key: &str, label: &str| {
+        part(
+            d.child(label.to_uppercase()),
+            Role::ColumnHeader,
+            format!("cost-sessions-th-{key}"),
+            Some(label.to_owned()),
+        )
+    };
     let mut head = head_row(c)
-        .child(cell(None, false).child("SESSION"))
-        .child(cell(Some(W_MODEL), false).child("MODEL"))
+        .child(th(cell(None, false), "session", "Session"))
+        .child(th(cell(Some(W_MODEL), false), "model", "Model"))
         .when(show_accounts, |d| {
-            d.child(cell(Some(W_ACCOUNT), false).child("ACCOUNT"))
+            d.child(th(cell(Some(W_ACCOUNT), false), "account", "Account"))
         });
     for (key, label, right) in SortKey::COLUMNS {
         let width = match key {
@@ -1331,6 +1479,10 @@ fn session_table(
                         .child(label.to_uppercase())
                         .children(arrow),
                 )
+                // SessionCostTable.tsx:79-91: a `<th onClick>` named by
+                // its label. The DOM's has no tab stop; here the keyboard
+                // reaches it (U22i).
+                .pressable(Role::ColumnHeader, label, c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.act(
                         |p| {
@@ -1339,7 +1491,8 @@ fn session_table(
                         },
                         cx,
                     );
-                })),
+                }))
+                .a11y(),
         );
     }
     let slice = table.slice(sessions);
@@ -1347,73 +1500,108 @@ fn session_table(
     let mut body = tagged("cost-sessions").flex().flex_col();
     for (i, s) in slice.into_iter().enumerate() {
         let tip = s.title.clone().unwrap_or_else(|| s.session_id.clone());
-        body = body.child(
+        let td = |d: Div, key: &str, text: Option<String>| {
+            part(d, Role::Cell, format!("cost-sessions-{i}-{key}"), text)
+        };
+        let model = s.model.clone().unwrap_or_else(|| DASH.into());
+        let account = s.account_label.clone().unwrap_or_else(|| DASH.into());
+        let last_seen = format::fmt_rel(&chrono::Local, s.last_seen_ms, now);
+        let first_seen = format::fmt_rel(&chrono::Local, s.first_seen_ms, now);
+        let turns = claudius_agent::js::number_to_string(s.num_turns);
+        let cost = format::fmt_usd(s.total_usd);
+        body = body.child(part(
             body_row(i + 1 == n, c)
-                .child(cell(None, false).child(session_cell(
-                    "cost-session",
-                    &s.session_id,
-                    s.title.as_deref(),
-                    tip,
-                    c,
-                    cx,
-                )))
-                .child(
+                .child(td(
+                    cell(None, false).child(session_cell(
+                        "cost-session",
+                        &s.session_id,
+                        s.title.as_deref(),
+                        tip,
+                        c,
+                        cx,
+                    )),
+                    "session",
+                    None,
+                ))
+                .child(td(
                     cell(Some(W_MODEL), false)
                         .font_family(fonts::MONO)
                         .text_color(muted)
-                        .child(
-                            div()
-                                .truncate()
-                                .child(s.model.clone().unwrap_or_else(|| DASH.into())),
-                        ),
-                )
+                        .child(div().truncate().child(model.clone())),
+                    "model",
+                    Some(model),
+                ))
                 .when(show_accounts, |d| {
-                    d.child(
-                        cell(Some(W_ACCOUNT), false).text_color(muted).child(
-                            div()
-                                .truncate()
-                                .child(s.account_label.clone().unwrap_or_else(|| DASH.into())),
-                        ),
-                    )
+                    d.child(td(
+                        cell(Some(W_ACCOUNT), false)
+                            .text_color(muted)
+                            .child(div().truncate().child(account.clone())),
+                        "account",
+                        Some(account),
+                    ))
                 })
-                .child(cell(Some(W_DATE), false).child(format::fmt_rel(
-                    &chrono::Local,
-                    s.last_seen_ms,
-                    now,
-                )))
-                .child(cell(Some(W_DATE), false).child(format::fmt_rel(
-                    &chrono::Local,
-                    s.first_seen_ms,
-                    now,
-                )))
-                .child(
+                .child(td(
+                    cell(Some(W_DATE), false).child(last_seen.clone()),
+                    "last",
+                    Some(last_seen),
+                ))
+                .child(td(
+                    cell(Some(W_DATE), false).child(first_seen.clone()),
+                    "first",
+                    Some(first_seen),
+                ))
+                .child(td(
                     cell(Some(W_TURNS), true)
                         .font_family(fonts::MONO)
-                        .child(claudius_agent::js::number_to_string(s.num_turns)),
-                )
-                .child(
+                        .child(turns.clone()),
+                    "turns",
+                    Some(turns),
+                ))
+                .child(td(
                     cell(Some(W_COST), true)
                         .font_family(fonts::MONO)
-                        .child(format::fmt_usd(s.total_usd)),
-                ),
-        );
+                        .child(cost.clone()),
+                    "cost",
+                    Some(cost),
+                )),
+            Role::Row,
+            format!("cost-sessions-row-{i}"),
+            None,
+        ));
     }
     if n == 0 {
-        body = body.child(
-            tagged("cost-sessions-empty")
-                .px(px(12.))
-                .py(px(32.))
-                .flex()
-                .justify_center()
-                .text_color(muted)
-                .child("No sessions."),
-        );
+        // SessionCostTable.tsx:131-137: a row of one `colSpan` cell.
+        body = body.child(part(
+            div().child(part(
+                tagged("cost-sessions-empty")
+                    .px(px(12.))
+                    .py(px(32.))
+                    .flex()
+                    .justify_center()
+                    .text_color(muted)
+                    .child("No sessions."),
+                Role::Cell,
+                "cost-sessions-empty-cell".into(),
+                Some("No sessions.".into()),
+            )),
+            Role::Row,
+            "cost-sessions-empty-row".into(),
+            None,
+        ));
     }
     let total_pages = SessionTable::total_pages(sessions.len());
     let page = table.page;
     table_frame(c)
-        .child(head)
-        .child(body)
+        // The `<table>` (it has no caption or name in the TS); the pager
+        // under it is outside it, as in the DOM.
+        .child(
+            div()
+                .id("cost-sessions-table")
+                .role(Role::Table)
+                .child(part(head, Role::Row, "cost-sessions-head".into(), None))
+                .child(body)
+                .a11y(),
+        )
         .when(total_pages > 1, |d| {
             let first = page == 0;
             let last = page >= total_pages - 1;
@@ -1439,6 +1627,16 @@ fn session_table(
                             .gap(px(4.))
                             .child(
                                 outline_button("cost-page-prev", c)
+                                    // SessionCostTable.tsx:147-153: named
+                                    // by its text; `disabled` on the
+                                    // first page.
+                                    .map(|d| {
+                                        if first {
+                                            d.role(Role::Button).aria_label("Prev")
+                                        } else {
+                                            d.pressable(Role::Button, "Prev", c.accent)
+                                        }
+                                    })
                                     .when(first, |d| d.opacity(0.4).cursor_default())
                                     .child("Prev")
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1449,10 +1647,20 @@ fn session_table(
                                             },
                                             cx,
                                         );
-                                    })),
+                                    }))
+                                    .a11y_disabled(first),
                             )
                             .child(
                                 outline_button("cost-page-next", c)
+                                    // SessionCostTable.tsx:154-160: the
+                                    // same, on the last page.
+                                    .map(|d| {
+                                        if last {
+                                            d.role(Role::Button).aria_label("Next")
+                                        } else {
+                                            d.pressable(Role::Button, "Next", c.accent)
+                                        }
+                                    })
                                     .when(last, |d| d.opacity(0.4).cursor_default())
                                     .child("Next")
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1463,7 +1671,8 @@ fn session_table(
                                             },
                                             cx,
                                         );
-                                    })),
+                                    }))
+                                    .a11y_disabled(last),
                             ),
                     ),
             )
@@ -1548,12 +1757,20 @@ fn loops_table(
     }
     let muted = h(c.muted);
     const W_NUM: f32 = 120.;
+    let th = |d: Div, key: &str, label: &str| {
+        part(
+            d.child(label.to_uppercase()),
+            Role::ColumnHeader,
+            format!("loops-th-{key}"),
+            Some(label.to_owned()),
+        )
+    };
     let head = head_row(c)
-        .child(cell(None, false).child("SESSION"))
-        .child(cell(Some(80.), true).child("RUNS"))
-        .child(cell(Some(W_NUM), true).child("TOTAL TOKENS"))
-        .child(cell(Some(W_NUM), true).child("TOKENS / RUN"))
-        .child(cell(Some(W_DATE), false).child("LAST RUN"));
+        .child(th(cell(None, false), "session", "Session"))
+        .child(th(cell(Some(80.), true), "runs", "Runs"))
+        .child(th(cell(Some(W_NUM), true), "total", "Total tokens"))
+        .child(th(cell(Some(W_NUM), true), "per-run", "Tokens / run"))
+        .child(th(cell(Some(W_DATE), false), "last", "Last run"));
     let list = rows.as_deref().unwrap_or_default();
     let n = list.len();
     let mut body = div().flex().flex_col();
@@ -1563,54 +1780,90 @@ fn loops_table(
         } else {
             r.last_prompt.clone()
         };
-        body = body.child(
+        let td = |d: Div, key: &str, text: Option<String>| {
+            part(d, Role::Cell, format!("loops-{i}-{key}"), text)
+        };
+        let runs = claudius_agent::js::number_to_string(r.run_count);
+        let total = format::fmt_tok(r.total_tokens);
+        let per_run = format::fmt_tok(r.tokens_per_run);
+        let last_run = format::fmt_rel(&chrono::Local, r.last_run, now);
+        body = body.child(part(
             body_row(i + 1 == n && rows.is_some(), c)
                 .debug_selector(|| "loops-breakdown-row".into())
-                .child(cell(None, false).child(session_cell(
-                    "loops-session",
-                    &r.session_id,
-                    r.session_title.as_deref().filter(|t| !t.is_empty()),
-                    tip,
-                    c,
-                    cx,
-                )))
-                .child(
+                .child(td(
+                    cell(None, false).child(session_cell(
+                        "loops-session",
+                        &r.session_id,
+                        r.session_title.as_deref().filter(|t| !t.is_empty()),
+                        tip,
+                        c,
+                        cx,
+                    )),
+                    "session",
+                    None,
+                ))
+                .child(td(
                     cell(Some(80.), true)
                         .font_family(fonts::MONO)
-                        .child(claudius_agent::js::number_to_string(r.run_count)),
-                )
-                .child(
+                        .child(runs.clone()),
+                    "runs",
+                    Some(runs),
+                ))
+                .child(td(
                     cell(Some(W_NUM), true)
                         .font_family(fonts::MONO)
-                        .child(format::fmt_tok(r.total_tokens)),
-                )
-                .child(
+                        .child(total.clone()),
+                    "total",
+                    Some(total),
+                ))
+                .child(td(
                     cell(Some(W_NUM), true)
                         .font_family(fonts::MONO)
-                        .child(format::fmt_tok(r.tokens_per_run)),
-                )
-                .child(cell(Some(W_DATE), false).child(format::fmt_rel(
-                    &chrono::Local,
-                    r.last_run,
-                    now,
-                ))),
-        );
+                        .child(per_run.clone()),
+                    "per-run",
+                    Some(per_run),
+                ))
+                .child(td(
+                    cell(Some(W_DATE), false).child(last_run.clone()),
+                    "last",
+                    Some(last_run),
+                )),
+            Role::Row,
+            format!("loops-row-{i}"),
+            None,
+        ));
     }
     if rows.is_none() {
-        body = body.child(
-            tagged("loops-breakdown-loading")
-                .px(px(12.))
-                .py(px(32.))
-                .flex()
-                .justify_center()
-                .text_color(muted)
-                .child("Loading\u{2026}"),
-        );
+        // LoopsBreakdown.tsx:129-135: a row of one `colSpan` cell.
+        body = body.child(part(
+            div().child(part(
+                tagged("loops-breakdown-loading")
+                    .px(px(12.))
+                    .py(px(32.))
+                    .flex()
+                    .justify_center()
+                    .text_color(muted)
+                    .child("Loading\u{2026}"),
+                Role::Cell,
+                "loops-loading-cell".into(),
+                Some("Loading\u{2026}".into()),
+            )),
+            Role::Row,
+            "loops-loading-row".into(),
+            None,
+        ));
     }
     table_frame(c)
         .debug_selector(|| "loops-breakdown-table".into())
-        .child(head)
-        .child(body)
+        // The `<table>` (no caption or name in the TS).
+        .child(
+            div()
+                .id("loops-table")
+                .role(Role::Table)
+                .child(part(head, Role::Row, "loops-head".into(), None))
+                .child(body)
+                .a11y(),
+        )
 }
 
 impl Render for CostScreen {

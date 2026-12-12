@@ -15,10 +15,13 @@
 
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -450,6 +453,50 @@ fn ignored_md_name(name: &str, selector: String) -> Stateful<Div> {
         .child("\u{a0}ignored")
 }
 
+/// A row button's name: its text content in the DOM's order (page.tsx:318-362):
+/// the name line (the folder name, ` · <SKILL.md name>`, ` · name: <ignored>
+/// ignored`), the not-offered badge, the description, the first five tools
+/// and `+N`.
+fn row_name(f: &SkillFile) -> String {
+    let mut line = types::visualized(&f.name);
+    if let Some(md) = f.shown_md_name() {
+        line.push_str(&format!(" \u{b7} {md}"));
+    }
+    if let Some(ignored) = f.ignored_md_name() {
+        line.push_str(&format!(
+            " \u{b7} name: {} ignored",
+            types::ignored_name_shown(&ignored)
+        ));
+    }
+    let mut said = vec![line];
+    if f.not_offered {
+        said.push(NOT_OFFERED_BADGE.to_owned());
+    }
+    said.extend(f.description());
+    let tools = f.tools();
+    said.extend(tools.iter().take(5).cloned());
+    if tools.len() > 5 {
+        said.push(format!("+{}", tools.len() - 5));
+    }
+    said.join(" ")
+}
+
+/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
+/// multi-line editor binds them to indent and outdent, which would trap the
+/// keyboard in the field (U22i). The frame takes both actions first and
+/// moves the focus on.
+fn tab_leaves(frame: Div) -> Div {
+    frame
+        .capture_action(|_: &IndentInline, window, cx| {
+            window.focus_next(cx);
+            cx.stop_propagation();
+        })
+        .capture_action(|_: &OutdentInline, window, cx| {
+            window.focus_prev(cx);
+            cx.stop_propagation();
+        })
+}
+
 // ---- the page -----------------------------------------------------------------
 
 impl Render for SkillsScreen {
@@ -526,9 +573,19 @@ impl SkillsScreen {
                     d.text_color(muted).hover(move |d| d.text_color(fg))
                 })
                 .child(side.label())
+                // ScopeToggle.tsx:46-73: `role="radio"` with `aria-checked`,
+                // named by its text.
+                .pressable(Role::RadioButton, side.label(), c.accent)
+                .toggle(on)
                 .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(side), cx)))
+                .a11y()
         };
+        // ScopeToggle.tsx:35-44: a `radiogroup` labelled by its sr-only
+        // "Scope".
         let toggle = div()
+            .id("skills-scope-toggle")
+            .role(Role::RadioGroup)
+            .aria_label("Scope")
             .debug_selector(|| "skills-scope-toggle".into())
             .ml(px(8.))
             .flex()
@@ -541,7 +598,8 @@ impl SkillsScreen {
             .p(px(2.))
             .text_size(px(10.))
             .child(toggle_side(IaScope::Workspace, cx))
-            .child(toggle_side(IaScope::Account, cx));
+            .child(toggle_side(IaScope::Account, cx))
+            .a11y();
         let search = self.inputs.as_ref().map(|i| i.search.clone());
         let query_set = !p.query.is_empty();
         let search_box = div().flex_1().min_w_0().px(px(12.)).child(
@@ -571,6 +629,8 @@ impl SkillsScreen {
                     d.child(
                         div().flex_1().min_w_0().child(
                             Input::new(&s)
+                                // page.tsx:238: `aria-label`.
+                                .aria_label("Search skills")
                                 .appearance(false)
                                 .h(px(20.))
                                 .text_size(px(12.)),
@@ -591,9 +651,13 @@ impl SkillsScreen {
                             .cursor_pointer()
                             .tooltip(tooltip("Clear search".into()))
                             .child(icon("X", 12., muted))
+                            // page.tsx:242-250: `aria-label` (its `title` is
+                            // the same text).
+                            .pressable(Role::Button, "Clear search", c.accent)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.search("", window, cx)),
-                            ),
+                            )
+                            .a11y(),
                     )
                 }),
         );
@@ -620,11 +684,25 @@ impl SkillsScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    // page.tsx:222: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Sparkles", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Skills"))
+            .child(
+                // page.tsx:227 is a `<span>`: the page has no `<h1>`, so its
+                // title is the level-1 heading (U22i).
+                div()
+                    .id("skills-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label("Skills")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Skills")
+                    .a11y(),
+            )
             .child(toggle)
             .child(
                 div()
@@ -668,7 +746,10 @@ impl SkillsScreen {
                     .hover(move |d| d.bg(panel))
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SkillsPage::refresh, cx))),
+                    // page.tsx:255-260.
+                    .pressable(Role::Button, "Refresh", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SkillsPage::refresh, cx)))
+                    .a11y(),
             )
     }
 
@@ -705,6 +786,8 @@ impl SkillsScreen {
                     .hover(move |d| d.bg(panel_2))
                     .tooltip(tooltip("New skill".into()))
                     .child(icon("FilePlus", 14., muted))
+                    // page.tsx:281-287: an icon button, named by its `title`.
+                    .pressable(Role::Button, "New skill", c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.act(
                             |p| {
@@ -713,7 +796,8 @@ impl SkillsScreen {
                             },
                             cx,
                         )
-                    })),
+                    }))
+                    .a11y(),
             );
         let mut list = div().flex().flex_col();
         if shown.is_empty() {
@@ -747,7 +831,7 @@ impl SkillsScreen {
         f: &SkillFile,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> A11yExtra<Stateful<Div>> {
         let muted = h(c.muted);
         let panel_2 = h(c.panel_2);
         let k = key(f.scope, &f.name);
@@ -775,6 +859,7 @@ impl SkillsScreen {
                 format!("skill-md-name-ignored-{k}"),
             ));
         }
+        let said = row_name(f);
         let (scope, name) = (f.scope, f.name.clone());
         hit(format!("skill-row-{k}"))
             .flex()
@@ -830,6 +915,9 @@ impl SkillsScreen {
                 }
                 d.child(chips)
             })
+            // page.tsx:308-317: a `<button>` named by its text; the TS
+            // marks the open one with a class only.
+            .pressable(Role::Button, said, c.accent)
             .on_click(cx.listener(move |this, _, _, cx| {
                 let name = name.clone();
                 this.act(
@@ -840,6 +928,7 @@ impl SkillsScreen {
                     cx,
                 )
             }))
+            .a11y()
     }
 
     /// The right pane: `SkillEditor` (page.tsx:399), or the empty line.
@@ -946,6 +1035,10 @@ impl SkillsScreen {
                     .tooltip(tooltip("Delete skill".into()))
                     .child(icon("Trash2", 12., h(red)))
                     .child("Delete")
+                    // page.tsx:438-445: named by its text, described by
+                    // its `title`.
+                    .pressable(Role::Button, "Delete", c.accent)
+                    .aria_description("Delete skill")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.act(
                             |p| {
@@ -954,7 +1047,8 @@ impl SkillsScreen {
                             },
                             cx,
                         )
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(
                 hit("skill-save-button")
@@ -972,7 +1066,19 @@ impl SkillsScreen {
                     .when(!can_save, |d| d.opacity(0.4))
                     .child(icon("Save", 12., h(step("white"))))
                     .child(if e.saving { "Saving\u{2026}" } else { "Save" })
-                    .on_click(cx.listener(|this, _, _, cx| this.act(SkillsPage::save, cx))),
+                    // page.tsx:446-457: `disabled` (no tab stop) until the
+                    // draft is dirty and while it saves. The foreground
+                    // ring: the accent's would not show on the accent button.
+                    .map(|d| {
+                        let said = if e.saving { "Saving\u{2026}" } else { "Save" };
+                        if can_save {
+                            d.pressable(Role::Button, said, c.foreground)
+                        } else {
+                            d.role(Role::Button).aria_label(said)
+                        }
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.act(SkillsPage::save, cx)))
+                    .a11y_disabled(!can_save),
             );
         let area = self
             .inputs
@@ -980,7 +1086,8 @@ impl SkillsScreen {
             .and_then(|i| i.editor.as_ref())
             .filter(|(g, _)| *g == e.generation)
             .map(|(_, t)| t.clone());
-        let text = div()
+        // The `<textarea>` has no label in the TS (page.tsx:459-467).
+        let text = tab_leaves(div())
             .debug_selector(|| "skill-editor-text".into())
             .flex()
             .flex_col()

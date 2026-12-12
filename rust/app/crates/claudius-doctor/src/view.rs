@@ -21,9 +21,16 @@
 //! `?section=prompt-audit` scrolls the Prompt audit section to the top of
 //! the body (`scrollIntoView({ block: "start" })`) each time a report
 //! lands. A `title` is a tooltip.
+//!
+//! Accessibility (U22i), through claudius-a11y: Chat and a check's link are
+//! Links, Re-run and Fix are Buttons, each named by its text (Fix is
+//! described by its `title`, and disabled while its fix runs); "Doctor" is
+//! the page's level-1 Heading and the sections' `<h2>`s are level 2. Tab
+//! visits them in the DOM's order.
 
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -189,6 +196,7 @@ struct Colors {
     panel_2: Rgba,
     border: Rgba,
     muted: Rgba,
+    accent: Rgba,
 }
 
 impl Colors {
@@ -201,6 +209,7 @@ impl Colors {
             panel_2: p.panel_2,
             border: p.border,
             muted: p.muted,
+            accent: p.accent,
         }
     }
 }
@@ -289,13 +298,18 @@ fn row_button(id: String, label: &str, enabled: bool, c: &Colors) -> Stateful<Di
 
 /// The sections' `h2` (`mb-2 text-[11px] font-medium uppercase
 /// tracking-wide text-muted`).
-fn heading(text: &str, c: &Colors) -> Div {
+fn heading(id: &'static str, text: &str, c: &Colors) -> A11yExtra<Stateful<Div>> {
     div()
+        .id(id)
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(text.to_owned())
         .mb(px(8.))
         .map(text_px(11., 16.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
         .child(text.to_uppercase())
+        .a11y()
 }
 
 /// `Stat`.
@@ -345,6 +359,8 @@ impl DoctorScreen {
             .map(text_px(12., 16.))
             .child(
                 hit("doctor-back")
+                    // page.tsx:111: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -355,11 +371,23 @@ impl DoctorScreen {
                     .child("Chat")
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(DoctorEvent::Navigate("/".into()));
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Stethoscope", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Doctor"))
+            .child(
+                // page.tsx:116 is a `<span>`: the page has no `<h1>`, so its
+                // title is the level-1 heading (U22i).
+                div()
+                    .id("doctor-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label("Doctor")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Doctor")
+                    .a11y(),
+            )
             .when(p.loading, |d| {
                 d.child(
                     tagged("doctor-loading")
@@ -380,6 +408,8 @@ impl DoctorScreen {
             })
             .child(
                 hit("doctor-rerun")
+                    // page.tsx:120-125: a `<button>` named by its text.
+                    .pressable(Role::Button, "Re-run", c.accent)
                     .ml_auto()
                     .flex()
                     .flex_none()
@@ -395,7 +425,8 @@ impl DoctorScreen {
                     .hover(move |s| s.bg(hover))
                     .child(icon("RefreshCw", 12., fg))
                     .child("Re-run")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(DoctorPage::refresh, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(DoctorPage::refresh, cx)))
+                    .a11y(),
             )
     }
 
@@ -470,11 +501,22 @@ impl DoctorScreen {
                     !busy,
                     c,
                 )
+                // page.tsx:241-249: named by its text, described by its
+                // `title`; `disabled` (no tab stop) while its fix runs.
+                .map(|d| {
+                    if busy {
+                        d.role(Role::Button).aria_label(p.fix_label(check))
+                    } else {
+                        d.pressable(Role::Button, p.fix_label(check), c.accent)
+                    }
+                })
+                .aria_description(DoctorPage::fix_title(check))
                 .tooltip(tooltip(DoctorPage::fix_title(check)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let id = id.clone();
                     this.act(|p| p.fix(&id), cx);
-                })),
+                }))
+                .a11y_disabled(busy),
             );
         }
         if DoctorPage::shows_link(check)
@@ -482,11 +524,13 @@ impl DoctorScreen {
         {
             let href = link.href.clone();
             li = li.child(
-                row_button(format!("doctor-link-{}", check.id), &link.label, true, c).on_click(
-                    cx.listener(move |_, _, _, cx| {
+                row_button(format!("doctor-link-{}", check.id), &link.label, true, c)
+                    // page.tsx:252-258: a `<Link>` named by its label.
+                    .pressable(Role::Link, link.label.clone(), c.accent)
+                    .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(DoctorEvent::Navigate(href.clone()));
-                    }),
-                ),
+                    }))
+                    .a11y(),
             );
         }
         li
@@ -515,11 +559,11 @@ impl DoctorScreen {
         let audit = p.audit();
         let checks = tagged("doctor-checks-section")
             .w_full()
-            .child(heading("Checks", c))
+            .child(heading("doctor-checks-heading", "Checks", c))
             .child(self.list("doctor-checks-list", p, &general, c, cx));
         let audit_section = tagged("doctor-prompt-audit-section")
             .w_full()
-            .child(heading("Prompt audit", c))
+            .child(heading("doctor-prompt-audit-heading", "Prompt audit", c))
             .child(if audit.is_empty() {
                 tagged("doctor-prompt-audit-empty")
                     .map(text_px(11., 16.))

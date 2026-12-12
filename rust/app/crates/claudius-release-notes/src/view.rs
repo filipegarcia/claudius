@@ -24,10 +24,17 @@
 //! Links ask the host ([`ReleaseNotesEvent`]): app routes (`/`,
 //! `/doctor`), new browser tabs (GitHub, the Claude Code changelog), and
 //! "Open What's new" (the window the TS opens from here).
+//!
+//! Accessibility (U22i), through claudius-a11y: the `<Link>`s and `<a>`s are
+//! Links, the `<button>`s Buttons, each named by its text (Diff is described
+//! by its `title`); the maintenance checkbox is a CheckBox named by its
+//! `<label>`, with its state; "Claudius" is the page's `<h1>` and the
+//! sections' `<h2>`s are level 2. Tab visits them in the DOM's order.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use gpui_kit::AnimationExt as _;
@@ -256,13 +263,18 @@ fn tagged(id: impl Into<String>) -> Div {
 }
 
 /// An `<h2>`: `text-sm font-medium uppercase tracking-wide text-muted`.
-fn h2(title: &str, mb: f32, c: &Colors) -> Div {
+fn h2(id: &'static str, title: &str, mb: f32, c: &Colors) -> A11yExtra<Stateful<Div>> {
     div()
+        .id(id)
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(title.to_owned())
         .mb(px(mb))
         .map(text_px(14., 20.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
         .child(title.to_uppercase())
+        .a11y()
 }
 
 /// The drawn checkbox.
@@ -372,6 +384,8 @@ impl ReleaseNotesScreen {
             .map(text_px(12., 16.))
             .child(
                 hit("release-notes-back")
+                    // page.tsx:103: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -382,7 +396,8 @@ impl ReleaseNotesScreen {
                     .child("Chat")
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(ReleaseNotesEvent::Navigate("/".into()));
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("FileText", 14., muted))
@@ -427,6 +442,10 @@ impl ReleaseNotesScreen {
             )
             .child(
                 hit(format!("release-note-diff-{}", note.tag))
+                    // ReleaseNoteSection.tsx:30-38: an `<a>` named by its
+                    // text, described by its `title`.
+                    .pressable(Role::Link, "Diff", c.accent)
+                    .aria_description(page::diff_title(note))
                     .ml_auto()
                     .flex()
                     .items_center()
@@ -440,7 +459,8 @@ impl ReleaseNotesScreen {
                     .child(icon("ExternalLink", 12., muted))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(ReleaseNotesEvent::External(url.clone()));
-                    })),
+                    }))
+                    .a11y(),
             );
         let body = if note.shown == 0 {
             tagged(format!("release-note-maintenance-{}", note.tag))
@@ -502,13 +522,16 @@ impl ReleaseNotesScreen {
                     .child("This build doesn't include release notes.")
                     .child(
                         hit("release-notes-github")
+                            // page.tsx:37: an `<a>` named by its text.
+                            .pressable(Role::Link, "See releases on GitHub", c.accent)
                             .text_color(accent)
                             .cursor_pointer()
                             .hover(|s| s.underline())
                             .child("See releases on GitHub")
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(ReleaseNotesEvent::External(GITHUB_RELEASES_URL.into()));
-                            })),
+                            }))
+                            .a11y(),
                     );
             }
             Notes::Ready(_) => {}
@@ -530,6 +553,13 @@ impl ReleaseNotesScreen {
             .when(maintenance > 0, |d| {
                 d.child(
                     hit("release-notes-show-maintenance")
+                        // page.tsx:55-64: a checkbox named by its `<label>`.
+                        .pressable(
+                            Role::CheckBox,
+                            page::maintenance_label(maintenance),
+                            c.accent,
+                        )
+                        .toggle(show)
                         .flex()
                         .items_center()
                         .gap(px(6.))
@@ -538,11 +568,14 @@ impl ReleaseNotesScreen {
                         .child(page::maintenance_label(maintenance))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.act(|p| p.set_show_maintenance(!show), cx);
-                        })),
+                        }))
+                        .a11y(),
                 )
             })
             .child(
                 hit("release-notes-whats-new")
+                    // page.tsx:66: a `<button>` named by its text.
+                    .pressable(Role::Button, "Open What's new", c.accent)
                     .ml_auto()
                     .text_color(accent)
                     .cursor_pointer()
@@ -550,7 +583,8 @@ impl ReleaseNotesScreen {
                     .child("Open What's new")
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(ReleaseNotesEvent::OpenWhatsNew);
-                    })),
+                    }))
+                    .a11y(),
             );
         let list = if visible.is_empty() {
             tagged("release-notes-empty")
@@ -577,6 +611,8 @@ impl ReleaseNotesScreen {
                 d.child(
                     div().flex().child(
                         hit("release-notes-more")
+                            // page.tsx:85-91: a `<button>` named by its text.
+                            .pressable(Role::Button, page::more_label(more), c.accent)
                             .rounded(px(4.))
                             .border_1()
                             .border_color(h(c.border))
@@ -588,7 +624,8 @@ impl ReleaseNotesScreen {
                             .child(page::more_label(more))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(ReleasesPage::show_more, cx);
-                            })),
+                            }))
+                            .a11y(),
                     ),
                 )
             })
@@ -597,7 +634,7 @@ impl ReleaseNotesScreen {
     fn claude_code(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let hover = a(c.accent, 20.);
         div()
-            .child(h2("Claude Code release notes", 8., c))
+            .child(h2("release-notes-cc-heading", "Claude Code release notes", 8., c))
             .child(
                 div()
                     .mb(px(12.))
@@ -607,6 +644,8 @@ impl ReleaseNotesScreen {
             .child(
                 div().flex().child(
                     hit("release-notes-cc-changelog")
+                        // page.tsx:138-145: an `<a>` named by its text.
+                        .pressable(Role::Link, "Claude Code changelog", c.accent)
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -625,31 +664,44 @@ impl ReleaseNotesScreen {
                             cx.emit(ReleaseNotesEvent::External(
                                 CLAUDE_CODE_CHANGELOG_URL.into(),
                             ));
-                        })),
+                        }))
+                        .a11y(),
                 ),
             )
     }
 
     fn diagnostics(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
-        div().child(h2("Diagnostics", 8., c)).child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_x(px(4.))
-                .text_color(h(c.muted))
-                .child("If something looks off, run")
-                .child(
-                    hit("release-notes-doctor")
-                        .text_color(h(c.accent))
-                        .cursor_pointer()
-                        .hover(|s| s.underline())
-                        .child("/doctor")
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(ReleaseNotesEvent::Navigate("/doctor".into()));
-                        })),
-                )
-                .child("\u{2014} it checks Node, the SDK, auth, ~/.claude permissions, and git."),
-        )
+        div()
+            .child(h2(
+                "release-notes-diagnostics-heading",
+                "Diagnostics",
+                8.,
+                c,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(4.))
+                    .text_color(h(c.muted))
+                    .child("If something looks off, run")
+                    .child(
+                        hit("release-notes-doctor")
+                            // page.tsx:153: a `<Link>` named by its text.
+                            .pressable(Role::Link, "/doctor", c.accent)
+                            .text_color(h(c.accent))
+                            .cursor_pointer()
+                            .hover(|s| s.underline())
+                            .child("/doctor")
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(ReleaseNotesEvent::Navigate("/doctor".into()));
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        "\u{2014} it checks Node, the SDK, auth, ~/.claude permissions, and git.",
+                    ),
+            )
     }
 }
 
@@ -685,17 +737,28 @@ impl Render for ReleaseNotesScreen {
                 .child(
                     div()
                         .child(
+                            // page.tsx:114: the page's `<h1>`.
                             div()
+                                .id("release-notes-title")
+                                .role(Role::Heading)
+                                .aria_level(1)
+                                .aria_label("Claudius")
                                 .mb(px(8.))
                                 .map(text_px(24., 32.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child("Claudius"),
+                                .child("Claudius")
+                                .a11y(),
                         )
                         .child(div().text_color(h(c.muted)).child(BLURB)),
                 )
                 .child(
                     div()
-                        .child(h2("Claudius releases", 12., &c))
+                        .child(h2(
+                            "release-notes-releases-heading",
+                            "Claudius releases",
+                            12.,
+                            &c,
+                        ))
                         .child(self.releases(&page, &c, cx)),
                 )
                 .child(self.claude_code(&c, cx))

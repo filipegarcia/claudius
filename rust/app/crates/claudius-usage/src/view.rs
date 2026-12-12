@@ -28,9 +28,18 @@
 //!
 //! Links ask the host ([`UsageEvent`]): app routes (`/`, `/<ws>/cost`), the
 //! sign-in page and the Anthropic dashboard (new browser tabs in the TS).
+//!
+//! Accessibility (U22i), through claudius-a11y: every `<button>` is a
+//! Button and every `<Link>` / `<a>` a Link, named by its text or its
+//! `aria-label`; the auto-rotate checkbox is a CheckBox with its state,
+//! `Segmented`'s buttons carry `aria-pressed` inside their named group; a
+//! `disabled` control is a disabled node out of the Tab order; the inputs
+//! and selects are named by their `<label>`s; "Usage & account" is the
+//! page's level-1 Heading, the `<h2>`s and `<h3>`s keep their levels.
 
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -40,10 +49,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _,
-    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
-    Subscription, TextRun, Window, div, font, point, px, relative,
+    AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
+    EventEmitter, FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement,
+    ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
+    StyledText, Subscription, TextRun, Window, div, font, point, px, relative,
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
@@ -169,6 +178,24 @@ impl Slot {
         }
     }
 
+    /// The field's `<label>` text (page.tsx:916-1271), its accessible
+    /// name.
+    fn label(self) -> &'static str {
+        match self {
+            Slot::Label => "Label",
+            Slot::Region => "AWS region (optional)",
+            Slot::AwsProfile => "AWS profile name",
+            Slot::AccessKeyId => "Access key id",
+            Slot::SecretAws => "Secret access key",
+            Slot::SessionToken => "Session token (optional, temporary credentials)",
+            Slot::SecretBearer => "Bedrock API key",
+            Slot::Model => "Default model (optional)",
+            Slot::BaseUrl => "Bedrock endpoint URL",
+            Slot::Code => "Paste the code (format: code#state)",
+            Slot::SecretOauth | Slot::SecretApi => "Secret",
+        }
+    }
+
     /// Enter in the field submits its `<form>` (the Bedrock and paste
     /// forms; the label and the code box aren't in one).
     fn submits(self) -> bool {
@@ -236,6 +263,15 @@ impl FormSelect {
             FormSelect::Kind => "account-add-kind",
             FormSelect::Auth => "account-bedrock-auth",
             FormSelect::Prefix => "account-bedrock-prefix",
+        }
+    }
+
+    /// Its `<label>` (page.tsx:930, :974, :1126), the select's name.
+    fn label(self) -> &'static str {
+        match self {
+            FormSelect::Kind => "Kind",
+            FormSelect::Auth => "AWS auth",
+            FormSelect::Prefix => "Inference-profile prefix",
         }
     }
 }
@@ -402,6 +438,7 @@ impl UsageScreen {
         let spec = |w: FormSelect, labels: Vec<String>, keys: Vec<&'static str>, at| {
             select::Spec::new(select::Ids::new(w.id()).options(w.id()), labels, at)
                 .keys(keys)
+                .label(w.label())
                 .open(open == Some(w))
                 .look(look)
         };
@@ -844,8 +881,18 @@ fn section(c: &Colors) -> Div {
 }
 
 /// `Section`'s heading: the accent icon and the title.
-fn section_title(name: &str, title: &str, c: &Colors) -> Div {
+fn section_title(
+    id: &'static str,
+    name: &str,
+    title: &str,
+    c: &Colors,
+) -> A11yExtra<Stateful<Div>> {
     div()
+        .id(id)
+        // page.tsx:568: an `<h2>`.
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(title.to_owned())
         .mb(px(12.))
         .flex()
         .items_center()
@@ -854,6 +901,7 @@ fn section_title(name: &str, title: &str, c: &Colors) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .child(icon(name, 16., h(c.accent)))
         .child(title.to_owned())
+        .a11y()
 }
 
 /// The muted 11px paragraph.
@@ -899,13 +947,17 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
 }
 
 /// `Segmented`: a label and its options.
-fn segmented(label_text: &str, c: &Colors) -> (Div, Div) {
+fn segmented(id: &'static str, label_text: &str, c: &Colors) -> (Div, Stateful<Div>) {
     let outer = div()
         .flex()
         .items_center()
         .gap(px(6.))
         .child(div().text_color(h(c.muted)).child(label_text.to_owned()));
     let group = div()
+        .id(id)
+        // SpendOverview.tsx:580: `role="group" aria-label={label}`.
+        .role(Role::Group)
+        .aria_label(label_text.to_owned())
         .flex()
         .items_center()
         .rounded(px(6.))
@@ -931,6 +983,13 @@ fn segment(id: String, label_text: &str, active: bool, c: &Colors) -> Stateful<D
             d.text_color(h(c.muted)).hover(move |s| s.text_color(fg))
         })
 }
+
+/// The footer link's text (SpendOverview.tsx:170; its arrow is the TS's
+/// icon, which has no name).
+const DASHBOARD_LINK: &str = "your Anthropic usage dashboard";
+
+/// The auto-rotate checkbox's label (page.tsx:808).
+const AUTO_ROTATE: &str = "Auto-rotate on rate limit";
 
 /// The chart's hover card (`ChartTooltip`).
 struct DayCard {
@@ -1009,7 +1068,12 @@ impl Render for DayCard {
 
 /// `StackedChart`: the grid and the value axis, a stacked bar per day with
 /// its hover card, and the `MM-DD` ticks.
-fn stacked_chart(rows: &[SeriesRow], groups: &[Group], c: &Colors) -> Div {
+fn stacked_chart(
+    rows: &[SeriesRow],
+    groups: &[Group],
+    range: u32,
+    c: &Colors,
+) -> A11yExtra<Stateful<Div>> {
     let ticks = overview::value_ticks(rows);
     let domain = ticks.last().copied().unwrap_or(0.0);
     let y_of = |v: f64| {
@@ -1141,7 +1205,15 @@ fn stacked_chart(rows: &[SeriesRow], groups: &[Group], c: &Colors) -> Div {
         }));
     }
     area = area.child(bands).child(labels);
+    let stacked: Vec<&str> = groups.iter().map(|g| g.label.as_str()).collect();
     tagged("spend-overview-chart")
+        .id("spend-overview-chart")
+        // SpendOverview.tsx:375-376: `role="img"` and its `aria-label`.
+        .role(Role::Image)
+        .aria_label(format!(
+            "Daily spend over the last {range} days, stacked by {}. The tables below list the same values.",
+            stacked.join(", ")
+        ))
         .h(px(CHART_BOX))
         .w_full()
         .rounded(px(8.))
@@ -1150,6 +1222,7 @@ fn stacked_chart(rows: &[SeriesRow], groups: &[Group], c: &Colors) -> Div {
         .bg(a(c.panel, 40.))
         .p(px(CHART_PAD))
         .child(area)
+        .a11y()
 }
 
 impl UsageScreen {
@@ -1169,6 +1242,8 @@ impl UsageScreen {
             .map(text_px(12., 16.))
             .child(
                 hit("usage-back")
+                    // page.tsx:329: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -1179,14 +1254,22 @@ impl UsageScreen {
                     .child("Chat")
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(UsageEvent::Navigate("/".into()));
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Wallet", 14., muted))
             .child(
+                // page.tsx:334 is a `<span>`: the page has no `<h1>`, so its
+                // title is the level-1 heading (U22i).
                 div()
+                    .id("usage-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label("Usage & account")
                     .font_weight(FontWeight::MEDIUM)
-                    .child("Usage & account"),
+                    .child("Usage & account")
+                    .a11y(),
             )
             .when(p.loading, |d| {
                 d.child(
@@ -1204,10 +1287,13 @@ impl UsageScreen {
             })
             .child(
                 outline_button("usage-refresh", c)
+                    // page.tsx:337-342: a `<button>` named by its text.
+                    .pressable(Role::Button, "Refresh", c.accent)
                     .ml_auto()
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::refresh, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::refresh, cx)))
+                    .a11y(),
             )
     }
 
@@ -1222,6 +1308,16 @@ impl UsageScreen {
             .as_ref()
             .is_some_and(|s| s.auto_rotate_on_rate_limit);
         let toggle = hit("accounts-auto-rotate-toggle")
+            // page.tsx:787-808: a checkbox in its `<label>`, `disabled`
+            // under two profiles.
+            .map(|d| {
+                if !few {
+                    d.pressable(Role::CheckBox, AUTO_ROTATE, c.accent)
+                } else {
+                    d.role(Role::CheckBox).aria_label(AUTO_ROTATE)
+                }
+            })
+            .toggle(checked)
             .flex()
             .items_center()
             .gap(px(6.))
@@ -1247,8 +1343,9 @@ impl UsageScreen {
                 }
             })
             .child(checkbox(checked, c).when(few, |d| d.opacity(0.5)))
-            .child("Auto-rotate on rate limit")
-            .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::toggle_auto_rotate, cx)));
+            .child(AUTO_ROTATE)
+            .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::toggle_auto_rotate, cx)))
+            .a11y_disabled(few);
         let head =
             div()
                 .mb(px(12.))
@@ -1258,13 +1355,19 @@ impl UsageScreen {
                 .gap(px(8.))
                 .child(
                     div()
+                        .id("accounts-heading")
+                        // page.tsx:776: an `<h2>`.
+                        .role(Role::Heading)
+                        .aria_level(2)
+                        .aria_label("Accounts")
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .map(text_px(14., 20.))
                         .font_weight(FontWeight::MEDIUM)
                         .child(icon("Users", 16., h(c.accent)))
-                        .child("Accounts"),
+                        .child("Accounts")
+                        .a11y(),
                 )
                 .child(note(
                     "Switch which Claude account new sessions spawn under",
@@ -1280,12 +1383,15 @@ impl UsageScreen {
                         .when(!p.adding, |d| {
                             d.child(
                                 outline_button("accounts-add-btn", c)
+                                    // page.tsx:811-818.
+                                    .pressable(Role::Button, "Add account", c.accent)
                                     .map(text_px(12., 16.))
                                     .child(icon("Plus", 12., h(c.foreground)))
                                     .child("Add account")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.edit(UsagePage::open_add, cx)
-                                    })),
+                                    }))
+                                    .a11y(),
                             )
                         }),
                 );
@@ -1472,6 +1578,23 @@ impl UsageScreen {
                         .px(px(8.))
                         .py(px(4.))
                         .map(text_px(11., 16.))
+                        // page.tsx:875-883: named by its text, `disabled`
+                        // while a switch or delete is pending.
+                        .map(|d| {
+                            if !pending {
+                                d.pressable(
+                                    Role::Button,
+                                    if pending { "\u{2026}" } else { "Switch" },
+                                    c.accent,
+                                )
+                            } else {
+                                d.role(Role::Button).aria_label(if pending {
+                                    "\u{2026}"
+                                } else {
+                                    "Switch"
+                                })
+                            }
+                        })
                         .child(if pending { "\u{2026}" } else { "Switch" })
                         .when(pending, |d| d.opacity(0.5))
                         .when(!pending, |d| {
@@ -1480,7 +1603,8 @@ impl UsageScreen {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let id = id.clone();
                             this.act(move |p| p.switch(&id), cx)
-                        })),
+                        }))
+                        .a11y_disabled(pending),
                 )
             })
             .child(
@@ -1490,6 +1614,16 @@ impl UsageScreen {
                     .border_color(h(c.border))
                     .bg(panel)
                     .p(px(4.))
+                    // page.tsx:885-898: an icon button named by its
+                    // `aria-label`.
+                    .map(|d| {
+                        if !pending {
+                            d.pressable(Role::Button, format!("Delete {}", prof.label), c.accent)
+                        } else {
+                            d.role(Role::Button)
+                                .aria_label(format!("Delete {}", prof.label))
+                        }
+                    })
                     .tooltip(tooltip(format!("Delete {}", prof.label)))
                     .child(icon("Trash2", 12., muted))
                     .when(pending, |d| d.opacity(0.5))
@@ -1500,7 +1634,8 @@ impl UsageScreen {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = del_id.clone();
                         this.act(move |p| p.ask_delete(&id), cx)
-                    })),
+                    }))
+                    .a11y_disabled(pending),
             )
     }
 
@@ -1519,6 +1654,7 @@ impl UsageScreen {
             .py(px(2.))
             .child(
                 Input::new(i.get(slot))
+                    .aria_label(slot.label())
                     .appearance(false)
                     .when(mono, |d| d.font_family(fonts::MONO))
                     .h(px(20.))
@@ -1530,6 +1666,18 @@ impl UsageScreen {
     fn add_form(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
         let f = &p.form;
         let muted = h(c.muted);
+        let start_label = if f.busy {
+            "Opening\u{2026}"
+        } else {
+            "Sign in with browser"
+        };
+        let complete_label = if f.busy {
+            "Exchanging\u{2026}"
+        } else {
+            "Complete sign-in"
+        };
+        let add_label = if f.busy { "Adding\u{2026}" } else { "Add" };
+        let (busy, can_complete, can_submit) = (f.busy, f.can_complete(), f.can_submit());
         let kinds = self.form_select(FormSelect::Kind, cx);
         let mut form = tagged("account-add-form")
             .flex()
@@ -1576,19 +1724,19 @@ impl UsageScreen {
                             .items_center()
                             .gap(px(8.))
                             .child(
-                                accent_button(
-                                    "account-oauth-start",
-                                    if f.busy {
-                                        "Opening\u{2026}"
-                                    } else {
-                                        "Sign in with browser"
-                                    },
-                                    !f.busy,
-                                    c,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.act(UsagePage::start_browser_login, cx)
-                                })),
+                                accent_button("account-oauth-start", start_label, !busy, c)
+                                    // page.tsx:1183-1191: `disabled={busy}`.
+                                    .map(|d| {
+                                        if !busy {
+                                            d.pressable(Role::Button, start_label, c.accent)
+                                        } else {
+                                            d.role(Role::Button).aria_label(start_label)
+                                        }
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.act(UsagePage::start_browser_login, cx)
+                                    }))
+                                    .a11y_disabled(busy),
                             )
                             .child(
                                 link_button(
@@ -1596,9 +1744,12 @@ impl UsageScreen {
                                     "Or paste an existing token",
                                     c,
                                 )
+                                // page.tsx:1192-1199.
+                                .pressable(Role::Button, "Or paste an existing token", c.accent)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.edit(UsagePage::show_paste, cx)
-                                })),
+                                }))
+                                .a11y(),
                             ),
                     ),
             ),
@@ -1625,6 +1776,9 @@ impl UsageScreen {
                         .child({
                             let hover = h(c.panel_2);
                             hit("account-oauth-authurl")
+                                // page.tsx:1211-1219: an `<a>` whose text
+                                // is the URL.
+                                .pressable(Role::Link, url.clone(), c.accent)
                                 .rounded(px(6.))
                                 .border_1()
                                 .border_color(h(c.border))
@@ -1641,6 +1795,7 @@ impl UsageScreen {
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.emit(UsageEvent::External(open.clone()));
                                 }))
+                                .a11y()
                         })
                         .child(
                             div()
@@ -1668,23 +1823,33 @@ impl UsageScreen {
                                 .child(
                                     accent_button(
                                         "account-oauth-submit",
-                                        if f.busy {
-                                            "Exchanging\u{2026}"
-                                        } else {
-                                            "Complete sign-in"
-                                        },
-                                        f.can_complete(),
+                                        complete_label,
+                                        can_complete,
                                         c,
                                     )
+                                    // page.tsx:1234-1242: `disabled` without a
+                                    // code, or while busy.
+                                    .map(|d| {
+                                        if can_complete {
+                                            d.pressable(Role::Button, complete_label, c.accent)
+                                        } else {
+                                            d.role(Role::Button).aria_label(complete_label)
+                                        }
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.act(UsagePage::complete_browser_login, cx)
-                                    })),
+                                    }))
+                                    .a11y_disabled(!can_complete),
                                 )
-                                .child(link_button("account-oauth-restart", "Restart", c).on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.edit(UsagePage::restart_flow, cx)
-                                    }),
-                                )),
+                                .child(
+                                    link_button("account-oauth-restart", "Restart", c)
+                                        // page.tsx:1243-1254.
+                                        .pressable(Role::Button, "Restart", c.accent)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.edit(UsagePage::restart_flow, cx)
+                                        }))
+                                        .a11y(),
+                                ),
                         ),
                 )
             }
@@ -1734,15 +1899,19 @@ impl UsageScreen {
                                 .items_center()
                                 .gap(px(8.))
                                 .child(
-                                    accent_button(
-                                        "account-add-submit",
-                                        if f.busy { "Adding\u{2026}" } else { "Add" },
-                                        f.can_submit(),
-                                        c,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.act(UsagePage::submit, cx)
-                                    })),
+                                    accent_button("account-add-submit", add_label, can_submit, c)
+                                        // page.tsx:1293-1300: the form's submit.
+                                        .map(|d| {
+                                            if can_submit {
+                                                d.pressable(Role::Button, add_label, c.accent)
+                                            } else {
+                                                d.role(Role::Button).aria_label(add_label)
+                                            }
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.act(UsagePage::submit, cx)
+                                        }))
+                                        .a11y_disabled(!can_submit),
                                 )
                                 .when(oauth, |d| {
                                     d.child(
@@ -1751,9 +1920,16 @@ impl UsageScreen {
                                             "Use browser sign-in instead",
                                             c,
                                         )
+                                        // page.tsx:1302-1313.
+                                        .pressable(
+                                            Role::Button,
+                                            "Use browser sign-in instead",
+                                            c.accent,
+                                        )
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.edit(UsagePage::use_browser, cx)
-                                        })),
+                                        }))
+                                        .a11y(),
                                     )
                                 }),
                         ),
@@ -1785,6 +1961,8 @@ impl UsageScreen {
                 .pt(px(8.))
                 .child(
                     hit("account-add-cancel")
+                        // page.tsx:1327-1334.
+                        .pressable(Role::Button, "Cancel", c.accent)
                         .rounded(px(6.))
                         .border_1()
                         .border_color(h(c.border))
@@ -1796,7 +1974,8 @@ impl UsageScreen {
                         .child("Cancel")
                         .on_click(
                             cx.listener(|this, _, _, cx| this.edit(UsagePage::reset_form, cx)),
-                        ),
+                        )
+                        .a11y(),
                 )
                 .child(
                     div()
@@ -1810,6 +1989,13 @@ impl UsageScreen {
     fn bedrock_form(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
         let f = &p.form;
         let muted = h(c.muted);
+        let advanced_label = if f.advanced {
+            "Hide advanced"
+        } else {
+            "Advanced (inference prefix, custom endpoint)"
+        };
+        let add_label = if f.busy { "Adding\u{2026}" } else { "Add" };
+        let can_submit = f.can_submit();
         let auths = self.form_select(FormSelect::Auth, cx);
         let code = h(c.panel);
         let two = |l: Div, r: Div| {
@@ -1940,16 +2126,14 @@ impl UsageScreen {
         );
         form = form.child(
             div().flex().child(
-                link_button(
-                    "account-bedrock-advanced-toggle",
-                    if f.advanced {
-                        "Hide advanced"
-                    } else {
-                        "Advanced (inference prefix, custom endpoint)"
-                    },
-                    c,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.edit(UsagePage::toggle_advanced, cx))),
+                link_button("account-bedrock-advanced-toggle", advanced_label, c)
+                    // page.tsx:1115-1122: named by its text (the TS sets no
+                    // `aria-expanded`).
+                    .pressable(Role::Button, advanced_label, c.accent)
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.edit(UsagePage::toggle_advanced, cx)),
+                    )
+                    .a11y(),
             ),
         );
         if f.advanced {
@@ -1965,13 +2149,17 @@ impl UsageScreen {
         }
         form.child(
             div().flex().items_center().gap(px(8.)).child(
-                accent_button(
-                    "account-add-submit",
-                    if f.busy { "Adding\u{2026}" } else { "Add" },
-                    f.can_submit(),
-                    c,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::submit, cx))),
+                accent_button("account-add-submit", add_label, can_submit, c)
+                    // page.tsx:1160-1167: the form's submit.
+                    .map(|d| {
+                        if can_submit {
+                            d.pressable(Role::Button, add_label, c.accent)
+                        } else {
+                            d.role(Role::Button).aria_label(add_label)
+                        }
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.act(UsagePage::submit, cx)))
+                    .a11y_disabled(!can_submit),
             ),
         )
     }
@@ -1981,7 +2169,7 @@ impl UsageScreen {
     fn spend(&self, p: &UsagePage, today: f64, c: &Colors, cx: &mut Context<Self>) -> Div {
         let o = &p.overview;
         let muted = h(c.muted);
-        let (range_outer, mut range_group) = segmented("Range", c);
+        let (range_outer, mut range_group) = segmented("spend-overview-range-group", "Range", c);
         for r in RANGES {
             range_group = range_group.child(
                 segment(
@@ -1990,17 +2178,23 @@ impl UsageScreen {
                     o.range == r,
                     c,
                 )
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.edit(move |p| p.set_range(r), cx)),
-                ),
+                // SpendOverview.tsx:582-586: `aria-pressed`.
+                .pressable(Role::Button, format!("{r}d"), c.accent)
+                .toggle(o.range == r)
+                .on_click(cx.listener(move |this, _, _, cx| this.edit(move |p| p.set_range(r), cx)))
+                .a11y(),
             );
         }
-        let (mode_outer, mut mode_group) = segmented("Group by", c);
+        let (mode_outer, mut mode_group) = segmented("spend-overview-mode-group", "Group by", c);
         for (m, text) in [(Mode::Project, "Project"), (Mode::Account, "Account")] {
             mode_group = mode_group.child(
-                segment(format!("spend-mode-{}", m.name()), text, o.mode == m, c).on_click(
-                    cx.listener(move |this, _, _, cx| this.edit(move |p| p.set_mode(m), cx)),
-                ),
+                segment(format!("spend-mode-{}", m.name()), text, o.mode == m, c)
+                    .pressable(Role::Button, text, c.accent)
+                    .toggle(o.mode == m)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.edit(move |p| p.set_mode(m), cx)),
+                    )
+                    .a11y(),
             );
         }
         let filters = div()
@@ -2013,12 +2207,12 @@ impl UsageScreen {
             .child(
                 range_outer
                     .debug_selector(|| "spend-overview-range".into())
-                    .child(range_group),
+                    .child(range_group.a11y()),
             )
             .child(
                 mode_outer
                     .debug_selector(|| "spend-overview-mode".into())
-                    .child(mode_group),
+                    .child(mode_group.a11y()),
             )
             .when(o.loading && o.data.is_some(), |d| {
                 d.child(
@@ -2063,6 +2257,7 @@ impl UsageScreen {
         let lead = "Claude Code deletes transcripts after ";
         let mid = " (30 days without activity by default), and their spend drops out of these totals. For billing-level totals see ";
         let link = "your Anthropic usage dashboard \u{2197}";
+        debug_assert!(link.starts_with(DASHBOARD_LINK));
         let parts = [
             Part::Plain(lead),
             Part::Code("cleanupPeriodDays"),
@@ -2071,19 +2266,34 @@ impl UsageScreen {
             Part::Plain("."),
         ];
         let start = lead.len() + "cleanupPeriodDays".len() + mid.len();
-        let second = InteractiveText::new(
-            "spend-overview-footer-link",
-            rich(&parts, muted, h(c.panel_2)),
-        )
-        .on_click(std::iter::once(start..start + link.len()).collect(), {
-            let this = cx.entity().downgrade();
-            move |_, _, cx| {
-                this.update(cx, |_, cx| {
+        let footer_text = rich(&parts, muted, h(c.panel_2));
+        // SpendOverview.tsx:164-171: the `<a>` inside the paragraph. The
+        // link is a run of the paragraph's text, so the paragraph's box is
+        // the Link's node and tab stop: the keyboard's click opens the
+        // dashboard, the pointer's still only on the link's words.
+        let second = div()
+            .id("spend-overview-dashboard-link")
+            .pressable(Role::Link, DASHBOARD_LINK, c.accent)
+            .on_click(cx.listener(|_, ev: &ClickEvent, _, cx| {
+                if ev.is_keyboard() {
                     cx.emit(UsageEvent::External(ACCOUNT_USAGE_URL.into()));
-                })
-                .ok();
-            }
-        });
+                }
+            }))
+            .child(
+                InteractiveText::new("spend-overview-footer-link", footer_text).on_click(
+                    std::iter::once(start..start + link.len()).collect(),
+                    {
+                        let this = cx.entity().downgrade();
+                        move |_, _, cx| {
+                            this.update(cx, |_, cx| {
+                                cx.emit(UsageEvent::External(ACCOUNT_USAGE_URL.into()));
+                            })
+                            .ok();
+                        }
+                    },
+                ),
+            )
+            .a11y();
         tagged("spend-overview")
             .map(|d| {
                 d.rounded(px(8.))
@@ -2094,6 +2304,11 @@ impl UsageScreen {
             })
             .child(
                 div()
+                    .id("spend-overview-title")
+                    // SpendOverview.tsx:110: an `<h2>`.
+                    .role(Role::Heading)
+                    .aria_level(2)
+                    .aria_label("Spend across all projects")
                     .mb(px(4.))
                     .flex()
                     .items_center()
@@ -2101,7 +2316,8 @@ impl UsageScreen {
                     .map(text_px(14., 20.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(icon("BarChart3", 16., accent))
-                    .child("Spend across all projects"),
+                    .child("Spend across all projects")
+                    .a11y(),
             )
             .child(note(
                 "Every project on this machine \u{2014} Claudius workspaces or not \u{2014} split by project or by the account each session ran under.",
@@ -2160,6 +2376,11 @@ impl UsageScreen {
             .child(tile("Last 7d", fmt_usd(data.week_usd), false, c))
             .child(tile("Last 30d", fmt_usd(data.month_usd), false, c));
         let muted = h(c.muted);
+        let chart_title = format!(
+            "Daily spend by {} \u{b7} last {} days",
+            o.mode.name(),
+            o.range
+        );
         let mut chart = div().child(
             div()
                 .mb(px(8.))
@@ -2170,17 +2391,16 @@ impl UsageScreen {
                 .gap(px(8.))
                 .child(
                     tagged("spend-overview-heading")
+                        .id("spend-overview-heading")
+                        // SpendOverview.tsx:222: an `<h3>`.
+                        .role(Role::Heading)
+                        .aria_level(3)
+                        .aria_label(chart_title.clone())
                         .map(text_px(11., 16.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(muted)
-                        .child(
-                            format!(
-                                "Daily spend by {} \u{b7} last {} days",
-                                o.mode.name(),
-                                o.range
-                            )
-                            .to_uppercase(),
-                        ),
+                        .child(chart_title.to_uppercase())
+                        .a11y(),
                 )
                 .child(
                     tagged("spend-overview-in-range")
@@ -2191,6 +2411,10 @@ impl UsageScreen {
         );
         if groups.len() >= 2 {
             let mut legend = tagged("spend-overview-legend")
+                .id("spend-overview-legend")
+                // SpendOverview.tsx:273: `<ul aria-label="Legend">`.
+                .role(Role::List)
+                .aria_label("Legend")
                 .mb(px(8.))
                 .flex()
                 .flex_wrap()
@@ -2215,9 +2439,9 @@ impl UsageScreen {
                         .child(div().max_w(px(256.)).truncate().child(g.label.clone())),
                 );
             }
-            chart = chart.child(legend);
+            chart = chart.child(legend.a11y());
         }
-        chart = chart.child(stacked_chart(&s.rows, &groups, c));
+        chart = chart.child(stacked_chart(&s.rows, &groups, o.range, c));
         let project_totals = if o.mode == Mode::Project {
             s.range_totals.clone()
         } else {
@@ -2391,20 +2615,29 @@ impl UsageScreen {
                 .text_color(muted)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(fg))
+                // SpendOverview.tsx:506-512: named by its text.
+                .pressable(Role::Button, text.clone(), c.accent)
                 .child(text)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit(move |p| p.toggle_show_all(table), cx)
                 }))
+                .a11y()
         });
         tagged(test_id)
             .min_w_0()
             .child(
                 div()
+                    .id(ElementId::Name(format!("{test_id}-heading").into()))
+                    // SpendOverview.tsx:452: an `<h3>`.
+                    .role(Role::Heading)
+                    .aria_level(3)
+                    .aria_label(title.to_owned())
                     .mb(px(8.))
                     .map(text_px(11., 16.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
-                    .child(title.to_uppercase()),
+                    .child(title.to_uppercase())
+                    .a11y(),
             )
             .child(
                 div()
@@ -2430,6 +2663,10 @@ impl UsageScreen {
                         .child(p.label.clone())
                         .into_any_element(),
                     Some(ws) => hit(format!("spend-project-link-{}", p.key))
+                        // SpendOverview.tsx:527-534: a `<Link>` named by
+                        // its text, described by its `title`.
+                        .pressable(Role::Link, p.label.clone(), c.accent)
+                        .aria_description(format!("{title} \u{2014} open its Cost page"))
                         .truncate()
                         .cursor_pointer()
                         .hover(|s| s.underline())
@@ -2438,6 +2675,7 @@ impl UsageScreen {
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(UsageEvent::Navigate(format!("/{ws}/cost")));
                         }))
+                        .a11y()
                         .into_any_element(),
                 }
             }
@@ -2470,7 +2708,12 @@ impl UsageScreen {
         let muted = h(c.muted);
         let mut s = section(c)
             .debug_selector(|| "usage-account".into())
-            .child(section_title("Building2", "Account", c));
+            .child(section_title(
+                "usage-account-heading",
+                "Building2",
+                "Account",
+                c,
+            ));
         if let Some(fp) = p.from_profile() {
             let amber = h(step("amber-300"));
             s = s.child(
@@ -2628,7 +2871,7 @@ impl UsageScreen {
         }
         section(c)
             .debug_selector(|| "usage-providers".into())
-            .child(section_title("Globe", "Provider switcher", c))
+            .child(section_title("usage-providers-heading", "Globe", "Provider switcher", c))
             .child(note(
                 "Claudius reads provider env vars at session creation. Changing providers requires restarting the dev server with the right env set \u{2014} Claudius itself never stores secrets.",
                 c,
@@ -2639,7 +2882,12 @@ impl UsageScreen {
     fn logout(&self, c: &Colors) -> Div {
         section(c)
             .debug_selector(|| "usage-logout".into())
-            .child(section_title("LogOut", "Logout / clear credentials", c))
+            .child(section_title(
+                "usage-logout-heading",
+                "LogOut",
+                "Logout / clear credentials",
+                c,
+            ))
             .child(note(
                 "Claudius doesn't mint or store credentials \u{2014} it reads whatever Claude Code itself has authenticated. To sign out, clear the credentials file or revoke at the source.",
                 c,
@@ -2659,7 +2907,12 @@ impl UsageScreen {
     fn counters(&self, c: &Colors) -> Div {
         section(c)
             .debug_selector(|| "usage-counters".into())
-            .child(section_title("Wallet", "Live session counters", c))
+            .child(section_title(
+                "usage-counters-heading",
+                "Wallet",
+                "Live session counters",
+                c,
+            ))
             .child(note(
                 "The status-line pill on the chat page shows the cumulative cost and output tokens for the active session, updating after each turn. Click it to open the full /cost overlay (per-token / per-cache breakdown, durations, turns).",
                 c,

@@ -17,15 +17,27 @@
 //! - the textarea is gpui-kit's plain `Textarea` (no spell check either
 //!   way); the isolation toggle puts its new draft in with the caret at the
 //!   start, where the browser's controlled textarea moves it to the end.
+//!
+//! Accessibility (U22i), through claudius-a11y, with the names page.tsx
+//! gives: Chat is a Link; the scope toggle a RadioGroup "Scope" of two
+//! RadioButtons (ScopeToggle.tsx); the search field "Search agents" and
+//! its "Clear search"; Refresh, "New agent", Delete and Save are Buttons
+//! (Save disabled while there is nothing to save); the SDK line a Button
+//! with `expanded`; a row a Button named by its agent and described by its
+//! description; "Isolated worktree" a CheckBox. "Agents" is the page's
+//! level-1 Heading. The textarea has no name, as in the TS.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -462,6 +474,22 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
         })
 }
 
+/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
+/// multi-line editor binds them to indent and outdent, which would trap the
+/// keyboard in the field (U22i). The frame takes both actions first and
+/// moves the focus on.
+fn tab_leaves(frame: Div) -> Div {
+    frame
+        .capture_action(|_: &IndentInline, window, cx| {
+            window.focus_next(cx);
+            cx.stop_propagation();
+        })
+        .capture_action(|_: &OutdentInline, window, cx| {
+            window.focus_prev(cx);
+            cx.stop_propagation();
+        })
+}
+
 // ---- the page -----------------------------------------------------------------
 
 impl Render for AgentsScreen {
@@ -533,6 +561,9 @@ impl AgentsScreen {
         let toggle_side = |side: IaScope, cx: &mut Context<Self>| {
             let on = p.ia_scope == side;
             hit(format!("agents-scope-{}", side.label().to_lowercase()))
+                // ScopeToggle.tsx:43-70: `role="radio"` + `aria-checked`.
+                .pressable(Role::RadioButton, side.label(), c.accent)
+                .toggle(on)
                 .rounded(px(4.))
                 .px(px(8.))
                 .py(px(2.))
@@ -546,9 +577,15 @@ impl AgentsScreen {
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.change(|p| p.set_ia_scope(side), cx)),
                 )
+                .a11y()
         };
         let toggle = div()
+            .id("agents-scope-toggle")
             .debug_selector(|| "agents-scope-toggle".into())
+            // ScopeToggle.tsx:32-42: a radiogroup labelled by its sr-only
+            // "Scope".
+            .role(Role::RadioGroup)
+            .aria_label("Scope")
             .ml(px(8.))
             .flex()
             .flex_none()
@@ -560,7 +597,8 @@ impl AgentsScreen {
             .p(px(2.))
             .text_size(px(10.))
             .child(toggle_side(IaScope::Workspace, cx))
-            .child(toggle_side(IaScope::Account, cx));
+            .child(toggle_side(IaScope::Account, cx))
+            .a11y();
         let search = self.inputs.as_ref().map(|i| i.search.clone());
         let query_set = !p.query.is_empty();
         let search_box = div().flex_1().min_w_0().px(px(12.)).child(
@@ -590,6 +628,8 @@ impl AgentsScreen {
                     d.child(
                         div().flex_1().min_w_0().child(
                             Input::new(&s)
+                                // page.tsx:269: `aria-label`.
+                                .aria_label("Search agents")
                                 .appearance(false)
                                 .h(px(20.))
                                 .text_size(px(12.)),
@@ -599,6 +639,8 @@ impl AgentsScreen {
                 .when(query_set, |d| {
                     d.child(
                         hit("agents-search-clear")
+                            // page.tsx:273-280: `aria-label`.
+                            .pressable(Role::Button, "Clear search", c.accent)
                             .absolute()
                             .right(px(6.))
                             .top(px(2.))
@@ -612,7 +654,8 @@ impl AgentsScreen {
                             .child(icon("X", 12., muted))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.search("", window, cx)),
-                            ),
+                            )
+                            .a11y(),
                     )
                 }),
         );
@@ -630,6 +673,8 @@ impl AgentsScreen {
             .text_size(px(12.))
             .child(
                 hit("agents-chat-link")
+                    // page.tsx:248: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -639,11 +684,23 @@ impl AgentsScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Bot", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Agents"))
+            .child(
+                // page.tsx:253 is a `<span>`: the page has no `<h1>`, so its
+                // title is the level-1 heading (U22i).
+                div()
+                    .id("agents-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label("Agents")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Agents")
+                    .a11y(),
+            )
             .child(toggle)
             .child(
                 div()
@@ -673,6 +730,8 @@ impl AgentsScreen {
             .child(search_box)
             .child(
                 hit("agents-refresh")
+                    // page.tsx:284-289: a `<button>` named by its text.
+                    .pressable(Role::Button, "Refresh", c.accent)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -687,7 +746,8 @@ impl AgentsScreen {
                     .hover(move |d| d.bg(panel))
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(AgentsPage::refresh, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(AgentsPage::refresh, cx)))
+                    .a11y(),
             )
     }
 
@@ -717,6 +777,9 @@ impl AgentsScreen {
             }
             Banner::Loaded { agents, open } => {
                 let toggle = hit("agents-loaded-toggle")
+                    // page.tsx:305-317: named by its text, `aria-expanded`.
+                    .pressable(Role::Button, types::sdk_reports(agents.len()), c.accent)
+                    .disclosure(open)
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -729,7 +792,8 @@ impl AgentsScreen {
                         muted,
                     ))
                     .child(types::sdk_reports(agents.len()))
-                    .on_click(cx.listener(|this, _, _, cx| this.change(|p| p.toggle_loaded(), cx)));
+                    .on_click(cx.listener(|this, _, _, cx| this.change(|p| p.toggle_loaded(), cx)))
+                    .a11y();
                 let mut col = div().flex().flex_col().child(div().flex().child(toggle));
                 if open {
                     let mut list = div()
@@ -828,6 +892,8 @@ impl AgentsScreen {
             .child(div().flex_1())
             .child(
                 hit(format!("agents-new-{}", s.as_str()))
+                    // page.tsx:360-366: an icon button named by its `title`.
+                    .pressable(Role::Button, "New agent", c.accent)
                     .rounded(px(4.))
                     .p(px(2.))
                     .cursor_pointer()
@@ -836,7 +902,8 @@ impl AgentsScreen {
                     .child(icon("FilePlus", 14., muted))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.change(|p| p.start_create(s), cx)),
-                    ),
+                    )
+                    .a11y(),
             );
         let mut list = div().flex().flex_col();
         if shown.is_empty() {
@@ -870,7 +937,7 @@ impl AgentsScreen {
         f: &AgentFile,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> A11yExtra<Stateful<Div>> {
         let muted = h(c.muted);
         let panel_2 = h(c.panel_2);
         let k = key(f.scope, &f.name);
@@ -975,10 +1042,15 @@ impl AgentsScreen {
                 }
                 d.child(row)
             })
+            // page.tsx:425-474: a `<button>`; its agent's name names it and
+            // the description line describes it.
+            .pressable(Role::Button, f.name.clone(), c.accent)
+            .when_some(f.description(), |d, desc| d.aria_description(desc))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let name = name.clone();
                 this.change(move |p| p.select(scope, &name), cx)
             }))
+            .a11y()
     }
 
     /// The right pane: the editor of the opened agent (page.tsx:486), or
@@ -1032,6 +1104,9 @@ impl AgentsScreen {
             .child(div().flex_1())
             .child(
                 hit("agent-isolation-toggle")
+                    // page.tsx:491-505: a checkbox named by its `<label>`.
+                    .pressable(Role::CheckBox, ISOLATED_WORKTREE, c.accent)
+                    .toggle(isolated)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1051,10 +1126,15 @@ impl AgentsScreen {
                     .child(ISOLATED_WORKTREE)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.change(|p| p.set_isolated(!isolated), cx)
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(
                 hit("agent-delete-button")
+                    // page.tsx:506-512: named by its text, described by its
+                    // `title`.
+                    .pressable(Role::Button, "Delete", c.accent)
+                    .aria_description("Delete agent")
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1072,10 +1152,21 @@ impl AgentsScreen {
                     .tooltip(tooltip("Delete agent".into()))
                     .child(icon("Trash2", 12., h(red)))
                     .child("Delete")
-                    .on_click(cx.listener(|this, _, _, cx| this.change(|p| p.ask_delete(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.change(|p| p.ask_delete(), cx)))
+                    .a11y(),
             )
             .child(
                 hit("agent-save-button")
+                    // page.tsx:513-519: `disabled={!dirty}` (no tab stop). The
+                    // ring is the foreground: the accent's would not show on
+                    // the accent button.
+                    .map(|d| {
+                        if can_save {
+                            d.pressable(Role::Button, "Save", c.foreground)
+                        } else {
+                            d.role(Role::Button).aria_label("Save")
+                        }
+                    })
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1090,14 +1181,15 @@ impl AgentsScreen {
                     .when(!can_save, |d| d.opacity(0.4))
                     .child(icon("Save", 12., h(step("white"))))
                     .child("Save")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(AgentsPage::save, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(AgentsPage::save, cx)))
+                    .a11y_disabled(!can_save),
             );
         let area = self
             .inputs
             .as_ref()
             .and_then(|i| i.editor.as_ref())
             .map(|(_, t)| t.clone());
-        let text = div()
+        let text = tab_leaves(div())
             .debug_selector(|| "agent-editor-textarea".into())
             .flex()
             .flex_col()
