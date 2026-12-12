@@ -6,6 +6,15 @@ use gpui_kit::assets::IconName;
 
 use crate::route::{Route, WorkspacePage};
 
+/// The shell's landmarks' key contexts (U22d): which one holds the focus,
+/// for `window.context_stack()` (the Tab-order tests, Escape in the hidden
+/// tabs' menu). No binding uses them.
+pub const WORKSPACE_RAIL_CONTEXT: &str = "WorkspaceRail";
+pub const SIDE_NAV_CONTEXT: &str = "SideNav";
+pub const MAIN_CONTEXT: &str = "Main";
+pub const SESSION_TABS_CONTEXT: &str = "SessionTabs";
+pub const HIDDEN_TABS_CONTEXT: &str = "HiddenTabs";
+
 /// A tile of the nav-icon rail: a workspace page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NavItem {

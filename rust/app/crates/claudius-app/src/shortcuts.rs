@@ -439,11 +439,35 @@ pub fn binding_of(id: &str, overrides: &Overrides) -> Option<Binding> {
 }
 
 /// Whether the app handles the registry action, so a new chord takes
-/// effect. The rest (the Electron menu's window and view items, Quit, the
-/// title focus) aren't rebindable: the menu bar's fixed chords (U18a) are
-/// menu.ts's literal ones, and the title focus has no native handler yet.
+/// effect: the keymap's ([`shortcuts`]) and the key listener's
+/// ([`KEY_LISTENED`]). The rest (the Electron menu's window and view items,
+/// Quit) aren't rebindable: the menu bar's fixed chords (U18a) are menu.ts's
+/// literal ones.
 pub fn rebindable(id: &str) -> bool {
-    shortcuts().iter().any(|s| s.id == id)
+    shortcuts().iter().any(|s| s.id == id) || KEY_LISTENED.contains(&id)
+}
+
+/// The registry actions the shell matches in its window's key listener
+/// rather than through the keymap, as the TS matches them in a `keydown`
+/// listener: `session.focusTitle` (ChatSurface.tsx:999-1009; U22d,
+/// `crate::chrome::on_key`). A new chord takes effect at once: the listener
+/// reads the overrides on each key.
+pub const KEY_LISTENED: [&str; 1] = ["session.focusTitle"];
+
+/// `matchBinding(resolveBinding(id, overrides), e)` (shortcuts.ts:536):
+/// whether a key press is the action's effective chord, never while it's
+/// off. The modifiers must be the binding's (`mod` is ⌘ or Ctrl), and the
+/// key its code unless it has none. A bare modifier's press is no chord.
+pub fn matches(id: &str, keystroke: &Keystroke, overrides: &Overrides) -> bool {
+    let Some(b) = overrides.resolve(id) else {
+        return false;
+    };
+    let (mods, code) = match record(keystroke) {
+        Recorded::Chord(k) => (Binding { code: None, ..k }, k.code),
+        Recorded::Unknown { mods, .. } => (mods, None),
+        Recorded::Modifier => return false,
+    };
+    Binding { code: None, ..b } == mods && (b.code.is_none() || b.code == code)
 }
 
 /// The registry entry of an id (`SHORTCUT_BY_ID`).

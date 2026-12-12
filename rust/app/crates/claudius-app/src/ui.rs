@@ -4,22 +4,29 @@
 //! (`SessionTabs.tsx`) over the screen. Sizes and colors are the Tailwind
 //! classes' (`h-9`, `w-14`, `text-[11px]`, `bg-[var(--panel)]`, …).
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, press::RING_WIDTH};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, CursorStyle, MouseDownEvent, SpringAnimation, SpringConfig};
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled, Window,
-    WindowControlArea, assets::IconName, deferred, div, px,
+    AnyElement, App, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight, Hsla,
+    InteractiveElement, IntoElement, MouseButton, ParentElement as _,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowControlArea,
+    assets::IconName, deferred, div, px,
 };
 
 use crate::data::TabStatus;
-use crate::nav;
+use crate::nav::{
+    self, HIDDEN_TABS_CONTEXT, MAIN_CONTEXT, SESSION_TABS_CONTEXT, SIDE_NAV_CONTEXT,
+    WORKSPACE_RAIL_CONTEXT,
+};
 use crate::shell::Shell;
 use crate::shortcuts::{self, Binding};
-use crate::tabs::{TabView, short_id, shortcut_for_tab_index};
+use crate::tabs::{
+    TabView, close_tab_label, number_chord, short_id, shortcut_for_tab_index, tab_description,
+};
 
 /// The claudius version the rail shows (`CLAUDIUS_VERSION_DISPLAY`: the
 /// SDK's version from `package.json`, then the release, `0` locally).
@@ -111,6 +118,38 @@ fn fmt(b: Binding) -> String {
     shortcuts::format_binding(b, cfg!(target_os = "macos"))
 }
 
+/// The keyboard focus ring inside a control (U22d): Tailwind's `ring-2
+/// ring-inset` in the accent, over `claudius-a11y`'s outer ring. GPUI
+/// paints a drop shadow as a filled box under the element, so on the
+/// shell's controls, which have no opaque background, the outer ring would
+/// fill the whole control (claudius-chat's `inset_ring` does the same,
+/// U22e). The workspace tiles, which their icon covers, keep the outer one.
+fn inset_ring(accent: Hsla) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
+    move |s| {
+        s.shadow(vec![
+            BoxShadow::new(px(0.), px(0.), accent)
+                .spread_radius(px(RING_WIDTH))
+                .inset(),
+        ])
+    }
+}
+
+/// A mouse press on a shell control focuses the shell (U22d), as every
+/// press in the window did before the controls took the focus: only Tab
+/// (and a keyboard open of the hidden tabs) focuses them. So the composer's
+/// and the dialogs' focus rules hold as written ("Close all tabs"' confirm
+/// gives the focus back to the shell, not to the button). Chromium would
+/// focus a clicked button.
+fn press_keeps_focus<E: InteractiveElement>(el: E, cx: &Context<Shell>) -> E {
+    el.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, _, window, cx| {
+            window.focus(&this.focus, cx);
+            window.prevent_default();
+        }),
+    )
+}
+
 /// The whole window. Below `lg` the workspace rail is the drawer's
 /// (U04c); the strip's drags follow the pointer anywhere in the window.
 pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -173,6 +212,11 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
 /// The drawer below `lg` (`WorkspaceSwitcher`'s `mobileOpen`): a
 /// `bg-black/40` backdrop under the title bar that closes it on a click,
 /// and the rail over the left edge, `shadow-2xl`.
+///
+/// The backdrop is the TS's "Close workspace switcher" button
+/// (WorkspaceSwitcher.tsx:349-351). Drawn deferred, the drawer would come
+/// last in Tab order; its controls take `tab_index(-1)` so they come first,
+/// as the drawer's DOM does (before SideNav's aside).
 fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
     deferred(
         div()
@@ -189,7 +233,12 @@ fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEle
                     .absolute()
                     .inset_0()
                     .bg(gpui_kit::black().opacity(0.4))
-                    .on_click(cx.listener(|this, _, _, cx| this.close_drawer(cx))),
+                    .pressable(Role::Button, "Close workspace switcher", c.accent)
+                    .focus_visible(inset_ring(c.accent))
+                    .tab_index(-1)
+                    .on_click(cx.listener(|this, _, _, cx| this.close_drawer(cx)))
+                    .map(|d| press_keeps_focus(d, cx))
+                    .a11y(),
             )
             .child(
                 div()
@@ -277,45 +326,62 @@ fn drag_clone(this: &Shell, drag: &crate::tab_drag::TabDrag, c: &Colors) -> AnyE
 /// `TitleBar.tsx`: 32px, `bg-[var(--panel-2)]`, "Claudius" centered, the
 /// traffic lights in the left 78px. The native shell adds back / forward
 /// (the browser's) and the appearance toggle.
+///
+/// Its buttons are the native shell's own (the browser's back and forward,
+/// the appearance toggle; on macOS `TitleBar.tsx` draws none): Buttons
+/// named by their tooltip, with their chord (U22d). They come after the
+/// page in Tab order (`tab_index(1)`), as a browser's own controls follow
+/// the page, so Tab starts on the workspace rail as in the React app.
 fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
-    let nav_button = |id: &'static str, glyph: IconName, enabled: bool, tip: String| {
-        div()
-            .id(id)
-            .debug_selector(move || id.into())
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(22.))
-            .rounded(px(4.))
-            .when(enabled, |d| d.hover(|d| d.bg(c.panel)))
-            .child(icon(
-                glyph,
-                14.,
-                if enabled {
-                    c.muted
-                } else {
-                    c.alpha(c.muted, 40.)
-                },
-            ))
-            .tooltip(tooltip(tip))
-    };
+    let nav_button =
+        |id: &'static str, glyph: IconName, enabled: bool, name: String, key: Option<String>| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(22.))
+                .rounded(px(4.))
+                .when(enabled, |d| d.hover(|d| d.bg(c.panel)))
+                .child(icon(
+                    glyph,
+                    14.,
+                    if enabled {
+                        c.muted
+                    } else {
+                        c.alpha(c.muted, 40.)
+                    },
+                ))
+                .tooltip(tooltip(format!(
+                    "{name}  {}",
+                    key.clone().unwrap_or_default()
+                )))
+                .pressable(Role::Button, name, c.accent)
+                .focus_visible(inset_ring(c.accent))
+                .tab_index(1)
+                .when_some(key, |d, k| d.aria_keyshortcuts(k))
+        };
     let back = nav_button(
         "history-back",
         IconName::ArrowLeft,
         this.state.can_go_back(),
-        format!("Back  {}", chord("history.back", cx).unwrap_or_default()),
+        "Back".into(),
+        chord("history.back", cx),
     )
-    .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.back())));
+    .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.back())))
+    .map(|d| press_keeps_focus(d, cx))
+    .a11y();
     let forward = nav_button(
         "history-forward",
         IconName::ArrowRight,
         this.state.can_go_forward(),
-        format!(
-            "Forward  {}",
-            chord("history.forward", cx).unwrap_or_default()
-        ),
+        "Forward".into(),
+        chord("history.forward", cx),
     )
-    .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.forward())));
+    .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.forward())))
+    .map(|d| press_keeps_focus(d, cx))
+    .a11y();
     let theme_icon = match this.appearance() {
         crate::shell::Appearance::System => IconName::Monitor,
         crate::shell::Appearance::Fixed(n) if n.is_dark() => IconName::Moon,
@@ -325,16 +391,15 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
         "appearance",
         theme_icon,
         true,
-        format!(
-            "{} (click to switch)  {}",
-            this.appearance().label(),
-            chord("view.appearance", cx).unwrap_or_default()
-        ),
+        format!("{} (click to switch)", this.appearance().label()),
+        chord("view.appearance", cx),
     )
     .on_click(cx.listener(|this, _, window, cx| {
         let next = this.appearance().next();
         this.set_appearance(next, window, cx);
-    }));
+    }))
+    .map(|d| press_keeps_focus(d, cx))
+    .a11y();
     div()
         .id("titlebar")
         .window_control_area(WindowControlArea::Drag)
@@ -374,6 +439,15 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
 /// `WorkspaceSwitcher.tsx`'s aside: `w-14`, `bg-[var(--background)]`,
 /// inline or (`drawer`) in the narrow window's drawer, where a tile also
 /// closes the drawer (`closeMobileIfOpen`).
+///
+/// For VoiceOver and the keyboard (U22d): a Navigation landmark named
+/// "Workspace switcher" (its `data-pane-name`, WorkspaceSwitcher.tsx:357;
+/// the backdrop's "Close workspace switcher", :351); each workspace a
+/// Button named by the workspace, its `title` (:445) as the description and
+/// its `workspace.go<n>` chord; "New workspace" (:536) a Button; the
+/// system tiles Links named by their `title` (`SystemTile`, :752-754). The
+/// customizations tile and the version take no click here, so they stay
+/// out of Tab order.
 fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell>) -> AnyElement {
     let state = &this.state;
     let active = state.active_workspace().map(|w| w.id.clone());
@@ -390,6 +464,13 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
             title.push(format!("Shortcut: {}", fmt(b)));
         }
         title.push("Drag to reorder".into());
+        // The badge's `aria-label` (:458), read with the title.
+        let unread = crate::notifications::unread_count(this, &w.id, cx);
+        let description = if unread > 0 {
+            format!("{unread} unread notifications\n{}", title.join("\n"))
+        } else {
+            title.join("\n")
+        };
         let id = w.id.clone();
         let selector = format!("ws-{idx}");
         div()
@@ -398,6 +479,9 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
             .relative()
             .flex_none()
             .size(px(40.))
+            // The icon's corners (`WorkspaceIcon`: 22 %), for the focus
+            // ring's shadow.
+            .rounded(px((40. * 0.22_f32).round()))
             .when(is_active, |d| {
                 d.child(
                     // The Slack-style bar at the aside's left edge.
@@ -449,6 +533,10 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 )
             })
             .tooltip(tooltip(title.join("\n")))
+            .pressable(Role::Button, w.name.clone(), c.accent)
+            .aria_description(description)
+            .when_some(go.map(fmt), |d, k| d.aria_keyshortcuts(k))
+            .when(drawer, |d| d.tab_index(-1))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener({
@@ -481,6 +569,8 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 let id = id.clone();
                 this.update_state(cx, |s| s.select_workspace(&id));
             }))
+            .map(|d| press_keeps_focus(d, cx))
+            .a11y()
     });
     let system = nav::system_tiles().into_iter().map(|t| {
         let is_active = route_path.starts_with(t.prefix);
@@ -519,12 +609,17 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 d.relative()
                     .children(crate::community_notifications::tile_badge(this, c, cx))
             })
-            .tooltip(tooltip(label))
+            .tooltip(tooltip(label.clone()))
+            .pressable(Role::Link, label, c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .when(drawer, |d| d.tab_index(-1))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.close_drawer(cx);
                 let route = route.clone();
                 this.update_state(cx, |s| s.navigate(route));
             }))
+            .map(|d| press_keeps_focus(d, cx))
+            .a11y()
     });
     let cycle_hint = if state.workspaces().len() > 1 {
         let prev = chord("workspace.prev", cx).unwrap_or_default();
@@ -543,6 +638,9 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 "workspace-rail".into()
             }
         })
+        .role(Role::Navigation)
+        .aria_label("Workspace switcher")
+        .key_context(WORKSPACE_RAIL_CONTEXT)
         .flex()
         .flex_col()
         .items_center()
@@ -588,10 +686,15 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 .hover(|d| d.bg(c.panel_2))
                 .child(icon(IconName::Plus, 16., c.muted))
                 .tooltip(tooltip("New workspace".into()))
+                .pressable(Role::Button, "New workspace", c.accent)
+                .focus_visible(inset_ring(c.accent))
+                .when(drawer, |d| d.tab_index(-1))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_drawer(cx);
                     this.open_new_workspace(cx);
-                })),
+                }))
+                .map(|d| press_keeps_focus(d, cx))
+                .a11y(),
         )
         .child(div().mt(px(12.)).h(px(1.)).w(px(32.)).bg(c.border))
         .children(system)
@@ -621,6 +724,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                         .tooltip(tooltip(format!("Claudius {VERSION_DISPLAY} · What's new"))),
                 ),
         )
+        .a11y()
         .into_any_element()
 }
 
@@ -678,13 +782,19 @@ fn parse_hex(s: &str) -> Option<Hsla> {
 
 /// `SideNav.tsx`'s aside: `w-14`, `bg-[var(--panel)]`, the hamburger in a
 /// `narrow` window, the glyph, then the tiles.
+///
+/// For VoiceOver and the keyboard (U22d): a Navigation landmark named "Left
+/// nav" (its `data-pane-name`, SideNav.tsx:428); each tile a Link named by
+/// its tooltip's label (`title={tooltip}`, :546), its chord as the
+/// keyboard shortcut rather than in the name.
 fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> AnyElement {
     let toggle = narrow.then(|| drawer_toggle(this, c, cx));
     let route = this.state.route().clone();
     let items = this.state.nav_items();
     let tiles = items.into_iter().map(|it| {
         let active = nav::is_active(&it, &route);
-        let tip = match chord(it.action_id, cx) {
+        let key = chord(it.action_id, cx);
+        let tip = match &key {
             Some(k) => format!("{}  {k}", it.label),
             None => it.label.into(),
         };
@@ -721,13 +831,21 @@ fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> 
             .when(!active, |d| d.hover(|d| d.bg(c.panel_2)))
             .child(icon(it.icon, 18., if active { c.accent } else { c.muted }))
             .tooltip(tooltip(tip))
+            .pressable(Role::Link, it.label, c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .when_some(key, |d, k| d.aria_keyshortcuts(k))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.update_state(cx, |s| s.nav(action));
             }))
+            .map(|d| press_keeps_focus(d, cx))
+            .a11y()
     });
     div()
         .id("nav-rail")
         .debug_selector(|| "nav-rail".into())
+        .role(Role::Navigation)
+        .aria_label("Left nav")
+        .key_context(SIDE_NAV_CONTEXT)
         .flex()
         .flex_col()
         .items_center()
@@ -742,11 +860,13 @@ fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> 
         .children(toggle)
         .child(animated_glyph(this, c))
         .children(tiles)
+        .a11y()
         .into_any_element()
 }
 
 /// The hamburger (`sidenav-workspaces-toggle`, `lg:hidden`): `h-9 w-9
-/// rounded-md`, `bg-[var(--panel-2)]` while the drawer is open.
+/// rounded-md`, `bg-[var(--panel-2)]` while the drawer is open. A Button
+/// "Show workspaces" with the drawer's `aria-expanded` (SideNav.tsx:435-439).
 fn drawer_toggle(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
     let open = this.drawer_open();
     div()
@@ -769,7 +889,12 @@ fn drawer_toggle(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElemen
         ))
         .children(crate::notifications::hamburger_badge(this, c, cx))
         .tooltip(tooltip("Show workspaces".into()))
+        .pressable(Role::Button, "Show workspaces", c.accent)
+        .focus_visible(inset_ring(c.accent))
+        .disclosure(open)
         .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx)))
+        .map(|d| press_keeps_focus(d, cx))
+        .a11y()
         .into_any_element()
 }
 
@@ -828,7 +953,13 @@ fn main_column(
 ) -> AnyElement {
     let state = &this.state;
     let on_chat = state.on_chat() && state.active_workspace().is_some();
+    // The page's Main landmark (U22d): ChatSurface's `<main
+    // data-pane-name="chat-area">` holds the tabs and the chat
+    // (ChatSurface.tsx:2325-2330); the other pages' `<main>` is the page.
     div()
+        .id("main")
+        .role(Role::Main)
+        .key_context(MAIN_CONTEXT)
         .relative()
         .flex()
         .flex_col()
@@ -837,6 +968,7 @@ fn main_column(
         .h_full()
         .when(on_chat, |d| d.child(tab_strip(this, c, window, cx)))
         .child(crate::screens::screen(this, c, cx))
+        .a11y()
         .into_any_element()
 }
 
@@ -876,6 +1008,13 @@ fn status_dot(status: TabStatus, selector: String, c: &Colors) -> AnyElement {
 
 /// `SessionTabs.tsx`: `h-9`, `bg-[var(--panel)]`, the tabs (the ones that
 /// don't fit behind the chevron), `+`, the overflow menu, "Close all".
+///
+/// For VoiceOver and the keyboard (U22d): the tabs and `+` are a TabList
+/// "Session tabs" (the strip's `data-pane-name`, SessionTabs.tsx:703); `+`
+/// is the Button "New session tab" (:918) with `tab.new`'s chord; the
+/// chevron the Button "<n> hidden tabs" (:929) with the menu's
+/// `expanded`; "Close all tabs" (:1027) a Button. The DOM has no tab roles:
+/// the tabs are `<button>`s.
 fn tab_strip(
     this: &Shell,
     c: &Colors,
@@ -920,7 +1059,12 @@ fn tab_strip(
         .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
         .child(icon(IconName::Plus, 14., c.muted))
         .tooltip(tooltip("New session tab".into()))
-        .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.new_tab())));
+        .pressable(Role::Button, "New session tab", c.accent)
+        .focus_visible(inset_ring(c.accent))
+        .when_some(chord("tab.new", cx), |d, k| d.aria_keyshortcuts(k))
+        .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.new_tab())))
+        .map(|d| press_keeps_focus(d, cx))
+        .a11y();
     let entity = cx.entity().downgrade();
     let strip = div()
         .flex()
@@ -957,11 +1101,19 @@ fn tab_strip(
                     this.measured(None, widths, cx)
                 })
                 .ok();
-        });
+        })
+        .id("session-tab-list")
+        .role(Role::TabList)
+        .aria_label("Session tabs")
+        .a11y();
     let entity = cx.entity().downgrade();
+    let focus = this.chrome.overflow_focus.as_ref();
+    let chevron_focus = focus.map(|f| f.chevron.clone());
+    let first_focus = focus.map(|f| f.first.clone());
     let overflow = (!hidden.is_empty()).then(|| {
         let n = hidden.len();
         let open = this.overflow_open();
+        let hidden_label = format!("{n} hidden tab{}", if n == 1 { "" } else { "s" });
         div()
             .relative()
             .flex()
@@ -983,14 +1135,28 @@ fn tab_strip(
                     .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
                     .child(icon(IconName::ChevronDown, 12., c.muted))
                     .child(div().font_family(fonts::MONO).child(n.to_string()))
-                    .tooltip(tooltip(format!(
-                        "{n} hidden tab{}",
-                        if n == 1 { "" } else { "s" }
-                    )))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_overflow(cx))),
+                    .tooltip(tooltip(hidden_label.clone()))
+                    .pressable(Role::Button, hidden_label, c.accent)
+                    .focus_visible(inset_ring(c.accent))
+                    .disclosure(open)
+                    .when_some(chevron_focus, |d, f| d.track_focus(&f))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        this.toggle_overflow(cx);
+                        // A keyboard open moves into the menu, which Tab
+                        // would only reach after the page (U22d).
+                        if ev.is_keyboard()
+                            && this.overflow_open()
+                            && let Some(f) = &first_focus
+                        {
+                            window.focus(f, cx);
+                        }
+                    }))
+                    .map(|d| press_keeps_focus(d, cx))
+                    .a11y(),
             )
             .when(open, |d| {
-                d.child(overflow_menu(&views, &hidden, len, c, cx))
+                let first = this.chrome.overflow_focus.as_ref().map(|f| f.first.clone());
+                d.child(overflow_menu(&views, &hidden, len, first, c, cx))
             })
     });
     let close_all = (len > 0).then(|| {
@@ -1007,7 +1173,11 @@ fn tab_strip(
             .hover(|d| d.bg(c.alpha(c.panel_2, 60.)))
             .child(icon(IconName::SquareX, 14., c.muted))
             .tooltip(tooltip("Close all tabs".into()))
+            .pressable(Role::Button, "Close all tabs", c.accent)
+            .focus_visible(inset_ring(c.accent))
             .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.close_all_tabs())))
+            .map(|d| press_keeps_focus(d, cx))
+            .a11y()
     });
     div()
         .on_children_prepainted(move |bounds, _, cx| {
@@ -1020,6 +1190,7 @@ fn tab_strip(
         })
         .id("session-tabs")
         .debug_selector(|| "session-tabs".into())
+        .key_context(SESSION_TABS_CONTEXT)
         .flex()
         .flex_none()
         .items_stretch()
@@ -1038,6 +1209,16 @@ fn tab_strip(
 /// draws nothing (its clone follows the pointer), and the others slide to
 /// open the slot it would drop into (`transition: transform 140ms ease`,
 /// a spring here).
+///
+/// For VoiceOver and the keyboard (U22d): a Tab, selected while active,
+/// named by its label (the select button's text, SessionTabs.tsx:822), its
+/// status and unread count as the description (:782, :835), and its
+/// number's chord; the pin a Button "Pin tab" / "Unpin tab" pressed while
+/// pinned (`aria-pressed`, :856-858); the close button "Close tab <label>"
+/// with `tab.close`'s chord on the active tab (the one ⌘W closes); the
+/// resize handle the Splitter "Resize tab labels" (:895-897), pointer
+/// only. The pin and close buttons hidden until hover show while the
+/// keyboard focuses them.
 #[allow(clippy::too_many_arguments)]
 fn tab(
     t: &TabView,
@@ -1051,18 +1232,16 @@ fn tab(
 ) -> AnyElement {
     let shortcut = shortcut_for_tab_index(idx, len);
     let by_number = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx));
-    let hint = match (shortcut, by_number) {
-        (Some(n), Some(b)) => {
-            let prefix = fmt(Binding { code: None, ..b });
-            let prefix = prefix
-                .strip_suffix("1…9")
-                .or_else(|| prefix.strip_suffix("1-9"))
-                .unwrap_or(&prefix)
-                .to_owned();
-            format!("\nShortcut: {prefix}{n}")
-        }
-        _ => String::new(),
-    };
+    let number_key = number_chord(shortcut, by_number, cfg!(target_os = "macos"));
+    let hint = number_key
+        .as_ref()
+        .map(|k| format!("\nShortcut: {k}"))
+        .unwrap_or_default();
+    let name = t.a11y_name();
+    let close_key = t.active.then(|| chord("tab.close", cx)).flatten();
+    let accent = c.accent;
+    // Shown while the keyboard focuses it, even where it hides until hover.
+    let ring = move |s: StyleRefinement| inset_ring(accent)(s).opacity(1.);
     let compact = t.compact();
     let id = t.id.clone();
     let close_id = t.id.clone();
@@ -1137,6 +1316,13 @@ fn tab(
         .when(!t.pinned, |d| {
             d.opacity(0.).group_hover("tab", |s| s.opacity(1.))
         })
+        .pressable(
+            Role::Button,
+            if t.pinned { "Unpin tab" } else { "Pin tab" },
+            accent,
+        )
+        .toggle(t.pinned)
+        .focus_visible(ring)
         // `data-no-drag`: a press here never drags the tab.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1144,6 +1330,7 @@ fn tab(
             let id = pin_id.clone();
             this.update_state(cx, |s| s.toggle_pin(&id));
         }))
+        .a11y()
     });
     let close = (!compact).then(|| {
         small_button(
@@ -1156,12 +1343,16 @@ fn tab(
         .when(!t.active, |d| {
             d.opacity(0.).group_hover("tab", |s| s.opacity(1.))
         })
+        .pressable(Role::Button, close_tab_label(&name), accent)
+        .focus_visible(ring)
+        .when_some(close_key, |d, k| d.aria_keyshortcuts(k))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             let id = close_id.clone();
             this.update_state(cx, |s| s.close_tab(&id));
         }))
+        .a11y()
     });
     // The labels' resize handle on the right edge (`role="separator"`,
     // `w-1 cursor-ew-resize`, seen on hover), not on a compact tab: every
@@ -1179,6 +1370,8 @@ fn tab(
             .opacity(0.)
             .group_hover("tab", |s| s.opacity(0.6))
             .hover(|s| s.bg(c.alpha(c.accent, 40.)).opacity(1.))
+            .role(Role::Splitter)
+            .aria_label("Resize tab labels")
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {
@@ -1186,6 +1379,7 @@ fn tab(
                     this.press_label_handle(f32::from(e.position.x));
                 }),
             )
+            .a11y()
     });
     let dragged = drag.is_some_and(|d| d.id == t.id);
     let press_id = t.id.clone();
@@ -1229,15 +1423,12 @@ fn tab(
         .children(pin)
         .children(close)
         .children(handle)
-        .tooltip(tooltip(format!(
-            "{}\n{}{hint}",
-            if t.label.is_empty() {
-                short_id(&t.id)
-            } else {
-                t.label.clone()
-            },
-            t.status.as_str()
-        )))
+        .tooltip(tooltip(format!("{name}\n{}{hint}", t.status.as_str())))
+        .pressable(Role::Tab, name.clone(), accent)
+        .focus_visible(ring)
+        .aria_selected(t.active)
+        .aria_description(tab_description(t.status, unread))
+        .when_some(number_key, |d, k| d.aria_keyshortcuts(k))
         .on_mouse_down(MouseButton::Middle, {
             let id = t.id.clone();
             cx.listener(move |this, _, _, cx| {
@@ -1259,7 +1450,9 @@ fn tab(
             }
             let id = id.clone();
             this.update_state(cx, |s| s.select_tab(&id));
-        }));
+        }))
+        .map(|d| press_keeps_focus(d, cx))
+        .a11y();
     match drag {
         Some(d) => el
             .with_spring(
@@ -1279,23 +1472,35 @@ fn tab(
 const SHIFT_SPRING: SpringConfig = SpringConfig::new(1130., 67.2, 1.);
 
 /// The hidden tabs' popover (`w-72`, under the chevron, right-aligned).
+///
+/// For VoiceOver and the keyboard (U22d): a Group named by its header
+/// ("Hidden tabs (n)", SessionTabs.tsx:944-946); each row a Button named by
+/// its tab's label with its number's chord (:953-981); its pin "Pin tab" /
+/// "Unpin tab" (:992-993) and its close "Close tab <label>" (:1010). The
+/// first row tracks `first`, which a keyboard open of the chevron focuses.
 fn overflow_menu(
     views: &[TabView],
     hidden: &[String],
     len: usize,
+    first: Option<gpui_kit::FocusHandle>,
     c: &Colors,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    let by_number = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx));
     let rows = views
         .iter()
         .enumerate()
         .filter(|(_, t)| hidden.contains(&t.id))
-        .map(|(i, t)| {
+        .enumerate()
+        .map(|(k, (i, t))| {
             let id = t.id.clone();
             let close_id = t.id.clone();
             let pin_id = t.id.clone();
             let selector = format!("overflow-{i}");
             let shortcut = shortcut_for_tab_index(i, len);
+            let name = t.a11y_name();
+            let key = number_chord(shortcut, by_number, cfg!(target_os = "macos"));
+            let first = first.clone().filter(|_| k == 0);
             div()
                 .id(ElementId::Name(format!("overflow-{}", t.id).into()))
                 .debug_selector(move || selector.clone())
@@ -1356,6 +1561,12 @@ fn overflow_menu(
                         .tooltip(tooltip(
                             if t.pinned { "Unpin tab" } else { "Pin tab" }.into(),
                         ))
+                        .pressable(
+                            Role::Button,
+                            if t.pinned { "Unpin tab" } else { "Pin tab" },
+                            c.accent,
+                        )
+                        .focus_visible(inset_ring(c.accent))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             let id = pin_id.clone();
@@ -1363,7 +1574,9 @@ fn overflow_menu(
                             // row's click, which would close it).
                             this.update_state(cx, |s| s.toggle_pin(&id));
                             this.overflow_open = true;
-                        })),
+                        }))
+                        .map(|d| press_keeps_focus(d, cx))
+                        .a11y(),
                 )
                 .child(
                     div()
@@ -1380,21 +1593,34 @@ fn overflow_menu(
                         .rounded(px(4.))
                         .hover(|d| d.bg(c.panel))
                         .child(icon(IconName::X, 12., c.muted))
+                        .pressable(Role::Button, close_tab_label(&name), c.accent)
+                        .focus_visible(inset_ring(c.accent))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             let id = close_id.clone();
                             this.update_state(cx, |s| s.close_tab(&id));
                             this.overflow_open = true;
-                        })),
+                        }))
+                        .map(|d| press_keeps_focus(d, cx))
+                        .a11y(),
                 )
+                .pressable(Role::Button, name.clone(), c.accent)
+                .focus_visible(inset_ring(c.accent))
+                .when_some(key, |d, k| d.aria_keyshortcuts(k))
+                .when_some(first, |d, f| d.track_focus(&f))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let id = id.clone();
                     this.update_state(cx, |s| s.select_tab(&id));
                 }))
+                .map(|d| press_keeps_focus(d, cx))
+                .a11y()
         });
     deferred(
         div()
             .id("tabs-overflow-menu")
+            .role(Role::Group)
+            .aria_label(format!("Hidden tabs ({})", hidden.len()))
+            .key_context(HIDDEN_TABS_CONTEXT)
             .occlude()
             .absolute()
             .right_0()
@@ -1421,7 +1647,8 @@ fn overflow_menu(
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.overflow_open = false;
                 cx.notify();
-            })),
+            }))
+            .a11y(),
     )
     .with_priority(1)
     .into_any_element()

@@ -12,6 +12,14 @@
 //! close it (`switcherOpen`, cleared when `usePathname()` moves; a
 //! `?session=` write keeps the pathname).
 //!
+//! **Keys** (U22d): Escape also closes the hidden tabs' menu
+//! (SessionTabs.tsx:685-692: an outside click or Escape), giving the focus
+//! back to its chevron when it was in the menu. `session.focusTitle` (⌘⌥T,
+//! rebindable) bumps [`Shell::title_edit_nonce`] on the chat page while a
+//! session is bound (ChatSurface.tsx:995-1009's `titleEditNonce`), which
+//! opens the session header's rename editor (`RecapBanner`, U26: not drawn
+//! yet).
+//!
 //! **Reduced motion** (U04l): [`App::set_reduce_motion`] follows the OS's
 //! "Reduce motion" or the user-scope `prefersReducedMotion` setting
 //! ([`crate::motion::reduce_motion`]). The setting is read as
@@ -27,7 +35,9 @@
 use std::sync::Arc;
 
 use claudius_settings::{Scope, SettingsData};
-use gpui_kit::{AppContext as _, Context, KeyDownEvent, Pixels, Subscription, Task, Window, px};
+use gpui_kit::{
+    AppContext as _, Context, FocusHandle, KeyDownEvent, Pixels, Subscription, Task, Window, px,
+};
 
 use crate::motion::{C_INDEX, GLYPH_STEP, OsMotion, next_glyph, should_force_reduced_motion};
 use crate::shell::Shell;
@@ -70,6 +80,14 @@ struct Motion {
     _page: Option<Subscription>,
 }
 
+/// The hidden tabs' menu's focus (U22d): its chevron, which Escape gives
+/// the focus back to, and its first row, which a keyboard open focuses
+/// (drawn deferred, the menu comes last in Tab order).
+pub(crate) struct OverflowFocus {
+    pub(crate) chevron: FocusHandle,
+    pub(crate) first: FocusHandle,
+}
+
 /// The chrome's state on the shell.
 #[derive(Default)]
 pub(crate) struct Chrome {
@@ -79,6 +97,10 @@ pub(crate) struct Chrome {
     drawer_at: Option<String>,
     glyph: Glyph,
     motion: Motion,
+    /// Made on the first render.
+    pub(crate) overflow_focus: Option<OverflowFocus>,
+    /// `titleEditNonce`.
+    title_edit: u64,
 }
 
 impl Shell {
@@ -105,6 +127,46 @@ impl Shell {
         if self.chrome.drawer_at.take().is_some() {
             cx.notify();
         }
+    }
+
+    // ---- the keys (U22d) ----------------------------------------------------
+
+    /// `titleEditNonce` (ChatSurface.tsx:964-967): how many times
+    /// `session.focusTitle` asked the session header to open its rename
+    /// editor. `RecapBanner` (U26) opens it on each new value.
+    pub fn title_edit_nonce(&self) -> u64 {
+        self.chrome.title_edit
+    }
+
+    /// The `session.focusTitle` listener (ChatSurface.tsx:999-1009): on the
+    /// chat page, while a session is bound (`session.sessionId`), bumps the
+    /// nonce; whether it did (the TS's `preventDefault`).
+    fn focus_title(&mut self, cx: &mut Context<Self>) -> bool {
+        let bound = self.state.on_chat()
+            && self
+                .state
+                .active_workspace()
+                .and_then(|ws| self.state.strip(&ws.id))
+                .is_some_and(|s| s.bound().is_some());
+        if bound {
+            self.chrome.title_edit += 1;
+            cx.notify();
+        }
+        bound
+    }
+
+    /// Escape on the hidden tabs' menu (SessionTabs.tsx:691): closes it,
+    /// and gives the focus back to the chevron when it was in the menu.
+    fn escape_overflow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let inside = window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains(crate::nav::HIDDEN_TABS_CONTEXT));
+        self.overflow_open = false;
+        if inside && let Some(f) = &self.chrome.overflow_focus {
+            window.focus(&f.chevron, cx);
+        }
+        cx.notify();
     }
 
     // ---- the glyph --------------------------------------------------------
@@ -279,16 +341,31 @@ impl Shell {
     }
 }
 
-/// The window's key listener while the drawer is open: Escape closes it
-/// (`WorkspaceSwitcher`'s `keydown` effect; it doesn't stop the key).
+/// The window's key listener: Escape closes the drawer
+/// (`WorkspaceSwitcher`'s `keydown` effect) and the hidden tabs' menu
+/// (`SessionTabs`'), neither stopping the key; `session.focusTitle` asks
+/// for the rename editor, and stops the key when it did.
 pub(crate) fn on_key(
     shell: &mut Shell,
     e: &KeyDownEvent,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    if e.keystroke.key == "escape" && shell.drawer_open() {
-        shell.close_drawer(cx);
+    if e.keystroke.key == "escape" {
+        if shell.drawer_open() {
+            shell.close_drawer(cx);
+        }
+        if shell.overflow_open {
+            shell.escape_overflow(window, cx);
+        }
+    }
+    if crate::shortcuts::matches(
+        "session.focusTitle",
+        &e.keystroke,
+        crate::shortcuts::active(cx),
+    ) && shell.focus_title(cx)
+    {
+        cx.stop_propagation();
     }
 }
 
@@ -334,6 +411,12 @@ fn sync_motion_setting(shell: &mut Shell, cx: &mut Context<Shell>) {
 pub(crate) fn sync(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) {
     if shell.chrome.drawer_at.is_some() && !shell.drawer_open() {
         shell.chrome.drawer_at = None;
+    }
+    if shell.chrome.overflow_focus.is_none() {
+        shell.chrome.overflow_focus = Some(OverflowFocus {
+            chevron: cx.focus_handle().tab_stop(true),
+            first: cx.focus_handle().tab_stop(true),
+        });
     }
     sync_motion_setting(shell, cx);
     let running = shell.chat_pending();

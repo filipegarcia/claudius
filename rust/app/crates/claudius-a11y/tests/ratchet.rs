@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 /// waiting to merge. Lower a row when its crate's count falls.
 const CEILING: &[(&str, usize)] = &[
     ("claudius-agents-page", 10),
-    ("claudius-app", 105),
+    ("claudius-app", 91),
     ("claudius-assets", 9),
     ("claudius-chat", 18),
     ("claudius-community", 42),

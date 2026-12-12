@@ -12,6 +12,9 @@ name = "claudius-app"
 path = "src/main.rs"
 
 [dependencies]
+# VoiceOver and the keyboard (U22d): the shell's pressable controls,
+# landmarks and the probe.
+claudius-a11y.workspace = true
 anyhow = "1"
 # `readableSessionLabel`'s local date and time ("Jun 30 at 2:15 PM").
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

@@ -355,6 +355,57 @@ impl TabView {
     }
 }
 
+// ---- what VoiceOver reads (U22d) -------------------------------------------
+
+impl TabView {
+    /// The tab's accessible name: its label (`t.label ?? t.id.slice(0, 8)`,
+    /// the select button's text, SessionTabs.tsx:822), the id's first 8
+    /// characters while it has none.
+    pub fn a11y_name(&self) -> String {
+        if self.label.is_empty() {
+            short_id(&self.id)
+        } else {
+            self.label.clone()
+        }
+    }
+}
+
+/// What a tab says after its name: its status (the `title`'s second line,
+/// SessionTabs.tsx:782), and its unread count (the badge's `aria-label`,
+/// :835).
+pub fn tab_description(status: TabStatus, unread: u32) -> String {
+    if unread == 0 {
+        return status.as_str().to_owned();
+    }
+    let s = if unread == 1 { "" } else { "s" };
+    format!("{}, {unread} unread notification{s}", status.as_str())
+}
+
+/// A tab's close button's name. The TS button's `title` is "Close tab" on
+/// every tab (SessionTabs.tsx:877, :1010); here it names the tab, so
+/// VoiceOver's list of buttons tells them apart.
+pub fn close_tab_label(name: &str) -> String {
+    format!("Close tab {name}")
+}
+
+/// The select-by-number chord of the tab numbered `n` (`${modHint}${n}`:
+/// `tab.selectByNumber`'s modifiers, then the digit, SessionTabs.tsx:440,
+/// :725, :980), `None` without a number or a binding.
+pub fn number_chord(
+    n: Option<usize>,
+    by_number: Option<crate::shortcuts::Binding>,
+    mac: bool,
+) -> Option<String> {
+    let (n, b) = (n?, by_number?);
+    let prefix =
+        crate::shortcuts::format_binding(crate::shortcuts::Binding { code: None, ..b }, mac);
+    let prefix = prefix
+        .strip_suffix("1…9")
+        .or_else(|| prefix.strip_suffix("1-9"))
+        .unwrap_or(&prefix);
+    Some(format!("{prefix}{n}"))
+}
+
 /// `TAB_LABEL_MIN` / `TAB_LABEL_MAX`.
 pub const TAB_LABEL_MIN: f64 = 60.;
 pub const TAB_LABEL_MAX: f64 = 600.;

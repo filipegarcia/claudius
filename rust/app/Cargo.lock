@@ -1120,6 +1120,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-agents-page",
  "claudius-assets",
