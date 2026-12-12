@@ -142,7 +142,7 @@ import { ResumeFromSummaryPanel } from "@/components/chat/ResumeFromSummaryPanel
 import { useResumeFromSummaryEnabled } from "@/lib/client/useResumeFromSummary";
 import { lastActivityAt, staleResumeOffer } from "@/lib/shared/resume-from-summary";
 import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
-import { findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
+import { findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandOwnsAlias, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
 import { renameToastText } from "@/lib/shared/rename-warning";
 import { messageSubagentDraft } from "@/lib/client/open-task";
 
@@ -2497,7 +2497,10 @@ export default function ChatSurface({
         // built-in (/usage, /context, /cost, /stats, …) must run the user's
         // command, not Claudius's native dialog. When the SDK reports a
         // non-builtin command of this name, forward to the SDK first.
-        if (userCommandShadowsBuiltin(head, sdkCommands)) {
+        // CC 2.1.346 — likewise a user command named like a built-in's ALIAS
+        // (`/new` → `/clear`): a typed alias runs the command that has it as
+        // its name, so the user's `/new` goes to the SDK, not native clear.
+        if (userCommandShadowsBuiltin(head, sdkCommands) || userCommandOwnsAlias(head, sdkCommands)) {
           return delivered(session.send(text, undefined, { asSlashCommand: true, reportsFailureInline: true }));
         }
         const cmd = findSlashCommand(head);
