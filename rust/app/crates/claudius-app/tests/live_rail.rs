@@ -135,7 +135,9 @@ fn the_rail_runs_over_the_in_process_engine() {
     );
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let data: Arc<dyn ShellData> = w.data.clone();
-    let store = LocalStore::open(w.root.path().join("local-storage.json"));
+    let mut store = LocalStore::open(w.root.path().join("local-storage.json"));
+    // U21c2: a saved Settings → Chat size column (40rem).
+    store.set("claudius.chatColRem", "40");
     let (shell, cx) = app.add_window_view(|window, cx| {
         Shell::with_store(data, Appearance::Fixed(ThemeName::Dark), store, window, cx)
     });
@@ -220,6 +222,10 @@ fn the_rail_runs_over_the_in_process_engine() {
     assert!(drawn(cx, "goal-banner-empty"));
     click(cx, "goal-banner-set");
     let goal = cx.read(|cx| shell.read(cx).goal_view()).unwrap();
+    // U21c2: its rows sit in the saved chat column (GoalBanner.tsx:117).
+    assert_eq!(cx.read(|cx| goal.read(cx).chat_size().col_rem), Some(40.));
+    let column = cx.debug_bounds("session-header-column").unwrap();
+    assert_eq!(column.size.width, px(640.));
     cx.update(|window, cx| {
         goal.update(cx, |g, cx| g.set_draft("Ship the native rail", window, cx))
     });

@@ -1316,6 +1316,58 @@ fn a_rail_without_a_status_line_follows_the_chat_itself() {
     assert_eq!(rail.read_with(cx, |r, _| r.width()), 288.);
 }
 
+/// U21c2: the banner's rows sit in the chat column, `max-w-[var(--chat-col)]`
+/// (GoalBanner.tsx:117, :168, :215): 48rem by default, then the width
+/// Settings → Chat size saved. The text size doesn't move it.
+#[gpui::test]
+fn the_goal_banner_s_column_is_the_chat_column() {
+    use claudius_theme::chat::ChatSize;
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    let cx = o.cx;
+    assert_eq!(
+        goal.read_with(cx, |g, _| g.chat_size()),
+        ChatSize::default()
+    );
+    let column = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("session-header-column")
+            .expect("the banner's column")
+            .size
+            .width
+    };
+    assert_eq!(column(cx), px(768.));
+    // The view asks for a new frame once per new size.
+    let notified = std::rc::Rc::new(std::cell::Cell::new(0));
+    let n = notified.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&goal, move |_, _| n.set(n.get() + 1)));
+    for (size, wide) in [
+        (
+            ChatSize {
+                col_rem: Some(40.),
+                text_px: None,
+            },
+            640.,
+        ),
+        (
+            ChatSize {
+                col_rem: Some(36.),
+                text_px: Some(20.),
+            },
+            576.,
+        ),
+    ] {
+        goal.update(cx, |g, cx| g.set_chat_size(size, cx));
+        settle(cx);
+        assert_eq!(goal.read_with(cx, |g, _| g.chat_size()), size);
+        assert_eq!(column(cx), px(wide));
+        goal.update(cx, |g, cx| g.set_chat_size(size, cx));
+        settle(cx);
+    }
+    assert_eq!(notified.get(), 2, "once per new size");
+}
+
 #[gpui::test]
 fn the_goal_banner_shows_hides_edits_and_clears() {
     let mut app = app();

@@ -102,9 +102,12 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
     let show = show_previews(shell.store.get(SHOW_PREVIEWS_KEY));
     let editor = editor(shell.store.get(EDITOR_KEY));
     let size = shell.cards.workflow_size.unwrap_or("medium");
+    // Settings → Chat size: the rows and the plan preview (U21c2).
+    let chat_size = shell.chat_size();
     view.update(cx, |v, cx| {
         v.set_file_link(link, cx);
         v.set_card_settings(show, editor, size, cx);
+        v.set_chat_size(chat_size, cx);
     });
 }
 

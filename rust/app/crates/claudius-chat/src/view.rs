@@ -30,7 +30,7 @@ pub mod pre_wrap;
 mod prompt_actions;
 mod working_view;
 
-pub use card_view::{CardAction, content_name};
+pub use card_view::{CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, content_name};
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
@@ -324,6 +324,11 @@ pub struct TranscriptView {
     source: Arc<dyn TranscriptSource>,
     session_id: String,
     theme: ThemeName,
+    /// Settings → Chat size (`lib/client/chat-size.ts`): the user's column
+    /// and text overrides, "auto" until the host sets them.
+    chat_size: ChatSize,
+    /// `--chat-text` in px as of the row being drawn (the cards read it).
+    chat_text: f32,
     opts: ViewOptions,
     builder: RowBuilder,
     /// The source's revision the rows were last built from (U05d).
@@ -432,6 +437,8 @@ impl TranscriptView {
             source,
             session_id,
             theme,
+            chat_size: ChatSize::default(),
+            chat_text: (claudius_theme::chat::CHAT_TEXT_REM * tailwind::REM_PX) as f32,
             opts: ViewOptions::default(),
             builder: RowBuilder::default(),
             seen: None,
@@ -541,6 +548,29 @@ impl TranscriptView {
             self.theme = theme;
             cx.notify();
         }
+    }
+
+    pub fn chat_size(&self) -> ChatSize {
+        self.chat_size
+    }
+
+    /// Settings → Chat size: the inline `--chat-col` / `--chat-text` on
+    /// `<html>` (`applyToDom`, chat-size.ts:117-123), which every row and
+    /// the plan preview read. A new size lays the rows out again.
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size != size {
+            self.chat_size = size;
+            self.list.remeasure();
+            cx.notify();
+        }
+    }
+
+    /// `(--chat-col, --chat-text)` in this window, and the cards' copy of
+    /// the text size.
+    fn chat_column(&mut self, window: &Window) -> (gpui_kit::Pixels, f32) {
+        let (col, text) = density::chat_column(window.viewport_size().width, self.chat_size);
+        self.chat_text = f32::from(text);
+        (col, self.chat_text)
     }
 
     /// Fixes the clock: the stamps' "today" and the timers' now (the
@@ -1175,8 +1205,7 @@ impl TranscriptView {
             return div().into_any_element();
         };
         let c = Colors::of(self.theme);
-        let (col, text) = density::chat_column(window.viewport_size().width, ChatSize::default());
-        let text = f32::from(text);
+        let (col, text) = self.chat_column(window);
         let key = row.key();
         let pinned = self.pin.filter(|g| (g.row..g.pills_end).contains(&ix));
         // Stuck, the copy over the list stands in for it (CSS moves the one
@@ -1270,8 +1299,7 @@ impl TranscriptView {
             return None;
         }
         let c = Colors::of(self.theme);
-        let (col, text) = density::chat_column(window.viewport_size().width, ChatSize::default());
-        let text = f32::from(text);
+        let (col, text) = self.chat_column(window);
         let rows: Vec<Row> = self.transcript.rows[g.row..g.pills_end].to_vec();
         let mut inner = div().flex().flex_col().py(px(8.));
         let mut key = String::new();

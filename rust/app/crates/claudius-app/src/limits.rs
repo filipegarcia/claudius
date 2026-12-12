@@ -493,7 +493,8 @@ pub(crate) fn cap_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<Any
     runs.push(run(text.len() - at, sans));
     let (col, _) = claudius_gpui_theme::density::chat_column(
         this.notices_width(),
-        claudius_theme::chat::ChatSize::default(),
+        // `max-w-[var(--chat-col)]` (CapBreachBanner.tsx:14).
+        this.chat_size(),
     );
     Some(
         div()
@@ -510,6 +511,7 @@ pub(crate) fn cap_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<Any
             .text_color(color)
             .child(
                 div()
+                    .debug_selector(|| "cap-breach-row".into())
                     .w_full()
                     .max_w(col)
                     .mx_auto()

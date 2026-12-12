@@ -54,6 +54,12 @@ pub enum CardAction {
 /// (and adds the message column's 4px gap to none of them), so two cards
 /// sit 8px apart; flex doesn't collapse, so each side takes 2px of it.
 const CARD_MY: f32 = 2.;
+/// The plan preview's line height (`leading-7`, ToolCall.tsx:403), the
+/// replies' own.
+pub const PLAN_LEADING: f32 = 28.;
+/// The drafted report's `text-sm leading-6` (ToolCall.tsx:413).
+pub const FEEDBACK_TEXT: f32 = 14.;
+pub const FEEDBACK_LEADING: f32 = 24.;
 
 fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
@@ -782,24 +788,30 @@ impl TranscriptView {
             .flex_col();
         let section = || div().px(px(12.)).py(px(8.)).flex().flex_col();
         d = d.child(match &body.main {
+            // ToolCall.tsx:398-406 (CC 2.1.300): the plan preview follows
+            // Settings → Chat size, `text-[length:var(--chat-text)]
+            // leading-7`, as the messages around it.
             CallMain::Plan(md) => section().child(label(c, "plan")).child(
-                div()
+                text_px(div(), self.chat_text, PLAN_LEADING)
                     .debug_selector(|| "tool-call-plan-preview".into())
                     .rounded(px(4.))
                     .bg(h(c.panel_2))
                     .px(px(12.))
                     .py(px(8.))
-                    .child(self.md_section(md, 14., c, cx)),
+                    .child(self.md_section(md, self.chat_text, c, cx)),
             ),
+            // ToolCall.tsx:413: the drafted report stays `text-sm
+            // leading-6` at every chat size.
             CallMain::Feedback(md) => section()
                 .child(label(c, "drafted report"))
                 .child(
-                    div()
+                    text_px(div(), FEEDBACK_TEXT, FEEDBACK_LEADING)
+                        .debug_selector(|| "tool-call-feedback-draft".into())
                         .rounded(px(4.))
                         .bg(h(c.panel_2))
                         .px(px(12.))
                         .py(px(8.))
-                        .child(self.md_section(md, 14., c, cx)),
+                        .child(self.md_section(md, FEEDBACK_TEXT, c, cx)),
                 )
                 .child(
                     text_px(div(), 10., 14.)

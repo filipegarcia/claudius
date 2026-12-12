@@ -317,6 +317,9 @@ pub struct ComposerView {
     editor: Entity<TextareaState>,
     sudo: Entity<InputState>,
     theme: ThemeName,
+    /// Settings → Chat size (`lib/client/chat-size.ts`): "auto" until the
+    /// host sets it.
+    chat_size: ChatSize,
     applied_rev: u64,
     placeholder: &'static str,
     disabled: bool,
@@ -474,6 +477,7 @@ impl ComposerView {
             editor,
             sudo,
             theme,
+            chat_size: ChatSize::default(),
             applied_rev: 0,
             placeholder,
             disabled: false,
@@ -726,6 +730,23 @@ impl ComposerView {
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
+            cx.notify();
+        }
+    }
+
+    pub fn chat_size(&self) -> ChatSize {
+        self.chat_size
+    }
+
+    /// Settings → Chat size: the inline `--chat-col` / `--chat-text` on
+    /// `<html>` (chat-size.ts:117-123). The composer reads both, as the
+    /// transcript does: its column (`max-w-[var(--chat-col)]`,
+    /// PromptInput.tsx:1971), its text (`--chat-text`, x0.93 in bash mode,
+    /// :2244-2246), its hint row (x0.79, :2371) and the suggestions
+    /// (PromptSuggestions.tsx:21-22).
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size != size {
+            self.chat_size = size;
             cx.notify();
         }
     }
@@ -2515,7 +2536,7 @@ impl Render for ComposerView {
         self.sudo_shown = sudo_up;
         self.land_focus(window, cx);
         let c = self.colors();
-        let (col, text) = density::chat_column(window.viewport_size().width, ChatSize::default());
+        let (col, text) = density::chat_column(window.viewport_size().width, self.chat_size);
         let text = f32::from(text);
         let column = |d: Div| d.w_full().max_w(col).mx_auto();
         let suggestions = self.suggestions(&c, text, cx);

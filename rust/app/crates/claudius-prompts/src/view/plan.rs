@@ -14,7 +14,8 @@ use gpui_kit::{
 use super::style::{Colors, Look, a, caps, clickable, h, icon, icon_button, panel, step, tint};
 use std::sync::Arc;
 
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::{ThemeName, density};
+use claudius_theme::chat::ChatSize;
 use gpui_kit::Task;
 
 use crate::plan::{PLAN_EXIT_MODE, PendingPlan, PlanForm, PlanResolution};
@@ -32,6 +33,8 @@ pub struct PlanView {
     pub(crate) plan: PendingPlan,
     pub(crate) form: PlanForm,
     colors: Colors,
+    /// Settings → Chat size: the preview's text is `--chat-text`.
+    chat_size: ChatSize,
     editor: Option<Entity<TextareaState>>,
     _subs: Vec<Subscription>,
 }
@@ -39,11 +42,15 @@ pub struct PlanView {
 impl EventEmitter<PlanEvent> for PlanView {}
 
 impl PlanView {
+    /// The preview's line height (`leading-7`, PlanOverlay.tsx:98).
+    pub const LEADING: f32 = 28.;
+
     pub fn new(plan: PendingPlan, colors: Colors) -> Self {
         PlanView {
             form: PlanForm::new(&plan),
             plan,
             colors,
+            chat_size: ChatSize::default(),
             editor: None,
             _subs: Vec::new(),
         }
@@ -64,6 +71,19 @@ impl PlanView {
 
     pub fn set_colors(&mut self, colors: Colors) {
         self.colors = colors;
+    }
+
+    pub fn chat_size(&self) -> ChatSize {
+        self.chat_size
+    }
+
+    /// Settings → Chat size (the inline `--chat-text` on `<html>`,
+    /// chat-size.ts:117-123).
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size != size {
+            self.chat_size = size;
+            cx.notify();
+        }
     }
 
     /// The pending plan changed (a re-emit or a replacement): the form stays.
@@ -200,6 +220,9 @@ impl Render for PlanView {
         let c = self.colors;
         let plan = self.plan.plan.clone();
         let editing = self.form.editing;
+        // PlanOverlay.tsx:94-99 (CC 2.1.300): the preview follows Settings
+        // → Chat size, `text-[length:var(--chat-text)] leading-7`.
+        let (_, chat_text) = density::chat_column(window.viewport_size().width, self.chat_size);
         let violet_fg = tint(&c, "violet-200", "violet-700");
         let header_btn = |id: &'static str, name: &str| {
             clickable(id)
@@ -282,8 +305,8 @@ impl Render for PlanView {
                 .overflow_y_scroll()
                 .px(px(16.))
                 .py(px(16.))
-                .text_size(px(15.))
-                .line_height(px(28.))
+                .text_size(chat_text)
+                .line_height(px(Self::LEADING))
                 .child(
                     TextView::markdown(
                         "plan-overlay-markdown",

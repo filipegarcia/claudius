@@ -22,6 +22,7 @@ mod shots {
     use claudius_app::data::ShellData;
     use claudius_app::fixture::FixtureShellData;
     use claudius_app::shell::{Appearance, Shell};
+    use claudius_app::store::LocalStore;
     use claudius_chat::TranscriptSource;
     use claudius_chat::fixture::{FixtureTranscripts, ids};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
@@ -36,6 +37,8 @@ mod shots {
     struct Scene {
         name: &'static str,
         seed: &'static str,
+        /// Settings → Chat size's saved text size (`claudius.chatTextPx`).
+        chat_text: Option<&'static str>,
         /// Drives the cards once they're drawn.
         setup: fn(&ChatPrompts, &mut gpui::Window, &mut gpui::App),
     }
@@ -45,11 +48,13 @@ mod shots {
             Scene {
                 name: "permission",
                 seed: "permission-queue",
+                chat_text: None,
                 setup: |_, _, _| {},
             },
             Scene {
                 name: "permission-deny-feedback",
                 seed: "permission",
+                chat_text: None,
                 setup: |p, window, cx| {
                     let Some(v) = p.overlays.read(cx).permission().cloned() else {
                         return;
@@ -69,16 +74,26 @@ mod shots {
             Scene {
                 name: "plan",
                 seed: "plan-mode,plan",
+                chat_text: None,
+                setup: |_, _, _| {},
+            },
+            // U21c2: the preview at the spec's 20 px chat size.
+            Scene {
+                name: "plan-chat-20px",
+                seed: "plan-mode,plan",
+                chat_text: Some("20"),
                 setup: |_, _, _| {},
             },
             Scene {
                 name: "elicitation",
                 seed: "elicitation",
+                chat_text: None,
                 setup: |_, _, _| {},
             },
             Scene {
                 name: "ask",
                 seed: "ask",
+                chat_text: None,
                 setup: |p, _, cx| {
                     let Some(v) = p.inline.read(cx).view().cloned() else {
                         return;
@@ -119,6 +134,10 @@ mod shots {
         let unknown = samples::seed(&fixture.session(ids::DEMO), scene.seed);
         anyhow::ensure!(unknown.is_empty(), "unknown samples {unknown:?}");
         let source: Arc<dyn PromptSource> = fixture;
+        let mut store = LocalStore::in_memory();
+        if let Some(px) = scene.chat_text {
+            store.set("claudius.chatTextPx", px);
+        }
         let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
@@ -133,10 +152,11 @@ mod shots {
                 cx,
                 |window, cx| {
                     cx.new(|cx| {
-                        let mut shell = Shell::with_transcripts(
+                        let mut shell = Shell::with_parts(
                             data,
                             transcripts,
                             Appearance::Fixed(theme),
+                            store,
                             window,
                             cx,
                         );

@@ -38,6 +38,7 @@ use crate::permission::{
 };
 use crate::plan::PendingPlan;
 use crate::target::{PromptState, PromptTarget};
+use claudius_theme::chat::ChatSize;
 
 /// `showToast`'s default duration (ChatSurface.tsx:1156).
 pub const TOAST_MS: u64 = 2200;
@@ -82,6 +83,8 @@ pub(crate) fn listen<T: 'static>(
 pub struct PromptOverlays {
     target: Arc<dyn PromptTarget>,
     colors: Colors,
+    /// Settings → Chat size, which the plan overlay's preview follows.
+    chat_size: ChatSize,
     state: PromptState,
     permission: Option<Entity<PermissionView>>,
     elicitation: Option<Entity<ElicitationView>>,
@@ -115,6 +118,7 @@ impl PromptOverlays {
         let mut this = PromptOverlays {
             target,
             colors: Colors::of(theme),
+            chat_size: ChatSize::default(),
             state: PromptState::default(),
             permission: None,
             elicitation: None,
@@ -157,6 +161,18 @@ impl PromptOverlays {
             v.update(cx, |v, _| v.set_colors(colors, label));
         }
         cx.notify();
+    }
+
+    /// Settings → Chat size, as the host reads it (the plan preview's
+    /// `--chat-text`); a plan shown later starts with it.
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size == size {
+            return;
+        }
+        self.chat_size = size;
+        if let Some(v) = &self.plan {
+            v.update(cx, |v, cx| v.set_chat_size(size, cx));
+        }
     }
 
     /// The composer's seam: what the focused text field holds.
@@ -349,7 +365,12 @@ impl PromptOverlays {
             Some(plan) => match &self.plan {
                 Some(v) => v.update(cx, |v, cx| v.refresh(plan, cx)),
                 None => {
-                    let v = cx.new(|_| PlanView::new(plan, colors));
+                    let size = self.chat_size;
+                    let v = cx.new(|cx| {
+                        let mut v = PlanView::new(plan, colors);
+                        v.set_chat_size(size, cx);
+                        v
+                    });
                     let sub = cx.subscribe(&v, |this: &mut Self, _, e: &PlanEvent, cx| {
                         let PlanEvent::Resolve(r) = e.clone();
                         let decision = r.decision.clone();

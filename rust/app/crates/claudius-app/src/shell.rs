@@ -564,9 +564,15 @@ impl Shell {
             return;
         };
         let theme = self.theme;
+        // The plan overlay's preview follows Settings → Chat size (U21c2).
+        let chat_size = self.chat_size();
         if let Some(i) = self.prompts.iter().position(|(id, _)| *id == tab) {
             let entry = self.prompts.remove(i);
             entry.1.set_theme(theme, cx);
+            entry
+                .1
+                .overlays
+                .update(cx, |v, cx| v.set_chat_size(chat_size, cx));
             self.prompts.push(entry);
             return;
         }
@@ -576,7 +582,10 @@ impl Shell {
         let prompts = ChatPrompts::new(target, theme, cx);
         // What the focused field holds, for the cards' focus (U08e).
         let probe = crate::composer_host::field_probe(&self.slash);
-        prompts.overlays.update(cx, |v, _| v.set_field_probe(probe));
+        prompts.overlays.update(cx, |v, cx| {
+            v.set_field_probe(probe);
+            v.set_chat_size(chat_size, cx);
+        });
         self.prompts.push((tab, prompts));
         if self.prompts.len() > KEPT_CHAT_VIEWS {
             self.prompts.remove(0);
@@ -741,7 +750,11 @@ impl Shell {
                 r.set_viewport_width(viewport);
             });
             if let Some(g) = &self.goal_view {
-                g.update(cx, |g, cx| g.set_theme(theme, cx));
+                let chat_size = self.chat_size();
+                g.update(cx, |g, cx| {
+                    g.set_theme(theme, cx);
+                    g.set_chat_size(chat_size, cx);
+                });
             }
             return;
         }
@@ -849,8 +862,10 @@ impl Shell {
         let host = self.composer_host_facts(cx);
         let page = self.chat_page();
         let gone = self.take_page_gone();
+        let chat_size = self.chat_size();
         composer.update(cx, |v, cx| {
             v.set_theme(theme, cx);
+            v.set_chat_size(chat_size, cx);
             v.set_host_facts(host);
             // A page load or a `RootPage` push remounts PromptInput (U07o),
             // as leaving ChatSurface's page does (U07n).
@@ -1273,14 +1288,10 @@ impl Shell {
         cx.notify();
     }
 
-    /// The Settings page follows the shell's theme.
-    fn sync_settings(&mut self, cx: &mut Context<Self>) {
-        let Some(screen) = self.settings.clone() else {
-            return;
-        };
-        let theme = self.theme;
-        let previews = self.store.get("claudius.showPreviews") != Some("false");
-        let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
+    /// Settings → Chat size as the store holds it: the column in rem and
+    /// the text in px, each `None` while automatic, clamped to the page's
+    /// bounds.
+    fn stored_chat_size(&self) -> (Option<f32>, Option<f32>) {
         let parse_size = |key: &str| {
             self.store
                 .get(key)
@@ -1295,6 +1306,29 @@ impl Shell {
                 crate::settings::CHAT_TEXT_MAX,
             )
         });
+        (chat_col, chat_text)
+    }
+
+    /// The same, as the chat reads it (`--chat-col` / `--chat-text`): the
+    /// transcript's rows, the plan previews, the composer, and the goal
+    /// and cap-breach banners' column (U21c2).
+    pub(crate) fn chat_size(&self) -> claudius_theme::chat::ChatSize {
+        let (col, text) = self.stored_chat_size();
+        claudius_theme::chat::ChatSize {
+            col_rem: col.map(f64::from),
+            text_px: text.map(f64::from),
+        }
+    }
+
+    /// The Settings page follows the shell's theme.
+    fn sync_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(screen) = self.settings.clone() else {
+            return;
+        };
+        let theme = self.theme;
+        let previews = self.store.get("claudius.showPreviews") != Some("false");
+        let goal_banner_shown = self.store.get("claudius.goalBannerHidden") != Some("1");
+        let (chat_col, chat_text) = self.stored_chat_size();
         let rate_limit_pct = self
             .store
             .get("claudius.rateLimitWarningPct")

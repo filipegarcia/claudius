@@ -40,6 +40,8 @@ use crate::view::RailEvent;
 pub struct GoalBannerView {
     target: Arc<dyn RailTarget>,
     theme: ThemeName,
+    /// Settings → Chat size: the banner's rows sit in the chat column.
+    chat_size: ChatSize,
     hidden: bool,
     editing: bool,
     editor: Option<Entity<InputState>>,
@@ -72,6 +74,7 @@ impl GoalBannerView {
         let mut view = GoalBannerView {
             target,
             theme,
+            chat_size: ChatSize::default(),
             hidden: goal::goal_hidden(hidden_pref),
             editing: false,
             editor: None,
@@ -88,6 +91,20 @@ impl GoalBannerView {
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
+            cx.notify();
+        }
+    }
+
+    pub fn chat_size(&self) -> ChatSize {
+        self.chat_size
+    }
+
+    /// Settings → Chat size: the rows' `max-w-[var(--chat-col)]`
+    /// (GoalBanner.tsx:117, :168, :215). Their text is `text-xs` at every
+    /// size.
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size != size {
+            self.chat_size = size;
             cx.notify();
         }
     }
@@ -240,10 +257,7 @@ impl Render for GoalBannerView {
         };
         let (col, _) = chat_column_with(
             f64::from(f32::from(window.viewport_size().width)),
-            ChatSize {
-                col_rem: None,
-                text_px: None,
-            },
+            self.chat_size,
         );
         let row = match b {
             Banner::Hidden => unreachable!("filtered"),
@@ -264,7 +278,14 @@ impl Render for GoalBannerView {
             .border_color(c.border())
             .bg(c.at(Paint::Panel2, 40.))
             .pt(px(4.))
-            .child(div().mx_auto().w_full().max_w(px(col as f32)).child(row))
+            .child(
+                div()
+                    .debug_selector(|| "session-header-column".into())
+                    .mx_auto()
+                    .w_full()
+                    .max_w(px(col as f32))
+                    .child(row),
+            )
             .into_any_element()
     }
 }

@@ -734,6 +734,42 @@ fn the_cap_pauses_send_until_the_override() {
     assert!(cx.try_bounds("cap-breach-banner").is_some());
 }
 
+/// U21c2: the banner's row sits in the chat column,
+/// `max-w-[var(--chat-col)]` (CapBreachBanner.tsx:14), so it lines up with
+/// the composer under it at the width Settings → Chat size saved.
+#[test]
+fn the_cap_banner_s_row_is_the_chat_column() {
+    use claudius_app::settings::SettingsEvent;
+    let mut app = app();
+    let (shell, _notes, _limits, _today, cx) = open_capped(&mut app, json!(0.5), json!(0.75));
+    let row = |cx: &mut VisualTestContext| cx.try_bounds("cap-breach-row").expect("the row");
+    let frame = |cx: &mut VisualTestContext| cx.try_bounds("composer-frame").expect("the box");
+    assert_eq!(row(cx).size.width, px(768.));
+    assert_eq!(row(cx).left(), frame(cx).left());
+
+    // What the Settings page's Column slider emits.
+    shell.update(cx, |s, cx| {
+        s.set_settings_data(
+            Arc::new(claudius_settings::fixture::FixtureSettingsData::demo()),
+            "/proj".into(),
+            cx,
+        )
+    });
+    cx.settle();
+    let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
+    let screen = screen.expect("the Settings page");
+    screen.update(cx, |_, cx| {
+        cx.emit(SettingsEvent::ChatSize {
+            col: Some(40.),
+            text: Some(20.),
+        })
+    });
+    cx.settle();
+    assert_eq!(row(cx).size.width, px(640.));
+    assert_eq!(frame(cx).size.width, px(640.));
+    assert_eq!(row(cx).left(), frame(cx).left());
+}
+
 #[test]
 fn under_the_cap_nothing_shows() {
     let mut app = app();

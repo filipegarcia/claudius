@@ -92,6 +92,7 @@ mod shots {
         );
         src.insert("json-token", &json_token_turn(t));
         src.insert("u21j", &u21j_turn(t));
+        src.insert("u21c2", &u21c2_turn(t));
         src.insert("jump", &jump_turns(t));
         src.insert(
             "cards-running",
@@ -304,6 +305,48 @@ mod shots {
         out
     }
 
+    /// U21c2 (`cc-parity-2.1.300-plan-chat-size`): the spec's transcript, a
+    /// reply and its ExitPlanMode call, then a drafted report (which keeps
+    /// its own size).
+    fn u21c2_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        use serde_json::json;
+        let mut s = Script::new("u21c2", t);
+        s.ready().replay_done();
+        s.user("Plan how to split the settings loader.");
+        s.text("msg_P", "Here's the plan.");
+        s.tool(
+            "msg_P",
+            "toolu_plan_300",
+            "ExitPlanMode",
+            json!({"plan": "## Plan: split the settings loader\n\n1. Move `readSettings` into `lib/server/settings-io.ts`.\n2. Keep the old export as a re-export for one release.\n3. Add a unit test for an empty settings file."}),
+        );
+        s.tool_result("toolu_plan_300", "User approved the plan.", false);
+        s.tool(
+            "msg_F",
+            "toolu_feedback",
+            "SendFeedback",
+            json!({"title": "Settings loader", "details": "- **What happened:** the loader read the file twice.\n- **Expected:** one read."}),
+        );
+        s.lines()
+    }
+
+    /// Both cards open, at the automatic chat size.
+    fn open_plan(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        open_cards(view, cx, &["toolu_plan_300", "toolu_feedback"], &[]);
+    }
+
+    /// The same at the spec's 20 px (Settings → Chat size).
+    fn open_plan_at_20(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        open_plan(view, cx);
+        view.set_chat_size(
+            claudius_theme::chat::ChatSize {
+                col_rem: None,
+                text_px: Some(20.),
+            },
+            cx,
+        );
+    }
+
     /// A prompt with a screenshot attached, and a reply.
     fn lightbox_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
         let mut s = Script::new("lightbox", t);
@@ -410,6 +453,18 @@ mod shots {
                 session: "u21j",
                 height: 500.,
                 setup: expand_hook_failures,
+            },
+            Scene {
+                name: "u21c2-plan-auto",
+                session: "u21c2",
+                height: 900.,
+                setup: open_plan,
+            },
+            Scene {
+                name: "u21c2-plan-20px",
+                session: "u21c2",
+                height: 900.,
+                setup: open_plan_at_20,
             },
             Scene {
                 name: "system-pills",

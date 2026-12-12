@@ -24,6 +24,7 @@ mod shots {
     use claudius_app::data::ShellData;
     use claudius_app::fixture::FixtureShellData;
     use claudius_app::shell::{Appearance, Shell};
+    use claudius_app::store::LocalStore;
     use claudius_chat::TranscriptSource;
     use claudius_chat::fixture::FixtureTranscripts;
     use claudius_composer::ComposerView;
@@ -62,8 +63,45 @@ mod shots {
         });
     }
 
+    /// U21c2: what Settings → Chat size saved, for the scenes named
+    /// `chat-size-*` (the transcript and the composer share the column
+    /// and the text size).
+    fn saved(scene: &Scene) -> &'static [(&'static str, &'static str)] {
+        match scene.name {
+            "chat-size-20px-40rem" => {
+                &[("claudius.chatTextPx", "20"), ("claudius.chatColRem", "40")]
+            }
+            "chat-size-20px" => &[("claudius.chatTextPx", "20")],
+            _ => &[],
+        }
+    }
+
+    fn chat_size_draft(view: &Entity<ComposerView>, window: &mut gpui::Window, cx: &mut gpui::App) {
+        view.update(cx, |v, cx| {
+            v.inject(
+                "The composer's text and column follow the Chat size, like the transcript above.",
+                window,
+                cx,
+            )
+        });
+    }
+
     fn scenes() -> Vec<Scene> {
         vec![
+            Scene {
+                name: "chat-size-20px-40rem",
+                setup: chat_size_draft,
+                play: 0,
+                keys: &[],
+                hover: None,
+            },
+            Scene {
+                name: "chat-size-20px",
+                setup: chat_size_draft,
+                play: 0,
+                keys: &[],
+                hover: None,
+            },
             Scene {
                 name: "empty",
                 setup: |_, _, _| {},
@@ -220,6 +258,10 @@ mod shots {
         // No autoplay: a reply plays only as far as the scene asks.
         let fx = FixtureComposer::builtin(fixture.clone(), None);
         let transcripts: Arc<dyn TranscriptSource> = fixture.clone();
+        let mut store = LocalStore::in_memory();
+        for (key, value) in saved(scene) {
+            store.set(key, value);
+        }
         let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
@@ -234,10 +276,11 @@ mod shots {
                 cx,
                 |window, cx| {
                     cx.new(|cx| {
-                        Shell::with_transcripts(
+                        Shell::with_parts(
                             data,
                             transcripts,
                             Appearance::Fixed(theme),
+                            store,
                             window,
                             cx,
                         )
