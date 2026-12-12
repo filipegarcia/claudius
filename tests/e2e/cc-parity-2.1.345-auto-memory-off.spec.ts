@@ -73,13 +73,13 @@ test.describe("auto-memory toggle on /settings (CC 2.1.345)", () => {
     await page.waitForTimeout(150);
     await page.screenshot({ path: resolve(SHOTS_DIR, "auto-memory-off.png"), fullPage: false });
 
-    // Re-checking writes an explicit true (needed for a Project/Local tab to
-    // override a lower file's false; a no-op at User scope).
+    // Re-checking at User scope removes the key (an explicit true would be a
+    // no-op there); `true` is only written to override an inherited false.
     await toggle.check();
     await save.click();
     await expect
-      .poll(async () => (await readUserSettings(page)).autoMemoryEnabled, { timeout: 10_000 })
-      .toBe(true);
+      .poll(async () => "autoMemoryEnabled" in (await readUserSettings(page)), { timeout: 10_000 })
+      .toBe(false);
     await expect(toggle).toBeChecked();
   });
 

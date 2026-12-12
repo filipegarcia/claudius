@@ -5,8 +5,9 @@ import { applySettingsPatch, diffSettings } from "@/lib/shared/settings-patch";
 /**
  * CC 2.1.345 — turning auto-memory off on /settings must actually turn it
  * off. Absent `autoMemoryEnabled` means ON (or whatever a lower-precedence
- * file says), so the toggle reads absent as inherited and writes an explicit
- * boolean either way.
+ * file says), so the toggle reads absent as inherited. Unchecking writes
+ * `false`; checking removes the key unless it must override an inherited
+ * `false`, in which case it writes `true`.
  */
 describe("auto-memory toggle (CC 2.1.345)", () => {
   it("reads an absent key as on", () => {
@@ -15,14 +16,19 @@ describe("auto-memory toggle (CC 2.1.345)", () => {
     expect(isAutoMemoryOn(false)).toBe(false);
   });
 
-  it("stores an explicit boolean for both states", () => {
-    expect(autoMemoryValueFor(false)).toBe(false);
-    expect(autoMemoryValueFor(true)).toBe(true);
+  it("unchecking always stores false", () => {
+    expect(autoMemoryValueFor(false, true)).toBe(false);
+    expect(autoMemoryValueFor(false, false)).toBe(false);
+  });
+
+  it("checking removes the key unless it must override an inherited false", () => {
+    expect(autoMemoryValueFor(true, true)).toBeUndefined();
+    expect(autoMemoryValueFor(true, false)).toBe(true);
   });
 
   it("unchecking from the default writes autoMemoryEnabled: false to the file", () => {
     const baseline = { model: "opus" };
-    const next = { ...baseline, autoMemoryEnabled: autoMemoryValueFor(false) };
+    const next = { ...baseline, autoMemoryEnabled: autoMemoryValueFor(false, true) };
     const patch = diffSettings(baseline, next);
     expect(patch).toEqual({ set: { autoMemoryEnabled: false }, unset: [] });
     const written = applySettingsPatch<Record<string, unknown>>({ model: "opus" }, patch);
@@ -30,9 +36,31 @@ describe("auto-memory toggle (CC 2.1.345)", () => {
     expect(isAutoMemoryOn(written.autoMemoryEnabled)).toBe(false);
   });
 
-  it("re-checking writes true", () => {
+  it("re-checking at User scope removes the key instead of writing a no-op true", () => {
     const baseline = { autoMemoryEnabled: false };
-    const patch = diffSettings(baseline, { autoMemoryEnabled: autoMemoryValueFor(true) });
+    const next = { autoMemoryEnabled: autoMemoryValueFor(true, true) };
+    expect(diffSettings(baseline, next)).toEqual({ set: {}, unset: ["autoMemoryEnabled"] });
+  });
+
+  it("an off-then-on on the Project tab removes the key when nothing below is false", () => {
+    const scopes = [
+      { scope: "user" as const, settings: {} },
+      { scope: "project" as const, settings: {} },
+      { scope: "local" as const, settings: {} },
+    ];
+    const inherited = effectiveAutoMemory("project", scopes, undefined);
+    expect(autoMemoryValueFor(true, inherited)).toBeUndefined();
+  });
+
+  it("re-checking on the Project tab writes true over a user-file false", () => {
+    const scopes = [
+      { scope: "user" as const, settings: { autoMemoryEnabled: false } },
+      { scope: "project" as const, settings: { autoMemoryEnabled: false } },
+      { scope: "local" as const, settings: {} },
+    ];
+    const inherited = effectiveAutoMemory("project", scopes, undefined);
+    expect(inherited).toBe(false);
+    const patch = diffSettings({ autoMemoryEnabled: false }, { autoMemoryEnabled: autoMemoryValueFor(true, inherited) });
     expect(patch).toEqual({ set: { autoMemoryEnabled: true }, unset: [] });
   });
 

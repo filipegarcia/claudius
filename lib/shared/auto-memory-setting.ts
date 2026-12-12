@@ -7,10 +7,13 @@
  * an absent key showed "off" while memory was actually on) and unchecking
  * deleted the key (so turning it off left memory on).
  *
- * The toggle now writes an explicit boolean either way — `true` is a no-op at
- * User scope but is what lets a Project / Local tab override a lower file's
- * `false` — and reads a tab with no key as the value it inherits from the
+ * The toggle reads a tab with no key as the value it inherits from the
  * lower-precedence files (user < project < local), defaulting to on.
+ * Unchecking writes `false`. Checking removes the key, unless the tab would
+ * otherwise inherit `false` from a lower file — then it writes `true` to
+ * override it. That keeps `true` out of User settings, where it does nothing,
+ * and out of a checked-in Project file, where it would override teammates'
+ * personal `false` for no reason.
  */
 
 export type AutoMemoryScope = "user" | "project" | "local";
@@ -25,9 +28,14 @@ export function isAutoMemoryOn(value: unknown): boolean {
   return value !== false;
 }
 
-/** The `autoMemoryEnabled` value to store for a checked/unchecked toggle. */
-export function autoMemoryValueFor(checked: boolean): boolean {
-  return checked;
+/**
+ * The `autoMemoryEnabled` value to store for a checked/unchecked toggle, given
+ * what the tab would show with no key of its own (`inherited`, i.e.
+ * `effectiveAutoMemory(scope, scopes, undefined)`). `undefined` removes the key.
+ */
+export function autoMemoryValueFor(checked: boolean, inherited: boolean): boolean | undefined {
+  if (!checked) return false;
+  return inherited ? undefined : true;
 }
 
 /**

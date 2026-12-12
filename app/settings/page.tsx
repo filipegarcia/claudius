@@ -698,9 +698,17 @@ export default function SettingsPage() {
                     note={overrideNote("autoMemoryEnabled")}
                     testId="settings-auto-memory-enabled"
                     // CC 2.1.345 — absent means inherited (default on);
-                    // unchecking writes `false`, checking writes `true`.
+                    // unchecking writes `false`, checking removes the key
+                    // (or writes `true` only to override an inherited `false`).
                     checked={effectiveAutoMemory(scope, settings.scopes, draft.autoMemoryEnabled)}
-                    onChange={(b) => update({ autoMemoryEnabled: autoMemoryValueFor(b) })}
+                    onChange={(b) =>
+                      update({
+                        autoMemoryEnabled: autoMemoryValueFor(
+                          b,
+                          effectiveAutoMemory(scope, settings.scopes, undefined),
+                        ),
+                      })
+                    }
                     description="Enable auto-memory for this project. When false, Claude will not read from or write to the auto-memory directory."
                   />
                   )}
