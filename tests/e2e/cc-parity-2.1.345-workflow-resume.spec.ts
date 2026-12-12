@@ -187,11 +187,14 @@ test("a failed workflow card offers Resume, which drafts a resumeFromRunId reque
   const resume = failed.getByTestId("workflow-resume");
   await expect(resume).toBeVisible();
   await expect(resume).toHaveAttribute("title", /finished replay from cache/);
+  await expect(resume).toHaveAccessibleName(`Resume workflow run ${FAILED_RUN}`);
   await expect(done.getByTestId("workflow-resume")).toHaveCount(0);
 
   // The run id parsed from the text ack also shows in the expanded card.
   const toggle = failed.getByRole("button", { name: /dep-audit/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(failed).toContainText(`run: ${FAILED_RUN}`);
   // Collapse again: Resume lives on the header, usable on the one-liner too.
   await toggle.click();

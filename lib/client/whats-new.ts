@@ -11,7 +11,7 @@
  *    the origin ever changes, the store reads as empty, which
  *    `decideWhatsNew` treats as a first run: quiet, never a stale popup.
  *  - `openWhatsNew()` — fired by the version label, the Help menu
- *    (`app.whatsNew`) and the /release-notes page; the window in
+ *    (`app.whatsNew`) and the changelog page; the window in
  *    app/layout.tsx listens.
  */
 import { useEffect, useState } from "react";

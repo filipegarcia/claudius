@@ -147,6 +147,7 @@ export function WorkflowBlock({ toolUseId, input, result, task, defaultOpen }: P
       <div className="flex min-w-0 items-center">
         <button
           onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--panel-2)]/40"
         >
           {open ? (
@@ -204,6 +205,7 @@ export function WorkflowBlock({ toolUseId, input, result, task, defaultOpen }: P
           <button
             type="button"
             data-testid="workflow-resume"
+            aria-label={`Resume workflow run ${runId}`}
             onClick={() => injectDraft(resumeWorkflowDraft({ runId, scriptPath: launch.scriptPath }))}
             title="Ask Claude to resume this run — agents that already finished replay from cache"
             className="mr-2 inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
