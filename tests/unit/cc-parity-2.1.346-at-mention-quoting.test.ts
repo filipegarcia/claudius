@@ -48,6 +48,10 @@ describe("atMentionToken", () => {
     expect(atMentionToken('a"b.txt')).toBe('@a"b.txt');
   });
 
+  test("in the unquoted form a literal backslash is doubled so it isn't read as an escape", () => {
+    expect(atMentionToken('a\\ "b".ts')).toBe('@a\\\\\\ "b".ts');
+  });
+
   test("atMentionBody is the token without the @", () => {
     expect(atMentionBody("my file.ts")).toBe('"my file.ts"');
     expect(atMentionBody("lib/foo.ts")).toBe("lib/foo.ts");

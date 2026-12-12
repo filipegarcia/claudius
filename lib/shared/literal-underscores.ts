@@ -98,13 +98,14 @@ function escapeRun(run: string): string {
     const intraword = ALNUM.test(run[i - 1]) && ALNUM.test(run[j] ?? "");
     if (intraword) out += seg;
     else {
-      out += seg.replace(/_/g, "\\_");
+      // `seg` is all underscores (PATH_CHAR has no backslash), so prefix each.
+      out += "\\_".repeat(seg.length);
       escaped = true;
     }
     i = j;
   }
   const lead = run.slice(0, coreStart);
-  return (escaped ? lead.replace(/_/g, "\\_") : lead) + out + run.slice(coreEnd);
+  return (escaped ? "\\_".repeat(lead.length) : lead) + out + run.slice(coreEnd);
 }
 
 function escapeInProse(text: string, math: boolean): string {

@@ -58,13 +58,14 @@ const AT_MENTION_SAFE_RE = /^[A-Za-z0-9_./-]+$/;
  *
  * A path containing `"` can't go inside the quotes (the engine reads
  * `@"([^"]+)"`), so it stays unquoted with its spaces backslash-escaped
- * (`@a\ "b".ts`), the other form the engine reads.
+ * (`@a\ "b".ts`), the other form the engine reads; literal backslashes are
+ * doubled so they can't be mistaken for that escape.
  *
  * Returns the token body (no leading `@`); see {@link atMentionToken}.
  */
 export function atMentionBody(path: string): string {
   if (AT_MENTION_SAFE_RE.test(path)) return path;
-  if (path.includes('"')) return path.replace(/ /g, "\\ ");
+  if (path.includes('"')) return path.replace(/\\/g, "\\\\").replace(/ /g, "\\ ");
   return `"${path}"`;
 }
 
