@@ -115,7 +115,15 @@ async function claudeMdSizeChecks(): Promise<Check[]> {
         continue;
       }
       for (const rf of ruleFiles) {
-        const c = await readRule(scope, rf.name, ws.rootPath);
+        // CC 2.1.345 — one unreadable rule (e.g. a link to a chmod-000 file →
+        // EACCES) must not reject the whole GET /api/doctor nor drop the
+        // other rules from the size count: skip just that file.
+        let c: string | null;
+        try {
+          c = await readRule(scope, rf.name, ws.rootPath);
+        } catch {
+          continue;
+        }
         if (c != null) {
           contents.push(c);
           sourceCount += 1;
