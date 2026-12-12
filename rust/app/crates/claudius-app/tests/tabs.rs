@@ -455,6 +455,43 @@ fn statuses_follow_the_chat_then_the_live_list() {
     assert_eq!(TabStatus::Background.as_str(), "background");
 }
 
+/// U21fx: the chat's session's tab is labelled by its live title
+/// (`id === session.sessionId ? tabLabelFor(id, sessionsForTabs,
+/// session.sessionTitle) : tabLabelFor(id, sessionsForTabs)`,
+/// ChatSurface.tsx:2355-2358), so a rename shows before the list is read
+/// again; every other tab keeps its row's.
+#[test]
+fn the_chats_tab_is_labelled_by_its_live_title() {
+    let strip = hydrated(&["a", "b", "c"], &[], "a");
+    let rows = [
+        session("a", "/r", Some("Old A"), LiveStatus::Idle),
+        session("b", "/r", Some("B"), LiveStatus::Idle),
+    ];
+    let v = |id, live| strip.view_titled(id, &rows, None, live, 2026).label;
+    // The chat's session: its live title, trimmed.
+    assert_eq!(v("a", Some(("a", "  Renamed  "))), "Renamed");
+    // The other tabs don't take it.
+    assert_eq!(v("b", Some(("a", "Renamed"))), "B");
+    assert_eq!(v("c", Some(("a", "Renamed"))), "c");
+    // The chat on another session than the strip's active one (a switch in
+    // flight): the title goes to the chat's tab, not the active one.
+    assert_eq!(v("a", Some(("b", "Renamed"))), "Old A");
+    assert_eq!(v("b", Some(("b", "Renamed"))), "Renamed");
+    // A blank or missing title falls through to the row's
+    // (`titleOverride && titleOverride.trim()`, SessionTabs.tsx:1182).
+    assert_eq!(v("a", Some(("a", "   "))), "Old A");
+    assert_eq!(v("a", None), "Old A");
+    // `view` is the list alone.
+    assert_eq!(strip.view("a", &rows, None, 2026).label, "Old A");
+    // The dot and the rest are as without a title.
+    let with = strip.view_titled("a", &rows, None, Some(("a", "Renamed")), 2026);
+    let without = strip.view("a", &rows, None, 2026);
+    assert_eq!(
+        (with.status, with.active, with.pinned, &with.id),
+        (without.status, without.active, without.pinned, &without.id)
+    );
+}
+
 /// U04e: over a live chat the strip reads the chat's merged list
 /// (`session.sessions`): live rows carry a status; disk-only rows (the
 /// last 25 on disk) carry a title but no status, so their tab is

@@ -19,6 +19,7 @@ fn main() {
 mod shots {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
+    use std::time::Duration;
 
     use claudius_app::data::ShellData;
     use claudius_app::fixture::FixtureShellData;
@@ -30,8 +31,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_theme::prompt::PromptColor;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, Keystroke,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, Keystroke, Modifiers,
+        MouseMoveEvent, PlatformInput, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -44,6 +45,9 @@ mod shots {
         play: usize,
         /// Keys pressed last, from the box (U22g: the focus ring).
         keys: &'static [&'static str],
+        /// The control (its element id) the pointer rests on last, past the
+        /// tooltip delay (U21fx).
+        hover: Option<&'static str>,
     }
 
     fn submit(
@@ -65,6 +69,7 @@ mod shots {
                 setup: |_, _, _| {},
                 play: 0,
                 keys: &[],
+                hover: None,
             },
             Scene {
                 name: "multiline-draft",
@@ -79,6 +84,7 @@ mod shots {
                 },
                 play: 0,
                 keys: &[],
+                hover: None,
             },
             Scene {
                 name: "bash-mode",
@@ -87,6 +93,7 @@ mod shots {
                 },
                 play: 0,
                 keys: &[],
+                hover: None,
             },
             Scene {
                 name: "running-two-queued",
@@ -100,12 +107,14 @@ mod shots {
                 },
                 play: 3,
                 keys: &[],
+                hover: None,
             },
             Scene {
                 name: "suggestions",
                 setup: |view, window, cx| submit(view, "What can the composer do?", window, cx),
                 play: usize::MAX,
                 keys: &[],
+                hover: None,
             },
             Scene {
                 name: "prompt-color",
@@ -118,6 +127,7 @@ mod shots {
                 },
                 play: 0,
                 keys: &[],
+                hover: None,
             },
             // The pickers (U07b): a filtered slash list with its matched
             // letters, the `@` files and agents, the `:shortcode:` list.
@@ -128,6 +138,7 @@ mod shots {
                 },
                 play: 0,
                 keys: &[],
+                hover: None,
             },
             Scene {
                 name: "at-picker",
@@ -136,6 +147,7 @@ mod shots {
                 },
                 play: 0,
                 keys: &[],
+                hover: None,
             },
             Scene {
                 name: "emoji-picker",
@@ -144,6 +156,7 @@ mod shots {
                 },
                 play: 0,
                 keys: &[],
+                hover: None,
             },
             // U22g: Tab from the box is Send, with its keyboard focus ring.
             Scene {
@@ -153,6 +166,7 @@ mod shots {
                 },
                 play: 0,
                 keys: &["tab"],
+                hover: None,
             },
             // U22g: Shift-Tab into the queue strip rings a row's last button.
             Scene {
@@ -163,6 +177,19 @@ mod shots {
                 },
                 play: 3,
                 keys: &["shift-tab", "shift-tab"],
+                hover: None,
+            },
+            // U21fx: the pointer resting on the footer's send-now hint
+            // opens its tooltip, the TS `title` (PromptInput.tsx:2459).
+            Scene {
+                name: "hint-tooltip",
+                setup: |view, window, cx| {
+                    submit(view, "Port the composer's queue strip", window, cx);
+                    submit(view, "Then run the app gate", window, cx);
+                },
+                play: 3,
+                keys: &[],
+                hover: Some("composer-send-now-hint"),
             },
         ]
     }
@@ -186,6 +213,8 @@ mod shots {
             || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
         );
         cx.update(|cx| claudius_app::init(theme, cx));
+        // The hover scene finds its control by the probe.
+        claudius_a11y::probe::enable();
         let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
         let fixture = FixtureTranscripts::builtin();
         // No autoplay: a reply plays only as far as the scene asks.
@@ -250,6 +279,28 @@ mod shots {
                 })?;
                 draw(&mut cx, handle)?;
             }
+        }
+        if let Some(id) = scene.hover {
+            let at = cx
+                .update_window(handle, |_, window, _| {
+                    claudius_a11y::probe::find(window, id)
+                        .and_then(|n| n.bounds)
+                        .map(|b| b.center())
+                })?
+                .ok_or_else(|| anyhow::anyhow!("{id} isn't drawn"))?;
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: at,
+                        pressed_button: None,
+                        modifiers: Modifiers::none(),
+                    }),
+                    cx,
+                );
+            })?;
+            draw(&mut cx, handle)?;
+            cx.advance_clock(Duration::from_millis(600));
+            draw(&mut cx, handle)?;
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-composer-{}.png", theme.id(), scene.name));

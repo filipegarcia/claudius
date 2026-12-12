@@ -194,10 +194,23 @@ impl ShellState {
         (!held).then(|| id.to_owned())
     }
 
-    /// The active workspace's tabs as drawn, in strip order.
+    /// The active workspace's tabs, in strip order, labelled from the
+    /// session list alone ([`Self::tab_views_titled`] without a live title).
     pub fn tab_views(
         &self,
         bound_state: Option<ActiveSessionState>,
+        now_year: i32,
+    ) -> Vec<TabView> {
+        self.tab_views_titled(bound_state, None, now_year)
+    }
+
+    /// The active workspace's tabs as drawn, in strip order: the chat's
+    /// session's tab is labelled by its live title
+    /// ([`TabStrip::view_titled`]).
+    pub fn tab_views_titled(
+        &self,
+        bound_state: Option<ActiveSessionState>,
+        live_title: Option<(&str, &str)>,
         now_year: i32,
     ) -> Vec<TabView> {
         let Some(ws) = self.active_workspace() else {
@@ -209,7 +222,10 @@ impl ShellState {
         d.strip
             .tabs()
             .iter()
-            .map(|id| d.strip.view(id, &d.sessions, bound_state, now_year))
+            .map(|id| {
+                d.strip
+                    .view_titled(id, &d.sessions, bound_state, live_title, now_year)
+            })
             .collect()
     }
 

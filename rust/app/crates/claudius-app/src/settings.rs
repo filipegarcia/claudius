@@ -1255,8 +1255,13 @@ impl Render for SettingsScreen {
         let vis = self.visibility();
 
         let c = Colors::of(self.theme);
+        // As tall as its content, not `size_full`: the shell scrolls the
+        // page (`screen`, screens.rs), and GPUI measures what a scroller
+        // holds from its direct children's boxes. A root pinned to the
+        // viewport's height left nothing to scroll, however far its own
+        // children overflowed it (U21g2).
         let mut page = div()
-            .size_full()
+            .w_full()
             .flex()
             .flex_col()
             .gap(px(16.))

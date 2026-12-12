@@ -309,7 +309,8 @@ impl TabStrip {
         })
     }
 
-    /// One tab as the strip draws it.
+    /// One tab as the strip draws it, labelled from the session list alone
+    /// ([`Self::view_titled`] without a live title).
     pub fn view(
         &self,
         id: &str,
@@ -317,6 +318,24 @@ impl TabStrip {
         bound_state: Option<ActiveSessionState>,
         now_year: i32,
     ) -> TabView {
+        self.view_titled(id, sessions, bound_state, None, now_year)
+    }
+
+    /// One tab as the strip draws it. `live_title` is the chat's session
+    /// and its live title (`session.sessionId`, `session.sessionTitle`):
+    /// that session's tab is labelled by it, so a rename shows at once,
+    /// before the session list is read again (ChatSurface.tsx:2355-2358,
+    /// `id === session.sessionId ? tabLabelFor(id, sessionsForTabs,
+    /// session.sessionTitle) : tabLabelFor(id, sessionsForTabs)`).
+    pub fn view_titled(
+        &self,
+        id: &str,
+        sessions: &[SessionSummary],
+        bound_state: Option<ActiveSessionState>,
+        live_title: Option<(&str, &str)>,
+        now_year: i32,
+    ) -> TabView {
+        let title_override = live_title.filter(|(sid, _)| *sid == id).map(|(_, t)| t);
         let status = if self.bound.as_deref() == Some(id)
             && let Some(state) = bound_state
         {
@@ -330,7 +349,7 @@ impl TabStrip {
         };
         TabView {
             id: id.to_owned(),
-            label: tab_label(id, sessions, self.saved_title(id), None, now_year),
+            label: tab_label(id, sessions, self.saved_title(id), title_override, now_year),
             status,
             pinned: self.is_pinned(id),
             active: self.active() == Some(id),

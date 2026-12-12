@@ -523,6 +523,47 @@ fn the_keyword_hints_are_buttons_and_the_send_now_hint_too() {
     assert_eq!(link.description(), Some(SEND_ALL_TITLE));
 }
 
+/// Rests the pointer on `selector`'s center past the tooltip delay.
+fn hover(cx: &mut VisualTestContext, selector: &'static str) {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_move(b.center(), None, Modifiers::default());
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    settle(cx);
+}
+
+/// Whether the tooltip saying `text` is drawn (`view::tip`'s selector).
+fn tooltip_shown(cx: &mut VisualTestContext, text: &str) -> bool {
+    let sel: &'static str = Box::leak(format!("tooltip: {text}").into_boxed_str());
+    cx.debug_bounds(sel).is_some()
+}
+
+#[test]
+fn the_send_now_hint_shows_its_title_on_hover() {
+    // PromptInput.tsx:2457-2461: the hint's `title`, which names the key
+    // (cc-parity-2.1.312-queue-send-now-hint.spec.ts:126,
+    // `toHaveAttribute("title", /\(Ctrl\+Enter\)/)`).
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "running");
+    send(cx, "queued");
+    assert_eq!(
+        SEND_ALL_TITLE,
+        "Send all queued messages now (Ctrl+Enter) \u{2014} running tools move to the background"
+    );
+    assert!(!tooltip_shown(cx, SEND_ALL_TITLE), "no hover yet");
+    hover(cx, "composer-queue-send-now-hint");
+    assert!(tooltip_shown(cx, SEND_ALL_TITLE), "the hint's tooltip");
+    // The paperclip's own tooltip takes its place.
+    hover(cx, "composer-attach");
+    assert!(!tooltip_shown(cx, SEND_ALL_TITLE));
+    assert!(tooltip_shown(cx, ATTACH_TITLE));
+}
+
 #[test]
 fn the_send_failed_notice_is_a_polite_status() {
     // `role="status"` (PromptInput.tsx:2375).

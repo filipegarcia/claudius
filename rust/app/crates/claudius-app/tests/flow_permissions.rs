@@ -52,7 +52,7 @@ use claudius_ui_driver::{Drive as _, app};
 use flow::{LIMIT, VIEWPORT, canned_page, close, page, ready_session, side_routes};
 use gpui::{
     ClipboardItem, Entity, Focusable as _, Modifiers, ScrollDelta, ScrollEvent, ScrollSource,
-    TestAppContext, TouchPhase, VisualTestContext, point, px, size,
+    TestAppContext, TouchPhase, VisualTestContext, point, px,
 };
 use serde_json::{Value, json};
 use world::World;
@@ -1337,26 +1337,29 @@ fn user_settings_file() -> Value {
 }
 
 /// Playwright scrolls an element into view before it acts on it: wheels the
-/// page until `selector`'s middle is inside the viewport. Where the wheel
-/// doesn't move the page (the Settings page in the shell, see the report),
-/// the window grows to hold the element instead, as `settings_screen.rs`'s
-/// tall window does.
+/// page until `selector`'s middle is inside the shell's page scroller
+/// (`screen`). The window keeps the spec's size; a page the wheel doesn't
+/// move fails here (U21g2: the Settings page didn't scroll in the shell).
 fn reveal(cx: &mut VisualTestContext, selector: &str) {
     let height = |cx: &mut VisualTestContext| {
         f32::from(cx.update(|window, _| window.viewport_size().height))
     };
+    assert_eq!(height(cx), VIEWPORT.1, "the window keeps the spec's size");
     let mut last = f32::NAN;
     for _ in 0..20 {
         let y = f32::from(cx.bounds(selector).center().y);
-        let (lo, hi) = (90., height(cx) - 50.);
+        let screen = cx.bounds("screen");
+        let (lo, hi) = (
+            f32::from(screen.top()) + 10.,
+            f32::from(screen.bottom()) - 50.,
+        );
         if y >= lo && y <= hi {
             return;
         }
-        if y == last {
-            cx.simulate_resize(size(px(VIEWPORT.0), px(y + 400.)));
-            cx.settle();
-            return;
-        }
+        assert!(
+            y != last,
+            "a wheel over the page doesn't move {selector} (its middle stays at y = {y})"
+        );
         last = y;
         cx.simulate_event(ScrollEvent {
             position: point(px(VIEWPORT.0 / 2.), px(VIEWPORT.1 / 2.)),

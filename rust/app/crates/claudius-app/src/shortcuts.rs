@@ -438,6 +438,26 @@ pub fn binding_of(id: &str, overrides: &Overrides) -> Option<Binding> {
         .map(|s| s.binding)
 }
 
+/// A workspace tile's direct-jump binding (`goBindingByIndex.get(idx + 1)`,
+/// WorkspaceSwitcher.tsx:368): `workspace.go<n>` for the first nine tiles
+/// of the rail, while it is bound.
+pub fn workspace_go(idx: usize, overrides: &Overrides) -> Option<Binding> {
+    binding_of(&format!("workspace.go{}", idx + 1), overrides).filter(|_| idx < 9)
+}
+
+/// The text of a workspace tile's number chip (`{idx + 1}` under
+/// `goBinding &&`, WorkspaceSwitcher.tsx:472-479): the tile's place in the
+/// rail while it has a [`workspace_go`] binding, else no chip.
+pub fn workspace_chip(idx: usize, overrides: &Overrides) -> Option<String> {
+    workspace_go(idx, overrides).map(|_| (idx + 1).to_string())
+}
+
+/// The chip's test selector, the TS `data-testid`
+/// (`workspace-shortcut-number-${w.id}`, WorkspaceSwitcher.tsx:475).
+pub fn workspace_chip_selector(workspace_id: &str) -> String {
+    format!("workspace-shortcut-number-{workspace_id}")
+}
+
 /// Whether the app handles the registry action, so a new chord takes
 /// effect: the keymap's ([`shortcuts`]) and the key listener's
 /// ([`KEY_LISTENED`]). The rest (the Electron menu's window and view items,

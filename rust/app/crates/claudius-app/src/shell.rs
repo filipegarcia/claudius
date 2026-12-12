@@ -906,6 +906,32 @@ impl Shell {
         Some(bound_tab_state(&slot.chat.state(), bound))
     }
 
+    /// The live chat's session and its title (`session.sessionId`,
+    /// `session.sessionTitle`) while it has both: what labels that
+    /// session's tab ahead of the session list (ChatSurface.tsx:2358).
+    pub fn live_title(&self, workspace: &str) -> Option<(String, String)> {
+        let slot = self.chat.as_ref().filter(|c| c.workspace == workspace)?;
+        let st = slot.chat.state();
+        let id = st.session_id.clone()?;
+        let title = st.session_title.as_str()?.to_owned();
+        Some((id, title))
+    }
+
+    /// The active workspace's tabs as the strip draws them: the dot of the
+    /// bound one from [`Self::bound_state`], the label of the chat's from
+    /// [`Self::live_title`].
+    pub fn tab_views(&self) -> Vec<crate::tabs::TabView> {
+        let Some(ws) = self.state.active_workspace() else {
+            return Vec::new();
+        };
+        let live = self.live_title(&ws.id);
+        self.state.tab_views_titled(
+            self.bound_state(&ws.id),
+            live.as_ref().map(|(id, t)| (id.as_str(), t.as_str())),
+            self.now_year,
+        )
+    }
+
     /// The state, for tests and the screens.
     pub fn state(&self) -> &ShellState {
         &self.state

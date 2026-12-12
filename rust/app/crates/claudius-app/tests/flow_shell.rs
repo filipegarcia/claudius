@@ -39,6 +39,7 @@ use claudius_app::live::TransportShellData;
 use claudius_app::nav::FocusLevel;
 use claudius_app::route::{DevPage, Resolution, Route, WorkspacePage};
 use claudius_app::shell::Shell;
+use claudius_app::shortcuts;
 use claudius_app::store::LAST_PATH_KEY;
 use claudius_app::tab_store::TabPage;
 use claudius_app::tabs::{TabView, current_year, short_id};
@@ -160,14 +161,7 @@ fn goto_root<'a>(
 
 /// The strip's tabs as drawn, in strip order (the active workspace's).
 fn tab_views(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<TabView> {
-    cx.read(|cx| {
-        let s = shell.read(cx);
-        let bound = s
-            .state()
-            .active_workspace()
-            .and_then(|w| s.bound_state(&w.id));
-        s.state().tab_views(bound, current_year())
-    })
+    cx.read(|cx| shell.read(cx).tab_views())
 }
 
 /// The index of session `id`'s tab in the strip (the `n` of its `tab-<n>`,
@@ -305,19 +299,27 @@ fn force_reap(w: &World, session_id: &str) {
     assert!(session_manager().get(session_id).is_none());
 }
 
-/// The one assertion of the spec the port leaves out (:134-137, :264-267):
-/// right after a rename, with no tab switch, the ACTIVE tab's label is the
-/// new title. ChatSurface.tsx:2358 labels the active tab with
-/// `tabLabelFor(id, sessionsForTabs, session.sessionTitle)`, the title the
-/// stream's `session_title` just set. The native strip labels every tab
-/// from the session list alone: `TabStrip::view` passes `None` as the title
-/// override (claudius-app/src/tabs.rs:333), so the active tab keeps its old
-/// label until the chat re-reads its sessions (a switch, a new session, a
-/// turn's result). Needs a production change (U21h1); until then the port
-/// checks only that the label is drawn, and that the title did reach the
-/// chat (`session_title`, asserted by the caller).
-fn active_label_gap(shell: &Entity<Shell>, cx: &mut VisualTestContext, _title: &str) {
-    assert!(active_tab_label(shell, cx).is_some());
+/// `await expect(activeTabLabel).toHaveText(customTitle)` right after a
+/// rename, with no tab switch (:134-137, :264-267): the ACTIVE tab's label
+/// is the new title at once. ChatSurface.tsx:2358 labels the chat's tab
+/// with `tabLabelFor(id, sessionsForTabs, session.sessionTitle)`, the title
+/// the stream's `session_title` just set, ahead of the session list. The
+/// label is read twice: as the shell hands it to the strip,
+/// and as the strip drew it (the tab's node is named by its label).
+fn wait_for_active_label(shell: &Entity<Shell>, cx: &mut VisualTestContext, id: &str, title: &str) {
+    cx.wait_until_real("the active tab's label after the rename", LIMIT, |cx| {
+        active_tab_label(shell, cx).as_deref() == Some(title)
+    });
+    let active = tab_views(shell, cx)
+        .into_iter()
+        .find(|t| t.active)
+        .expect("an active tab");
+    assert_eq!(active.id, id, "the renamed session's tab is the active one");
+    assert_eq!(
+        node_name(cx, &format!("tab-{id}")).as_deref(),
+        Some(title),
+        "the tab as drawn"
+    );
 }
 
 /// The spec's `beforeEach` (:112-122), then `page.goto("/")` and
@@ -354,9 +356,8 @@ fn session_tab_switch_flow() {
     cx.wait_until_real("the title on the chat", LIMIT, |cx| {
         session_title(&shell, cx).as_deref() == Some(custom_title)
     });
-    // :134-137 (the active tab's label follows the rename at once) is NOT
-    // ported: see `ACTIVE_LABEL_GAP`.
-    active_label_gap(&shell, cx, custom_title);
+    // :134-137: the active tab's label follows the rename at once.
+    wait_for_active_label(&shell, cx, &id_a, custom_title);
     // :140-141: a second tab, so A becomes inactive.
     click_new_tab(cx);
     let id_b = wait_for_bound_session(&shell, cx, &ws, Some(&id_a));
@@ -454,7 +455,8 @@ fn session_tab_switch_flow() {
     cx.wait_until_real("the title on the chat", LIMIT, |cx| {
         session_title(&shell, cx).as_deref() == Some(custom_title)
     });
-    active_label_gap(&shell, cx, custom_title);
+    // :264-267
+    wait_for_active_label(&shell, cx, &id_a, custom_title);
     // :270-272
     click_new_tab(cx);
     let id_b = wait_for_bound_session(&shell, cx, &ws, Some(&id_a));
@@ -1349,14 +1351,11 @@ fn workspace_shortcut_numbers() {
 /// "first nine tiles are numbered 1–9 in rail order; the rest are not"
 /// (workspace-shortcut-numbers.spec.ts:20-82).
 ///
-/// NOT ported: the chips themselves (:42-45 their count and texts "1".."9",
-/// :59 none on a tile past the ninth). The native rail draws the chip
-/// (claudius-app/src/ui.rs:512-534) with no `debug_selector`
-/// (`workspace-shortcut-number-<id>` in WorkspaceSwitcher.tsx), and GPUI has
-/// no text query, so a test can't see it. Needs a production change (U21h2).
-/// Ported: what each chip stands on, which the tile's node carries: the
-/// `title`'s "Shortcut:" line and the chord, on the first nine tiles only,
-/// and the digit staying out of the accessible name.
+/// The chips (:42-45, :59) are found by the TS test id
+/// (`workspace-shortcut-number-<id>`, WorkspaceSwitcher.tsx:475); GPUI has
+/// no text query, so a chip's text is what the rail draws in it
+/// (`shortcuts::workspace_chip`, `{idx + 1}`), with the chip checked drawn
+/// on its own tile.
 fn workspace_shortcut_numbers_flow() {
     let w = world_env(test_bins::fake_claude(), &["claudius"], false, &[]);
     let mut app = app();
@@ -1377,6 +1376,35 @@ fn workspace_shortcut_numbers_flow() {
             .collect::<Vec<_>>(),
         "the rail is in the store's order"
     );
+
+    // :42-45: `[data-testid^="workspace-shortcut-number-"]` has count 9
+    // and the texts "1".."9", in rail order.
+    let chips: Vec<(usize, String)> = rail
+        .iter()
+        .enumerate()
+        .filter(|(_, (id, _))| cx.drawn(&format!("workspace-shortcut-number-{id}")))
+        .map(|(i, (id, _))| (i, id.clone()))
+        .collect();
+    assert_eq!(chips.len(), 9);
+    let texts: Vec<String> = chips
+        .iter()
+        .map(|(i, _)| {
+            cx.read(|cx| shortcuts::workspace_chip(*i, shortcuts::active(cx)))
+                .expect("a drawn chip has a text")
+        })
+        .collect();
+    assert_eq!(texts, ["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+    // :48 (`chips.nth(n - 1).locator("xpath=ancestor::button[1]")`): the
+    // n-th chip sits on the n-th tile, at its bottom right corner.
+    for (n, (i, id)) in chips.iter().enumerate() {
+        assert_eq!(*i, n, "the chips are on the first nine tiles, in order");
+        let chip = cx.bounds(&format!("workspace-shortcut-number-{id}"));
+        let tile = cx.bounds(&format!("ws-{n}"));
+        assert!(
+            tile.contains(&chip.origin) && chip.bottom() == tile.bottom() + px(2.),
+            "chip {n}: {chip:?} on {tile:?}"
+        );
+    }
 
     // :49-54: each of the first nine tiles names its own place's chord in
     // its tooltip, and its accessible name doesn't end with the digit.
@@ -1401,6 +1429,12 @@ fn workspace_shortcut_numbers_flow() {
     // :58-59: a tile past the ninth (the last one made) has no chord.
     let last = created.last().unwrap();
     assert_eq!(rail[10].0, *last);
+    // :59: and therefore no chip.
+    assert!(cx.hidden(&format!("workspace-shortcut-number-{last}")));
+    assert_eq!(
+        cx.read(|cx| shortcuts::workspace_chip(10, shortcuts::active(cx))),
+        None
+    );
     for (id, _) in &rail[9..] {
         let tile = node(cx, &format!("ws-tile-{id}")).expect("the tile");
         let title = tile.description().unwrap_or_default().to_owned();

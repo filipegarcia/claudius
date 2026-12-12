@@ -180,9 +180,28 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
 }
 
-/// A hover tooltip: the TS's `title=`.
+/// A hover tooltip: the TS's `title=`. gpui-component's `Tooltip` with the
+/// text, in a view whose test selector is `tooltip: {text}` (as
+/// claudius-overlays' `tooltip`), so a test can see which one a hover
+/// opened.
 fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| {
+        let tip = Tooltip::new(text.clone()).build(window, cx);
+        let text = text.clone();
+        cx.new(|_| Tip { text, tip }).into()
+    }
+}
+
+struct Tip {
+    text: String,
+    tip: AnyView,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sel = format!("tooltip: {}", self.text);
+        div().debug_selector(move || sel).child(self.tip.clone())
+    }
 }
 
 /// A file to attach, before it is read: a clipboard image, or a path (a
@@ -1775,7 +1794,11 @@ impl ComposerView {
                             .cursor_pointer()
                             .hover(|d| d.text_color(h(c.foreground)))
                             .child(rules::SEND_NOW_HINT)
-                            // PromptInput.tsx:2453-2466.
+                            // PromptInput.tsx:2453-2466. Its `title`
+                            // (:2457-2461, the send-all wording: the click
+                            // is the send-all, as with `onSendAllQueuedNow`)
+                            // is "(Ctrl+Enter)" on every platform.
+                            .tooltip(tip(SEND_ALL_TITLE.into()))
                             .pressable(Role::Button, rules::SEND_NOW_HINT, c.accent)
                             .focus_visible(inset_ring(c.accent))
                             .keeps_focus()

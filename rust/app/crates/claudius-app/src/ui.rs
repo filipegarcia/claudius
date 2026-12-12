@@ -260,12 +260,7 @@ fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEle
 /// `position: fixed`, `z-60`): `rounded-sm border bg-[var(--background)]
 /// px-2 text-[11px] shadow-xl`, the tab's own width and height.
 fn drag_clone(this: &Shell, drag: &crate::tab_drag::TabDrag, c: &Colors) -> AnyElement {
-    let views = this.state.tab_views(
-        this.state
-            .active_workspace()
-            .and_then(|ws| this.bound_state(&ws.id)),
-        this.now_year,
-    );
+    let views = this.tab_views();
     let Some(t) = views.get(drag.from) else {
         return div().into_any_element();
     };
@@ -454,8 +449,9 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
     let route_path = state.route().pathname();
     let tiles = state.workspaces().iter().enumerate().map(|(idx, w)| {
         let is_active = active.as_deref() == Some(w.id.as_str());
-        let go = shortcuts::binding_of(&format!("workspace.go{}", idx + 1), shortcuts::active(cx))
-            .filter(|_| idx < 9);
+        let go = shortcuts::workspace_go(idx, shortcuts::active(cx));
+        let chip = shortcuts::workspace_chip(idx, shortcuts::active(cx));
+        let chip_selector = shortcuts::workspace_chip_selector(&w.id);
         let mut title = vec![
             format!("{}{}", w.name, if is_active { " (active)" } else { "" }),
             w.root_path.clone(),
@@ -509,9 +505,12 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
             .when(!is_active, |d| d.opacity(0.8).hover(|d| d.opacity(1.)))
             .child(workspace_icon(w, 40., this.icon_image(&w.id)))
             .children(crate::notifications::tile_badge(this, &w.id, c, cx))
-            .when_some(go.map(|_| idx + 1), |d, n| {
+            .when_some(chip, |d, n| {
                 d.child(
                     div()
+                        // WorkspaceSwitcher.tsx:473-479: `aria-hidden`, so
+                        // a selector and no node.
+                        .debug_selector(move || chip_selector)
                         .absolute()
                         .right(px(-2.))
                         .bottom(px(-2.))
@@ -529,7 +528,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                         .font_weight(FontWeight::SEMIBOLD)
                         .map(text_px(9.))
                         .text_color(c.foreground)
-                        .child(n.to_string()),
+                        .child(n),
                 )
             })
             .tooltip(tooltip(title.join("\n")))
@@ -1021,13 +1020,7 @@ fn tab_strip(
     _window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let ws_id = this
-        .state
-        .active_workspace()
-        .map(|w| w.id.clone())
-        .unwrap_or_default();
-    let bound_state = this.bound_state(&ws_id);
-    let views = this.state.tab_views(bound_state, this.now_year);
+    let views = this.tab_views();
     let len = views.len();
     // `liveWidth ?? labelMaxWidth ?? 180` (U04c: the handle's drag).
     let label_w = this.label_width();

@@ -222,6 +222,20 @@ mod shots {
             bound_status(s) == Some(TabStatus::Idle)
         })?;
         save(&mut cx, handle, out, theme, "chat-after-turn")?;
+        // U21fx: a rename of the session on screen shows on its tab at
+        // once, from the chat's live title (ChatSurface.tsx:2358).
+        let title = format!("Renamed in the {} window", theme.id());
+        let t = w.data.page(&w.workspaces[0].id);
+        let body = json!({"sessionId": sid, "title": title}).to_string();
+        let res = w.backend.handle().block_on(async move {
+            t.fetch(Request::post("/api/sessions/rename").json(body))
+                .await
+        })?;
+        anyhow::ensure!(res.ok(), "rename: {}", res.text());
+        wait(&mut cx, handle, &shell, "the renamed tab", |s| {
+            s.tab_views().iter().any(|t| t.active && t.label == title)
+        })?;
+        save(&mut cx, handle, out, theme, "tab-renamed")?;
         Ok(())
     }
 

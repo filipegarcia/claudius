@@ -163,6 +163,15 @@ fn boot_opens_the_active_workspace_and_resumes_its_saved_tab() {
     assert_eq!(labels[1], "Port the app shell to GPUI");
     assert!(labels[3].contains(" at "), "{}", labels[3]);
     assert_eq!(labels[4], "Investigate the SSE memory leak");
+    // U21fx: the chat's session's tab takes its live title
+    // (ChatSurface.tsx:2358), the others keep theirs.
+    let titled = h
+        .state
+        .tab_views_titled(None, Some((RUNNING, "Renamed just now")), 2026);
+    let titled: Vec<&str> = titled.iter().map(|v| v.label.as_str()).collect();
+    assert_eq!(titled[1], "Renamed just now");
+    assert_eq!(titled[0], labels[0]);
+    assert_eq!(titled[2..], labels[2..]);
     assert_eq!(labels[5], "0f4b8c2a");
 }
 

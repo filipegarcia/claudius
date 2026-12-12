@@ -1464,9 +1464,15 @@ fn queue_send_now_hint_flow() {
         claudius_composer::rules::SEND_NOW_HINT,
         "\u{b7} Ctrl+Enter to send now"
     );
-    // :126 (`title` matches /\(Ctrl\+Enter\)/) is not ported: the native
-    // hint has no tooltip (claudius-composer/src/view.rs, the
-    // `composer-queue-send-now-hint` element).
+    // :126: its `title` names the key. The tooltip a hover opens is the
+    // TS title (PromptInput.tsx:2459), drawn under `tooltip: <text>`.
+    let title = claudius_composer::view::SEND_ALL_TITLE;
+    assert!(title.contains("(Ctrl+Enter)"), "{title}");
+    let tooltip = format!("tooltip: {title}");
+    assert!(!cx.drawn(&tooltip), "no tooltip before the hover");
+    cx.hover("prompt-queue-send-now-hint");
+    cx.advance(Duration::from_millis(600));
+    assert!(cx.drawn(&tooltip), "the hint's tooltip");
     // :132-134: a click does what the key does.
     cx.click("prompt-queue-send-now-hint");
     cx.wait_until_real("the first send-all", LIMIT, |_| {
