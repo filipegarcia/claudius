@@ -18,6 +18,8 @@ claudius-agent.workspace = true
 # The chat server's URL and the `?client=` id (`claudius_core::community`),
 # `encodeURIComponent`.
 claudius-core.workspace = true
+# The controls' roles, names, tab stops and focus ring (U22k).
+claudius-a11y.workspace = true
 claudius-dialog.workspace = true
 # The AdminPanel's two `<select>`s.
 claudius-select.workspace = true

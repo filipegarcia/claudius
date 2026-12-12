@@ -5,7 +5,8 @@
 //! and the broken thumbnails of another project's cwd), Load more, the
 //! detail of an image (its uses), of a PDF (no uses) and while its uses
 //! load, the delete confirm (and after Tab: Cancel focused from the
-//! keyboard, U12d3) and "Deleting…", and the empty, loading and error
+//! keyboard, U12d3) and "Deleting…", the keyboard's focus ring on a tile
+//! and on the detail's Delete (U22k), and the empty, loading and error
 //! states.
 //!
 //! `cargo run -p claudius-assets --example assets_shots -- <out-dir>` (from
@@ -57,6 +58,15 @@ mod shots {
 
     fn page(f: impl Fn(&mut AssetsPage) -> Vec<Out> + Clone + 'static) -> Step {
         Box::new(move |s, _, cx| s.act(f.clone(), cx))
+    }
+
+    /// The focus on the page's `n`th tab stop.
+    fn focus_stop(n: usize) -> Step {
+        Box::new(move |_, window, cx| {
+            for _ in 0..n {
+                window.focus_next(cx);
+            }
+        })
     }
 
     fn scene(name: &'static str, steps: Vec<Step>) -> Scene {
@@ -130,6 +140,22 @@ mod shots {
                         page(|p| p.answer_delete(true)),
                     ],
                 )
+            },
+            // U22k: the keyboard's focus ring. Around an image tile (its
+            // thumbnail covers it), inside a file's, and on the detail's
+            // Delete. The page's Tab starts from the search field here (the
+            // window has no shell to hold the focus).
+            Scene {
+                keys: &["tab"],
+                ..scene("focus-tile", vec![focus_stop(8)])
+            },
+            Scene {
+                keys: &["tab"],
+                ..scene("focus-file-tile", vec![focus_stop(10)])
+            },
+            Scene {
+                keys: &["tab", "tab", "tab", "tab", "tab"],
+                ..scene("detail-focus-delete", vec![page(|p| p.select(0))])
             },
             Scene {
                 data: FixtureAssetsData::empty,

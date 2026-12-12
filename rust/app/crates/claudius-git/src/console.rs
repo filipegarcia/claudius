@@ -275,6 +275,20 @@ pub fn copy_errors_title(n: usize) -> String {
     }
 }
 
+/// The collapsed strip's button as a screen reader names it: its text,
+/// "Console", then the entries' count and the errors' pill when they show
+/// (GitConsole.tsx:233-255).
+pub fn toggle_name(entries: usize, errors: usize) -> String {
+    let mut name = String::from("Console");
+    if entries > 0 {
+        name.push_str(&format!(" {entries}"));
+    }
+    if errors > 0 {
+        name.push_str(&format!(" {errors} err"));
+    }
+    name
+}
+
 /// `formatTime` (GitConsole.tsx:63): local `HH:mm:ss.SSS`.
 pub fn format_time(ms: f64) -> String {
     format_time_in(ms, &chrono::Local)

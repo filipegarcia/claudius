@@ -1,0 +1,702 @@
+//! The Files page's accessibility (U22k) through claudius-a11y's probe and
+//! the keyboard, over the in-memory fixture: every control has the role and
+//! the name of its React twin (`app/[workspaceId]/files/page.tsx`,
+//! `components/files/{FileTree,FindInFile,FindInFolder,FilePathContextMenu}.tsx`),
+//! the tree's rows are tree items with their level and, for a folder,
+//! whether it is open; Tab walks the controls in the DOM's order and Enter
+//! or Space presses the focused one; a mouse press leaves the focus on the
+//! screen; a disabled control says so and Tab skips it. macOS (the CoreText
+//! text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use claudius_a11y::{Role, Toggled, probe};
+use claudius_files::fixture::FixtureFilesData;
+use claudius_files::model::{Dialog, Request};
+use claudius_files::view::RouteInfo;
+use claudius_files::{FilesEvent, FilesScreen};
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+const WS: &str = "w1";
+const ROOT: &str = "/Users/me/proj";
+const MAIN: &str = "fn main() {\n    println!(\"hello\");\n}\n";
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        claudius_files::view::bind(cx);
+    });
+    cx
+}
+
+fn demo() -> FixtureFilesData {
+    FixtureFilesData::new(ROOT)
+        .with_file("primary", "README.md", "# demo\nhello world\n")
+        .with_file("primary", "src/main.rs", MAIN)
+        .with_file("primary", "src/lib.rs", "pub mod tree;\n")
+        .with_file("primary", "notes.txt", "Hello hello HELLO\nhello again\n")
+        .with_binary("primary", "data/metrics.parquet", 482_113.0)
+}
+
+type Events = Arc<Mutex<Vec<FilesEvent>>>;
+
+struct Ui {
+    view: Entity<FilesScreen>,
+    cx: VisualTestContext,
+    data: Arc<FixtureFilesData>,
+    events: Events,
+}
+
+fn route(workspace: bool) -> RouteInfo {
+    RouteInfo {
+        on_files: true,
+        workspace: workspace.then(|| (WS.into(), ROOT.into())),
+        root: None,
+        path: None,
+        last_open: None,
+        theme: ThemeName::Dark,
+    }
+}
+
+fn open(app: &mut TestAppContext, data: FixtureFilesData) -> Ui {
+    open_at(app, data, route(true))
+}
+
+/// The screen under gpui-kit's root view, which binds Tab and Shift-Tab.
+fn open_at(app: &mut TestAppContext, data: FixtureFilesData, route: RouteInfo) -> Ui {
+    probe::enable();
+    let data = Arc::new(data);
+    let shared: Arc<dyn claudius_files::FilesData> = data.clone();
+    let (handle, view) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| FilesScreen::new(shared, window, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(820.)));
+    let events: Events = Arc::default();
+    let log = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &FilesEvent, _| {
+            log.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+    });
+    view.update_in(&mut cx, |v, window, cx| {
+        v.sync_route(route, window, cx);
+        window.focus(&v.focus_handle(cx), cx);
+    });
+    let mut ui = Ui {
+        view,
+        cx,
+        data,
+        events,
+    };
+    ui.settle();
+    ui
+}
+
+fn sel(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    /// Past the debounces (200 / 250 ms).
+    fn wait(&mut self) {
+        self.cx.executor().advance_clock(Duration::from_millis(300));
+        self.settle();
+    }
+
+    fn click_with(&mut self, selector: &str, button: MouseButton) {
+        let at = self
+            .cx
+            .debug_bounds(sel(selector))
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+            .center();
+        if button == MouseButton::Left {
+            self.cx.simulate_click(at, Modifiers::default());
+        } else {
+            self.cx
+                .simulate_mouse_down(at, button, Modifiers::default());
+            self.cx.simulate_mouse_up(at, button, Modifiers::default());
+        }
+        self.settle();
+    }
+
+    fn click(&mut self, selector: &str) {
+        self.click_with(selector, MouseButton::Left);
+    }
+
+    fn keys(&mut self, k: &str) {
+        self.cx.simulate_keystrokes(k);
+        self.settle();
+    }
+
+    fn tabs(&mut self, n: usize) {
+        for _ in 0..n {
+            self.keys("tab");
+        }
+    }
+
+    fn typed(&mut self, text: &str) {
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+
+    /// A key's press and release (GPUI clicks on the release).
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn find(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    fn maybe(&mut self, id: &str) -> Option<probe::Snapshot> {
+        self.cx.update(|window, _| probe::find(window, id))
+    }
+
+    /// The drawn nodes with `role`.
+    fn with_role(&mut self, role: Role) -> Vec<probe::Snapshot> {
+        self.cx.update(|window, _| {
+            probe::all(window)
+                .into_iter()
+                .filter(|s| s.role() == Some(role))
+                .collect()
+        })
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&claudius_files::model::FilesPage) -> T) -> T {
+        self.cx.update(|_, cx| f(self.view.read(cx).page()))
+    }
+
+    /// Whether the screen itself (not a control in it) has the focus.
+    fn screen_focused(&mut self) -> bool {
+        self.cx
+            .update(|window, cx| self.view.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    fn events(&self) -> Vec<FilesEvent> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+/// `(role, name, description)`.
+fn says(s: &probe::Snapshot) -> (Option<Role>, Option<&str>, Option<&str>) {
+    (s.role(), s.name(), s.description())
+}
+
+/// A control Tab reaches and Enter, Space or VoiceOver presses.
+fn live(s: &probe::Snapshot) -> bool {
+    s.focusable() && s.clickable() && !s.disabled()
+}
+
+/// A `<button disabled>`: named, marked, and without a click.
+fn off(s: &probe::Snapshot) -> bool {
+    s.disabled() && !s.clickable()
+}
+
+// ---- roles and names -------------------------------------------------
+
+#[test]
+fn the_header_s_controls_are_named() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    // page.tsx:322 `<Link href="/">`.
+    let back = ui.find("files-back");
+    assert_eq!(says(&back), (Some(Role::Link), Some("Chat"), None));
+    assert!(live(&back));
+    for (id, name) in [
+        ("files-find-folder", "Find in folder"),
+        // page.tsx:363-367, :372-376.
+        ("files-new-file", "New file"),
+        ("files-new-folder", "New folder"),
+    ] {
+        let b = ui.find(id);
+        assert_eq!(says(&b), (Some(Role::Button), Some(name), None), "{id}");
+        assert!(live(&b), "{id}");
+    }
+}
+
+#[test]
+fn without_a_workspace_the_header_s_buttons_are_disabled() {
+    let mut app = app();
+    let mut ui = open_at(&mut app, demo(), route(false));
+    for (id, name) in [
+        ("files-find-folder", "Find in folder"),
+        ("files-new-file", "New file"),
+        ("files-new-folder", "New folder"),
+    ] {
+        let b = ui.find(id);
+        assert_eq!((b.role(), b.name()), (Some(Role::Button), Some(name)));
+        assert!(off(&b), "{id}: `disabled={{!wsId}}`");
+    }
+    assert!(live(&ui.find("files-back")), "the link stays");
+    // Tab: the link, then nothing else to press (the search box is disabled
+    // too): Enter on whatever has the focus opens no dialog and no panel.
+    ui.tabs(2);
+    ui.press("enter");
+    assert!(ui.page(|p| p.dialog.is_none() && p.folder_find.is_none()));
+}
+
+#[test]
+fn the_tree_s_rows_are_tree_items_with_their_level_and_whether_they_are_open() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    let trees = ui.with_role(Role::Tree);
+    assert_eq!(trees.len(), 1, "one tree");
+    // FileTree.tsx:318: the `<ul>` has no name.
+    assert_eq!(trees[0].name(), None);
+
+    let level = |s: &probe::Snapshot| s.node().level();
+    let src = ui.find("files-row-1-src/");
+    assert_eq!(says(&src), (Some(Role::TreeItem), Some("src"), None));
+    assert_eq!((level(&src), src.expanded()), (Some(1), Some(false)));
+    assert!(live(&src));
+    // A file: its name and its size (FileTree.tsx:421-429), no `expanded`.
+    let readme = ui.find("files-row-1-README.md");
+    assert_eq!(
+        says(&readme),
+        (Some(Role::TreeItem), Some("README.md 19 B"), None)
+    );
+    assert_eq!((level(&readme), readme.expanded()), (Some(1), None));
+    assert!(ui.maybe("files-row-1-src/main.rs").is_none());
+
+    ui.click("files-row-src/");
+    assert_eq!(ui.find("files-row-1-src/").expanded(), Some(true));
+    let main = ui.find("files-row-1-src/main.rs");
+    assert_eq!(main.role(), Some(Role::TreeItem));
+    assert_eq!((level(&main), main.expanded()), (Some(2), None));
+    assert_eq!(
+        level(&ui.find("files-row-1-data/")),
+        Some(1),
+        "a sibling stays"
+    );
+
+    ui.click("files-row-src/");
+    assert_eq!(ui.find("files-row-1-src/").expanded(), Some(false));
+    assert!(ui.maybe("files-row-1-src/main.rs").is_none());
+}
+
+#[test]
+fn the_file_bar_s_buttons_are_named_and_save_says_when_it_is_off() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.click("files-row-notes.txt");
+    for (id, name) in [
+        ("files-find-button", "Find in file"),
+        // page.tsx:510-514, :519-523.
+        ("files-rename", "Rename / move"),
+        ("files-delete", "Delete"),
+    ] {
+        let b = ui.find(id);
+        assert_eq!(says(&b), (Some(Role::Button), Some(name), None), "{id}");
+        assert!(live(&b), "{id}");
+    }
+    // page.tsx:528-536: `disabled={!dirty || …}`, no `title` for a text file.
+    let save = ui.find("files-save");
+    assert_eq!(says(&save), (Some(Role::Button), Some("Save"), None));
+    assert!(off(&save), "nothing to save");
+
+    let view = ui.view.clone();
+    view.update_in(&mut ui.cx, |v, window, cx| {
+        v.type_in_editor("changed\n", window, cx)
+    });
+    ui.settle();
+    assert!(live(&ui.find("files-save")), "dirty: Save is on");
+
+    // A binary file: the `title` says why Save is off.
+    ui.click("files-row-data/");
+    ui.click("files-row-data/metrics.parquet");
+    let save = ui.find("files-save");
+    assert_eq!(
+        says(&save),
+        (
+            Some(Role::Button),
+            Some("Save"),
+            Some(claudius_files::rules::BINARY_SAVE_TITLE)
+        )
+    );
+    assert!(off(&save));
+    assert!(
+        ui.maybe("files-find-button").is_none(),
+        "no find in a binary"
+    );
+}
+
+#[test]
+fn find_in_file_s_controls_are_named_and_say_their_state() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.click("files-row-notes.txt");
+    ui.click("files-find-button");
+    // FindInFile.tsx:169-173: the `title` and `aria-pressed`.
+    let case = ui.find("files-find-case");
+    assert_eq!(
+        says(&case),
+        (Some(Role::Button), Some("Case sensitive (off)"), None)
+    );
+    assert_eq!(case.toggled(), Some(Toggled::False));
+    assert!(live(&case));
+    // FindInFile.tsx:185-201: `disabled={matches.length === 0}`.
+    for (id, name) in [
+        ("files-find-prev", "Previous match (Shift+Enter)"),
+        ("files-find-next", "Next match (Enter)"),
+    ] {
+        let b = ui.find(id);
+        assert_eq!(says(&b), (Some(Role::Button), Some(name), None), "{id}");
+        assert!(off(&b), "{id}: no match yet");
+    }
+    let close = ui.find("files-find-close");
+    assert_eq!(
+        says(&close),
+        (Some(Role::Button), Some("Close find (Esc)"), None)
+    );
+    assert!(live(&close));
+
+    ui.click("files-find-input");
+    ui.typed("hello");
+    assert!(live(&ui.find("files-find-prev")));
+    assert!(live(&ui.find("files-find-next")));
+    ui.click("files-find-case");
+    let case = ui.find("files-find-case");
+    assert_eq!(case.name(), Some("Case sensitive (on)"));
+    assert_eq!(case.toggled(), Some(Toggled::True));
+}
+
+#[test]
+fn find_in_folder_s_controls_and_results_are_named() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.click("files-find-folder");
+    // FindInFolder.tsx:150-153.
+    let close = ui.find("files-folder-close");
+    assert_eq!(
+        says(&close),
+        (Some(Role::Button), Some("Close (Esc)"), None)
+    );
+    assert!(live(&close));
+    // FindInFolder.tsx:188-200: its text, `aria-pressed`, its `title`.
+    let case = ui.find("files-folder-case");
+    assert_eq!(
+        says(&case),
+        (Some(Role::Button), Some("Aa"), Some("Case sensitive (off)"))
+    );
+    assert_eq!(case.toggled(), Some(Toggled::False));
+
+    ui.typed("hello");
+    ui.wait();
+    // FindInFolder.tsx:240-257: the path and the count.
+    let file = ui.find("files-folder-file-notes.txt");
+    assert_eq!(says(&file), (Some(Role::Button), Some("notes.txt 2"), None));
+    assert!(live(&file));
+    // FindInFolder.tsx:262-274: the line number and the line.
+    let hits = ui.page(|p| {
+        let f = p.folder_find.as_ref().unwrap();
+        f.matches.clone().unwrap_or_default()
+    });
+    let i = hits
+        .iter()
+        .position(|m| m.rel_path == "notes.txt" && m.line == 2.0)
+        .expect("notes.txt:2 matches");
+    let hit = ui.find(&format!("files-folder-hit-{i}"));
+    assert_eq!(
+        says(&hit),
+        (Some(Role::Button), Some("2 hello again"), None)
+    );
+    assert!(live(&hit));
+
+    ui.click("files-folder-case");
+    let case = ui.find("files-folder-case");
+    assert_eq!(case.description(), Some("Case sensitive (on)"));
+    assert_eq!(case.toggled(), Some(Toggled::True));
+}
+
+#[test]
+fn the_context_menu_is_a_named_menu_of_menu_items() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.click_with("files-row-src/", MouseButton::Right);
+    // FilePathContextMenu.tsx:117-118.
+    let menu = ui.find("file-path-context-menu");
+    assert_eq!(
+        says(&menu),
+        (Some(Role::Menu), Some("Actions for src/"), None)
+    );
+    // FilePathContextMenu.tsx:123-134.
+    let reveal = ui.find("files-menu-reveal");
+    assert_eq!(
+        says(&reveal),
+        (
+            Some(Role::MenuItem),
+            Some(claudius_files::rules::reveal_label()),
+            None
+        )
+    );
+    assert!(live(&reveal));
+    let find = ui.find("files-menu-find");
+    assert_eq!(
+        says(&find),
+        (Some(Role::MenuItem), Some("Find in folder"), None)
+    );
+    assert!(live(&find));
+    ui.click("files-menu-find");
+    assert!(ui.page(|p| p.folder_find.is_some() && p.menu.is_none()));
+    ui.keys("escape");
+
+    // A press in the menu leaves the focus where it was (on the screen):
+    // the item doesn't take it away with it when the menu closes.
+    ui.click("files-row-src/");
+    assert!(ui.screen_focused());
+    ui.click_with("files-row-README.md", MouseButton::Right);
+    assert!(ui.maybe("files-menu-find").is_none(), "a file: Reveal only");
+    ui.click("files-menu-reveal");
+    assert!(ui.page(|p| p.menu.is_none()));
+    assert!(ui.screen_focused());
+}
+
+#[test]
+fn a_root_s_group_and_a_search_result_are_named_buttons() {
+    let mut app = app();
+    let data = demo()
+        .with_root("extra:0", "/Users/me/shared", "settings")
+        .with_file("extra:0", "lib/util.ts", "export const x = 1;\n");
+    let mut ui = open(&mut app, data);
+    // page.tsx:439-456: the label and the source badge; `title` the path.
+    let primary = ui.find("files-group-primary");
+    assert_eq!(primary.role(), Some(Role::Button));
+    assert_eq!(primary.description(), Some(ROOT));
+    assert!(live(&primary));
+    let extra = ui.find("files-group-extra:0");
+    let label = claudius_files::rules::root_label("settings", "/Users/me/shared");
+    let badge = claudius_files::rules::source_badge("settings");
+    let name = match badge {
+        Some(b) => format!("{label} {b}"),
+        None => label.to_owned(),
+    };
+    assert_eq!(
+        says(&extra),
+        (
+            Some(Role::Button),
+            Some(name.as_str()),
+            Some("/Users/me/shared")
+        )
+    );
+    // The button has no `aria-expanded` in the TS: none here.
+    assert_eq!(extra.expanded(), None);
+
+    // FileTree.tsx:254-274: a result is a button named by its path.
+    ui.click("files-search");
+    ui.typed("main");
+    ui.wait();
+    // (Its element id carries its tree's number.)
+    let hits: Vec<probe::Snapshot> = ui
+        .with_role(Role::Button)
+        .into_iter()
+        .filter(|s| s.path.last().is_some_and(|id| id.starts_with("files-hit-")))
+        .collect();
+    assert_eq!(hits.len(), 1, "one result");
+    let hit = hits[0].clone();
+    assert_eq!(says(&hit), (Some(Role::Button), Some("src/main.rs"), None));
+    assert!(live(&hit));
+    assert!(
+        ui.with_role(Role::TreeItem).is_empty(),
+        "no tree while searching"
+    );
+}
+
+// ---- the keyboard ----------------------------------------------------
+
+/// The DOM's order (page.tsx:322-378, then the `<aside>`): the Chat link,
+/// the search box, Find in folder (the native page's own button), New
+/// file, New folder, then the tree's rows.
+#[test]
+fn tab_walks_the_header_in_the_dom_s_order_and_enter_presses() {
+    let mut app = app();
+    // 1: the Chat link.
+    let mut ui = open(&mut app, demo());
+    ui.tabs(1);
+    ui.press("enter");
+    assert_eq!(ui.events().last(), Some(&FilesEvent::OpenUrl("/".into())));
+    drop(ui);
+
+    // 2: the search box takes what is typed.
+    let mut ui = open(&mut app, demo());
+    ui.tabs(2);
+    ui.typed("main");
+    assert_eq!(ui.page(|p| p.query.clone()), "main");
+    drop(ui);
+
+    // 3: Find in folder.
+    let mut ui = open(&mut app, demo());
+    ui.tabs(3);
+    ui.press("enter");
+    assert!(ui.page(|p| p.folder_find.is_some()));
+    drop(ui);
+
+    // 4: New file.
+    let mut ui = open(&mut app, demo());
+    ui.tabs(4);
+    ui.press("enter");
+    assert!(ui.page(|p| matches!(&p.dialog, Some(Dialog::Create { .. }))));
+    let file_message = ui.page(|p| p.dialog.clone());
+    drop(ui);
+
+    // 5: New folder (another prompt than New file's).
+    let mut ui = open(&mut app, demo());
+    ui.tabs(5);
+    ui.press("enter");
+    let folder_message = ui.page(|p| p.dialog.clone());
+    assert!(matches!(&folder_message, Some(Dialog::Create { .. })));
+    assert_ne!(folder_message, file_message);
+    drop(ui);
+
+    // 6 and 7: the tree's first rows, `data/` then `src/`.
+    let mut ui = open(&mut app, demo());
+    ui.tabs(6);
+    ui.press("enter");
+    assert!(ui.page(|p| p.trees[0].is_open("data/") && !p.trees[0].is_open("src/")));
+    drop(ui);
+    let mut ui = open(&mut app, demo());
+    ui.tabs(7);
+    ui.press("enter");
+    assert!(ui.page(|p| p.trees[0].is_open("src/") && !p.trees[0].is_open("data/")));
+}
+
+#[test]
+fn space_presses_a_focused_row_and_shift_tab_walks_back() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.tabs(6);
+    ui.press("space");
+    assert!(ui.page(|p| p.trees[0].is_open("data/")));
+    // The same row again closes it: the focus stayed on it.
+    ui.press("space");
+    assert!(ui.page(|p| !p.trees[0].is_open("data/")));
+    // Back to New folder.
+    ui.keys("shift-tab");
+    ui.press("space");
+    assert!(ui.page(|p| matches!(&p.dialog, Some(Dialog::Create { .. }))));
+}
+
+#[test]
+fn a_file_row_opens_its_file_from_the_keyboard() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    // data/, src/, README.md.
+    ui.tabs(8);
+    ui.press("enter");
+    assert_eq!(
+        ui.page(|p| p.open.as_ref().map(|o| o.rel_path.clone())),
+        Some("README.md".into())
+    );
+    assert!(
+        ui.data
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::Read { rel, .. } if rel == "README.md"))
+    );
+}
+
+#[test]
+fn tab_skips_find_s_disabled_arrows() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.click("files-row-notes.txt");
+    ui.click("files-find-button");
+    ui.click("files-find-input");
+    // No query: Previous and Next are disabled. Tab: the case toggle, then
+    // Close.
+    ui.tabs(1);
+    ui.press("enter");
+    assert!(ui.page(|p| p.find.as_ref().unwrap().case_sensitive));
+    ui.tabs(1);
+    ui.press("enter");
+    assert!(ui.page(|p| p.find.is_none()), "Close, not an arrow");
+
+    // With matches the arrows are stops: the toggle, Previous, Next.
+    ui.click("files-find-button");
+    ui.click("files-find-input");
+    ui.typed("hello");
+    let active = |ui: &mut Ui| ui.page(|p| p.find.as_ref().unwrap().active);
+    let n = ui.page(|p| p.find_matches().len());
+    assert!(n > 1);
+    assert_eq!(active(&mut ui), 0);
+    ui.tabs(2);
+    ui.press("enter");
+    assert_eq!(active(&mut ui), n - 1, "Previous wraps to the last");
+    ui.tabs(1);
+    ui.press("enter");
+    assert_eq!(active(&mut ui), 0, "Next");
+}
+
+#[test]
+fn a_mouse_press_on_a_control_leaves_the_focus_on_the_screen() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    assert!(ui.screen_focused());
+    ui.click("files-row-src/");
+    assert!(ui.screen_focused(), "a row");
+    ui.click("files-row-notes.txt");
+    ui.click("files-find-button");
+    // Find's box took the focus; a press on a button gives it back to the
+    // screen, as it did before the buttons were focusable.
+    assert!(!ui.screen_focused());
+    ui.click("files-find-case");
+    assert!(ui.screen_focused(), "the case toggle");
+    // The page's keys still work after a click on a control.
+    ui.keys("escape");
+    assert!(ui.page(|p| p.find.is_none()));
+    // A disabled control too.
+    ui.click("files-find-button");
+    assert!(!ui.screen_focused());
+    ui.click("files-find-next");
+    assert!(ui.screen_focused(), "a disabled arrow");
+    ui.click("files-save");
+    assert!(ui.screen_focused(), "a disabled Save");
+    assert_eq!(
+        ui.data
+            .requests()
+            .iter()
+            .filter(|r| matches!(r, Request::Save { .. }))
+            .count(),
+        0,
+        "and it saved nothing"
+    );
+}

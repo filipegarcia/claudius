@@ -2,6 +2,7 @@
 //! list and its "+" (CommunityChat.tsx:254-327), `DMThread` in place of the
 //! room's column, and `NewDMModal`.
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -9,7 +10,9 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled, div, px, relative,
 };
 
-use super::{Colors, CommunityScreen, h, hit, icon, message_body, tag};
+use super::{
+    Colors, CommunityScreen, Control, Finish as _, h, hit, icon, message_body, older_label, tag,
+};
 use crate::dms::{Dm, NewDm};
 use crate::page::{Chat, CommunityPage};
 use claudius_gpui_theme::fonts;
@@ -22,16 +25,20 @@ impl CommunityScreen {
         p: &CommunityPage,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Control {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let panel_2 = h(c.panel_2);
         let on = p.dms_configured();
-        hit("community-dm-new")
+        div()
+            .id("community-dm-new")
+            .debug_selector(|| "community-dm-new".into())
             .group("community-dm-new")
             .rounded(px(4.))
             .p(px(2.))
             .when(!on, |d| d.opacity(0.4))
+            // CommunityChat.tsx:262-271: named by its `title`.
+            .pressable(Role::Button, "New direct message", c.accent)
             .when(on, |d| {
                 d.cursor_pointer()
                     .hover(move |s| s.bg(panel_2))
@@ -52,6 +59,7 @@ impl CommunityScreen {
                     })
                     .child(icon("MessageSquarePlus", 14., muted)),
             )
+            .control(!on)
     }
 
     /// The conversation list (`community-dm-list`): the empty line, or a
@@ -77,6 +85,17 @@ impl CommunityScreen {
             let current = d.is_current(&conv.peer_nick);
             let unread = d.unread(&conv.peer_nick);
             let peer = conv.peer_nick.clone();
+            // The button's text (CommunityChat.tsx:292-317): `@peer`, the
+            // unread count, the preview.
+            let mut name = format!("@{}", conv.peer_nick);
+            if unread > 0 {
+                name.push_str(&format!(" {unread}"));
+            }
+            let preview = conv.preview();
+            if !preview.trim().is_empty() {
+                name.push(' ');
+                name.push_str(&preview);
+            }
             let badge = (unread > 0).then(|| {
                 tag(
                     div()
@@ -129,10 +148,12 @@ impl CommunityScreen {
                         .text_color(muted)
                         .child(conv.preview()),
                 )
+                .pressable(Role::Button, name, c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let p = peer.clone();
                     this.act(|page| page.open_dm(Some(p)), cx)
-                }));
+                }))
+                .control(false);
             list = list.child(row);
         }
         list
@@ -177,9 +198,12 @@ impl CommunityScreen {
                             .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("ArrowLeft", 16., muted))
+                            // DMThread.tsx:82-90: named by its `title`.
+                            .pressable(Role::Button, "Back to channels", c.accent)
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.act(|p| p.open_dm(None), cx)),
-                            ),
+                            )
+                            .control(false),
                     )
                     .child(tag(
                         div()
@@ -254,6 +278,9 @@ impl CommunityScreen {
                         .text_size(px(12.))
                         .text_color(muted)
                         .when(loading, |b| b.opacity(0.5))
+                        .child(older_label(loading))
+                        // DMThread.tsx:111-119
+                        .pressable(Role::Button, older_label(loading), c.accent)
                         .when(!loading, |b| {
                             b.cursor_pointer()
                                 .hover(move |s| s.bg(panel_2).text_color(fg))
@@ -261,11 +288,7 @@ impl CommunityScreen {
                                     this.act(CommunityPage::load_older_dms, cx)
                                 }))
                         })
-                        .child(if loading {
-                            "Loading\u{2026}"
-                        } else {
-                            "Load older messages"
-                        }),
+                        .control(loading),
                 ),
             );
         }
@@ -445,12 +468,16 @@ impl CommunityScreen {
                         .bg(h(c.accent))
                         .p(px(6.))
                         .when(send_off, |d| d.opacity(0.4))
+                        .child(icon("Send", 16., h(c.background)))
+                        // DMThread.tsx:155-162: an icon with no `title` and
+                        // no `aria-label`, so it has no name there either.
+                        .pressable(Role::Button, "", c.accent)
                         .when(!send_off, |d| {
                             d.cursor_pointer().on_click(
                                 cx.listener(|this, _, _, cx| this.act(CommunityPage::send_dm, cx)),
                             )
                         })
-                        .child(icon("Send", 16., h(c.background))),
+                        .control(send_off),
                 ),
             )
             .children(err)
@@ -463,7 +490,7 @@ impl CommunityScreen {
         m: &NewDm,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> A11yExtra<Stateful<Div>> {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let panel_2 = h(c.panel_2);
@@ -508,6 +535,7 @@ impl CommunityScreen {
             )
         });
         let send_off = m.send_disabled();
+        let send_label = if m.busy { "Sending\u{2026}" } else { "Send" };
         let card = hit("community-new-dm-card")
             .w(px(448.))
             .max_w(relative(1.))
@@ -516,8 +544,9 @@ impl CommunityScreen {
             .border_color(h(c.border))
             .bg(h(c.panel))
             .p(px(20.))
-            // `e.stopPropagation()`: the backdrop's close doesn't fire.
-            .on_click(|_, _, cx| cx.stop_propagation())
+            // `e.stopPropagation()`: the backdrop's close doesn't fire (the
+            // card hides the backdrop from the pointer).
+            .occlude()
             .child(
                 div()
                     .mb(px(12.))
@@ -542,6 +571,8 @@ impl CommunityScreen {
                             .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("X", 16., muted))
+                            // NewDMModal.tsx:74-81: named by its `title`.
+                            .pressable(Role::Button, "Close", c.accent)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.act(
@@ -551,7 +582,8 @@ impl CommunityScreen {
                                     },
                                     cx,
                                 )
-                            })),
+                            }))
+                            .control(false),
                     ),
             )
             .child(label("To"))
@@ -577,6 +609,8 @@ impl CommunityScreen {
                             .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child("Cancel")
+                            // NewDMModal.tsx:113-119
+                            .pressable(Role::Button, "Cancel", c.accent)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.act(
@@ -586,7 +620,8 @@ impl CommunityScreen {
                                     },
                                     cx,
                                 )
-                            })),
+                            }))
+                            .control(false),
                     )
                     .child(
                         hit("community-new-dm-send")
@@ -598,16 +633,21 @@ impl CommunityScreen {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(h(c.background))
                             .when(send_off, |d| d.opacity(0.4))
+                            .child(send_label)
+                            // NewDMModal.tsx:120-128
+                            .pressable(Role::Button, send_label, c.accent)
                             .when(!send_off, |d| {
                                 d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.act(CommunityPage::submit_new_dm, cx)
                                 }))
                             })
-                            .child(if m.busy { "Sending\u{2026}" } else { "Send" }),
+                            .control(send_off),
                     ),
             );
-        hit("community-new-dm-modal")
+        div()
+            .id("community-new-dm-modal")
+            .debug_selector(|| "community-new-dm-modal".into())
             .absolute()
             .inset_0()
             .flex()
@@ -616,6 +656,10 @@ impl CommunityScreen {
             .bg(gpui_kit::black().opacity(0.5))
             .p(px(16.))
             .occlude()
+            // `role="dialog" aria-modal="true"` on the backdrop, with no
+            // name (NewDMModal.tsx:58-63). Its click-to-close is not a
+            // control.
+            .role(Role::Dialog)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.act(
                     |p| {
@@ -626,5 +670,6 @@ impl CommunityScreen {
                 )
             }))
             .child(card)
+            .a11y_modal(true)
     }
 }

@@ -13,6 +13,8 @@ claudius-agent.workspace = true
 # `js_string`: UTF-16 offsets, `toLowerCase`, `encodeURIComponent`,
 # `JSON.parse` with lone surrogates, `String(v)`.
 claudius-core.workspace = true
+# The controls' roles, names, Tab stops and focus ring (U22k).
+claudius-a11y.workspace = true
 claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 # The palette tokens and the Tailwind steps the page's classes name.

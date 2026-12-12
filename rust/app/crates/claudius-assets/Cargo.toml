@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Roles, names, tab stops and the focus ring (U22k).
+claudius-a11y.workspace = true
 # `String(n)`, `JSON.parse`'s messages, as the page's JS reads them.
 claudius-agent.workspace = true
 # The local dates (`toLocaleString()`).

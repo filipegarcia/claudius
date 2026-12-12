@@ -30,6 +30,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, Toggled};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -46,8 +47,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, Div,
     ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels,
-    Point, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
+    InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels, Point,
+    Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
     Subscription, Task, Window, WindowBounds, WindowOptions, WindowVisibility, anchored, deferred,
     div, point, px, size,
 };
@@ -275,6 +276,61 @@ fn hit(id: impl Into<String>) -> Stateful<Div> {
         .debug_selector(sel(id))
 }
 
+/// What the page's controls share (U22k).
+trait Control: InteractiveElement + Sized {
+    /// A mouse press on the control focuses the screen, as every press on
+    /// the page did before its controls became focusable: only Tab focuses
+    /// a control, so the page's keys (F4, ⌥⌘Z: `focus.is_focused`) work
+    /// after a click as before. Chromium would focus a clicked button. A
+    /// disabled control (`<button disabled>`) is no Tab stop.
+    fn held(self, enabled: bool, cx: &Context<GitScreen>) -> Self {
+        self.tab_stop(enabled).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                if let Some(f) = &this.focus {
+                    window.focus(f, cx);
+                }
+                window.prevent_default();
+            }),
+        )
+    }
+
+    /// [`held`](Self::held) for the row menu's items: a press in the menu
+    /// focused the menu, and its arrows walk the items (no item is a Tab
+    /// stop: ChangeContextMenu.tsx moves the focus itself).
+    fn held_in_menu(self, cx: &Context<GitScreen>) -> Self {
+        self.tab_stop(false).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                if let Some(f) = &this.menu_focus {
+                    window.focus(f, cx);
+                }
+                window.prevent_default();
+            }),
+        )
+    }
+}
+
+impl<E: InteractiveElement> Control for E {}
+
+/// A checkbox's `aria-checked`: `None` is the indeterminate state.
+fn checked(state: Option<bool>) -> Toggled {
+    match state {
+        Some(true) => Toggled::True,
+        Some(false) => Toggled::False,
+        None => Toggled::Mixed,
+    }
+}
+
+/// The focus ring of a control that hides until its row is hovered: it
+/// shows while the keyboard focuses it.
+fn shown_ring(
+    c: &Colors,
+) -> impl Fn(gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement + Clone {
+    let ring = Ring::from(c.accent);
+    move |s| ring.style(s).opacity(1.)
+}
+
 /// A checkbox (`accent-[var(--accent)]`): `Some(true)` checked, `None`
 /// indeterminate.
 fn checkbox(id: String, state: Option<bool>, enabled: bool, c: &Colors) -> Stateful<Div> {
@@ -409,6 +465,10 @@ pub struct GitScreen {
     sub_hover: (bool, bool),
     sub_inside: bool,
     focus_commit: bool,
+    /// The page was just mounted: its next draw focuses the screen, so the
+    /// changes' keys work without a click (U22k). The TS listens on the
+    /// window (ChangesList.tsx:403), which needs no focus.
+    focus_arrival: bool,
     editor_view: Option<CodeView>,
     old_view: Option<CodeView>,
     generation: u64,
@@ -528,6 +588,7 @@ impl GitScreen {
             sub_hover: (false, false),
             sub_inside: false,
             focus_commit: false,
+            focus_arrival: false,
             editor_view: None,
             old_view: None,
             generation: 0,
@@ -576,6 +637,7 @@ impl GitScreen {
                     generation: self.generation,
                 });
                 self.shown_revision = None;
+                self.focus_arrival = true;
                 // The page's effects write the console's state on mount.
                 let p = self.prefs.clone();
                 self.store(CONSOLE_OPEN_KEY, flag(p.console_open), cx);
@@ -999,7 +1061,13 @@ impl GitScreen {
             .bg(h(c.panel))
             .map(text_px(12., 16.))
             .child(
+                // `<Link href="/">` (page.tsx:1600), named by its text.
                 hit("git-chat-link")
+                    .pressable(Role::Link, "Chat", c.accent)
+                    .held(true, cx)
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(GitEvent::Navigate("/".into()));
+                    }))
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -1007,9 +1075,7 @@ impl GitScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(GitEvent::Navigate("/".into()));
-                    })),
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("·"))
             .child(icon("GitBranch", 14., muted))
@@ -1045,20 +1111,36 @@ impl GitScreen {
         if let Some(badge) = &p.pr_badge {
             row = row.child(pr_badge_element(badge, c, cx));
         }
-        let remote = |id: &str, op: crate::data::RemoteOp, cx: &mut Context<Self>| {
-            header_button(id, sync_ok, c).when(sync_ok, |d| {
-                d.on_click(cx.listener(move |this, _, _, cx| {
-                    this.act(|p| p.run_remote(op), cx);
-                }))
-            })
+        // Each `<button>` is named by its text (the label, then the count
+        // pill's number) and described by its `title` (page.tsx:1664-1784).
+        let counted = |label: &'static str, n: f64| {
+            if n > 0. {
+                format!("{label} {}", js_number(n))
+            } else {
+                label.to_owned()
+            }
         };
-        let stage = |id: &str, op: crate::data::StageOp, cx: &mut Context<Self>| {
-            header_button(id, stage_ok, c).when(stage_ok, |d| {
-                d.on_click(cx.listener(move |this, _, _, cx| {
-                    this.act(|p| p.run_stage(op), cx);
-                }))
-            })
+        let remote = |id: &str, name: String, op: crate::data::RemoteOp, cx: &mut Context<Self>| {
+            header_button(id, sync_ok, c)
+                .pressable(Role::Button, name, c.accent)
+                .held(sync_ok, cx)
+                .when(sync_ok, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        this.act(|p| p.run_remote(op), cx);
+                    }))
+                })
         };
+        let stage =
+            |id: &str, name: &'static str, op: crate::data::StageOp, cx: &mut Context<Self>| {
+                header_button(id, stage_ok, c)
+                    .pressable(Role::Button, name, c.accent)
+                    .held(stage_ok, cx)
+                    .when(stage_ok, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.act(|p| p.run_stage(op), cx);
+                        }))
+                    })
+            };
         use crate::data::{RemoteOp, StageOp};
         let small = |s: &'static str| div().map(text_px(11., 14.)).child(s);
         let red300 = h(step("red-300"));
@@ -1071,76 +1153,120 @@ impl GitScreen {
             .items_center()
             .gap(px(4.))
             .child(
-                remote("git-fetch", RemoteOp::Fetch, cx)
-                    .tooltip(tooltip("git fetch --all --prune".into()))
-                    .child(icon("CloudDownload", 12., muted))
-                    .child(small(label(page::Busy::Fetch, "Fetch", "Fetching…"))),
+                remote(
+                    "git-fetch",
+                    label(page::Busy::Fetch, "Fetch", "Fetching…").into(),
+                    RemoteOp::Fetch,
+                    cx,
+                )
+                .aria_description("git fetch --all --prune")
+                .tooltip(tooltip("git fetch --all --prune".into()))
+                .child(icon("CloudDownload", 12., muted))
+                .child(small(label(page::Busy::Fetch, "Fetch", "Fetching…")))
+                .a11y_disabled(!sync_ok),
             )
             .child(
-                remote("git-pull", RemoteOp::Pull, cx)
-                    .tooltip(tooltip(page::pull_title(behind)))
-                    .child(icon("ArrowDownToLine", 12., muted))
-                    .child(small(label(page::Busy::Pull, "Pull", "Pulling…")))
-                    .when(behind > 0., |d| {
-                        d.child(count_badge("pull-badge", behind, c))
-                    }),
+                remote(
+                    "git-pull",
+                    counted(label(page::Busy::Pull, "Pull", "Pulling…"), behind),
+                    RemoteOp::Pull,
+                    cx,
+                )
+                .aria_description(page::pull_title(behind))
+                .tooltip(tooltip(page::pull_title(behind)))
+                .child(icon("ArrowDownToLine", 12., muted))
+                .child(small(label(page::Busy::Pull, "Pull", "Pulling…")))
+                .when(behind > 0., |d| {
+                    d.child(count_badge("pull-badge", behind, c))
+                })
+                .a11y_disabled(!sync_ok),
             )
             .child(
                 header_button("pull-with-claude-button", sync_ok, c)
+                    .pressable(
+                        Role::Button,
+                        counted(
+                            label(page::Busy::Pull, "Pull + resolve", "Pulling…"),
+                            behind,
+                        ),
+                        c.accent,
+                    )
+                    .held(sync_ok, cx)
                     .when(sync_ok, |d| {
                         d.on_click(cx.listener(|this, _, _, cx| {
                             this.act(GitPage::run_pull_with_claude, cx);
                         }))
                     })
+                    .aria_description(page::pull_resolve_title(behind))
                     .tooltip(tooltip(page::pull_resolve_title(behind)))
                     .child(icon("Sparkles", 12., muted))
                     .child(icon("ArrowDownToLine", 12., muted))
                     .child(small(label(page::Busy::Pull, "Pull + resolve", "Pulling…")))
                     .when(behind > 0., |d| {
                         d.child(count_badge("pull-resolve-badge", behind, c))
-                    }),
+                    })
+                    .a11y_disabled(!sync_ok),
             )
             .child(
-                remote("git-push", RemoteOp::Push, cx)
-                    .tooltip(tooltip(page::push_title(ahead)))
-                    .child(icon("ArrowUpFromLine", 12., muted))
-                    .child(small(label(page::Busy::Push, "Push", "Pushing…")))
-                    .when(ahead > 0., |d| d.child(count_badge("push-badge", ahead, c))),
+                remote(
+                    "git-push",
+                    counted(label(page::Busy::Push, "Push", "Pushing…"), ahead),
+                    RemoteOp::Push,
+                    cx,
+                )
+                .aria_description(page::push_title(ahead))
+                .tooltip(tooltip(page::push_title(ahead)))
+                .child(icon("ArrowUpFromLine", 12., muted))
+                .child(small(label(page::Busy::Push, "Push", "Pushing…")))
+                .when(ahead > 0., |d| d.child(count_badge("push-badge", ahead, c)))
+                .a11y_disabled(!sync_ok),
             )
             .child(div().mx(px(4.)).h(px(12.)).w(px(1.)).bg(h(c.border)))
             .child(
-                stage("git-stage", StageOp::Stage, cx)
+                stage("git-stage", "Stage", StageOp::Stage, cx)
+                    .aria_description("Stage selected")
                     .tooltip(tooltip("Stage selected".into()))
                     .child(icon("Plus", 12., muted))
-                    .child(small("Stage")),
+                    .child(small("Stage"))
+                    .a11y_disabled(!stage_ok),
             )
             .child(
-                stage("git-unstage", StageOp::Unstage, cx)
+                stage("git-unstage", "Unstage", StageOp::Unstage, cx)
+                    .aria_description("Unstage selected")
                     .tooltip(tooltip("Unstage selected".into()))
                     .child(icon("Minus", 12., muted))
-                    .child(small("Unstage")),
+                    .child(small("Unstage"))
+                    .a11y_disabled(!stage_ok),
             )
             .child(
                 header_button_hover("git-rollback", stage_ok, c, red_hover, red300)
+                    .pressable(Role::Button, "Rollback", c.accent)
+                    .held(stage_ok, cx)
                     .when(stage_ok, |d| {
                         d.on_click(cx.listener(|this, _, _, cx| {
                             this.act(|p| p.run_stage(StageOp::Discard), cx);
                         }))
                     })
+                    .aria_description("Discard local changes (rollback)")
                     .text_color(red300)
                     .tooltip(tooltip("Discard local changes (rollback)".into()))
                     .child(icon("Undo2", 12., red300))
-                    .child(small("Rollback")),
+                    .child(small("Rollback"))
+                    .a11y_disabled(!stage_ok),
             )
             .child(
+                // An icon button: named by its `title` (page.tsx:1779).
                 header_button("git-refresh", refresh_ok, c)
+                    .pressable(Role::Button, "Refresh", c.accent)
+                    .held(refresh_ok, cx)
+                    .when(refresh_ok, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| this.act(GitPage::refresh, cx)))
+                    })
                     .w(px(24.))
                     .justify_center()
                     .tooltip(tooltip("Refresh".into()))
                     .child(icon("RefreshCw", 14., muted))
-                    .when(refresh_ok, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| this.act(GitPage::refresh, cx)))
-                    }),
+                    .a11y_disabled(!refresh_ok),
             );
         row.child(buttons).into_any_element()
     }
@@ -1150,18 +1276,16 @@ impl GitScreen {
         let enabled = p.busy.is_none() && current.is_some();
         let open = p.branches.open;
         let (panel_2, fg, muted) = (h(c.panel_2), h(c.foreground), h(c.muted));
+        // Named by its text, described by its `title`; the TS button has no
+        // `aria-expanded` (BranchSwitcher.tsx:448-453).
         let chip = header_button("branch-switcher-button", enabled, c)
-            .map(text_px(12., 16.))
-            .when(open, |d| d.bg(panel_2).text_color(fg))
-            .when(!open, |d| d.text_color(muted))
-            .tooltip(tooltip(branches::chip_title(current.as_deref())))
-            .child(
-                div()
-                    .font_family(fonts::MONO)
-                    .when(p.detached(), |d| d.text_color(h(step("amber-300"))))
-                    .child(branches::chip_label(current.as_deref())),
+            .pressable(
+                Role::Button,
+                branches::chip_label(current.as_deref()),
+                c.accent,
             )
-            .child(div().opacity(0.6).child(icon("ChevronDown", 12., muted)))
+            .held(enabled || open, cx)
+            .aria_description(branches::chip_title(current.as_deref()))
             .when(enabled || open, |d| {
                 d.on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, window, cx| {
                     let closed_by_this_press = match ev {
@@ -1179,7 +1303,19 @@ impl GitScreen {
                     this.act(GitPage::toggle_branches, cx);
                     this.focus_filter(window, cx);
                 }))
-            });
+            })
+            .map(text_px(12., 16.))
+            .when(open, |d| d.bg(panel_2).text_color(fg))
+            .when(!open, |d| d.text_color(muted))
+            .tooltip(tooltip(branches::chip_title(current.as_deref())))
+            .child(
+                div()
+                    .font_family(fonts::MONO)
+                    .when(p.detached(), |d| d.text_color(h(step("amber-300"))))
+                    .child(branches::chip_label(current.as_deref())),
+            )
+            .child(div().opacity(0.6).child(icon("ChevronDown", 12., muted)))
+            .a11y_disabled(!(enabled || open));
         div()
             .relative()
             .flex_none()
@@ -1310,17 +1446,22 @@ impl GitScreen {
                             }),
                     )
                     .child(
+                        // An icon button named by its `title`
+                        // (BranchSwitcher.tsx:480-484).
                         header_button("branch-switcher-refresh", !b.loading, c)
+                            .pressable(Role::Button, "Refresh", c.accent)
+                            .held(!b.loading, cx)
+                            .when(!b.loading, |d| {
+                                d.on_click(cx.listener(|this, _, _, cx| {
+                                    this.act(GitPage::reload_branches, cx);
+                                }))
+                            })
                             .w(px(20.))
                             .h(px(20.))
                             .justify_center()
                             .tooltip(tooltip("Refresh".into()))
                             .child(icon("RefreshCw", 12., muted))
-                            .when(!b.loading, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| {
-                                    this.act(GitPage::reload_branches, cx);
-                                }))
-                            }),
+                            .a11y_disabled(b.loading),
                     ),
             );
         if let Some(e) = &b.action_error {
@@ -1331,7 +1472,16 @@ impl GitScreen {
         }
         pop = pop.child(list).child(
             div().border_t_1().border_color(h(c.border)).child(
+                // BranchSwitcher.tsx:566-573, named by its text.
                 hit("branch-switcher-new")
+                    .pressable(Role::Button, "New branch…", c.accent)
+                    .held(true, cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(
+                            |p| p.branch_action(BranchAction::NewBranch { start_point: None }),
+                            cx,
+                        );
+                    }))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -1340,12 +1490,7 @@ impl GitScreen {
                     .hover(move |d| d.bg(panel_2))
                     .child(icon("Plus", 14., h(c.foreground)))
                     .child("New branch…")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.act(
-                            |p| p.branch_action(BranchAction::NewBranch { start_point: None }),
-                            cx,
-                        );
-                    })),
+                    .a11y(),
             ),
         );
         let mut menu_el = None;
@@ -1353,7 +1498,10 @@ impl GitScreen {
             && let Some(br) = b.branch_for_key(key)
         {
             let items = branches::actions_for(br, current.as_deref());
+            // `role="menu"`, unnamed as in the TS (BranchSwitcher.tsx:586).
             let mut menu = div()
+                .id("branch-menu")
+                .role(Role::Menu)
                 .debug_selector({
                     let id = format!("branch-menu-{}-{}", br.kind, br.name);
                     sel(id)
@@ -1381,8 +1529,12 @@ impl GitScreen {
                 let danger = item.danger;
                 let red_hover = a(step("red-500"), 15.);
                 let action = item.action.clone();
+                // `role="menuitem"`, named by its text, `disabled` as the
+                // TS (BranchSwitcher.tsx:595-599).
                 menu = menu.child(
                     hit(format!("branch-menu-item-{i}"))
+                        .pressable(Role::MenuItem, item.label.clone(), c.accent)
+                        .held(enabled, cx)
                         .px(px(12.))
                         .py(px(6.))
                         .map(text_px(12., 16.))
@@ -1395,10 +1547,11 @@ impl GitScreen {
                                     this.act(|p| p.branch_action(action), cx);
                                 }))
                         })
-                        .child(item.label),
+                        .child(item.label)
+                        .a11y_disabled(!enabled),
                 );
             }
-            menu_el = Some(menu);
+            menu_el = Some(menu.a11y());
         }
         // The submenu beside the list, in one box (a click in it isn't
         // outside the popover).
@@ -1455,7 +1608,18 @@ impl GitScreen {
             icon("GitBranch", 12., muted)
         };
         let name = br.name.clone();
+        // Named by its text (the name, then the upstream it shows) and, when
+        // that isn't the name alone, described by its `title`
+        // (BranchSwitcher.tsx:665-689); `disabled` while it is busy.
+        let upstream = br.upstream.clone().filter(|_| br.is_local());
+        let pick_name = match &upstream {
+            Some(up) => format!("{} {up}", br.name),
+            None => br.name.clone(),
+        };
         let pick = hit(format!("branch-row-{}-{}", br.kind, br.name))
+            .pressable(Role::Button, pick_name, c.accent)
+            .held(!busy, cx)
+            .when(upstream.is_some(), |d| d.aria_description(br.name.clone()))
             .flex()
             .flex_1()
             .min_w_0()
@@ -1482,7 +1646,7 @@ impl GitScreen {
                     .font_family(fonts::MONO)
                     .child(br.name.clone()),
             )
-            .when_some(br.upstream.clone().filter(|_| br.is_local()), |d, up| {
+            .when_some(upstream, |d, up| {
                 d.child(
                     div()
                         .flex_none()
@@ -1491,8 +1655,26 @@ impl GitScreen {
                         .text_color(muted)
                         .child(up),
                 )
-            });
+            })
+            .a11y_disabled(busy);
+        // Named by its `title`, with `aria-expanded`
+        // (BranchSwitcher.tsx:692-709).
+        let toggle_title = if menu_open {
+            "Hide branch actions"
+        } else {
+            "Show branch actions"
+        };
         let toggle = hit(format!("branch-actions-{}-{}", br.kind, br.name))
+            .pressable(Role::Button, toggle_title, c.accent)
+            .held(true, cx)
+            .disclosure(menu_open)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if let Some(m) = this.mounted.as_mut() {
+                    m.page.branches.toggle_menu(&key);
+                    cx.notify();
+                }
+            }))
             .mr(px(4.))
             .flex()
             .flex_none()
@@ -1501,26 +1683,13 @@ impl GitScreen {
             .size(px(20.))
             .rounded(px(4.))
             .hover(move |d| d.bg(panel).text_color(fg))
-            .tooltip(tooltip(
-                if menu_open {
-                    "Hide branch actions"
-                } else {
-                    "Show branch actions"
-                }
-                .into(),
-            ))
+            .tooltip(tooltip(toggle_title.into()))
             .child(icon(
                 "ChevronRight",
                 12.,
                 if menu_open { fg } else { muted },
             ))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                if let Some(m) = this.mounted.as_mut() {
-                    m.page.branches.toggle_menu(&key);
-                    cx.notify();
-                }
-            }));
+            .a11y();
         div()
             .relative()
             .when(current, |d| d.bg(a(c.panel_2, 60.)))
@@ -1539,7 +1708,6 @@ impl GitScreen {
     fn banner(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
         let text = p.banner()?.to_owned();
         let red300 = h(step("red-300"));
-        let _ = c;
         Some(
             div()
                 .debug_selector(|| "git-banner".into())
@@ -1564,9 +1732,10 @@ impl GitScreen {
                         .child(text),
                 )
                 .child(
+                    // page.tsx:1794-1800, named by its text.
                     hit("git-banner-console")
-                        .flex_none()
-                        .child("View in console →")
+                        .pressable(Role::Button, "View in console →", c.accent)
+                        .held(true, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(m) = this.mounted.as_mut() {
                                 m.page.console.open = true;
@@ -1574,7 +1743,10 @@ impl GitScreen {
                             cx.emit(GitEvent::ShowConsole);
                             this.persist(cx);
                             cx.notify();
-                        })),
+                        }))
+                        .flex_none()
+                        .child("View in console →")
+                        .a11y(),
                 )
                 .into_any_element(),
         )
@@ -1617,21 +1789,31 @@ impl GitScreen {
             .map(text_px(11., 14.))
             .text_color(muted)
             .child(
-                checkbox("changes-select-all".into(), all, n > 0, c).when(n > 0, |d| {
-                    let next = all != Some(true);
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(m) = this.mounted.as_mut() {
-                            m.page.toggle_all(next);
-                            cx.notify();
-                        }
-                    }))
-                }),
+                // ChangesList.tsx:460-470: `aria-label`, indeterminate.
+                checkbox("changes-select-all".into(), all, n > 0, c)
+                    .pressable(Role::CheckBox, "Select all changes", c.accent)
+                    .held(n > 0, cx)
+                    .toggle(checked(all))
+                    .when(n > 0, |d| {
+                        let next = all != Some(true);
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(m) = this.mounted.as_mut() {
+                                m.page.toggle_all(next);
+                                cx.notify();
+                            }
+                        }))
+                    })
+                    .a11y_disabled(n == 0),
             )
             .child("CHANGES")
             .child(div().ml_auto().child(format!("{n} file{}", plural(n))))
             .child(self.view_options(c, cx))
             .child(
+                // ChangesList.tsx:482-487: `aria-label` and `title`.
                 hit("changes-refresh")
+                    .pressable(Role::Button, "Refresh changes", c.accent)
+                    .held(!refreshing, cx)
+                    .aria_description("Refresh — re-run git status")
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1643,7 +1825,8 @@ impl GitScreen {
                             .on_click(cx.listener(|this, _, _, cx| this.act(GitPage::refresh, cx)))
                     })
                     .tooltip(tooltip("Refresh — re-run git status".into()))
-                    .child(icon("RefreshCw", 12., muted)),
+                    .child(icon("RefreshCw", 12., muted))
+                    .a11y_disabled(refreshing),
             );
         if n == 0 {
             return div()
@@ -1667,8 +1850,18 @@ impl GitScreen {
             }
             let collapsed = p.collapsed_groups.contains(&key);
             let fg80 = a(c.foreground, 80.);
+            // The group's `<button>`: named by its text (the title, then
+            // the count), with no `aria-expanded` (ChangesList.tsx:674-685).
             let mut group = div().border_b_1().border_color(a(c.border, 60.)).child(
                 hit(format!("changes-group-{}", key.as_str()))
+                    .pressable(Role::Button, format!("{title} {}", items.len()), c.accent)
+                    .held(true, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(m) = this.mounted.as_mut() {
+                            m.page.toggle_group(key);
+                            cx.notify();
+                        }
+                    }))
                     .flex()
                     .w_full()
                     .items_center()
@@ -1695,12 +1888,7 @@ impl GitScreen {
                             .text_color(muted)
                             .child(items.len().to_string()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(m) = this.mounted.as_mut() {
-                            m.page.toggle_group(key);
-                            cx.notify();
-                        }
-                    })),
+                    .a11y(),
             );
             if !collapsed {
                 if p.group_by_directory {
@@ -1720,7 +1908,15 @@ impl GitScreen {
     fn view_options(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let open = self.view_options_open;
         let (panel_2, fg, muted) = (h(c.panel_2), h(c.foreground), h(c.muted));
+        // ChangesList.tsx:571-577: `aria-label`, `aria-expanded`.
         let button = hit("changes-view-options")
+            .pressable(Role::Button, "View options", c.accent)
+            .held(true, cx)
+            .disclosure(open)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.view_options_open = !this.view_options_open;
+                cx.notify();
+            }))
             .flex()
             .items_center()
             .justify_center()
@@ -1730,10 +1926,7 @@ impl GitScreen {
             .hover(move |d| d.bg(panel_2).text_color(fg))
             .tooltip(tooltip("View options".into()))
             .child(icon("Eye", 12., if open { fg } else { muted }))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.view_options_open = !this.view_options_open;
-                cx.notify();
-            }));
+            .a11y();
         let by_dir = self.group_by_directory;
         div()
             .relative()
@@ -1741,8 +1934,12 @@ impl GitScreen {
             .when(open, |d| {
                 d.child(
                     deferred(
+                        // `role="menu" aria-label="View options"`
+                        // (ChangesList.tsx:587-590).
                         div()
                             .id("changes-view-options-menu")
+                            .role(Role::Menu)
+                            .aria_label("View options")
                             .occlude()
                             .absolute()
                             .right_0()
@@ -1766,7 +1963,20 @@ impl GitScreen {
                                     .child("Group By"),
                             )
                             .child(
+                                // `role="menuitemcheckbox" aria-checked`
+                                // (ChangesList.tsx:593-609).
                                 hit("changes-group-by-directory")
+                                    .pressable(Role::MenuItemCheckBox, "Directory", c.accent)
+                                    .held(true, cx)
+                                    .toggle(by_dir)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.view_options_open = false;
+                                        if let Some(m) = this.mounted.as_mut() {
+                                            m.page.group_by_directory = !by_dir;
+                                        }
+                                        this.persist(cx);
+                                        cx.notify();
+                                    }))
                                     .flex()
                                     .items_center()
                                     .gap(px(8.))
@@ -1781,19 +1991,13 @@ impl GitScreen {
                                             .when(by_dir, |d| d.child(icon("Check", 12., fg))),
                                     )
                                     .child("Directory")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.view_options_open = false;
-                                        if let Some(m) = this.mounted.as_mut() {
-                                            m.page.group_by_directory = !by_dir;
-                                        }
-                                        this.persist(cx);
-                                        cx.notify();
-                                    })),
+                                    .a11y(),
                             )
                             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                                 this.view_options_open = false;
                                 cx.notify();
-                            })),
+                            }))
+                            .a11y(),
                     )
                     .with_priority(1),
                 )
@@ -1836,7 +2040,29 @@ impl GitScreen {
         let paths = node.file_paths.clone();
         let next = state != Some(true);
         let k1 = key.clone();
+        // The folder's row is one click target here (the TS has the chevron
+        // and the name as two buttons that both toggle it): it takes the
+        // chevron's `aria-label` and `aria-expanded` and the name button's
+        // `title` (ChangesList.tsx:748-775).
         let row = hit(format!("changes-dir-{}-{}", mode.as_str(), node.path))
+            .pressable(
+                Role::Button,
+                format!(
+                    "{} {}",
+                    if collapsed { "Expand" } else { "Collapse" },
+                    node.path
+                ),
+                c.accent,
+            )
+            .held(true, cx)
+            .disclosure(!collapsed)
+            .aria_description(node.path.clone())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(m) = this.mounted.as_mut() {
+                    m.page.toggle_dir_collapsed(&k1);
+                    cx.notify();
+                }
+            }))
             .flex()
             .items_center()
             .gap(px(6.))
@@ -1855,19 +2081,28 @@ impl GitScreen {
                 muted,
             ))
             .child(
+                // ChangesList.tsx:757-769: `aria-label`, indeterminate.
                 checkbox(
                     format!("changes-dir-check-{}-{}", mode.as_str(), node.path),
                     state,
                     true,
                     c,
                 )
+                .pressable(
+                    Role::CheckBox,
+                    format!("Include all files in {} in commit", node.path),
+                    c.accent,
+                )
+                .held(true, cx)
+                .toggle(checked(state))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(m) = this.mounted.as_mut() {
                         m.page.toggle_dir(&paths, next);
                         cx.notify();
                     }
-                })),
+                }))
+                .a11y(),
             )
             .child(icon("Folder", 12., muted))
             .child(
@@ -1883,12 +2118,7 @@ impl GitScreen {
                     .text_color(muted)
                     .child(node.file_paths.len().to_string()),
             )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(m) = this.mounted.as_mut() {
-                    m.page.toggle_dir_collapsed(&k1);
-                    cx.notify();
-                }
-            }));
+            .a11y();
         let mut out = vec![row.into_any_element()];
         if !collapsed {
             out.extend(self.dir_children(p, node, mode, depth + 1, c, cx));
@@ -1915,8 +2145,14 @@ impl GitScreen {
         let untracked_row = mode == DiffMode::Untracked;
         let (panel, panel_2, muted, fg) = (h(c.panel), h(c.panel_2), h(c.muted), h(c.foreground));
         let group = SharedString::from(format!("row-{}-{}", mode.as_str(), f.path));
-        let hover_action = |id: String| {
+        // A row's action hides until the row is hovered or selected; it
+        // also shows while the keyboard focuses it.
+        let shown = shown_ring(c);
+        let hover_action = |id: String, name: String, enabled: bool, cx: &mut Context<Self>| {
             hit(id)
+                .pressable(Role::Button, name, c.accent)
+                .held(enabled, cx)
+                .focus_visible(shown.clone())
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1929,9 +2165,10 @@ impl GitScreen {
         };
         let path = f.path.clone();
         let check_path = f.path.clone();
-        let checked = p.checked.contains(&f.path);
+        let is_checked = p.checked.contains(&f.path);
         let selection = DiffSelection::new(&f.path, mode);
         let (s1, s2, s3) = (selection.clone(), selection.clone(), selection.clone());
+        let shown_path = changes::display_path(f, mode, grouped);
         let mut label = div()
             .flex()
             .flex_1()
@@ -1961,88 +2198,21 @@ impl GitScreen {
                 .min_w_0()
                 .truncate()
                 .font_family(fonts::MONO)
-                .child(changes::display_path(f, mode, grouped)),
+                .child(shown_path.clone()),
         );
+        // A change is an option of the list (U22k): named by the path it
+        // shows, described by its `title` (ChangesList.tsx:865-886, a
+        // `<button>` there), `selected` when it is the open one. The arrows
+        // walk the rows, so a row is no Tab stop; its checkbox and its
+        // actions are.
         let row = div()
             .id(ElementId::Name(
                 format!("change-row-{}-{}", mode.as_str(), f.path).into(),
             ))
-            .debug_selector(sel(format!("change-row-{}-{}", mode.as_str(), f.path)))
-            .group(group.clone())
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .py(px(2.))
-            .pr(px(12.))
-            .pl(px(ROW_INSET_PX + depth as f32 * INDENT_STEP_PX))
-            .hover(move |d| d.bg(panel_2))
-            .when(is_sel, |d| d.bg(panel_2))
-            .tooltip(tooltip(changes::row_title(f, mode, true)))
-            .child(
-                checkbox(
-                    format!("change-check-{}-{}", mode.as_str(), f.path),
-                    Some(checked),
-                    true,
-                    c,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    if let Some(m) = this.mounted.as_mut() {
-                        m.page.toggle_check(&check_path, !checked);
-                        cx.notify();
-                    }
-                })),
-            )
-            .child(label)
-            .child(
-                hover_action(format!("changes-open-window-{}-{}", mode.as_str(), f.path))
-                    .hover(move |d| d.bg(panel).text_color(fg))
-                    .tooltip(tooltip("Open in new window".into()))
-                    .child(icon("ExternalLink", 12., muted))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.open_file_window(s1.clone(), cx);
-                    })),
-            )
-            .when(!untracked_row, |d| {
-                let path = path.clone();
-                let amber = a(step("amber-500"), 15.);
-                d.child(
-                    hover_action(format!("changes-revert-{}-{}", mode.as_str(), f.path))
-                        .when(!deleting, |d| d.hover(move |d| d.bg(amber)))
-                        .tooltip(tooltip("Revert change (restore to HEAD)".into()))
-                        .child(icon("Undo2", 12., muted))
-                        .when(!deleting, |d| {
-                            d.on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                let path = path.clone();
-                                this.act(|p| p.revert_single(&path), cx);
-                            }))
-                        }),
-                )
-            })
-            .child({
-                let path = path.clone();
-                let red = a(step("red-500"), 15.);
-                hover_action(format!("changes-delete-{}-{}", mode.as_str(), f.path))
-                    .when(!deleting, |d| d.hover(move |d| d.bg(red)))
-                    .tooltip(tooltip(
-                        if untracked_row {
-                            "Delete file from disk"
-                        } else {
-                            "Delete file (git rm — stages deletion)"
-                        }
-                        .into(),
-                    ))
-                    .child(icon("Trash2", 12., muted))
-                    .when(!deleting, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            let path = path.clone();
-                            this.act(|p| p.remove_single(&path), cx);
-                        }))
-                    })
-            })
+            .pressable(Role::ListBoxOption, shown_path, c.accent)
+            .held(false, cx)
+            .aria_selected(is_sel)
+            .aria_description(changes::row_title(f, mode, true))
             .on_click(
                 cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                     if ev.click_count() >= 2 {
@@ -2056,6 +2226,122 @@ impl GitScreen {
                     }
                 }),
             )
+            .debug_selector(sel(format!("change-row-{}-{}", mode.as_str(), f.path)))
+            .group(group.clone())
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .py(px(2.))
+            .pr(px(12.))
+            .pl(px(ROW_INSET_PX + depth as f32 * INDENT_STEP_PX))
+            .hover(move |d| d.bg(panel_2))
+            .when(is_sel, |d| d.bg(panel_2))
+            .tooltip(tooltip(changes::row_title(f, mode, true)))
+            .child(
+                // ChangesList.tsx:857-863: `aria-label`.
+                checkbox(
+                    format!("change-check-{}-{}", mode.as_str(), f.path),
+                    Some(is_checked),
+                    true,
+                    c,
+                )
+                .pressable(
+                    Role::CheckBox,
+                    format!("Include {} in commit", f.path),
+                    c.accent,
+                )
+                .held(true, cx)
+                .toggle(is_checked)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(m) = this.mounted.as_mut() {
+                        m.page.toggle_check(&check_path, !is_checked);
+                        cx.notify();
+                    }
+                }))
+                .a11y(),
+            )
+            .child(label)
+            .child(
+                // ChangesList.tsx:918-926: `aria-label`, `title`.
+                hover_action(
+                    format!("changes-open-window-{}-{}", mode.as_str(), f.path),
+                    format!("Open {} in new window", f.path),
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open_file_window(s1.clone(), cx);
+                }))
+                .aria_description("Open in new window")
+                .hover(move |d| d.bg(panel).text_color(fg))
+                .tooltip(tooltip("Open in new window".into()))
+                .child(icon("ExternalLink", 12., muted))
+                .a11y(),
+            )
+            .when(!untracked_row, |d| {
+                let path = path.clone();
+                let amber = a(step("amber-500"), 15.);
+                d.child(
+                    // ChangesList.tsx:933-941: `aria-label` (its `title`).
+                    hover_action(
+                        format!("changes-revert-{}-{}", mode.as_str(), f.path),
+                        "Revert change (restore to HEAD)".into(),
+                        !deleting,
+                        cx,
+                    )
+                    .when(!deleting, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            let path = path.clone();
+                            this.act(|p| p.revert_single(&path), cx);
+                        }))
+                    })
+                    .when(!deleting, |d| d.hover(move |d| d.bg(amber)))
+                    .tooltip(tooltip("Revert change (restore to HEAD)".into()))
+                    .child(icon("Undo2", 12., muted))
+                    .a11y_disabled(deleting),
+                )
+            })
+            .child({
+                let path = path.clone();
+                let red = a(step("red-500"), 15.);
+                // ChangesList.tsx:951-964: `aria-label`, and the `title`
+                // where it says more.
+                hover_action(
+                    format!("changes-delete-{}-{}", mode.as_str(), f.path),
+                    if untracked_row {
+                        "Delete file from disk"
+                    } else {
+                        "Delete file (git rm)"
+                    }
+                    .into(),
+                    !deleting,
+                    cx,
+                )
+                .when(!deleting, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        let path = path.clone();
+                        this.act(|p| p.remove_single(&path), cx);
+                    }))
+                })
+                .when(!untracked_row, |d| {
+                    d.aria_description("Delete file (git rm — stages deletion)")
+                })
+                .when(!deleting, |d| d.hover(move |d| d.bg(red)))
+                .tooltip(tooltip(
+                    if untracked_row {
+                        "Delete file from disk"
+                    } else {
+                        "Delete file (git rm — stages deletion)"
+                    }
+                    .into(),
+                ))
+                .child(icon("Trash2", 12., muted))
+                .a11y_disabled(deleting)
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
@@ -2085,7 +2371,8 @@ impl GitScreen {
                         position,
                     });
                 }),
-            );
+            )
+            .a11y();
         row.into_any_element()
     }
 
@@ -2135,7 +2422,9 @@ impl GitScreen {
             .when(cb.generating, |d| d.opacity(0.6))
             .when_some(self.message.as_ref(), |d, m| {
                 d.child(
+                    // `aria-label="Commit message"` (CommitBox.tsx:376).
                     Textarea::new(m)
+                        .aria_label("Commit message")
                         .appearance(false)
                         .disabled(cb.generating)
                         .text_size(px(12.))
@@ -2159,7 +2448,12 @@ impl GitScreen {
                 .child(e)
         });
         let panel = h(c.panel);
+        // Named by its text, described by its `title`
+        // (CommitBox.tsx:413-430).
         let generate = hit("commit-generate")
+            .pressable(Role::Button, cb.generate_label(), c.accent)
+            .held(can_generate, cx)
+            .aria_description(CommitBox::generate_title(n))
             .flex()
             .items_center()
             .gap(px(4.))
@@ -2179,8 +2473,12 @@ impl GitScreen {
             })
             .tooltip(tooltip(CommitBox::generate_title(n).into()))
             .child(icon("Sparkles", 12., fg))
-            .child(cb.generate_label());
+            .child(cb.generate_label())
+            .a11y_disabled(!can_generate);
+        // Named by its text; no `title` (CommitBox.tsx:433-444).
         let commit = hit("commit-button")
+            .pressable(Role::Button, CommitBox::commit_label(busy), c.accent)
+            .held(can_commit, cx)
             .flex()
             .items_center()
             .gap(px(4.))
@@ -2197,7 +2495,8 @@ impl GitScreen {
                     .on_click(cx.listener(|this, _, _, cx| this.act(GitPage::submit, cx)))
             })
             .child(icon("GitCommit", 12., white))
-            .child(CommitBox::commit_label(busy));
+            .child(CommitBox::commit_label(busy))
+            .a11y_disabled(!can_commit);
         let in_flight = cb.combo_step.is_some();
         let combo_bg = if cb.cancelling {
             h(c.panel_2)
@@ -2207,7 +2506,12 @@ impl GitScreen {
             h(c.accent)
         };
         let combo_fg = if cb.cancelling { muted } else { white };
+        // Named by its text, described by its `title`
+        // (CommitBox.tsx:453-475).
         let combo = hit("commit-and-push-button")
+            .pressable(Role::Button, cb.combo_label(), c.accent)
+            .held(combo_enabled, cx)
+            .aria_description(cb.combo_title(n))
             .flex()
             .items_center()
             .gap(px(6.))
@@ -2238,7 +2542,8 @@ impl GitScreen {
                     ))
                 }
             })
-            .child(cb.combo_label());
+            .child(cb.combo_label())
+            .a11y_disabled(!combo_enabled);
         div()
             .debug_selector(|| "commit-box".into())
             .flex()
@@ -2306,7 +2611,14 @@ impl GitScreen {
         let accent20 = a(c.accent, 20.);
         let mode_tab = |m: DiffMode, cx: &mut Context<Self>| {
             let on = selected.mode == m;
+            // `role="tab" aria-selected` (GitFileView.tsx:141-167).
             hit(format!("diff-mode-{}", m.as_str()))
+                .pressable(Role::Tab, m.label(), c.accent)
+                .held(true, cx)
+                .aria_selected(on)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.act(|p| p.set_diff_mode(m), cx);
+                }))
                 .px(px(8.))
                 .py(px(2.))
                 .when(m == DiffMode::Worktree, |d| {
@@ -2315,12 +2627,14 @@ impl GitScreen {
                 .when(on, |d| d.bg(accent20).text_color(fg))
                 .when(!on, |d| d.text_color(muted).hover(move |d| d.bg(panel_2)))
                 .child(m.label())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.act(|p| p.set_diff_mode(m), cx);
-                }))
+                .a11y()
         };
         let mode = if p.needs_mode_toggle() {
+            // `role="tablist" aria-label="Diff view"` (GitFileView.tsx:135-138).
             div()
+                .id("diff-mode-toggle")
+                .role(Role::TabList)
+                .aria_label("Diff view")
                 .debug_selector(|| "diff-mode-toggle".into())
                 .flex()
                 .flex_none()
@@ -2332,6 +2646,7 @@ impl GitScreen {
                 .map(text_px(10., 14.))
                 .child(mode_tab(DiffMode::Staged, cx))
                 .child(mode_tab(DiffMode::Worktree, cx))
+                .a11y()
                 .into_any_element()
         } else {
             div()
@@ -2349,8 +2664,26 @@ impl GitScreen {
         let s = selected.clone();
         let split = p.split_mode;
         let untracked = selected.mode == DiffMode::Untracked;
-        let layout_tab = |id: &'static str, label: &'static str, on: bool, enabled: bool| {
+        // `role="tab" aria-selected`, named by its text and described by
+        // its `title` (GitFileView.tsx:188-222).
+        let layout_tab = |id: &'static str,
+                          label: &'static str,
+                          title: &'static str,
+                          on: bool,
+                          enabled: bool,
+                          to_split: bool,
+                          cx: &mut Context<Self>| {
             hit(id)
+                .pressable(Role::Tab, label, c.accent)
+                .held(enabled, cx)
+                .aria_selected(on)
+                .aria_description(title)
+                .when(enabled, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        this.act(|p| p.set_split_mode(to_split), cx);
+                    }))
+                })
+                .tooltip(tooltip(title.into()))
                 .px(px(8.))
                 .py(px(2.))
                 .when(on, |d| d.bg(accent20).text_color(fg))
@@ -2359,7 +2692,17 @@ impl GitScreen {
                 .when(!enabled, |d| d.opacity(0.4))
                 .child(label)
         };
+        let split_title = if untracked {
+            "Untracked files have no old version to compare"
+        } else {
+            "Side-by-side — old left, current right"
+        };
+        // `role="tablist" aria-label="Right-pane layout"`
+        // (GitFileView.tsx:182-185).
         let layout = div()
+            .id("diff-layout-toggle")
+            .role(Role::TabList)
+            .aria_label("Right-pane layout")
             .debug_selector(|| "diff-layout-toggle".into())
             .ml_auto()
             .flex()
@@ -2371,32 +2714,32 @@ impl GitScreen {
             .bg(panel)
             .map(text_px(10., 14.))
             .child(
-                layout_tab("diff-layout-unified", "Unified", !split, true)
-                    .tooltip(tooltip(
-                        "Unified — single editable panel with diff highlights".into(),
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.act(|p| p.set_split_mode(false), cx);
-                    })),
+                layout_tab(
+                    "diff-layout-unified",
+                    "Unified",
+                    "Unified — single editable panel with diff highlights",
+                    !split,
+                    true,
+                    false,
+                    cx,
+                )
+                .a11y(),
             )
             .child(
-                layout_tab("diff-layout-split", "Split", split, !untracked)
-                    .border_l_1()
-                    .border_color(h(c.border))
-                    .tooltip(tooltip(
-                        if untracked {
-                            "Untracked files have no old version to compare"
-                        } else {
-                            "Side-by-side — old left, current right"
-                        }
-                        .into(),
-                    ))
-                    .when(!untracked, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| {
-                            this.act(|p| p.set_split_mode(true), cx);
-                        }))
-                    }),
-            );
+                layout_tab(
+                    "diff-layout-split",
+                    "Split",
+                    split_title,
+                    split,
+                    !untracked,
+                    true,
+                    cx,
+                )
+                .border_l_1()
+                .border_color(h(c.border))
+                .a11y_disabled(untracked),
+            )
+            .a11y();
         let in_window = self.file_view;
         let header = div()
             .debug_selector(|| "diff-header".into())
@@ -2423,7 +2766,13 @@ impl GitScreen {
             .child(layout)
             .when(!in_window, |d| {
                 d.child(
+                    // page.tsx:1890-1895: `aria-label` (its `title`).
                     hit("diff-open-window")
+                        .pressable(Role::Button, "Open in new window", c.accent)
+                        .held(true, cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_file_window(s.clone(), cx);
+                        }))
                         .flex()
                         .flex_none()
                         .items_center()
@@ -2433,9 +2782,7 @@ impl GitScreen {
                         .hover(move |d| d.bg(panel_2).text_color(fg))
                         .tooltip(tooltip("Open in new window".into()))
                         .child(icon("ExternalLink", 12., muted))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_file_window(s.clone(), cx);
-                        })),
+                        .a11y(),
                 )
             });
         if p.can_edit() {
@@ -2674,7 +3021,24 @@ fn pr_badge_element(
         div().text_color(tone).child(m)
     });
     let href = pr_badge::pr_badge_href(badge).map(str::to_owned);
+    // `<a href>`: named by its text, described by its `title`
+    // (page.tsx:1636-1662). Without a URL the anchor is no link.
+    let mut name = pr_badge::pr_badge_label(badge);
+    if badge.state == "draft" {
+        name.push_str(" draft");
+    }
+    if let Some(m) = pr_badge::pr_checks_mark(badge) {
+        name.push(' ');
+        name.push_str(m);
+    }
+    let title = pr_badge::pr_badge_title(badge);
     hit("pr-badge")
+        .when_some(href, |d, url| {
+            d.pressable(Role::Link, name, c.accent)
+                .held(true, cx)
+                .aria_description(title)
+                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
+        })
         .flex()
         .flex_none()
         .items_center()
@@ -2695,9 +3059,7 @@ fn pr_badge_element(
             d.child(div().opacity(0.8).child("draft"))
         })
         .children(mark)
-        .when_some(href, |d, url| {
-            d.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
-        })
+        .a11y()
         .into_any_element()
 }
 
@@ -2711,6 +3073,9 @@ impl Render for GitScreen {
         claudius_dialog::sync(&mut self.dialog, spec, window, cx);
         let c = Colors::of(self.theme);
         let focus = self.focus.clone().expect("made above");
+        if std::mem::take(&mut self.focus_arrival) {
+            window.focus(&focus, cx);
+        }
         let root = div()
             .id("git-screen")
             .debug_selector(|| "git-screen".into())
@@ -2749,12 +3114,12 @@ impl Render for GitScreen {
             }))
             .on_action(cx.listener(|this, _: &JumpToSource, window, cx| {
                 // Not while typing or in the menu (page.tsx:858).
-                if this.focus.as_ref().is_some_and(|f| f.is_focused(window)) {
+                if this.keys_free(window, cx) {
                     this.act(GitPage::jump_key, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &RollbackSelected, window, cx| {
-                if this.focus.as_ref().is_some_and(|f| f.is_focused(window)) {
+                if this.keys_free(window, cx) {
                     this.act(GitPage::rollback_key, cx);
                 }
             }))
@@ -3377,6 +3742,36 @@ impl GitScreen {
             .map(|v| [v.stripes.get_ranges(cx), v.ruler.get_ranges(cx)])
     }
 
+    /// Whether F4 and the rollback chord apply (page.tsx:858-864): the
+    /// focus is on the page or on one of its controls (Tab moves it there,
+    /// U22k), but not in a text field, the row menu or a dialog.
+    fn keys_free(&self, window: &Window, cx: &App) -> bool {
+        let Some(page) = &self.focus else {
+            return false;
+        };
+        if page.is_focused(window) {
+            return true;
+        }
+        if !page.contains_focused(window, cx) || self.dialog.is_some() {
+            return false;
+        }
+        let within = |f: FocusHandle| f.contains_focused(window, cx);
+        let typing = self
+            .message
+            .as_ref()
+            .is_some_and(|i| within(i.read(cx).focus_handle(cx)))
+            || [&self.branch_filter, &self.console_input]
+                .into_iter()
+                .flatten()
+                .any(|i| within(i.read(cx).focus_handle(cx)))
+            || [&self.editor_view, &self.old_view]
+                .into_iter()
+                .flatten()
+                .any(|v| within(v.state.read(cx).focus_handle(cx)));
+        let in_menu = self.menu_focus.clone().is_some_and(within);
+        !typing && !in_menu
+    }
+
     /// Focuses the screen itself, as a click on its background does
     /// (tests).
     pub fn focus_root(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3506,12 +3901,12 @@ impl GitScreen {
                     .items_center()
                     .gap(px(4.))
                     .child(
+                        // Named by its text, described by its `title`
+                        // (FileEditor.tsx:735-744).
                         header_button("git-file-editor-discard", can_discard, c)
-                            .tooltip(tooltip(
-                                "Revert in-editor changes (does not touch the file)".into(),
-                            ))
-                            .child(icon("RotateCcw", 12., muted))
-                            .child(div().map(text_px(11., 14.)).child("Discard edits"))
+                            .pressable(Role::Button, "Discard edits", c.accent)
+                            .held(can_discard, cx)
+                            .aria_description("Revert in-editor changes (does not touch the file)")
                             .when(can_discard, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(m) = this.mounted.as_mut() {
@@ -3519,10 +3914,35 @@ impl GitScreen {
                                     }
                                     cx.notify();
                                 }))
-                            }),
+                            })
+                            .tooltip(tooltip(
+                                "Revert in-editor changes (does not touch the file)".into(),
+                            ))
+                            .child(icon("RotateCcw", 12., muted))
+                            .child(div().map(text_px(11., 14.)).child("Discard edits"))
+                            .a11y_disabled(!can_discard),
                     )
                     .child(
+                        // Named by its text, described by its `title`
+                        // (FileEditor.tsx:746-759).
                         hit("git-file-editor-save")
+                            .pressable(
+                                Role::Button,
+                                if e.saving { "Saving…" } else { "Save" },
+                                c.accent,
+                            )
+                            .held(can_save, cx)
+                            .aria_description(file_editor::save_title(
+                                e.binary_size.is_some(),
+                                read_only,
+                            ))
+                            .when(can_save, |d| {
+                                d.hover(|d| d.opacity(0.9)).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.act(GitPage::editor_save, cx)
+                                    }),
+                                )
+                            })
                             .flex()
                             .items_center()
                             .gap(px(4.))
@@ -3541,13 +3961,7 @@ impl GitScreen {
                             } else {
                                 "Save"
                             }))
-                            .when(can_save, |d| {
-                                d.hover(|d| d.opacity(0.9)).on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.act(GitPage::editor_save, cx)
-                                    }),
-                                )
-                            }),
+                            .a11y_disabled(!can_save),
                     ),
             );
         let red300 = h(step("red-300"));
@@ -3775,7 +4189,18 @@ impl GitScreen {
                 .map(text_px(11., 14.))
                 .text_color(muted)
                 .child(
+                    // Named by its text: "Console", the entries' count
+                    // and the errors' pill (GitConsole.tsx:233-255).
                     hit("git-console-toggle")
+                        .pressable(Role::Button, git_console::toggle_name(n, errors), c.accent)
+                        .held(true, cx)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(m) = this.mounted.as_mut() {
+                                m.page.console.open = true;
+                            }
+                            this.persist(cx);
+                            cx.notify();
+                        }))
                         .flex()
                         .items_center()
                         .gap(px(6.))
@@ -3787,18 +4212,21 @@ impl GitScreen {
                         .when(errors > 0, |d| {
                             d.child(err_badge("git-console-error-count"))
                         })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(m) = this.mounted.as_mut() {
-                                m.page.console.open = true;
-                            }
-                            this.persist(cx);
-                            cx.notify();
-                        })),
+                        .a11y(),
                 )
                 .into_any_element();
         }
-        let small_button = |id: &'static str, name: &'static str, enabled: bool| {
+        // The header's icon buttons, named by their `title`
+        // (GitConsole.tsx:316-345).
+        let small_button = |id: &'static str,
+                            name: &'static str,
+                            title: &'static str,
+                            enabled: bool,
+                            cx: &mut Context<Self>| {
             hit(id)
+                .pressable(Role::Button, title, c.accent)
+                .held(enabled, cx)
+                .tooltip(tooltip(title.into()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -3836,7 +4264,12 @@ impl GitScreen {
                     .items_center()
                     .gap(px(4.))
                     .child(
+                        // `aria-label`, and the `title` that counts them
+                        // (GitConsole.tsx:294-304).
                         hit("git-console-copy-errors")
+                            .pressable(Role::Button, "Copy all errors to clipboard", c.accent)
+                            .held(errors > 0, cx)
+                            .aria_description(git_console::copy_errors_title(errors))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -3853,19 +4286,25 @@ impl GitScreen {
                                 d.hover(move |d| d.bg(panel_2)).on_click(cx.listener(
                                     |this, _, _, cx| this.act(GitPage::console_copy_errors, cx),
                                 ))
-                            }),
+                            })
+                            .a11y_disabled(errors == 0),
                     )
                     .child(
-                        small_button("git-console-scroll-bottom", "ArrowDownToLine", true)
-                            .tooltip(tooltip("Scroll to bottom".into()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.console_scroll.scroll_to_bottom();
-                                cx.notify();
-                            })),
+                        small_button(
+                            "git-console-scroll-bottom",
+                            "ArrowDownToLine",
+                            "Scroll to bottom",
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.console_scroll.scroll_to_bottom();
+                            cx.notify();
+                        }))
+                        .a11y(),
                     )
                     .child(
-                        small_button("git-console-clear", "Trash2", n > 0)
-                            .tooltip(tooltip("Clear console".into()))
+                        small_button("git-console-clear", "Trash2", "Clear console", n > 0, cx)
                             .when(n > 0, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(m) = this.mounted.as_mut() {
@@ -3873,18 +4312,19 @@ impl GitScreen {
                                     }
                                     cx.notify();
                                 }))
-                            }),
+                            })
+                            .a11y_disabled(n == 0),
                     )
                     .child(
-                        small_button("git-console-hide", "ChevronDown", true)
-                            .tooltip(tooltip("Hide console".into()))
+                        small_button("git-console-hide", "ChevronDown", "Hide console", true, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(m) = this.mounted.as_mut() {
                                     m.page.console.open = false;
                                 }
                                 this.persist(cx);
                                 cx.notify();
-                            })),
+                            }))
+                            .a11y(),
                     ),
             );
         let body: AnyElement = if n == 0 {
@@ -3990,7 +4430,17 @@ impl GitScreen {
                     }),
             )
             .child(
+                // `aria-label` and `title` (GitConsole.tsx:440-445).
                 hit("git-console-prompt-submit")
+                    .pressable(Role::Button, "Run command", c.accent)
+                    .held(can_submit, cx)
+                    .aria_description("Run (Enter) — ↑/↓ recall history")
+                    .when(can_submit, |d| {
+                        d.hover(move |d| d.bg(h(c.panel)).text_color(fg))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(GitPage::console_submit, cx);
+                            }))
+                    })
                     .flex()
                     .items_center()
                     .justify_center()
@@ -4003,12 +4453,7 @@ impl GitScreen {
                         12.,
                         muted,
                     ))
-                    .when(can_submit, |d| {
-                        d.hover(move |d| d.bg(h(c.panel)).text_color(fg))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.act(GitPage::console_submit, cx);
-                            }))
-                    }),
+                    .a11y_disabled(!can_submit),
             );
         div()
             .debug_selector(|| "git-console-open".into())
@@ -4071,7 +4516,22 @@ impl GitScreen {
                 MenuItem::Item(e) => {
                     let entry = e.clone();
                     let on = focus == Some(i);
+                    // `role="menuitem"`, named by its label, `disabled`
+                    // (ChangeContextMenu.tsx:527-534).
                     hit(e.test_id)
+                        .pressable(Role::MenuItem, e.label, c.accent)
+                        .held_in_menu(cx)
+                        .when_some(e.title, |d, t| d.aria_description(t))
+                        .when(!e.disabled, |d| {
+                            let entry = e.clone();
+                            d.on_click(cx.listener(move |this, _, window, cx| {
+                                let entry = entry.clone();
+                                this.act(|p| p.menu_activate(&entry), cx);
+                                if let Some(f) = &this.focus {
+                                    window.focus(f, cx);
+                                }
+                            }))
+                        })
                         .flex()
                         .w_full()
                         .items_center()
@@ -4119,16 +4579,7 @@ impl GitScreen {
                                 cx.notify();
                             }
                         }))
-                        .when(!e.disabled, |d| {
-                            let entry = e.clone();
-                            d.on_click(cx.listener(move |this, _, window, cx| {
-                                let entry = entry.clone();
-                                this.act(|p| p.menu_activate(&entry), cx);
-                                if let Some(f) = &this.focus {
-                                    window.focus(f, cx);
-                                }
-                            }))
-                        })
+                        .a11y_disabled(e.disabled)
                         .into_any_element()
                 }
                 MenuItem::Submenu {
@@ -4138,7 +4589,18 @@ impl GitScreen {
                     ..
                 } => {
                     let on = focus == Some(i) || sub_open;
+                    // `role="menuitem" aria-haspopup="menu" aria-expanded`
+                    // (ChangeContextMenu.tsx:480-486).
                     hit(*test_id)
+                        .pressable(Role::MenuItem, *label, c.accent)
+                        .held_in_menu(cx)
+                        .disclosure(sub_open)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(m) = this.mounted.as_mut() {
+                                m.page.menu_open_sub();
+                            }
+                            cx.notify();
+                        }))
                         .flex()
                         .w_full()
                         .items_center()
@@ -4164,12 +4626,7 @@ impl GitScreen {
                             }
                             cx.notify();
                         }))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(m) = this.mounted.as_mut() {
-                                m.page.menu_open_sub();
-                            }
-                            cx.notify();
-                        }))
+                        .a11y()
                         .into_any_element()
                 }
             })
@@ -4199,14 +4656,26 @@ impl GitScreen {
                 .children(rows)
         };
         let rows = self.menu_rows(&items, m.focus, false, c, cx);
-        let main = panel(rows).debug_selector(|| "change-context-menu".into());
+        // `role="menu" aria-label="Actions for <path>"`
+        // (ChangeContextMenu.tsx:393-396); the submenu is an unnamed menu
+        // (:587).
+        let main = panel(rows)
+            .id("change-context-menu")
+            .role(Role::Menu)
+            .aria_label(format!("Actions for {}", m.file.path))
+            .debug_selector(|| "change-context-menu".into())
+            .a11y();
         let vp = window.viewport_size();
         let sub_el = submenu_rect(p, vp.width, vp.height).map(|(x, y, _, _)| {
             let rows = self.menu_rows(&sub_items, m.sub_focus, true, c, cx);
             (
                 x,
                 y,
-                panel(rows).debug_selector(|| "change-context-submenu".into()),
+                panel(rows)
+                    .id("change-context-submenu")
+                    .role(Role::Menu)
+                    .debug_selector(|| "change-context-submenu".into())
+                    .a11y(),
             )
         });
         let focus = self.menu_focus.clone();
@@ -4342,15 +4811,20 @@ impl GitScreen {
                 )
             })
             .child(
+                // `aria-label` and `title` (GitFileWindow.tsx:61-66).
                 header_button("git-window-refresh", refresh_ok, c)
+                    .pressable(Role::Button, "Refresh", c.accent)
+                    .held(refresh_ok, cx)
+                    .aria_description("Refresh — re-run git status")
+                    .when(refresh_ok, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| this.act(GitPage::refresh, cx)))
+                    })
                     .ml_auto()
                     .w(px(24.))
                     .justify_center()
                     .tooltip(tooltip("Refresh — re-run git status".into()))
                     .child(icon("RefreshCw", 14., muted))
-                    .when(refresh_ok, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| this.act(GitPage::refresh, cx)))
-                    }),
+                    .a11y_disabled(!refresh_ok),
             );
         let red300 = h(step("red-300"));
         let error = p.status_error.as_deref().map(|e| {

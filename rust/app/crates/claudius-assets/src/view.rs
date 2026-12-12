@@ -28,6 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use chrono::Local;
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_overlays::Overlay;
@@ -39,7 +40,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
-    FontWeight, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, ObjectFit,
+    FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, MouseButton, ObjectFit,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
     StyledImage as _, Subscription, Window, deferred, div, img, linear_color_stop, linear_gradient,
     px,
@@ -50,6 +51,9 @@ use crate::page::{AssetsPage, DELETE_CONFIRM, Detail, Out};
 use crate::types::{
     AssetRow, Dimensions, IaScope, TypeFilter, appears_in, fmt_size, locale_string,
 };
+
+/// Re-index's `title` (page.tsx:55).
+pub const REINDEX_TITLE: &str = "Re-scan project JSONLs and refresh";
 
 /// What the screen asks its host for.
 #[derive(Clone, Debug, PartialEq)]
@@ -432,6 +436,44 @@ fn upper(s: &str) -> SharedString {
     s.to_uppercase().into()
 }
 
+/// A mouse press on a control doesn't focus it (U22k): only Tab does, so
+/// the page's and the detail's focus rules hold as they did before the
+/// controls became focusable. Chromium would focus a clicked button.
+trait KeepsFocus: InteractiveElement + Sized {
+    /// A page control: the focus stays where it is.
+    fn keeps_focus(self) -> Self {
+        self.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+    }
+
+    /// A control in the detail: the focus goes to the detail's panel, as a
+    /// press anywhere in it does (Escape closes).
+    fn keeps_focus_in(self, panel: &FocusHandle) -> Self {
+        let panel = panel.clone();
+        self.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            window.focus(&panel, cx);
+            window.prevent_default();
+        })
+    }
+}
+
+impl<E: InteractiveElement> KeepsFocus for E {}
+
+/// A tile's accessible name: its `<button>`'s content (FileGrid.tsx:33-63),
+/// the `<img alt>` (the hash's first 8 characters) or the media type, then
+/// the strip's hash and size (in the DOM while it is transparent).
+pub fn tile_name(asset: &AssetRow) -> String {
+    let lead = if asset.is_image() {
+        asset.short_hash(8)
+    } else {
+        asset.media_type.clone()
+    };
+    format!(
+        "{lead} {} {}",
+        asset.short_hash(8),
+        fmt_size(asset.size_bytes)
+    )
+}
+
 // ---- the page -----------------------------------------------------------------
 
 impl Render for AssetsScreen {
@@ -485,6 +527,10 @@ impl Render for AssetsScreen {
             inner = inner.child(
                 div().mt(px(16.)).flex().justify_center().child(
                     hit("assets-load-more")
+                        // page.tsx:100: `<button>Load more`.
+                        .pressable(Role::Button, "Load more", c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| this.act(AssetsPage::load_more, cx)))
+                        .keeps_focus()
                         .rounded(px(6.))
                         .border_1()
                         .border_color(h(c.border))
@@ -495,9 +541,7 @@ impl Render for AssetsScreen {
                         .cursor_pointer()
                         .hover(move |d| d.bg(panel))
                         .child("Load more")
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.act(AssetsPage::load_more, cx)),
-                        ),
+                        .a11y(),
                 ),
             );
         }
@@ -555,6 +599,11 @@ impl AssetsScreen {
         let toggle_side = |s: IaScope, cx: &mut Context<Self>| {
             let on = side == s;
             hit(format!("assets-scope-{}", s.label().to_lowercase()))
+                // ScopeToggle.tsx:43-70: `role="radio" aria-checked`.
+                .pressable(Role::RadioButton, s.label(), c.accent)
+                .toggle(on)
+                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(s), cx)))
+                .keeps_focus()
                 .rounded(px(4.))
                 .px(px(8.))
                 .py(px(2.))
@@ -565,10 +614,13 @@ impl AssetsScreen {
                     d.text_color(muted).hover(move |d| d.text_color(fg))
                 })
                 .child(s.label())
-                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(s), cx)))
+                .a11y()
         };
-        let toggle = div()
-            .debug_selector(|| "assets-scope-toggle".into())
+        let toggle = hit("assets-scope-toggle")
+            // ScopeToggle.tsx:32-42: `role="radiogroup"` labelled by its
+            // `sr-only` "Scope".
+            .role(Role::RadioGroup)
+            .aria_label("Scope")
             .ml(px(8.))
             .flex()
             .flex_none()
@@ -580,7 +632,8 @@ impl AssetsScreen {
             .p(px(2.))
             .text_size(px(10.))
             .child(toggle_side(IaScope::Workspace, cx))
-            .child(toggle_side(IaScope::Account, cx));
+            .child(toggle_side(IaScope::Account, cx))
+            .a11y();
         div()
             .debug_selector(|| "assets-header".into())
             .flex()
@@ -595,6 +648,10 @@ impl AssetsScreen {
             .text_size(px(12.))
             .child(
                 hit("assets-chat-link")
+                    // page.tsx:40: `<Link href="/">… Chat`.
+                    .pressable(Role::Link, "Chat", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .keeps_focus()
                     .flex()
                     .flex_none()
                     .items_center()
@@ -604,7 +661,7 @@ impl AssetsScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Image", 14., muted))
@@ -635,6 +692,11 @@ impl AssetsScreen {
             })
             .child(
                 hit("assets-reindex")
+                    // page.tsx:53-59: `<button title=…>… Re-index`.
+                    .pressable(Role::Button, "Re-index", c.accent)
+                    .aria_description(REINDEX_TITLE)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(AssetsPage::reindex, cx)))
+                    .keeps_focus()
                     .ml_auto()
                     .flex()
                     .flex_none()
@@ -648,10 +710,10 @@ impl AssetsScreen {
                     .py(px(2.))
                     .cursor_pointer()
                     .hover(move |d| d.bg(panel))
-                    .tooltip(tooltip("Re-scan project JSONLs and refresh"))
+                    .tooltip(tooltip(REINDEX_TITLE))
                     .child(icon("RefreshCw", 12., fg))
                     .child("Re-index")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(AssetsPage::reindex, cx))),
+                    .a11y(),
             )
     }
 
@@ -676,6 +738,10 @@ impl AssetsScreen {
             let on = p.type_filter == t;
             bar = bar.child(
                 hit(format!("assets-type-{}", t.as_str()))
+                    // page.tsx:64-75: `<button>{t}`, with no pressed state.
+                    .pressable(Role::Button, t.as_str(), c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_type(t), cx)))
+                    .keeps_focus()
                     .rounded(px(6.))
                     .border_1()
                     .border_color(h(c.border))
@@ -689,7 +755,7 @@ impl AssetsScreen {
                             .hover(move |d| d.text_color(fg))
                     })
                     .child(t.as_str())
-                    .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_type(t), cx))),
+                    .a11y(),
             );
         }
         let search = self.search.as_ref().map(|(s, _)| s.clone());
@@ -825,7 +891,24 @@ impl AssetsScreen {
                 )
         });
         let hover_key = key.clone();
+        // The ring goes around a tile its thumbnail covers, and inside the
+        // edge of one that shows its own surface (a file, a broken or
+        // loading image).
+        let covered = asset.is_image()
+            && matches!(
+                self.thumb(&asset.effective_cwd(p.cwd()), &asset.hash),
+                Some(Thumb::Ready(_))
+            );
+        let ring = if covered {
+            Ring::from(c.accent).outer()
+        } else {
+            Ring::from(c.accent)
+        };
         hit(format!("assets-tile-{index}"))
+            // FileGrid.tsx:33-63: a `<button>` named by its content.
+            .pressable(Role::Button, tile_name(asset), ring)
+            .on_click(cx.listener(move |this, _, _, cx| this.select(index, cx)))
+            .keeps_focus()
             .relative()
             .flex()
             .flex_col()
@@ -846,7 +929,7 @@ impl AssetsScreen {
                     this.set_hovered(None, cx);
                 }
             }))
-            .on_click(cx.listener(move |this, _, _, cx| this.select(index, cx)))
+            .a11y()
             .into_any_element()
     }
 
@@ -894,6 +977,10 @@ impl AssetsScreen {
                 .justify_center()
                 .child(
                     hit("asset-open")
+                        // FileDetail.tsx:72-79: `<a href target="_blank">Open`.
+                        .pressable(Role::Link, "Open", c.accent)
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(open.clone())))
+                        .keeps_focus_in(&self.focus)
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -908,7 +995,7 @@ impl AssetsScreen {
                         .hover(move |d| d.bg(panel_2))
                         .child("Open")
                         .child(icon("ExternalLink", 12., h(c.foreground)))
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(open.clone()))),
+                        .a11y(),
                 )
                 .into_any_element()
         };
@@ -985,6 +1072,11 @@ impl AssetsScreen {
             .child(dl);
         let uses = self.uses(d, &c, cx);
         let red = step("red-500");
+        let delete_label = if d.deleting {
+            "Deleting\u{2026}"
+        } else {
+            "Delete from gallery"
+        };
         let footer = div()
             .flex()
             .items_center()
@@ -996,6 +1088,15 @@ impl AssetsScreen {
             .py(px(12.))
             .child(
                 hit("asset-delete")
+                    // FileDetail.tsx:129-135: `<button disabled={deleting}>`.
+                    .pressable(Role::Button, delete_label, c.accent)
+                    .when(!d.deleting, |b| {
+                        b.on_click(
+                            cx.listener(|this, _, _, cx| this.act(AssetsPage::ask_delete, cx)),
+                        )
+                    })
+                    .when(d.deleting, |b| b.tab_stop(false))
+                    .keeps_focus_in(&self.focus)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1013,12 +1114,8 @@ impl AssetsScreen {
                         d.cursor_pointer().hover(move |d| d.bg(a(red, 20.)))
                     })
                     .child(icon("Trash2", 12., h(step("red-300"))))
-                    .child(if d.deleting {
-                        "Deleting\u{2026}"
-                    } else {
-                        "Delete from gallery"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.act(AssetsPage::ask_delete, cx))),
+                    .child(delete_label)
+                    .a11y_disabled(d.deleting),
             )
             .child(
                 div()
@@ -1075,6 +1172,17 @@ impl AssetsScreen {
                 for (i, row) in u.iter().enumerate() {
                     ul = ul.child(
                         hit(format!("asset-use-{i}"))
+                            // FileDetail.tsx:113-122: a `<Link>` named by
+                            // its two spans.
+                            .pressable(
+                                Role::Link,
+                                format!("{} {}", row.short_session(), row.detail(&tz)),
+                                c.accent,
+                            )
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.act(|p| p.open_use(i), cx)),
+                            )
+                            .keeps_focus_in(&self.focus)
                             .flex()
                             .items_baseline()
                             .justify_between()
@@ -1090,9 +1198,7 @@ impl AssetsScreen {
                                     .child(row.short_session()),
                             )
                             .child(div().text_color(muted).child(row.detail(&tz)))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.act(|p| p.open_use(i), cx)),
-                            ),
+                            .a11y(),
                     );
                 }
                 ul.into_any_element()

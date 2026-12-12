@@ -36,8 +36,9 @@ mod shots {
     use claudius_community::view::{Badges, CommunityScreen};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
+        KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window, WindowBounds, WindowOptions,
+        px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
     use serde_json::json;
@@ -244,6 +245,21 @@ mod shots {
                     )
                 })],
             },
+            // U22k: the keyboard focus on a message's Pin, a button that
+            // otherwise shows only while the pointer is over its row.
+            Scene {
+                name: FOCUS_SCENE,
+                data: || {
+                    let f = admin();
+                    f.set_prefs(Some(Prefs {
+                        consent: Some(Consent::Yes),
+                        nick: Some("linus".into()),
+                    }));
+                    f
+                },
+                local: opted_in,
+                steps: vec![],
+            },
             Scene {
                 name: "rooms-error",
                 data: || {
@@ -256,6 +272,35 @@ mod shots {
                 steps: vec![],
             },
         ]
+    }
+
+    /// The scene shot with the keyboard focus on a control (U22k).
+    const FOCUS_SCENE: &str = "focus-pin";
+    /// The admin's Tab stops up to the first message's Pin: 3 rooms, the DM
+    /// "+", 2 conversations, "Disconnect", "change", the bell, the shield,
+    /// the message's nickname, its Pin.
+    const FOCUS_TABS: usize = 12;
+
+    /// A key's press and release, as the keyboard sends them (so a focus it
+    /// moves is a keyboard focus, and draws its ring).
+    fn press(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        key: &'static str,
+    ) -> anyhow::Result<()> {
+        let keystroke = Keystroke::parse(key)?;
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        })?;
+        draw(cx, handle)
     }
 
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
@@ -324,6 +369,15 @@ mod shots {
                 screen.update(cx, |s, cx| f(s, window, cx))
             })?;
             draw(&mut cx, handle)?;
+        }
+        if scene.name == FOCUS_SCENE {
+            // Nothing is focused yet, and gpui-kit binds Tab below a
+            // focused element: the first step is what its Tab runs.
+            cx.update_window(handle, |_, window, cx| window.focus_next(cx))?;
+            draw(&mut cx, handle)?;
+            for _ in 1..FOCUS_TABS {
+                press(&mut cx, handle, "tab")?;
+            }
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-community-{}.png", theme.id(), scene.name));

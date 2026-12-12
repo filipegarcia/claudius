@@ -10,6 +10,7 @@
 //! while the members load; the announcement box is three rows tall (its
 //! `resize-y` handle isn't drawn).
 
+use claudius_a11y::{Pressable as _, Role};
 use claudius_gpui_theme::fonts;
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -21,7 +22,7 @@ use gpui_kit::{
     Styled, Subscription, Window, div, px,
 };
 
-use super::{Colors, CommunityScreen, a, h, hit, icon, tag};
+use super::{Colors, CommunityScreen, Finish as _, a, h, hit, icon, tag};
 use crate::admin::{
     AdminPanel, BanKind, Field, RoomOp, disabled_note, room_name, stats_label, stats_title,
 };
@@ -311,6 +312,11 @@ impl CommunityScreen {
                 .appearance(false)
                 .h(px(16.))
                 .text_size(px(12.))
+                // The one field with an `aria-label` (AdminPanel.tsx:547);
+                // the others are named by their placeholders.
+                .when(f == Field::Keep, |i| {
+                    i.aria_label("keep most-recent N messages")
+                })
                 .into_any_element(),
             Some(FieldInput::Area(e)) => Textarea::new(e)
                 .appearance(false)
@@ -354,7 +360,10 @@ impl CommunityScreen {
             .hover(move |s| s.bg(panel_2).text_color(fg))
             .child(icon("X", 16., muted))
             .tooltip(|window, cx| Tooltip::new("Close admin panel").build(window, cx))
-            .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_close, cx)));
+            // AdminPanel.tsx:355-362: named by its `title`.
+            .pressable(Role::Button, "Close admin panel", c.accent)
+            .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_close, cx)))
+            .control(false);
         let header = div()
             .flex()
             .items_center()
@@ -425,6 +434,16 @@ impl CommunityScreen {
             "Community state",
             c,
         );
+        let disable_label = if busy {
+            "Disabling\u{2026}"
+        } else {
+            "Kill switch \u{2014} disable community"
+        };
+        let enable_label = if busy {
+            "Re-enabling\u{2026}"
+        } else {
+            "Re-enable community"
+        };
         let mut s = hit("community-admin-kill-switch").child(title);
         if enabled {
             s = s
@@ -437,11 +456,7 @@ impl CommunityScreen {
                     button(
                         "community-admin-disable",
                         Some(("PowerOff", accent)),
-                        if busy {
-                            "Disabling\u{2026}"
-                        } else {
-                            "Kill switch \u{2014} disable community"
-                        },
+                        disable_label,
                         busy,
                     )
                     .mt(px(8.))
@@ -449,6 +464,8 @@ impl CommunityScreen {
                     .border_color(accent)
                     .bg(a(c.accent, 10.))
                     .text_color(accent)
+                    // AdminPanel.tsx:391-399
+                    .pressable(Role::Button, disable_label, c.accent)
                     .when(!busy, |d| {
                         let hover = a(c.accent, 20.);
                         d.hover(move |s| s.bg(hover))
@@ -461,7 +478,8 @@ impl CommunityScreen {
                                     cx,
                                 )
                             }))
-                    }),
+                    })
+                    .control(busy),
                 );
         } else {
             s = s
@@ -473,20 +491,19 @@ impl CommunityScreen {
                     button(
                         "community-admin-enable",
                         Some(("Power", h(c.background))),
-                        if busy {
-                            "Re-enabling\u{2026}"
-                        } else {
-                            "Re-enable community"
-                        },
+                        enable_label,
                         busy,
                     )
                     .bg(accent)
                     .text_color(h(c.background))
+                    // AdminPanel.tsx:411-419
+                    .pressable(Role::Button, enable_label, c.accent)
                     .when(!busy, |d| {
                         d.on_click(
                             cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_enable, cx)),
                         )
-                    }),
+                    })
+                    .control(busy),
                 );
         }
         s.children(error(&panel.kill_err, "community-admin-kill-error", c))
@@ -495,6 +512,11 @@ impl CommunityScreen {
     /// "Post as admin" (AdminPanel.tsx:432).
     fn announce(&self, panel: &AdminPanel, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
         let off = panel.announce_disabled();
+        let label = if panel.announce_busy {
+            "Sending\u{2026}"
+        } else {
+            "Send announcement"
+        };
         hit("community-admin-announce")
             .child(heading(Some("Megaphone"), None, "Post as admin", c))
             .child(
@@ -504,21 +526,17 @@ impl CommunityScreen {
             )
             .child(self.admin_field(Field::AnnounceBody, c))
             .child(
-                accent_wide(
-                    "community-admin-announce-send",
-                    if panel.announce_busy {
-                        "Sending\u{2026}"
-                    } else {
-                        "Send announcement"
-                    },
-                    off,
-                    c,
-                )
-                .when(!off, |d| {
-                    d.on_click(
-                        cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_announce, cx)),
-                    )
-                }),
+                accent_wide("community-admin-announce-send", label, off, c)
+                    // AdminPanel.tsx:452-459
+                    .pressable(Role::Button, label, c.accent)
+                    .when(!off, |d| {
+                        d.on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.act(CommunityPage::panel_announce, cx)
+                            }),
+                        )
+                    })
+                    .control(off),
             )
             .children(error(
                 &panel.announce_err,
@@ -535,6 +553,11 @@ impl CommunityScreen {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let off = panel.channel_disabled();
+        let label = if panel.channel_busy {
+            "Creating\u{2026}"
+        } else {
+            "Open channel"
+        };
         let slug_err = panel
             .slug_error()
             .map(|e| tag(err_text(e, c), "community-admin-slug-error"));
@@ -545,21 +568,15 @@ impl CommunityScreen {
             .child(div().mt(px(4.)).child(self.admin_field(Field::Name, c)))
             .child(div().mt(px(4.)).child(self.admin_field(Field::Desc, c)))
             .child(
-                accent_wide(
-                    "community-admin-channel-create",
-                    if panel.channel_busy {
-                        "Creating\u{2026}"
-                    } else {
-                        "Open channel"
-                    },
-                    off,
-                    c,
-                )
-                .when(!off, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| {
-                        this.act(CommunityPage::panel_create_channel, cx)
-                    }))
-                }),
+                accent_wide("community-admin-channel-create", label, off, c)
+                    // AdminPanel.tsx:496-508
+                    .pressable(Role::Button, label, c.accent)
+                    .when(!off, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| {
+                            this.act(CommunityPage::panel_create_channel, cx)
+                        }))
+                    })
+                    .control(off),
             )
             .children(error(
                 &panel.channel_err,
@@ -578,17 +595,25 @@ impl CommunityScreen {
     ) -> Stateful<Div> {
         let busy = panel.room_op_busy.is_some();
         let name = room_name(&chat.rooms, &panel.announce_room);
+        let clear_label = if panel.room_op_busy == Some(RoomOp::Clear) {
+            "Clearing\u{2026}"
+        } else {
+            "Clear all messages"
+        };
+        let compact_label = if panel.room_op_busy == Some(RoomOp::Compact) {
+            "Compacting\u{2026}"
+        } else {
+            "Compact"
+        };
         let clear = outline(
             "community-admin-clear",
             Some("Eraser"),
-            if panel.room_op_busy == Some(RoomOp::Clear) {
-                "Clearing\u{2026}"
-            } else {
-                "Clear all messages"
-            },
+            clear_label,
             busy,
             c,
         )
+        // AdminPanel.tsx:526-534
+        .pressable(Role::Button, clear_label, c.accent)
         .when(!busy, |d| {
             d.on_click(cx.listener(|this, _, _, cx| {
                 this.act(
@@ -599,19 +624,18 @@ impl CommunityScreen {
                     cx,
                 )
             }))
-        });
+        })
+        .control(busy);
         let compact = outline(
             "community-admin-compact",
             Some("Scissors"),
-            if panel.room_op_busy == Some(RoomOp::Compact) {
-                "Compacting\u{2026}"
-            } else {
-                "Compact"
-            },
+            compact_label,
             busy,
             c,
         )
         .flex_1()
+        // AdminPanel.tsx:549-557
+        .pressable(Role::Button, compact_label, c.accent)
         .when(!busy, |d| {
             d.on_click(cx.listener(|this, _, _, cx| {
                 this.act(
@@ -622,7 +646,8 @@ impl CommunityScreen {
                     cx,
                 )
             }))
-        });
+        })
+        .control(busy);
         hit("community-admin-room-ops")
             .child(heading(None, None, "Room ops", c))
             .child(room_note(
@@ -663,13 +688,16 @@ impl CommunityScreen {
             .when(busy, |d| d.opacity(0.4))
             .child(icon("RefreshCw", 12., muted))
             .tooltip(|window, cx| Tooltip::new("Refresh").build(window, cx))
+            // AdminPanel.tsx:571-584: named by its `title`.
+            .pressable(Role::Button, "Refresh", c.accent)
             .when(!busy, |d| {
                 d.cursor_pointer()
                     .hover(move |s| s.bg(panel_2).text_color(fg))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.act(CommunityPage::panel_refresh_members, cx)
                     }))
-            });
+            })
+            .control(busy);
         let name = room_name(&chat.rooms, &panel.announce_room);
         let mut list = div().flex().flex_col().gap(px(4.));
         if panel.members.as_ref().is_some_and(Vec::is_empty) && !busy {
@@ -720,6 +748,7 @@ impl CommunityScreen {
                 .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx));
             let peer = m.nick.clone();
             let dm_title: SharedString = format!("Direct message {}", m.nick).into();
+            let dm_name = dm_title.clone();
             let accent = h(c.accent);
             let panel_bg = h(c.panel);
             let dm = hit(format!("community-admin-member-dm-{}", m.nick))
@@ -730,11 +759,14 @@ impl CommunityScreen {
                 .hover(move |s| s.bg(panel_bg).text_color(accent))
                 .child(icon("MessageSquare", 12., muted))
                 .tooltip(move |window, cx| Tooltip::new(dm_title.clone()).build(window, cx))
+                // AdminPanel.tsx:643-651: named by its `title`.
+                .pressable(Role::Button, dm_name, c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
                         this.act(|p| p.open_dm(Some(t)), cx);
                     }
-                }));
+                }))
+                .control(false);
             list = list.child(
                 row(format!("community-admin-member-{}", m.nick), c)
                     .child(dot)
@@ -792,6 +824,12 @@ impl CommunityScreen {
             .text_color(muted)
             .child(check)
             .child("Also delete this user\u{2019}s previous messages")
+            // The `<label>` around the checkbox (AdminPanel.tsx:686-695).
+            .pressable(
+                Role::CheckBox,
+                "Also delete this user\u{2019}s previous messages",
+                c.accent,
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.act(
                     |p| {
@@ -800,22 +838,22 @@ impl CommunityScreen {
                     },
                     cx,
                 )
-            }));
-        let add = outline(
-            "community-admin-ban-add",
-            None,
-            if panel.ban_busy {
-                "Banning\u{2026}"
-            } else {
-                "Add ban"
-            },
-            off,
-            c,
-        )
-        .mt(px(8.))
-        .when(!off, |d| {
-            d.on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_add_ban, cx)))
-        });
+            }))
+            .toggle(purge)
+            .control(false);
+        let add_label = if panel.ban_busy {
+            "Banning\u{2026}"
+        } else {
+            "Add ban"
+        };
+        let add = outline("community-admin-ban-add", None, add_label, off, c)
+            .mt(px(8.))
+            // AdminPanel.tsx:696-703
+            .pressable(Role::Button, add_label, c.accent)
+            .when(!off, |d| {
+                d.on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_add_ban, cx)))
+            })
+            .control(off);
         let note = panel
             .purged_note()
             .map(|n| tag(small(&n, muted).mt(px(4.)), "community-admin-ban-purged"));
@@ -850,10 +888,13 @@ impl CommunityScreen {
                             .child(format!("\u{2014} {r}"))
                     }))
                     .child(
+                        // AdminPanel.tsx:733-740: named by its `title`.
                         trash(format!("community-admin-ban-lift-{}", b.id), "Lift ban", c)
+                            .pressable(Role::Button, "Lift ban", c.accent)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.act(|p| p.panel_lift_ban(&id), cx)
-                            })),
+                            }))
+                            .control(false),
                     ),
             );
         }
@@ -902,11 +943,14 @@ impl CommunityScreen {
             .child(icon("Plus", 14., h(c.background)))
             .tooltip(|window, cx| Tooltip::new("Add").build(window, cx))
             .when(off, |d| d.opacity(0.4))
+            // AdminPanel.tsx:766-776: named by its `title`.
+            .pressable(Role::Button, "Add", c.accent)
             .when(!off, |d| {
                 d.cursor_pointer().on_click(
                     cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_add_word, cx)),
                 )
-            });
+            })
+            .control(off);
         let mut list = div().mt(px(12.)).flex().flex_col().gap(px(4.));
         if panel.words.as_ref().is_some_and(Vec::is_empty) {
             list = list.child(tag(
@@ -931,9 +975,12 @@ impl CommunityScreen {
                             "Remove",
                             c,
                         )
+                        // AdminPanel.tsx:795-802: named by its `title`.
+                        .pressable(Role::Button, "Remove", c.accent)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.act(|p| p.panel_remove_word(&word), cx)
-                        })),
+                        }))
+                        .control(false),
                     ),
             );
         }

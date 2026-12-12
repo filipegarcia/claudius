@@ -1184,6 +1184,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "chrono",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-dialog",
  "claudius-gpui-theme",
@@ -1253,6 +1254,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",
@@ -1423,6 +1425,7 @@ dependencies = [
 name = "claudius-files"
 version = "0.1.0"
 dependencies = [
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",
@@ -1444,6 +1447,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "chrono",
+ "claudius-a11y",
  "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",

@@ -31,8 +31,8 @@ mod shots {
     use claudius_git::view::{GitScreen, Prefs};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
+        Keystroke, Window, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -40,12 +40,15 @@ mod shots {
 
     type PageStep = Box<dyn Fn(&mut GitPage) -> Vec<claudius_git::page::Out>>;
     type ScreenStep = Box<dyn Fn(&mut GitScreen, &mut Window, &mut Context<GitScreen>)>;
+    type WindowStep = Box<dyn Fn(&mut Window, &mut App)>;
 
     /// One step of a scene: an action on the page (its requests run), or
     /// on the screen in its window (typing into the editor).
     enum Step {
         Page(PageStep),
         Screen(ScreenStep),
+        /// On the window alone (a key, which the screen may answer).
+        Window(WindowStep),
     }
 
     fn page(f: impl Fn(&mut GitPage) -> Vec<claudius_git::page::Out> + 'static) -> Step {
@@ -63,6 +66,16 @@ mod shots {
 
     fn viewer() -> DiffSelection {
         DiffSelection::new(VIEWER, DiffMode::Worktree)
+    }
+
+    /// `n` presses of Tab from the page's arrival (U22k): the keyboard's
+    /// focus, with its ring, on the page's `n`th control.
+    fn tab(n: usize) -> Step {
+        Step::Window(Box::new(move |window, cx| {
+            for _ in 0..n {
+                window.dispatch_keystroke(Keystroke::parse("tab").expect("a key"), cx);
+            }
+        }))
     }
 
     fn scenes() -> Vec<Scene> {
@@ -174,6 +187,27 @@ mod shots {
                 window: Some(viewer()),
                 steps: Vec::new(),
             },
+            // U22k: the keyboard's focus on a header button (Fetch, the
+            // fourth stop), on a row's checkbox and on a row's action that
+            // otherwise hides until the row is hovered (the 13th and 14th).
+            Scene {
+                name: "focus-fetch",
+                draft: None,
+                window: None,
+                steps: vec![tab(4)],
+            },
+            Scene {
+                name: "focus-row-check",
+                draft: None,
+                window: None,
+                steps: vec![tab(13)],
+            },
+            Scene {
+                name: "focus-row-action",
+                draft: None,
+                window: None,
+                steps: vec![tab(14)],
+            },
         ]
     }
 
@@ -256,6 +290,7 @@ mod shots {
                 Step::Screen(f) => cx.update_window(handle, |_, window, cx| {
                     screen.update(cx, |s, cx| f(s, window, cx))
                 })?,
+                Step::Window(f) => cx.update_window(handle, |_, window, cx| f(window, cx))?,
             }
             draw(&mut cx, handle)?;
         }

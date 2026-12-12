@@ -37,6 +37,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::FixedOffset;
+use claudius_a11y::{A11yExt as _, A11yExtra, Live, Pressable as _, Ring, Role};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
@@ -47,9 +48,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, InteractiveText, IntoElement, ParentElement as _, Render,
-    ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText, Subscription,
-    Task, TextRun, Window, div, font, px, relative,
+    Hsla, InteractiveElement as _, InteractiveText, IntoElement, MouseButton, ParentElement as _,
+    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
+    Subscription, Task, TextRun, Window, div, font, px, relative,
 };
 
 mod admin;
@@ -913,6 +914,31 @@ fn hit(id: impl Into<String>) -> Stateful<Div> {
         .debug_selector(move || sel.clone())
 }
 
+/// A control VoiceOver and the keyboard reach (U22k): what a chain that
+/// made itself `.pressable(role, name, ring)` ends with.
+pub(super) type Control = A11yExtra<Stateful<Div>>;
+
+/// The end of a control's chain (U22k).
+pub(super) trait Finish: Sized {
+    /// - A mouse press leaves the focus where it is, as every press on one
+    ///   did before the controls became focusable (no ancestor of the page
+    ///   tracks the focus): the message box keeps the keys after a click on
+    ///   Send or a room. Only Tab focuses a control. Chromium would focus a
+    ///   clicked button.
+    /// - `off` is the TS's `<button disabled>`: named, disabled, and out of
+    ///   the Tab order (its chain adds no click).
+    /// - The node is recorded for claudius-a11y's probe.
+    fn control(self, off: bool) -> Control;
+}
+
+impl Finish for Stateful<Div> {
+    fn control(self, off: bool) -> Control {
+        self.when(off, |d| d.tab_stop(false))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .a11y_disabled(off)
+    }
+}
+
 /// A test selector on a plain element.
 fn tag(d: Div, selector: impl Into<String>) -> Div {
     let s: String = selector.into();
@@ -1125,15 +1151,22 @@ impl CommunityScreen {
                     .justify_end()
                     .gap(px(8.))
                     .child(
+                        // page.tsx:89
                         outline_button("community-consent-decline", "No thanks", c)
+                            .pressable(Role::Button, "No thanks", c.accent)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(CommunityPage::decline, cx)
-                            })),
+                            }))
+                            .control(false),
                     )
                     .child(
-                        accent_button("community-consent-accept", "Connect", c).on_click(
-                            cx.listener(|this, _, _, cx| this.act(CommunityPage::accept, cx)),
-                        ),
+                        // page.tsx:97
+                        accent_button("community-consent-accept", "Connect", c)
+                            .pressable(Role::Button, "Connect", c.accent)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.act(CommunityPage::accept, cx)),
+                            )
+                            .control(false),
                     ),
             ),
         )
@@ -1166,8 +1199,11 @@ impl CommunityScreen {
             )
             .child(
                 div().mt(px(16.)).flex().child(
+                    // page.tsx:128
                     outline_button("community-reconnect", "Change my mind", c)
-                        .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::reset, cx))),
+                        .pressable(Role::Button, "Change my mind", c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::reset, cx)))
+                        .control(false),
                 ),
             ),
         )
@@ -1275,11 +1311,18 @@ impl CommunityScreen {
                         .child(r.slug.clone()),
                 )
                 .children(self.room_badge(&r.slug, c))
+                // RoomList.tsx:35-58: the slug, the badge's `aria-label`,
+                // and the `title` as the description.
+                .pressable(Role::Button, self.room_label(&r.slug), c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let s = slug.clone();
                     this.follow = true;
                     this.act(|p| p.select_room(&s), cx)
-                }));
+                }))
+                .when_some(r.description.clone().or_else(|| r.name.clone()), |d, t| {
+                    d.aria_description(t)
+                })
+                .control(false);
             rooms = rooms.child(row);
         }
         let error = chat.rooms_error.as_ref().map(|e| {
@@ -1351,9 +1394,12 @@ impl CommunityScreen {
                             .cursor_pointer()
                             .hover(move |s| s.text_color(fg).underline())
                             .child("Disconnect from community")
+                            // CommunityChat.tsx:326
+                            .pressable(Role::Button, "Disconnect from community", c.accent)
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.act(CommunityPage::decline, cx)),
-                            ),
+                            )
+                            .control(false),
                     ),
             )
     }
@@ -1382,7 +1428,11 @@ impl CommunityScreen {
                 .cursor_pointer()
                 .hover(move |s| s.bg(panel_2).text_color(fg).underline())
                 .child("change")
+                // CommunityChat.tsx:364-371
+                .pressable(Role::Button, "change", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.set_nick(""), cx)))
+                .aria_description("Change nickname")
+                .control(false)
         });
         let admin = chat.is_admin.then(|| {
             let open = chat.admin_open;
@@ -1397,6 +1447,8 @@ impl CommunityScreen {
                     16.,
                     if open { h(c.accent) } else { muted },
                 ))
+                // CommunityChat.tsx:397-410 (no pressed / expanded state).
+                .pressable(Role::Button, "Admin", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.act(
                         |p| {
@@ -1406,6 +1458,7 @@ impl CommunityScreen {
                         cx,
                     )
                 }))
+                .control(false)
         });
         let header = div()
             .flex()
@@ -1463,33 +1516,35 @@ impl CommunityScreen {
             if chat.is_admin {
                 text.push_str(" Re-enable from the admin panel (shield icon, top-right).");
             }
-            tag(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .border_b_1()
-                    .border_color(a(c.accent, 40.))
-                    .bg(a(c.accent, 10.))
-                    .px(px(16.))
-                    .py(px(8.))
-                    .text_size(px(12.))
-                    .text_color(h(c.accent))
-                    .child(div().mt(px(2.)).child(icon("PowerOff", 14., h(c.accent))))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child("Community is currently offline."),
-                            )
-                            .child(div().text_color(a(c.accent, 80.)).child(text)),
-                    ),
-                "community-offline-banner",
-            )
+            // `role="alert"` (CommunityChat.tsx:421-425).
+            hit("community-offline-banner")
+                .role(Role::Alert)
+                .map(|d| {
+                    d.flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .border_b_1()
+                        .border_color(a(c.accent, 40.))
+                        .bg(a(c.accent, 10.))
+                        .px(px(16.))
+                        .py(px(8.))
+                        .text_size(px(12.))
+                        .text_color(h(c.accent))
+                        .child(div().mt(px(2.)).child(icon("PowerOff", 14., h(c.accent))))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(4.))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child("Community is currently offline."),
+                                )
+                                .child(div().text_color(a(c.accent, 80.)).child(text)),
+                        )
+                })
+                .a11y_live(Live::Assertive)
         });
         let pinned = chat
             .pinned_message()
@@ -1512,7 +1567,7 @@ impl CommunityScreen {
     /// The header's bell (`community-notifications-toggle`): `Bell` on the
     /// panel in the accent when on, `BellOff` muted when off, titled as
     /// CommunityChat.tsx:376 titles it.
-    fn bell(&self, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn bell(&self, c: &Colors, cx: &mut Context<Self>) -> Control {
         let on = self.badges.as_ref().is_some_and(|b| b.enabled);
         let (muted, fg, panel_2) = (h(c.muted), h(c.foreground), h(c.panel_2));
         let title = if on {
@@ -1538,7 +1593,26 @@ impl CommunityScreen {
                 )
             })
             .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+            // CommunityChat.tsx:373-395: named by its `title`, `aria-pressed`.
+            .pressable(Role::Button, title, c.accent)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(CommunityEvent::ToggleNotifications)))
+            .toggle(on)
+            .control(false)
+    }
+
+    /// A room button's name: its slug, then the unread pill's `aria-label`
+    /// (`${unread} unread`, RoomList.tsx:51) while it shows.
+    fn room_label(&self, slug: &str) -> String {
+        let n = self
+            .badges
+            .as_ref()
+            .and_then(|b| b.unread_by_room.get(slug).copied())
+            .unwrap_or(0);
+        if n > 0 {
+            format!("{slug} {n} unread")
+        } else {
+            slug.to_owned()
+        }
     }
 
     /// A room's unread pill (`community-room-unread-<slug>`, RoomList.tsx:49):
@@ -1578,8 +1652,9 @@ impl CommunityScreen {
         id: String,
         nick: &str,
         color: Hsla,
+        c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Control {
         let peer = nick.to_owned();
         hit(id)
             .rounded(px(4.))
@@ -1589,11 +1664,15 @@ impl CommunityScreen {
             .cursor_pointer()
             .hover(|s| s.underline())
             .child(nick.to_owned())
+            // Message.tsx:79-92, PinnedBanner.tsx:28-35
+            .pressable(Role::Button, nick.to_owned(), c.accent)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
                     this.act(|p| p.open_dm(Some(t)), cx);
                 }
             }))
+            .aria_description(format!("Direct message {nick}"))
+            .control(false)
     }
 
     fn pinned_banner(
@@ -1615,7 +1694,7 @@ impl CommunityScreen {
                 .child(m.nick.clone())
                 .into_any_element()
         } else {
-            self.nick_button("community-pinned-nick".into(), &m.nick, muted, cx)
+            self.nick_button("community-pinned-nick".into(), &m.nick, muted, c, cx)
                 .font_weight(FontWeight::NORMAL)
                 .into_any_element()
         };
@@ -1628,7 +1707,10 @@ impl CommunityScreen {
                 .cursor_pointer()
                 .hover(move |s| s.bg(panel))
                 .child(icon("X", 14., muted))
+                // PinnedBanner.tsx:41-48
+                .pressable(Role::Button, "Unpin", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::unpin, cx)))
+                .control(false)
         });
         tag(
             div()
@@ -1690,6 +1772,9 @@ impl CommunityScreen {
                         .text_size(px(12.))
                         .text_color(muted)
                         .when(loading, |d| d.opacity(0.5))
+                        .child(older_label(loading))
+                        // MessageList.tsx:134-142
+                        .pressable(Role::Button, older_label(loading), c.accent)
                         .when(!loading, |d| {
                             d.cursor_pointer()
                                 .hover(move |s| s.bg(panel_2).text_color(fg))
@@ -1697,11 +1782,7 @@ impl CommunityScreen {
                                     this.act(CommunityPage::load_older, cx)
                                 }))
                         })
-                        .child(if loading {
-                            "Loading\u{2026}"
-                        } else {
-                            "Load older messages"
-                        }),
+                        .control(loading),
                 ),
             );
         }
@@ -1763,6 +1844,7 @@ impl CommunityScreen {
                 format!("community-message-nick-{}", m.nick),
                 &m.nick,
                 nick_color,
+                c,
                 cx,
             )
             .into_any_element()
@@ -1835,18 +1917,31 @@ impl CommunityScreen {
             let group = format!("community-row-{}", m.id);
             let (id_pin, id_del, nick) = (m.id.clone(), m.id.clone(), m.nick.clone());
             let panel_2 = h(c.panel_2);
+            let ban_label = format!("Ban {}", m.nick);
+            // `opacity-0 group-hover:opacity-100` (Message.tsx:130), on each
+            // button so that one the keyboard focuses shows by itself.
+            let ring = Ring::from(c.accent);
+            let hover_only = move |d: Stateful<Div>, shown: f32| {
+                d.opacity(0.)
+                    .group_hover(group.clone(), move |s| s.opacity(shown))
+                    .focus_visible(move |s| ring.style(s).opacity(1.))
+            };
             div()
                 .mt(px(4.))
                 .flex()
                 .justify_end()
                 .gap(px(4.))
-                .invisible()
-                .group_hover(group, |s| s.visible())
                 .child(
                     hit(format!("community-pin-{}", m.id))
                         .rounded(px(4.))
                         .p(px(2.))
-                        .when(pinned, |d| d.opacity(0.3))
+                        .child(icon("Pin", 14., muted))
+                        // Message.tsx:132-140
+                        .pressable(
+                            Role::Button,
+                            if pinned { "Already pinned" } else { "Pin" },
+                            c.accent,
+                        )
                         .when(!pinned, |d| {
                             d.cursor_pointer()
                                 .hover(move |s| s.bg(panel_2))
@@ -1855,7 +1950,8 @@ impl CommunityScreen {
                                     this.act(|p| p.pin_message(&id), cx)
                                 }))
                         })
-                        .child(icon("Pin", 14., muted)),
+                        .map(|d| hover_only(d, if pinned { 0.3 } else { 1. }))
+                        .control(pinned),
                 )
                 .when(!m.is_admin, |d| {
                     d.child(
@@ -1864,6 +1960,9 @@ impl CommunityScreen {
                             .p(px(2.))
                             .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
+                            .child(icon("ShieldAlert", 14., muted))
+                            // Message.tsx:143-150
+                            .pressable(Role::Button, ban_label, c.accent)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let n = nick.clone();
                                 this.act(
@@ -1874,7 +1973,8 @@ impl CommunityScreen {
                                     cx,
                                 )
                             }))
-                            .child(icon("ShieldAlert", 14., muted)),
+                            .map(|d| hover_only(d, 1.))
+                            .control(false),
                     )
                 })
                 .child(
@@ -1883,11 +1983,15 @@ impl CommunityScreen {
                         .p(px(2.))
                         .cursor_pointer()
                         .hover(move |s| s.bg(panel_2))
+                        .child(icon("Trash2", 14., muted))
+                        // Message.tsx:153-160
+                        .pressable(Role::Button, "Delete", c.accent)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let id = id_del.clone();
                             this.act(|p| p.delete_message(&id), cx)
                         }))
-                        .child(icon("Trash2", 14., muted)),
+                        .map(|d| hover_only(d, 1.))
+                        .control(false),
                 )
         });
         let bubble = div()
@@ -1982,12 +2086,15 @@ impl CommunityScreen {
                             .rounded(px(8.))
                             .bg(h(c.accent))
                             .when(send_off, |d| d.opacity(0.4))
+                            .child(icon("Send", 16., h(c.background)))
+                            // Composer.tsx:116-124: named by its `title`.
+                            .pressable(Role::Button, "Send (Enter)", c.accent)
                             .when(!send_off, |d| {
                                 d.cursor_pointer().on_click(
                                     cx.listener(|this, _, _, cx| this.act(CommunityPage::send, cx)),
                                 )
                             })
-                            .child(icon("Send", 16., h(c.background))),
+                            .control(send_off),
                     ),
             )
             .child(
@@ -2036,7 +2143,7 @@ impl CommunityScreen {
                 .text_size(px(12.))
                 .text_color(if me { h(c.accent) } else { h(c.foreground) })
                 .child(dot);
-            let row = if me {
+            let row: AnyElement = if me {
                 row.child(
                     div().flex().min_w_0().truncate().child(nick.clone()).child(
                         div()
@@ -2046,16 +2153,22 @@ impl CommunityScreen {
                             .child("(you)"),
                     ),
                 )
+                .into_any_element()
             } else {
                 let peer = nick.clone();
                 row.cursor_pointer()
                     .hover(move |s| s.bg(panel_2))
                     .child(div().min_w_0().truncate().child(nick.clone()))
+                    // MembersList.tsx:75-84
+                    .pressable(Role::Button, nick.clone(), c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
                             this.act(|p| p.open_dm(Some(t)), cx);
                         }
                     }))
+                    .aria_description(format!("Direct message {nick}"))
+                    .control(false)
+                    .into_any_element()
             };
             list = list.child(row);
         }
@@ -2183,12 +2296,25 @@ impl CommunityScreen {
                             accent_button("community-nick-join", "Join", c)
                                 .rounded(px(8.))
                                 .px(px(16.))
+                                // NicknameModal.tsx:74-79
+                                .pressable(Role::Button, "Join", c.accent)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.act(CommunityPage::submit_nick, cx)
-                                })),
+                                }))
+                                .control(false),
                         ),
                     ),
             )
+    }
+}
+
+/// "Load older messages", or "Loading…" while it does (MessageList.tsx:141,
+/// DMThread.tsx:118).
+pub(super) fn older_label(loading: bool) -> &'static str {
+    if loading {
+        "Loading\u{2026}"
+    } else {
+        "Load older messages"
     }
 }
 

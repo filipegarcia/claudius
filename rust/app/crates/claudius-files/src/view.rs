@@ -23,6 +23,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -33,9 +34,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
-    KeyBinding, MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled,
-    Subscription, Window, anchored, deferred, div, img, point, px,
+    Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, KeyBinding,
+    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
+    Window, anchored, deferred, div, img, point, px,
 };
 
 use claudius_dialog::{Ids, Look, PageDialog, Spec};
@@ -177,6 +178,34 @@ fn icon_button_over(id: impl Into<String>, hover: Hsla) -> gpui_kit::Stateful<Di
         .rounded(px(4.))
         .hover(move |d| d.bg(hover))
 }
+
+/// What every control of the page shares (U22k) besides its
+/// `pressable(role, name, ring)`.
+trait Control: InteractiveElement + Sized {
+    /// A mouse press on the control focuses the screen, as every press on
+    /// the page did before its controls became focusable: only Tab focuses
+    /// a control, and the page's keys (⌘F, ⌘⇧F, Escape) keep working after a
+    /// click. Chromium would focus a clicked button. A disabled control
+    /// (`<button disabled>`) is no Tab stop.
+    fn held(self, enabled: bool, cx: &Context<FilesScreen>) -> Self {
+        self.tab_stop(enabled).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus, cx);
+                window.prevent_default();
+            }),
+        )
+    }
+
+    /// [`held`](Self::held) for the context menu's items: the menu covers
+    /// the screen, so a press in it never moved the focus.
+    fn held_in_menu(self, enabled: bool) -> Self {
+        self.tab_stop(enabled)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+    }
+}
+
+impl<E: InteractiveElement> Control for E {}
 
 fn image_format(content_type: &str, path: &str) -> Option<ImageFormat> {
     let mime = content_type
@@ -694,6 +723,13 @@ impl FilesScreen {
                 div()
                     .id("files-back")
                     .debug_selector(sel("files-back"))
+                    // page.tsx:322 `<Link href="/">`.
+                    .pressable(Role::Link, "Chat", c.accent)
+                    .held(true, cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let fx = this.page.back_to_chat();
+                        this.run(fx, cx);
+                    }))
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -704,10 +740,7 @@ impl FilesScreen {
                     })
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let fx = this.page.back_to_chat();
-                        this.run(fx, cx);
-                    })),
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("FolderTree", 14., muted))
@@ -751,6 +784,8 @@ impl FilesScreen {
                         .max_w(px(448.))
                         .child(
                             Input::new(&self.search)
+                                // page.tsx:347.
+                                .aria_label("Search files")
                                 .prefix(icon("Search", 14., muted))
                                 .cleanable(true)
                                 .disabled(ws.is_none())
@@ -766,16 +801,23 @@ impl FilesScreen {
                     .gap(px(4.))
                     .child(
                         icon_button("files-find-folder", c)
+                            .pressable(Role::Button, "Find in folder", c.accent)
+                            .held(ws.is_some(), cx)
                             .child(icon("FolderSearch", 14., muted))
                             .tooltip(tooltip("Find in folder".into()))
                             .when(ws.is_none(), |d| d.opacity(0.4))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.page.open_root_folder_find();
-                                cx.notify();
-                            })),
+                            .when(ws.is_some(), |d| {
+                                d.on_click(cx.listener(|this, _, _, cx| {
+                                    this.page.open_root_folder_find();
+                                    cx.notify();
+                                }))
+                            })
+                            .a11y_disabled(ws.is_none()),
                     )
                     .child(
                         icon_button("files-new-file", c)
+                            .pressable(Role::Button, "New file", c.accent)
+                            .held(!disabled, cx)
                             .child(icon("FilePlus", 14., muted))
                             .tooltip(tooltip("New file".into()))
                             .when(disabled, |d| d.opacity(0.4))
@@ -784,10 +826,13 @@ impl FilesScreen {
                                     this.page.ask_create(NewKind::File);
                                     cx.notify();
                                 }))
-                            }),
+                            })
+                            .a11y_disabled(disabled),
                     )
                     .child(
                         icon_button("files-new-folder", c)
+                            .pressable(Role::Button, "New folder", c.accent)
+                            .held(!disabled, cx)
                             .child(icon("FolderPlus", 14., muted))
                             .tooltip(tooltip("New folder".into()))
                             .when(disabled, |d| d.opacity(0.4))
@@ -796,7 +841,8 @@ impl FilesScreen {
                                     this.page.ask_create(NewKind::Dir);
                                     cx.notify();
                                 }))
-                            }),
+                            })
+                            .a11y_disabled(disabled),
                     ),
             )
             .into_any_element()
@@ -830,12 +876,24 @@ impl FilesScreen {
                     let id = r.id.clone();
                     let tree = p.trees.iter().find(|t| t.root.as_deref() == Some(&r.id));
                     let hover = c.panel_2;
+                    // page.tsx:439-456: the button's text, and its `title`.
+                    let name = match badge {
+                        Some(b) => format!("{label} {b}"),
+                        None => label.clone(),
+                    };
                     div()
                         .when(i + 1 < n, |d| d.border_b_1().border_color(c.border))
                         .child(
                             div()
                                 .id(ElementId::Name(format!("files-group-{}", r.id).into()))
                                 .debug_selector(sel(format!("files-group-{}", r.id)))
+                                .pressable(Role::Button, name, c.accent)
+                                .aria_description(r.abs_path.clone())
+                                .held(true, cx)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let fx = this.page.toggle_group(&id);
+                                    this.run(fx, cx);
+                                }))
                                 .flex()
                                 .w_full()
                                 .items_center()
@@ -870,10 +928,7 @@ impl FilesScreen {
                                             .child(b.to_uppercase()),
                                     )
                                 })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let fx = this.page.toggle_group(&id);
-                                    this.run(fx, cx);
-                                })),
+                                .a11y(),
                         )
                         .when_some(tree.map(|t| t.id), |d, tid| {
                             d.child(div().pb(px(4.)).child(self.tree(tid, c, cx)))
@@ -947,6 +1002,16 @@ impl FilesScreen {
                         div()
                             .id(ElementId::Name(format!("files-hit-{tree_id}-{rel}").into()))
                             .debug_selector(sel(format!("files-hit-{rel}")))
+                            // FileTree.tsx:254-274: named by its path.
+                            .pressable(Role::Button, rel.clone(), c.accent)
+                            .held(true, cx)
+                            .on_click(cx.listener({
+                                let rel = rel.clone();
+                                move |this, _, _, cx| {
+                                    let fx = this.page.click_result(tree_id, &rel);
+                                    this.run(fx, cx);
+                                }
+                            }))
                             .flex()
                             .w_full()
                             .min_w_0()
@@ -967,10 +1032,6 @@ impl FilesScreen {
                                     .font_family(fonts::MONO)
                                     .child(rel.clone()),
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let fx = this.page.click_result(tree_id, &rel);
-                                this.run(fx, cx);
-                            }))
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
@@ -986,6 +1047,7 @@ impl FilesScreen {
                                     cx.notify();
                                 }),
                             )
+                            .a11y()
                     }))
                     .when(truncated, |d| {
                         d.child(
@@ -1004,6 +1066,10 @@ impl FilesScreen {
                 let selected = t.selected.clone();
                 let rows = t.rows();
                 div()
+                    // FileTree.tsx:318 is a plain `<ul>`; the tree role is
+                    // the native page's (U22k).
+                    .id(ElementId::Name(format!("files-tree-{tree_id}").into()))
+                    .role(Role::Tree)
                     .text_size(px(12.))
                     .children(rows.into_iter().map(|row| match row {
                         TreeRow::Entry { depth, entry } => self.row(
@@ -1037,6 +1103,7 @@ impl FilesScreen {
                             }
                         }
                     }))
+                    .a11y()
                     .into_any_element()
             }
         }
@@ -1058,9 +1125,24 @@ impl FilesScreen {
         let is_dir = entry.is_dir;
         let is_sel = selected.as_deref() == Some(rel.as_str());
         let hover = c.panel_2;
+        // FileTree.tsx:377-430: the button's text (the name, and a file's
+        // size).
+        let size = entry.size_bytes.filter(|_| !is_dir).map(rules::fmt_size);
+        let name = match &size {
+            Some(s) => format!("{} {s}", entry.name),
+            None => entry.name.clone(),
+        };
         div()
             .id(ElementId::Name(format!("files-row-{tree_id}-{rel}").into()))
             .debug_selector(sel(format!("files-row-{rel}")))
+            .pressable(Role::TreeItem, name, c.accent)
+            .aria_level(depth + 1)
+            .when(is_dir, |d| d.aria_expanded(open))
+            .held(true, cx)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let fx = this.page.click_row(tree_id, &rel);
+                this.run(fx, cx);
+            }))
             .flex()
             .w_full()
             .min_w_0()
@@ -1096,20 +1178,16 @@ impl FilesScreen {
                     .font_family(fonts::MONO)
                     .child(entry.name.clone()),
             )
-            .when_some(entry.size_bytes.filter(|_| !is_dir), |d, n| {
+            .when_some(size, |d, s| {
                 d.child(
                     div()
                         .flex_none()
                         .pl(px(4.))
                         .text_size(px(10.))
                         .text_color(c.muted)
-                        .child(rules::fmt_size(n)),
+                        .child(s),
                 )
             })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let fx = this.page.click_row(tree_id, &rel);
-                this.run(fx, cx);
-            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, _, cx| {
@@ -1125,6 +1203,7 @@ impl FilesScreen {
                     cx.notify();
                 }),
             )
+            .a11y()
             .into_any_element()
     }
 
@@ -1219,6 +1298,11 @@ impl FilesScreen {
             .unwrap_or_else(|| "additional directory".into());
         let save_title = rules::save_button_title(open.binary, read_only);
         let muted = c.muted;
+        let save_label = if p.busy == Some(Busy::Save) {
+            "Saving\u{2026}"
+        } else {
+            "Save"
+        };
         div()
             .debug_selector(sel("files-file-bar"))
             .flex()
@@ -1280,16 +1364,22 @@ impl FilesScreen {
             .when(!open.binary, |d| {
                 d.child(
                     icon_button("files-find-button", c)
-                        .child(icon("Search", 14., muted))
-                        .tooltip(tooltip("Find in file".into()))
+                        .pressable(Role::Button, "Find in file", c.accent)
+                        .held(true, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.page.open_find();
                             cx.notify();
-                        })),
+                        }))
+                        .child(icon("Search", 14., muted))
+                        .tooltip(tooltip("Find in file".into()))
+                        .a11y(),
                 )
             })
             .child(
                 icon_button("files-rename", c)
+                    // page.tsx:510-514.
+                    .pressable(Role::Button, "Rename / move", c.accent)
+                    .held(!busy, cx)
                     .child(icon("Pencil", 14., muted))
                     .tooltip(tooltip("Rename / move".into()))
                     .when(busy, |d| d.opacity(0.4))
@@ -1298,10 +1388,14 @@ impl FilesScreen {
                             this.page.ask_rename();
                             cx.notify();
                         }))
-                    }),
+                    })
+                    .a11y_disabled(busy),
             )
             .child({
                 icon_button_over("files-delete", tw("red-500", 20.))
+                    // page.tsx:519-523.
+                    .pressable(Role::Button, "Delete", c.accent)
+                    .held(!busy, cx)
                     .child(icon("Trash2", 14., tw("red-300", 100.)))
                     .tooltip(tooltip("Delete".into()))
                     .when(busy, |d| d.opacity(0.4))
@@ -1311,11 +1405,22 @@ impl FilesScreen {
                             cx.notify();
                         }))
                     })
+                    .a11y_disabled(busy)
             })
             .child(
                 div()
                     .id("files-save")
                     .debug_selector(sel("files-save"))
+                    // page.tsx:528-536: its text, and its `title`.
+                    .pressable(Role::Button, save_label, c.accent)
+                    .when_some(save_title, |d, t| d.aria_description(t))
+                    .held(can_save, cx)
+                    .when(can_save, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| {
+                            let fx = this.page.save();
+                            this.run(fx, cx);
+                        }))
+                    })
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -1328,17 +1433,8 @@ impl FilesScreen {
                     .when(!can_save, |d| d.opacity(0.4))
                     .when_some(save_title, |d, t| d.tooltip(tooltip(t.into())))
                     .child(icon("Save", 12., tw("white", 100.)))
-                    .child(if p.busy == Some(Busy::Save) {
-                        "Saving\u{2026}"
-                    } else {
-                        "Save"
-                    })
-                    .when(can_save, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| {
-                            let fx = this.page.save();
-                            this.run(fx, cx);
-                        }))
-                    }),
+                    .child(save_label)
+                    .a11y_disabled(!can_save),
             )
             .into_any_element()
     }
@@ -1406,15 +1502,21 @@ impl FilesScreen {
         let counter = rules::find_counter(&f.query, matches, f.active);
         let case_on = f.case_sensitive;
         let muted = c.muted;
+        // FindInFile.tsx:185-201: `disabled={matches.length === 0}`.
         let arrow = |id: &str, name: &str, title: &str, forward: bool, cx: &mut Context<Self>| {
             icon_button(id, c)
+                .pressable(Role::Button, title.to_owned(), c.accent)
+                .held(matches > 0, cx)
                 .child(icon(name, 14., muted))
                 .tooltip(tooltip(title.into()))
                 .when(matches == 0, |d| d.opacity(0.4))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.page.find_step(forward);
-                    cx.notify();
-                }))
+                .when(matches > 0, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        this.page.find_step(forward);
+                        cx.notify();
+                    }))
+                })
+                .a11y_disabled(matches == 0)
         };
         div()
             .debug_selector(sel("files-find-in-file"))
@@ -1438,6 +1540,8 @@ impl FilesScreen {
                     }))
                     .child(
                         Input::new(&self.find_input)
+                            // FindInFile.tsx:166.
+                            .aria_label("Find in file")
                             .h(px(22.))
                             .font_family(fonts::MONO)
                             .text_size(px(12.)),
@@ -1447,6 +1551,14 @@ impl FilesScreen {
                 div()
                     .id("files-find-case")
                     .debug_selector(sel("files-find-case"))
+                    // FindInFile.tsx:169-173: `title`, `aria-pressed`.
+                    .pressable(Role::Button, rules::case_title(case_on), c.accent)
+                    .toggle(case_on)
+                    .held(true, cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.page.toggle_find_case();
+                        cx.notify();
+                    }))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1459,10 +1571,7 @@ impl FilesScreen {
                         if case_on { c.foreground } else { c.muted },
                     ))
                     .tooltip(tooltip(rules::case_title(case_on).into()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.page.toggle_find_case();
-                        cx.notify();
-                    })),
+                    .a11y(),
             )
             .child(
                 div()
@@ -1487,12 +1596,16 @@ impl FilesScreen {
             ))
             .child(
                 icon_button("files-find-close", c)
-                    .child(icon("X", 14., muted))
-                    .tooltip(tooltip("Close find (Esc)".into()))
+                    // FindInFile.tsx:203-206.
+                    .pressable(Role::Button, "Close find (Esc)", c.accent)
+                    .held(true, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.page.close_find();
                         cx.notify();
-                    })),
+                    }))
+                    .child(icon("X", 14., muted))
+                    .tooltip(tooltip("Close find (Esc)".into()))
+                    .a11y(),
             )
             .into_any_element()
     }
@@ -1534,12 +1647,16 @@ impl FilesScreen {
             .child(div().flex_1())
             .child(
                 icon_button("files-folder-close", c)
-                    .child(icon("X", 14., muted))
-                    .tooltip(tooltip("Close (Esc)".into()))
+                    // FindInFolder.tsx:150-153.
+                    .pressable(Role::Button, "Close (Esc)", c.accent)
+                    .held(true, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.page.close_folder_find();
                         cx.notify();
-                    })),
+                    }))
+                    .child(icon("X", 14., muted))
+                    .tooltip(tooltip("Close (Esc)".into()))
+                    .a11y(),
             );
         let status = f.status();
         let bar = div()
@@ -1561,6 +1678,8 @@ impl FilesScreen {
                     }))
                     .child(
                         Input::new(&self.folder_input)
+                            // FindInFolder.tsx:173.
+                            .aria_label("Find in folder")
                             .prefix(icon("Search", 14., muted))
                             .cleanable(true)
                             .h(px(26.))
@@ -1572,6 +1691,16 @@ impl FilesScreen {
                 div()
                     .id("files-folder-case")
                     .debug_selector(sel("files-folder-case"))
+                    // FindInFolder.tsx:188-200: its text, `aria-pressed`
+                    // and its `title`.
+                    .pressable(Role::Button, "Aa", c.accent)
+                    .aria_description(rules::case_title(case_on))
+                    .toggle(case_on)
+                    .held(true, cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let fx = this.page.toggle_folder_case();
+                        this.run(fx, cx);
+                    }))
                     .rounded(px(4.))
                     .border_1()
                     .border_color(c.border)
@@ -1581,10 +1710,7 @@ impl FilesScreen {
                     .when(case_on, |d| d.bg(c.panel_2))
                     .child("Aa")
                     .tooltip(tooltip(rules::case_title(case_on).into()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let fx = this.page.toggle_folder_case();
-                        this.run(fx, cx);
-                    })),
+                    .a11y(),
             )
             .child(
                 div()
@@ -1646,6 +1772,14 @@ impl FilesScreen {
                             div()
                                 .id(ElementId::Name(format!("files-folder-file-{rel}").into()))
                                 .debug_selector(sel(format!("files-folder-file-{rel}")))
+                                // FindInFolder.tsx:240-257: its text (the
+                                // path and the count).
+                                .pressable(Role::Button, format!("{rel} {}", hits.len()), c.accent)
+                                .held(true, cx)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.page.toggle_folder_group(&rel_toggle);
+                                    cx.notify();
+                                }))
                                 .flex()
                                 .w_full()
                                 .items_center()
@@ -1674,14 +1808,18 @@ impl FilesScreen {
                                         .text_color(muted)
                                         .child(hits.len().to_string()),
                                 )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.page.toggle_folder_group(&rel_toggle);
-                                    cx.notify();
-                                })),
+                                .a11y(),
                         )
                         .when(open, |d| {
                             d.children(hits.into_iter().map(|i| {
                                 let m = &matches[i];
+                                // FindInFolder.tsx:262-274: its text (the
+                                // line number and the line).
+                                let name = format!(
+                                    "{} {}",
+                                    rules::num(m.line),
+                                    rules::collapse_spaces(&[&m.text]).remove(0)
+                                );
                                 let line =
                                     div().min_w_0().flex_1().truncate().font_family(fonts::MONO);
                                 let line = match rules::matched_line(&m.text, m.col, m.col_end) {
@@ -1709,6 +1847,12 @@ impl FilesScreen {
                                 div()
                                     .id(ElementId::Name(format!("files-folder-hit-{i}").into()))
                                     .debug_selector(sel(format!("files-folder-hit-{i}")))
+                                    .pressable(Role::Button, name, c.accent)
+                                    .held(true, cx)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let fx = this.page.pick_hit(i);
+                                        this.run(fx, cx);
+                                    }))
                                     .flex()
                                     .w_full()
                                     .items_center()
@@ -1726,10 +1870,7 @@ impl FilesScreen {
                                             .child(rules::num(m.line)),
                                     )
                                     .child(line)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let fx = this.page.pick_hit(i);
-                                        this.run(fx, cx);
-                                    }))
+                                    .a11y()
                             }))
                         })
                 }))
@@ -1780,10 +1921,13 @@ impl FilesScreen {
         );
         let hover = c.panel_2;
         let busy = m.busy;
-        let item = |id: &str, icon_name: &str, label: String| {
+        // FilePathContextMenu.tsx:123-134: `role="menuitem"`.
+        let item = |id: &str, icon_name: &str, label: String, enabled: bool| {
             div()
                 .id(ElementId::Name(id.to_owned().into()))
                 .debug_selector(sel(id.to_owned()))
+                .pressable(Role::MenuItem, label.clone(), c.accent)
+                .held_in_menu(enabled)
                 .flex()
                 .w_full()
                 .items_center()
@@ -1791,12 +1935,44 @@ impl FilesScreen {
                 .px(px(12.))
                 .py(px(6.))
                 .hover(move |d| d.bg(hover))
+                .text_color(c.foreground)
                 .child(icon(icon_name, 12., c.muted))
-                .child(div().text_color(c.foreground).child(label))
+                .child(label)
         };
+        let reveal = item(
+            "files-menu-reveal",
+            "FolderOpen",
+            rules::reveal_label().to_owned(),
+            !busy,
+        )
+        .when(busy, |d| d.opacity(0.5))
+        .when(!busy, |d| {
+            d.on_click(cx.listener(|this, _, _, cx| {
+                let fx = this.page.reveal();
+                this.run(fx, cx);
+            }))
+        })
+        .a11y_disabled(busy);
+        // The native page's own item (the TS menu has only Reveal).
+        let find = m.is_dir.then(|| {
+            item(
+                "files-menu-find",
+                "FolderSearch",
+                "Find in folder".into(),
+                true,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.page.menu_find_in_folder();
+                cx.notify();
+            }))
+            .a11y()
+        });
         let panel = div()
             .id("file-path-context-menu")
             .debug_selector(sel("file-path-context-menu"))
+            // FilePathContextMenu.tsx:117-118.
+            .role(Role::Menu)
+            .aria_label(format!("Actions for {}", m.rel_path))
             .w(px(224.))
             .rounded(px(6.))
             .border_1()
@@ -1812,33 +1988,13 @@ impl FilesScreen {
                     cx.notify();
                 }
             }))
-            .child(
-                item(
-                    "files-menu-reveal",
-                    "FolderOpen",
-                    rules::reveal_label().to_owned(),
-                )
-                .when(busy, |d| d.opacity(0.5))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let fx = this.page.reveal();
-                    this.run(fx, cx);
-                })),
-            )
-            .when(m.is_dir, |d| {
-                d.child(
-                    item("files-menu-find", "FolderSearch", "Find in folder".into()).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.page.menu_find_in_folder();
-                            cx.notify();
-                        }),
-                    ),
-                )
-            });
+            .child(reveal)
+            .children(find);
         Some(
             deferred(
                 anchored()
                     .position(point(px(left as f32), px(top as f32)))
-                    .child(panel),
+                    .child(panel.a11y()),
             )
             .with_priority(1)
             .into_any_element(),

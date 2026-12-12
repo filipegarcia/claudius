@@ -1,0 +1,983 @@
+//! The Git page's accessibility (U22k) through claudius-a11y's probe and
+//! the keyboard, over the fixture: every control has the role, name,
+//! description and state the React page gives it; the changes are options
+//! the arrows walk from the moment the page shows (ChangesList.tsx:403);
+//! Tab reaches the controls in the DOM's order and Enter or Space presses
+//! them; a mouse press leaves the focus on the page. macOS (the CoreText
+//! text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_a11y::{Role, Toggled, probe};
+use claudius_git::changes::DiffMode;
+use claudius_git::data::GitData;
+use claudius_git::fixture::{Call, FixtureGitData};
+use claudius_git::page::{GitPage, Scope};
+use claudius_git::view::{GitEvent, GitScreen};
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+const WS: &str = "wks_3f2a9c81d0e4";
+const PAGE: &str = "app/[workspaceId]/git/page.tsx";
+const LIST: &str = "components/git/ChangesList.tsx";
+const VIEWER: &str = "components/git/DiffViewer.tsx";
+const POLL: &str = "lib/client/git-poll.ts";
+
+struct Ui {
+    screen: Entity<GitScreen>,
+    data: FixtureGitData,
+    events: Arc<Mutex<Vec<GitEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        claudius_git::view::bind(cx);
+    });
+    cx
+}
+
+fn scope() -> Scope {
+    Scope {
+        id: WS.into(),
+        name: "claudius".into(),
+        root_path: "/Users/demo/src/claudius".into(),
+        commit_prefix: None,
+    }
+}
+
+fn open(app: &mut TestAppContext) -> Ui {
+    open_with(app, FixtureGitData::demo())
+}
+
+fn open_with(app: &mut TestAppContext, data: FixtureGitData) -> Ui {
+    probe::enable();
+    let git: Arc<dyn GitData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| GitScreen::new(git, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &GitEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| s.sync(Some(scope()), ThemeName::Dark, cx));
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn row(mode: &str, path: &str) -> String {
+    format!("change-row-{mode}-{path}")
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        self.cx.debug_bounds(leak(selector)).is_some()
+    }
+
+    fn center(&mut self, selector: &str) -> gpui::Point<gpui::Pixels> {
+        self.cx
+            .debug_bounds(leak(selector))
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let at = self.center(selector);
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
+    }
+
+    fn right_click(&mut self, selector: &str) {
+        let at = self.center(selector);
+        self.cx
+            .simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        self.cx
+            .simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        self.settle();
+    }
+
+    fn keys(&mut self, keystrokes: &str) {
+        self.cx.simulate_keystrokes(keystrokes);
+        self.settle();
+    }
+
+    fn tab(&mut self, times: usize) {
+        for _ in 0..times {
+            self.keys("tab");
+        }
+    }
+
+    /// A key's press and release (GPUI clicks on the release).
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+
+    fn find(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&GitPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn events(&self) -> Vec<GitEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn selected(&mut self) -> Option<(String, DiffMode)> {
+        self.page(|p| p.selected.clone().map(|s| (s.path, s.mode)))
+    }
+}
+
+/// A control: its role and name, focusable, with AccessKit's Click.
+fn assert_control(s: &probe::Snapshot, role: Role, name: &str) {
+    assert_eq!(s.role(), Some(role), "{name}");
+    assert_eq!(s.name(), Some(name));
+    assert!(s.focusable() && s.clickable() && !s.disabled(), "{name}");
+}
+
+/// A `<button disabled>`: named, disabled, with no click.
+fn assert_disabled(s: &probe::Snapshot, role: Role, name: &str) {
+    assert_eq!(s.role(), Some(role), "{name}");
+    assert_eq!(s.name(), Some(name));
+    assert!(s.disabled() && !s.clickable(), "{name}");
+}
+
+// ---- roles, names, descriptions, states ----------------------------------
+
+#[test]
+fn the_header_is_named_as_in_ts() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // page.tsx:1600 `<Link href="/">`.
+    let chat = ui.find("git-chat-link");
+    assert_control(&chat, Role::Link, "Chat");
+    assert_eq!(chat.description(), None);
+    // BranchSwitcher.tsx:448-453: the text, and the `title`.
+    let chip = ui.find("branch-switcher-button");
+    assert_control(&chip, Role::Button, "feat/4715-add-search-filter");
+    assert_eq!(
+        chip.description(),
+        Some("Branch: feat/4715-add-search-filter · click to switch")
+    );
+    assert_eq!(chip.expanded(), None, "the TS button has no aria-expanded");
+    // page.tsx:1636-1662 `<a href>`: its text (the label and the checks'
+    // mark) and its `title`.
+    let badge = ui.find("pr-badge");
+    assert_control(&badge, Role::Link, "PR #4716 ✓");
+    assert_eq!(
+        badge.description(),
+        Some("PR #4716 — feat: search filter for the sessions list · open · checks passing")
+    );
+    // page.tsx:1664-1784: the text (with the count pill's number), the
+    // `title` as the description.
+    for (id, name, title) in [
+        ("git-fetch", "Fetch", "git fetch --all --prune"),
+        ("git-pull", "Pull 1", "git pull --ff-only · 1 commit behind"),
+        (
+            "pull-with-claude-button",
+            "Pull + resolve 1",
+            "git pull (merge) · 1 commit behind. On conflicts, opens Claude Code to resolve.",
+        ),
+        ("git-push", "Push 2", "git push · 2 commits ahead"),
+    ] {
+        let b = ui.find(id);
+        assert_control(&b, Role::Button, name);
+        assert_eq!(b.description(), Some(title), "{id}");
+    }
+    // Nothing is checked: `disabled={… || checked.size === 0}`.
+    for (id, name, title) in [
+        ("git-stage", "Stage", "Stage selected"),
+        ("git-unstage", "Unstage", "Unstage selected"),
+        (
+            "git-rollback",
+            "Rollback",
+            "Discard local changes (rollback)",
+        ),
+    ] {
+        let b = ui.find(id);
+        assert_disabled(&b, Role::Button, name);
+        assert_eq!(b.description(), Some(title), "{id}");
+    }
+    // The icon button is named by its `title` (page.tsx:1779).
+    let refresh = ui.find("git-refresh");
+    assert_control(&refresh, Role::Button, "Refresh");
+    assert_eq!(refresh.description(), None);
+    // A checked file enables the three.
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    for (id, name) in [
+        ("git-stage", "Stage"),
+        ("git-unstage", "Unstage"),
+        ("git-rollback", "Rollback"),
+    ] {
+        assert_control(&ui.find(id), Role::Button, name);
+    }
+}
+
+#[test]
+fn the_changes_header_and_groups_are_named_as_in_ts() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // ChangesList.tsx:460-470.
+    let all = ui.find("changes-select-all");
+    assert_control(&all, Role::CheckBox, "Select all changes");
+    assert_eq!(all.toggled(), Some(Toggled::False));
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    assert_eq!(
+        ui.find("changes-select-all").toggled(),
+        Some(Toggled::Mixed),
+        "`indeterminate`"
+    );
+    ui.click("changes-select-all");
+    assert_eq!(ui.find("changes-select-all").toggled(), Some(Toggled::True));
+    // ChangesList.tsx:482-487: `aria-label`, and the `title`.
+    let refresh = ui.find("changes-refresh");
+    assert_control(&refresh, Role::Button, "Refresh changes");
+    assert_eq!(refresh.description(), Some("Refresh — re-run git status"));
+    // ChangesList.tsx:674-685: the title and the count; no `aria-expanded`.
+    for (id, name) in [
+        ("changes-group-staged", "Staged 4"),
+        ("changes-group-unstaged", "Changed 3"),
+        ("changes-group-untracked", "Unversioned 2"),
+    ] {
+        let g = ui.find(id);
+        assert_control(&g, Role::Button, name);
+        assert_eq!(g.expanded(), None, "{id}");
+    }
+}
+
+#[test]
+fn the_view_options_are_a_menu_with_a_checkbox_item() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // ChangesList.tsx:571-577.
+    let button = ui.find("changes-view-options");
+    assert_control(&button, Role::Button, "View options");
+    assert_eq!(button.expanded(), Some(false));
+    ui.click("changes-view-options");
+    assert_eq!(ui.find("changes-view-options").expanded(), Some(true));
+    // ChangesList.tsx:587-609.
+    let menu = ui.find("changes-view-options-menu");
+    assert_eq!(menu.role(), Some(Role::Menu));
+    assert_eq!(menu.name(), Some("View options"));
+    let item = ui.find("changes-group-by-directory");
+    assert_control(&item, Role::MenuItemCheckBox, "Directory");
+    assert_eq!(item.toggled(), Some(Toggled::False));
+    ui.click("changes-group-by-directory");
+    ui.click("changes-view-options");
+    assert_eq!(
+        ui.find("changes-group-by-directory").toggled(),
+        Some(Toggled::True)
+    );
+}
+
+#[test]
+fn a_change_is_an_option_with_its_checkbox_and_actions() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // The row (ChangesList.tsx:865-886): the path it shows, its `title`.
+    let r = ui.find(&row("worktree", LIST));
+    assert_control(&r, Role::ListBoxOption, LIST);
+    assert_eq!(
+        r.description(),
+        Some(format!("{LIST}\nDouble-click to open in a new window").as_str())
+    );
+    assert_eq!(r.selected(), Some(false));
+    ui.click(&row("worktree", LIST));
+    assert_eq!(ui.find(&row("worktree", LIST)).selected(), Some(true));
+    assert_eq!(ui.find(&row("staged", PAGE)).selected(), Some(false));
+    // A rename is named by both paths, as the row shows them.
+    assert_eq!(
+        ui.find(&row("staged", "components/git/BranchPicker.tsx"))
+            .name(),
+        Some("components/git/BranchSwitcher.tsx → components/git/BranchPicker.tsx")
+    );
+    // ChangesList.tsx:857-863.
+    let check = ui.find(&format!("change-check-worktree-{LIST}"));
+    assert_control(&check, Role::CheckBox, &format!("Include {LIST} in commit"));
+    assert_eq!(check.toggled(), Some(Toggled::False));
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    assert_eq!(
+        ui.find(&format!("change-check-worktree-{LIST}")).toggled(),
+        Some(Toggled::True)
+    );
+    // ChangesList.tsx:918-926, :933-941, :951-964.
+    let open = ui.find(&format!("changes-open-window-worktree-{LIST}"));
+    assert_control(&open, Role::Button, &format!("Open {LIST} in new window"));
+    assert_eq!(open.description(), Some("Open in new window"));
+    let revert = ui.find(&format!("changes-revert-worktree-{LIST}"));
+    assert_control(&revert, Role::Button, "Revert change (restore to HEAD)");
+    assert_eq!(revert.description(), None);
+    let delete = ui.find(&format!("changes-delete-worktree-{LIST}"));
+    assert_control(&delete, Role::Button, "Delete file (git rm)");
+    assert_eq!(
+        delete.description(),
+        Some("Delete file (git rm — stages deletion)")
+    );
+    // An untracked file has no revert, and its delete says so.
+    assert!(!ui.drawn(&format!("changes-revert-untracked-{POLL}")));
+    let delete = ui.find(&format!("changes-delete-untracked-{POLL}"));
+    assert_control(&delete, Role::Button, "Delete file from disk");
+    assert_eq!(delete.description(), None);
+}
+
+#[test]
+fn a_folder_row_says_expand_or_collapse() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click("changes-view-options");
+    ui.click("changes-group-by-directory");
+    // ChangesList.tsx:748-775: the chevron's `aria-label` and
+    // `aria-expanded`, the name button's `title`.
+    let dir = ui.find("changes-dir-worktree-components/git");
+    assert_control(&dir, Role::Button, "Collapse components/git");
+    assert_eq!(dir.expanded(), Some(true));
+    assert_eq!(dir.description(), Some("components/git"));
+    // ChangesList.tsx:757-769.
+    let check = ui.find("changes-dir-check-worktree-components/git");
+    assert_control(
+        &check,
+        Role::CheckBox,
+        "Include all files in components/git in commit",
+    );
+    assert_eq!(check.toggled(), Some(Toggled::False));
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    assert_eq!(
+        ui.find("changes-dir-check-worktree-components/git")
+            .toggled(),
+        Some(Toggled::Mixed)
+    );
+    ui.click(&format!("change-check-worktree-{VIEWER}"));
+    assert_eq!(
+        ui.find("changes-dir-check-worktree-components/git")
+            .toggled(),
+        Some(Toggled::True)
+    );
+    ui.click("changes-dir-worktree-components/git");
+    let dir = ui.find("changes-dir-worktree-components/git");
+    assert_control(&dir, Role::Button, "Expand components/git");
+    assert_eq!(dir.expanded(), Some(false));
+}
+
+#[test]
+fn the_commit_box_buttons_are_named_and_gated() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // CommitBox.tsx:413-475. Nothing checked: all three are disabled.
+    let generate = ui.find("commit-generate");
+    assert_disabled(&generate, Role::Button, "Generate");
+    assert_eq!(generate.description(), Some("Check files to commit first"));
+    let commit = ui.find("commit-button");
+    assert_disabled(&commit, Role::Button, "Commit");
+    assert_eq!(commit.description(), None, "the TS button has no title");
+    let combo = ui.find("commit-and-push-button");
+    assert_disabled(&combo, Role::Button, "Commit & Push");
+    assert_eq!(combo.description(), Some("Check files to commit first"));
+    // A checked file: Generate and the combo; Commit needs a message.
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    let generate = ui.find("commit-generate");
+    assert_control(&generate, Role::Button, "Generate");
+    assert_eq!(
+        generate.description(),
+        Some("Ask Claude to draft a commit message from the diff")
+    );
+    let combo = ui.find("commit-and-push-button");
+    assert_control(&combo, Role::Button, "Commit & Push");
+    assert_eq!(
+        combo.description(),
+        Some("Generate a commit message, commit, then push (⌘/Ctrl + ⇧ + Enter)")
+    );
+    assert_disabled(&ui.find("commit-button"), Role::Button, "Commit");
+    ui.click("commit-message");
+    ui.type_text("fix: the thing");
+    assert_control(&ui.find("commit-button"), Role::Button, "Commit");
+    assert_eq!(
+        ui.find("commit-and-push-button").description(),
+        Some("Commit, then push (⌘/Ctrl + ⇧ + Enter)")
+    );
+}
+
+#[test]
+fn the_diff_header_has_two_tab_lists() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click(&row("staged", PAGE));
+    // GitFileView.tsx:135-167.
+    let modes = ui.find("diff-mode-toggle");
+    assert_eq!(modes.role(), Some(Role::TabList));
+    assert_eq!(modes.name(), Some("Diff view"));
+    let staged = ui.find("diff-mode-staged");
+    assert_control(&staged, Role::Tab, "Staged · HEAD → index");
+    assert_eq!(staged.selected(), Some(true));
+    let worktree = ui.find("diff-mode-worktree");
+    assert_control(&worktree, Role::Tab, "Unstaged · index → working");
+    assert_eq!(worktree.selected(), Some(false));
+    ui.click("diff-mode-worktree");
+    assert_eq!(ui.find("diff-mode-staged").selected(), Some(false));
+    assert_eq!(ui.find("diff-mode-worktree").selected(), Some(true));
+    // GitFileView.tsx:182-222.
+    let layout = ui.find("diff-layout-toggle");
+    assert_eq!(layout.role(), Some(Role::TabList));
+    assert_eq!(layout.name(), Some("Right-pane layout"));
+    let unified = ui.find("diff-layout-unified");
+    assert_control(&unified, Role::Tab, "Unified");
+    assert_eq!(unified.selected(), Some(false));
+    assert_eq!(
+        unified.description(),
+        Some("Unified — single editable panel with diff highlights")
+    );
+    let split = ui.find("diff-layout-split");
+    assert_control(&split, Role::Tab, "Split");
+    assert_eq!(split.selected(), Some(true));
+    assert_eq!(
+        split.description(),
+        Some("Side-by-side — old left, current right")
+    );
+    ui.click("diff-layout-unified");
+    assert_eq!(ui.find("diff-layout-unified").selected(), Some(true));
+    assert_eq!(ui.find("diff-layout-split").selected(), Some(false));
+    // page.tsx:1890-1895.
+    assert_control(
+        &ui.find("diff-open-window"),
+        Role::Button,
+        "Open in new window",
+    );
+    // An untracked file has no old side: Split is disabled.
+    ui.click(&row("untracked", POLL));
+    let split = ui.find("diff-layout-split");
+    assert_disabled(&split, Role::Tab, "Split");
+    assert_eq!(
+        split.description(),
+        Some("Untracked files have no old version to compare")
+    );
+}
+
+#[test]
+fn the_editor_bar_buttons_follow_the_edit() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click(&row("worktree", LIST));
+    // FileEditor.tsx:735-759: nothing to discard or save yet.
+    let discard = ui.find("git-file-editor-discard");
+    assert_disabled(&discard, Role::Button, "Discard edits");
+    assert_eq!(
+        discard.description(),
+        Some("Revert in-editor changes (does not touch the file)")
+    );
+    let save = ui.find("git-file-editor-save");
+    assert_disabled(&save, Role::Button, "Save");
+    assert_eq!(save.description(), Some("Save (⌘S)"));
+    let screen = ui.screen.clone();
+    ui.cx.update(|window, cx| {
+        screen.update(cx, |s, cx| s.type_in_editor("// edited\n", window, cx));
+    });
+    ui.settle();
+    assert_control(
+        &ui.find("git-file-editor-discard"),
+        Role::Button,
+        "Discard edits",
+    );
+    assert_control(&ui.find("git-file-editor-save"), Role::Button, "Save");
+}
+
+#[test]
+fn the_console_buttons_are_named_as_in_ts() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // GitConsole.tsx:233-255: the strip's button, named by its text.
+    assert_control(&ui.find("git-console-toggle"), Role::Button, "Console");
+    ui.click("git-console-toggle");
+    // GitConsole.tsx:294-345: nothing to copy or clear yet.
+    let copy = ui.find("git-console-copy-errors");
+    assert_disabled(&copy, Role::Button, "Copy all errors to clipboard");
+    assert_eq!(copy.description(), Some("Copy all errors (none yet)"));
+    assert_control(
+        &ui.find("git-console-scroll-bottom"),
+        Role::Button,
+        "Scroll to bottom",
+    );
+    assert_disabled(&ui.find("git-console-clear"), Role::Button, "Clear console");
+    assert_control(&ui.find("git-console-hide"), Role::Button, "Hide console");
+    // GitConsole.tsx:440-445: an empty prompt can't run.
+    let run = ui.find("git-console-prompt-submit");
+    assert_disabled(&run, Role::Button, "Run command");
+    assert_eq!(run.description(), Some("Run (Enter) — ↑/↓ recall history"));
+    let screen = ui.screen.clone();
+    ui.cx.update(|window, cx| {
+        screen.update(cx, |s, cx| s.type_in_console("git status", window, cx));
+    });
+    ui.settle();
+    assert_control(
+        &ui.find("git-console-prompt-submit"),
+        Role::Button,
+        "Run command",
+    );
+    // A failed fetch: an entry and an error, in the strip's name too.
+    ui.data.fail("remote", "fatal: unable to access the remote");
+    ui.click("git-fetch");
+    let copy = ui.find("git-console-copy-errors");
+    assert_control(&copy, Role::Button, "Copy all errors to clipboard");
+    assert_eq!(copy.description(), Some("Copy all 1 error to clipboard"));
+    assert_control(&ui.find("git-console-clear"), Role::Button, "Clear console");
+    // The banner's link (page.tsx:1794-1800).
+    assert_control(
+        &ui.find("git-banner-console"),
+        Role::Button,
+        "View in console →",
+    );
+    ui.click("git-console-hide");
+    let n = ui.page(|p| p.console.entries.len());
+    assert_control(
+        &ui.find("git-console-toggle"),
+        Role::Button,
+        &format!("Console {n} 1 err"),
+    );
+}
+
+#[test]
+fn the_console_strip_name_counts_what_it_shows() {
+    use claudius_git::console::toggle_name;
+    assert_eq!(toggle_name(0, 0), "Console");
+    assert_eq!(toggle_name(3, 0), "Console 3");
+    assert_eq!(toggle_name(3, 2), "Console 3 2 err");
+}
+
+#[test]
+fn the_branch_switcher_is_named_as_in_ts() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click("branch-switcher-button");
+    // BranchSwitcher.tsx:480-484, :566-573.
+    assert_control(&ui.find("branch-switcher-refresh"), Role::Button, "Refresh");
+    assert_control(&ui.find("branch-switcher-new"), Role::Button, "New branch…");
+    // A row (BranchSwitcher.tsx:665-689): its text, and the `title` when
+    // the upstream makes the text more than the name.
+    let (kind, name, upstream) = ui.page(|p| {
+        let b = p
+            .branches
+            .branches
+            .iter()
+            .find(|b| b.is_local() && b.upstream.is_some())
+            .expect("a local branch with an upstream");
+        (b.kind.clone(), b.name.clone(), b.upstream.clone().unwrap())
+    });
+    let pick = ui.find(&format!("branch-row-{kind}-{name}"));
+    assert_control(&pick, Role::Button, &format!("{name} {upstream}"));
+    assert_eq!(pick.description(), Some(name.as_str()));
+    let remote = ui.page(|p| {
+        p.branches
+            .branches
+            .iter()
+            .find(|b| b.is_remote())
+            .map(|b| (b.kind.clone(), b.name.clone()))
+            .expect("a remote branch")
+    });
+    let pick = ui.find(&format!("branch-row-{}-{}", remote.0, remote.1));
+    assert_control(&pick, Role::Button, &remote.1);
+    assert_eq!(pick.description(), None);
+    // The chevron (BranchSwitcher.tsx:692-709): `title`, `aria-expanded`.
+    let id = format!("branch-actions-{kind}-{name}");
+    let toggle = ui.find(&id);
+    assert_control(&toggle, Role::Button, "Show branch actions");
+    assert_eq!(toggle.expanded(), Some(false));
+    ui.click(&id);
+    let toggle = ui.find(&id);
+    assert_control(&toggle, Role::Button, "Hide branch actions");
+    assert_eq!(toggle.expanded(), Some(true));
+    // The flyout (BranchSwitcher.tsx:586-599): an unnamed menu of items.
+    let menu = ui.find("branch-menu");
+    assert_eq!(menu.role(), Some(Role::Menu));
+    assert_eq!(menu.name(), None);
+    let first = ui.find("branch-menu-item-0");
+    assert_eq!(first.role(), Some(Role::MenuItem));
+    assert!(first.name().is_some_and(|n| !n.is_empty()));
+}
+
+#[test]
+fn the_row_menu_is_a_named_menu_of_items() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.right_click(&row("worktree", LIST));
+    // ChangeContextMenu.tsx:393-396.
+    let menu = ui.find("change-context-menu");
+    assert_eq!(menu.role(), Some(Role::Menu));
+    assert_eq!(menu.name(), Some(format!("Actions for {LIST}").as_str()));
+    // ChangeContextMenu.tsx:527-534: named by its label.
+    let labels = ui.page(|p| {
+        p.menu_items()
+            .into_iter()
+            .filter_map(|i| match i {
+                claudius_git::menu::MenuItem::Item(e) => Some((e.test_id, e.label, e.disabled)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(labels.len() > 5);
+    assert!(labels.iter().any(|(_, _, d)| *d), "a disabled item");
+    for (id, label, disabled) in labels {
+        let item = ui.find(id);
+        if disabled {
+            assert_disabled(&item, Role::MenuItem, label);
+        } else {
+            assert_control(&item, Role::MenuItem, label);
+        }
+    }
+    // ChangeContextMenu.tsx:480-486: the Git item opens a submenu.
+    let git = ui.find("change-menu-git");
+    assert_control(&git, Role::MenuItem, "Git");
+    assert_eq!(git.expanded(), Some(false));
+    ui.click("change-menu-git");
+    assert_eq!(ui.find("change-menu-git").expanded(), Some(true));
+    let sub = ui.find("change-context-submenu");
+    assert_eq!(sub.role(), Some(Role::Menu));
+    assert_eq!(sub.name(), None);
+    assert_eq!(ui.find("change-menu-git-add").role(), Some(Role::MenuItem));
+}
+
+#[test]
+fn the_file_window_refresh_is_named() {
+    let app = app();
+    probe::enable();
+    let data = FixtureGitData::demo();
+    let git: Arc<dyn GitData> = Arc::new(data.clone());
+    let (handle, _screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| {
+                    GitScreen::file_page(
+                        git,
+                        scope(),
+                        LIST,
+                        None,
+                        ThemeName::Dark,
+                        claudius_git::view::Prefs::default(),
+                        cx,
+                    )
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, &app);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    // GitFileWindow.tsx:61-66: `aria-label` and `title`.
+    let refresh = cx
+        .update(|window, _| probe::find(window, "git-window-refresh"))
+        .expect("the window's refresh");
+    assert_control(&refresh, Role::Button, "Refresh");
+    assert_eq!(refresh.description(), Some("Refresh — re-run git status"));
+    // The pop-out mounts no key handler: nothing takes the focus.
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), None);
+}
+
+// ---- the keyboard ----------------------------------------------------------
+
+#[test]
+fn the_arrows_walk_the_changes_without_a_click() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // ChangesList.tsx:403 listens on the window; here the page takes the
+    // focus as it shows.
+    assert!(ui.focused().is_some(), "the page has the focus on arrival");
+    assert_eq!(ui.selected(), None);
+    ui.keys("down");
+    assert_eq!(
+        ui.selected(),
+        Some(("lib/server/git.ts".into(), DiffMode::Staged))
+    );
+    ui.keys("down");
+    assert_eq!(
+        ui.selected(),
+        Some(("lib/shared/commit-prefix.ts".into(), DiffMode::Staged))
+    );
+    ui.keys("up");
+    assert_eq!(
+        ui.selected(),
+        Some(("lib/server/git.ts".into(), DiffMode::Staged))
+    );
+    // The selected row says so.
+    assert_eq!(
+        ui.find(&row("staged", "lib/server/git.ts")).selected(),
+        Some(true)
+    );
+    // A remount (leaving and coming back) focuses it again.
+    let screen = ui.screen.clone();
+    ui.cx.update(|window, cx| {
+        window.blur(cx);
+        screen.update(cx, |s, cx| {
+            s.sync(None, ThemeName::Dark, cx);
+            s.sync(Some(scope()), ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert!(ui.focused().is_some());
+    ui.keys("down");
+    assert_eq!(
+        ui.selected(),
+        Some(("lib/server/git.ts".into(), DiffMode::Staged))
+    );
+}
+
+/// The page after `n` Tabs from its arrival and a press of `key`.
+fn tabbed(app: &mut TestAppContext, n: usize, key: &'static str) -> Ui {
+    let mut ui = open(app);
+    ui.data.clear_calls();
+    ui.tab(n);
+    ui.press(key);
+    ui
+}
+
+#[test]
+fn tab_walks_the_header_in_the_dom_order() {
+    // page.tsx:1600: the Chat link.
+    let mut app1 = app();
+    let ui = tabbed(&mut app1, 1, "enter");
+    assert!(ui.events().contains(&GitEvent::Navigate("/".into())));
+    // BranchSwitcher.tsx:448: the chip opens its popover.
+    let mut app2 = app();
+    let mut ui = tabbed(&mut app2, 2, "space");
+    assert!(ui.page(|p| p.branches.open));
+    // The PR badge (page.tsx:1636) is the third stop; Fetch the fourth.
+    let mut app4 = app();
+    let ui = tabbed(&mut app4, 4, "enter");
+    assert_eq!(
+        ui.data.actions(),
+        vec![Call::Remote {
+            op: claudius_git::data::RemoteOp::Fetch
+        }]
+    );
+    // Pull, Pull + resolve and Push are 5 to 7 (each asks first); Stage,
+    // Unstage and Rollback are disabled and skipped; Refresh is the eighth.
+    let mut app8 = app();
+    let ui = tabbed(&mut app8, 8, "space");
+    assert_eq!(ui.data.calls(), vec![Call::Status]);
+}
+
+#[test]
+fn tab_walks_the_changes_in_the_dom_order() {
+    // ChangesList.tsx:460: the select-all checkbox comes after the header.
+    let mut app9 = app();
+    let mut ui = tabbed(&mut app9, 9, "space");
+    assert_eq!(ui.page(GitPage::all_checked), Some(true));
+    // :571 View options, :482 Refresh changes.
+    let mut app10 = app();
+    let mut ui = tabbed(&mut app10, 10, "enter");
+    assert!(ui.drawn("changes-group-by-directory"), "the menu is open");
+    let mut app11 = app();
+    let ui = tabbed(&mut app11, 11, "enter");
+    assert_eq!(ui.data.calls(), vec![Call::Status]);
+    // :674 the first group's button folds it.
+    let mut app12 = app();
+    let mut ui = tabbed(&mut app12, 12, "space");
+    assert!(!ui.drawn(&row("staged", "lib/server/git.ts")));
+    assert!(ui.drawn(&row("worktree", LIST)));
+    // :857 the first row's checkbox.
+    let mut app13 = app();
+    let mut ui = tabbed(&mut app13, 13, "space");
+    assert!(ui.page(|p| p.checked.contains("lib/server/git.ts")));
+    assert_eq!(ui.page(|p| p.checked.len()), 1);
+    // :918 its "Open in new window".
+    let mut app14 = app();
+    let ui = tabbed(&mut app14, 14, "enter");
+    assert!(ui.events().iter().any(|e| matches!(
+        e,
+        GitEvent::OpenInWindow(s) if s.path == "lib/server/git.ts"
+    )));
+    // Revert and Delete are 15 and 16. The row itself is no stop (the
+    // arrows walk the rows): the 17th is the next row's checkbox.
+    let mut app17 = app();
+    let mut ui = tabbed(&mut app17, 17, "space");
+    assert!(ui.page(|p| p.checked.contains("lib/shared/commit-prefix.ts")));
+    assert_eq!(ui.page(|p| p.checked.len()), 1);
+}
+
+#[test]
+fn a_disabled_button_is_skipped_until_it_is_enabled() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // With a file checked, Stage is the eighth stop (Refresh was).
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    ui.data.clear_calls();
+    ui.tab(8);
+    ui.press("enter");
+    assert_eq!(
+        ui.data.calls()[0],
+        Call::Stage {
+            paths: vec![LIST.into()],
+            op: claudius_git::data::StageOp::Stage,
+        }
+    );
+}
+
+#[test]
+fn a_mouse_press_leaves_the_focus_on_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let page = ui.focused().expect("the page's focus on arrival");
+    for id in [
+        "changes-view-options",
+        "changes-group-staged",
+        "git-refresh",
+        "git-stage",
+        "commit-button",
+        "git-console-toggle",
+    ] {
+        ui.click(id);
+        assert_eq!(ui.focused(), Some(page.clone()), "after a press on {id}");
+    }
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    assert_eq!(ui.focused(), Some(page.clone()));
+    // So the list's keys still work after a click on a button.
+    ui.keys("down");
+    assert!(ui.selected().is_some());
+    // Tab does focus a control; a press gives the focus back to the page.
+    ui.tab(1);
+    assert_ne!(ui.focused(), Some(page.clone()));
+    ui.click("git-refresh");
+    assert_eq!(ui.focused(), Some(page));
+}
+
+#[test]
+fn a_press_in_the_row_menu_keeps_its_keys() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let page = ui.focused().expect("the page's focus on arrival");
+    ui.right_click(&row("worktree", LIST));
+    let menu = ui.focused().expect("the menu's focus");
+    assert_ne!(menu, page);
+    // The Git item opens its submenu: the menu keeps the focus (its arrows
+    // and Escape go on working).
+    ui.click("change-menu-git");
+    assert_eq!(ui.focused(), Some(menu));
+    assert!(ui.drawn("change-context-submenu"));
+    ui.keys("escape");
+    assert!(!ui.drawn("change-context-menu"));
+    assert_eq!(ui.focused(), Some(page));
+}
+
+#[test]
+fn the_row_menus_items_are_no_tab_stops() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.right_click(&row("worktree", LIST));
+    assert!(ui.drawn("change-context-menu"));
+    // The menu's arrows walk its items. Shift-Tab from the menu lands on
+    // the page's last control (the console's strip), not on an item.
+    ui.keys("shift-tab");
+    ui.press("enter");
+    assert!(ui.page(|p| p.console.open));
+    // And Tab from the menu lands on the page's first control.
+    ui.right_click(&row("worktree", LIST));
+    assert!(ui.drawn("change-context-menu"));
+    ui.tab(1);
+    ui.press("enter");
+    assert!(ui.events().contains(&GitEvent::Navigate("/".into())));
+}
+
+#[test]
+fn f4_and_the_rollback_chord_work_from_a_focused_control() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.keys("down");
+    assert_eq!(
+        ui.selected(),
+        Some(("lib/server/git.ts".into(), DiffMode::Staged))
+    );
+    // Tab moves the focus to a button: the page's keys still apply
+    // (page.tsx:858-864 only leaves out text fields and the menu).
+    ui.tab(4);
+    ui.keys("f4");
+    let url = format!("/{WS}/files?path=lib%2Fserver%2Fgit.ts");
+    assert!(ui.events().contains(&GitEvent::Navigate(url)));
+    ui.keys("alt-cmd-z");
+    assert!(ui.drawn("git-question"), "the rollback asks first");
+    // Not in the confirm: F4 does nothing there.
+    let before = ui.events().len();
+    ui.keys("f4");
+    assert_eq!(ui.events().len(), before);
+    ui.click("git-question-cancel");
+    // Not while typing: the commit message keeps F4.
+    ui.click("commit-message");
+    let before = ui.events().len();
+    ui.keys("f4");
+    assert_eq!(ui.events().len(), before);
+    // Not in the row menu.
+    ui.right_click(&row("worktree", LIST));
+    let before = ui.events().len();
+    ui.keys("f4");
+    assert!(
+        !ui.events()[before..]
+            .iter()
+            .any(|e| matches!(e, GitEvent::Navigate(_)))
+    );
+}
