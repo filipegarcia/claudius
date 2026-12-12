@@ -28,7 +28,12 @@ import { usePlugins, type InstalledPlugin } from "@/lib/client/usePlugins";
 import type { AvailablePlugin } from "@/lib/server/plugins";
 import type { SettingsScope } from "@/lib/server/settings";
 import { describeManagedLock, type PluginLoadError } from "@/lib/shared/parse-init";
-import { lintMarketplaceName, lintMarketplaceRef, lintPluginRef } from "@/lib/shared/plugin-ref-lint";
+import {
+  lintMarketplaceName,
+  lintMarketplaceRef,
+  lintMarketplaceUrl,
+  lintPluginRef,
+} from "@/lib/shared/plugin-ref-lint";
 import {
   MARKETPLACE_TRUST_NOTE,
   PLUGIN_INSTALL_TRUST_WARNING,
@@ -1272,7 +1277,11 @@ function ExtraList({
   const [error, setError] = useState<string | null>(null);
   // CC 2.1.330 — the entry whose Remove is in flight (its X is disabled).
   const [removing, setRemoving] = useState<string | null>(null);
-  const refLint = kind === "github" ? lintMarketplaceRef(ref, { allowWildcard: false }) : null;
+  // CC 2.1.346 — a URL source pointing at an Anthropic website (e.g.
+  // https://claude.com/plugins) is refused, naming the official marketplace
+  // to add instead; renders through the same warning line and disables Add.
+  const refLint =
+    kind === "github" ? lintMarketplaceRef(ref, { allowWildcard: false }) : lintMarketplaceUrl(ref);
   const draftSource: MarketplaceSource =
     kind === "github" ? { source: "github", repo: ref.trim() } : { source: "url", url: ref.trim() };
   // CC 2.1.295 parity — refuse a name no plugin can be installed under
@@ -1356,6 +1365,7 @@ function ExtraList({
           <select
             value={kind}
             onChange={(e) => setKind(e.target.value as "github" | "url")}
+            data-testid="marketplace-kind-select"
             className="rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-1.5 py-1 text-xs focus:outline-none"
           >
             <option value="github">github</option>
