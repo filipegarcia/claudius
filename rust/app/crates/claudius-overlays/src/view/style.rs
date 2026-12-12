@@ -6,9 +6,8 @@ use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, AppContext as _, BoxShadow, Context, Div, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Stateful, StyleRefinement, Styled as _,
-    Window, div, px,
+    AnyView, App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, Styled as _, Window, div, px,
 };
 
 /// The palette colors the overlays use.
@@ -55,22 +54,6 @@ pub fn step(name: &str) -> Rgba {
 
 pub fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
-}
-
-/// The keyboard focus ring of a control without a background of its own
-/// (the header's X, a row): claudius-a11y's outer `Ring` is a drop shadow,
-/// which GPUI paints under the whole box and so fills a transparent control
-/// with the accent. An inset shadow is painted over the background and cut
-/// to the element: a 2 px ring along its inside edge (U22e's `inset_ring`).
-pub fn inset_ring(c: Rgba) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
-    let color = hsla(c);
-    move |s| {
-        s.shadow(vec![
-            BoxShadow::new(px(0.), px(0.), color)
-                .spread_radius(px(claudius_a11y::press::RING_WIDTH))
-                .inset(),
-        ])
-    }
 }
 
 /// An element with an id and a test selector.

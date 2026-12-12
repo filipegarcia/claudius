@@ -32,8 +32,8 @@ mod shots {
     use claudius_theme::Theme as Tokens;
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, IntoElement,
-        ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions, div, px,
-        size,
+        KeyDownEvent, KeyUpEvent, Keystroke, ParentElement as _, PlatformInput, Render,
+        Styled as _, Window, WindowBounds, WindowOptions, div, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -44,6 +44,34 @@ mod shots {
         data: fn() -> FixtureNotificationsData,
         permission: NotifyState,
         steps: Vec<Step>,
+    }
+
+    /// The scene shot with the keyboard focus on a control.
+    const FOCUS_SCENE: &str = "focus-mark-all";
+    /// How many Tabs it takes once the drawer is open: the first is "Mark
+    /// all read".
+    const TABS: usize = 1;
+
+    /// A key's press and release, as the keyboard sends them (so a focus it
+    /// moves is a keyboard focus, and draws its ring).
+    fn press(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        key: &'static str,
+    ) -> anyhow::Result<()> {
+        let keystroke = Keystroke::parse(key)?;
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        })?;
+        draw(cx, handle)
     }
 
     fn open() -> Step {
@@ -69,6 +97,14 @@ mod shots {
                 data: FixtureNotificationsData::demo,
                 permission: NotifyState::Granted,
                 steps: vec![open(), Box::new(|c, _, cx| c.toggle_expanded("n2", cx))],
+            },
+            // U22c3: Tab with the drawer open is "Mark all read", with
+            // its keyboard focus ring (`TABS`).
+            Scene {
+                name: FOCUS_SCENE,
+                data: FixtureNotificationsData::demo,
+                permission: NotifyState::Granted,
+                steps: vec![open()],
             },
             Scene {
                 name: "empty",
@@ -192,6 +228,11 @@ mod shots {
                 center.update(cx, |s, cx| f(s, window, cx))
             })?;
             draw(&mut cx, handle)?;
+        }
+        if scene.name == FOCUS_SCENE {
+            for _ in 0..TABS {
+                press(&mut cx, handle, "tab")?;
+            }
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-notifications-{}.png", theme.id(), scene.name));

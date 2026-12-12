@@ -29,7 +29,7 @@ use gpui_kit::{
 };
 
 use super::pre_wrap::PreWrapText;
-use super::{Colors, TranscriptView, a, h, icon, inset_ring, kb, step, text_px};
+use super::{Colors, TranscriptView, a, h, icon, kb, step, text_px};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
     FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PULSE_SECS, PreBox, PreFold,
@@ -301,7 +301,6 @@ impl TranscriptView {
                         // The native fold (U00a): a button named by its text,
                         // `expanded` while the whole text shows.
                         .pressable(AxRole::Button, text.clone(), c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .disclosure(expanded)
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle(k.clone(), cx)))
                         .mt(px(4.))
@@ -371,7 +370,6 @@ impl TranscriptView {
             // text (the DOM's case; CSS uppercases it), `expanded` while its
             // `<details>` is open.
             .pressable(AxRole::DisclosureTriangle, d.summary, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .disclosure(open)
             .flex()
             .gap(px(4.))
@@ -428,7 +426,6 @@ impl TranscriptView {
                         format!("{} lines — click to expand", j.lines),
                         c.accent,
                     )
-                    .focus_visible(inset_ring(c.accent))
                     .disclosure(!j.collapsed)
                     .cursor_pointer()
                     .text_color(h(c.muted))
@@ -489,7 +486,6 @@ impl TranscriptView {
             .id(sid(format!("toggle-{}", t.key)))
             .debug_selector(move || format!("tool-toggle:{name}"))
             .pressable(AxRole::Button, toggle_name, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .disclosure(t.open)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
@@ -555,7 +551,6 @@ impl TranscriptView {
                 Some(link) => {
                     let link = link.clone();
                     row.pressable(AxRole::Link, p.full.clone(), c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .cursor_pointer()
                         .hover(|s| s.text_color(h(c.accent)))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -581,7 +576,6 @@ impl TranscriptView {
                 // ToolCall.tsx:285-300: a button named by its text, its
                 // `title` the description.
                 .pressable(AxRole::Button, pill.label(), c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .aria_description(pill.title())
                 .flex()
                 .items_center()
@@ -834,7 +828,6 @@ impl TranscriptView {
                                 // ToolCall.tsx:428-434: a link named "Open",
                                 // its `title` the description.
                                 .pressable(AxRole::Link, "Open", c.accent)
-                                .focus_visible(inset_ring(c.accent))
                                 .aria_description(title.clone())
                                 .ml_auto()
                                 .flex()
@@ -940,7 +933,6 @@ impl TranscriptView {
                 content_name([Some(p.file_name.as_str()), Some(p.label())]),
                 c.accent,
             )
-            .focus_visible(inset_ring(c.accent))
             .disclosure(p.open)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
@@ -1048,7 +1040,6 @@ impl TranscriptView {
             .id(sid(format!("task-{}", t.key)))
             .debug_selector(|| "task-toggle".into())
             .pressable(AxRole::Button, header_name, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .disclosure(t.open)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
@@ -1295,7 +1286,6 @@ impl TranscriptView {
             .id(sid(format!("workflow-{}", w.key)))
             .debug_selector(|| "workflow-toggle".into())
             .pressable(AxRole::Button, header_name, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .disclosure(w.open)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
             .flex()
@@ -1577,7 +1567,6 @@ fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElemen
         .id(sid(format!("goal-{}", g.key)))
         .debug_selector(|| "propose-goal-toggle".into())
         .pressable(AxRole::Button, header_name, c.accent)
-        .focus_visible(inset_ring(c.accent))
         .disclosure(g.open)
         .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
         .flex()

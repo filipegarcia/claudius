@@ -246,8 +246,10 @@ fn the_ring_shows_on_a_keyboard_focus_only() {
     draw(cx);
     let keyboard = shadows.borrow().clone();
     assert_eq!(keyboard.len(), 1, "a keyboard focus draws the ring");
-    assert_eq!(keyboard[0].color, Ring::of(ThemeName::Dark).0);
+    assert_eq!(keyboard[0].color, Ring::of(ThemeName::Dark).color);
     assert_eq!(keyboard[0].spread_radius, px(2.));
+    // The control has no background: an outer shadow would fill it (U22c3).
+    assert!(keyboard[0].inset, "inside the control, not under it");
 
     cx.simulate_mouse_move(gpui::point(px(5.), px(5.)), None, gpui::Modifiers::none());
     draw(cx);

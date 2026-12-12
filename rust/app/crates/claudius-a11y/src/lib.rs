@@ -6,9 +6,11 @@
 //! - [`press`]: [`Pressable::pressable`] makes a `Stateful<Div>` a control
 //!   VoiceOver and the keyboard reach: its role and name, focusable and a
 //!   tab stop, and the React UI's `focus-visible:ring-2
-//!   ring-[var(--accent)]`. GPUI already turns Enter and Space on a focused
-//!   element into a click (gpui-pre `elements/div.rs` ~3077-3135, on the
-//!   key's release), so a pressable needs no key handler. Also
+//!   ring-[var(--accent)]` ([`Ring`]: inside the control's edge, or
+//!   outside it for a control its content covers, [`Place`]). GPUI already
+//!   turns Enter and Space on a focused element into a click (gpui-pre
+//!   `elements/div.rs` ~3077-3135, on the key's release), so a pressable
+//!   needs no key handler. Also
 //!   [`Pressable::toggle`] (a switch or checkbox's state) and
 //!   [`Pressable::disclosure`] (`aria-expanded`).
 //! - [`extra`]: [`A11yExtra`], a wrapper element (gpui-base's
@@ -40,4 +42,4 @@ pub use announce::{Announcer, Politeness};
 pub use extra::{A11yExt, A11yExtra};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
-pub use press::{Pressable, Ring};
+pub use press::{Place, Pressable, Ring};

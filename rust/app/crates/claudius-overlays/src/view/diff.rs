@@ -26,7 +26,7 @@ use gpui_kit::{
 
 use super::OverlayEvent;
 use super::frame::Overlay;
-use super::style::{Colors, a, h, inset_ring, step, tagged, tooltip};
+use super::style::{Colors, a, h, step, tagged, tooltip};
 use crate::diff::{
     Body, DiffModel, EMPTY, Fetch, LOADING, LOADING_DIFF, MAX_HEIGHT_VH, NOT_REPO, Pane, SUBTITLE,
     TITLE, UNAVAILABLE, WIDTH,
@@ -191,7 +191,6 @@ impl DiffOverlayView {
                 // status letter is `aria-hidden`), its `title` the
                 // description.
                 .pressable(Role::Button, r.label.clone(), c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .aria_description(r.title.clone())
                 .flex()
                 .w_full()

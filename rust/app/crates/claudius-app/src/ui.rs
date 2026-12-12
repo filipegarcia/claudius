@@ -4,17 +4,16 @@
 //! (`SessionTabs.tsx`) over the screen. Sizes and colors are the Tailwind
 //! classes' (`h-9`, `w-14`, `text-[11px]`, `bg-[var(--panel)]`, …).
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, press::RING_WIDTH};
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, CursorStyle, MouseDownEvent, SpringAnimation, SpringConfig};
 use gpui_kit::{
-    AnyElement, App, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight, Hsla,
-    InteractiveElement, IntoElement, MouseButton, ParentElement as _,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowControlArea,
-    assets::IconName, deferred, div, px,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement,
+    IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Window, WindowControlArea, assets::IconName, deferred, div, px,
 };
 
 use crate::data::TabStatus;
@@ -118,20 +117,15 @@ fn fmt(b: Binding) -> String {
     shortcuts::format_binding(b, cfg!(target_os = "macos"))
 }
 
-/// The keyboard focus ring inside a control (U22d): Tailwind's `ring-2
-/// ring-inset` in the accent, over `claudius-a11y`'s outer ring. GPUI
-/// paints a drop shadow as a filled box under the element, so on the
-/// shell's controls, which have no opaque background, the outer ring would
-/// fill the whole control (claudius-chat's `inset_ring` does the same,
-/// U22e). The workspace tiles, which their icon covers, keep the outer one.
-fn inset_ring(accent: Hsla) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
-    move |s| {
-        s.shadow(vec![
-            BoxShadow::new(px(0.), px(0.), accent)
-                .spread_radius(px(RING_WIDTH))
-                .inset(),
-        ])
-    }
+/// A workspace tile's keyboard focus ring (U22d). Its icon covers the
+/// tile, so the ring is claudius-a11y's outer one: the 2 px around the
+/// tile. On the active tile that is the gap inside its own accent ring
+/// (`ring-2 ring-offset-2`, WorkspaceSwitcher.tsx:451), where an accent
+/// focus ring only made that ring look thicker (U22d2). So there it is the
+/// foreground, which shows beside the accent as Chromium's default focus
+/// outline does in the React app (the button sets no ring of its own).
+fn tile_ring(active: bool, c: &Colors) -> Ring {
+    Ring::from(if active { c.foreground } else { c.accent }).outer()
 }
 
 /// A mouse press on a shell control focuses the shell (U22d), as every
@@ -234,7 +228,6 @@ fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEle
                     .inset_0()
                     .bg(gpui_kit::black().opacity(0.4))
                     .pressable(Role::Button, "Close workspace switcher", c.accent)
-                    .focus_visible(inset_ring(c.accent))
                     .tab_index(-1)
                     .on_click(cx.listener(|this, _, _, cx| this.close_drawer(cx)))
                     .map(|d| press_keeps_focus(d, cx))
@@ -353,7 +346,6 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                     key.clone().unwrap_or_default()
                 )))
                 .pressable(Role::Button, name, c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .tab_index(1)
                 .when_some(key, |d, k| d.aria_keyshortcuts(k))
         };
@@ -532,7 +524,7 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 )
             })
             .tooltip(tooltip(title.join("\n")))
-            .pressable(Role::Button, w.name.clone(), c.accent)
+            .pressable(Role::Button, w.name.clone(), tile_ring(is_active, c))
             .aria_description(description)
             .when_some(go.map(fmt), |d, k| d.aria_keyshortcuts(k))
             .when(drawer, |d| d.tab_index(-1))
@@ -610,7 +602,6 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
             })
             .tooltip(tooltip(label.clone()))
             .pressable(Role::Link, label, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .when(drawer, |d| d.tab_index(-1))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.close_drawer(cx);
@@ -686,7 +677,6 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 .child(icon(IconName::Plus, 16., c.muted))
                 .tooltip(tooltip("New workspace".into()))
                 .pressable(Role::Button, "New workspace", c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .when(drawer, |d| d.tab_index(-1))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_drawer(cx);
@@ -831,7 +821,6 @@ fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> 
             .child(icon(it.icon, 18., if active { c.accent } else { c.muted }))
             .tooltip(tooltip(tip))
             .pressable(Role::Link, it.label, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .when_some(key, |d, k| d.aria_keyshortcuts(k))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.update_state(cx, |s| s.nav(action));
@@ -889,7 +878,6 @@ fn drawer_toggle(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElemen
         .children(crate::notifications::hamburger_badge(this, c, cx))
         .tooltip(tooltip("Show workspaces".into()))
         .pressable(Role::Button, "Show workspaces", c.accent)
-        .focus_visible(inset_ring(c.accent))
         .disclosure(open)
         .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx)))
         .map(|d| press_keeps_focus(d, cx))
@@ -1053,7 +1041,6 @@ fn tab_strip(
         .child(icon(IconName::Plus, 14., c.muted))
         .tooltip(tooltip("New session tab".into()))
         .pressable(Role::Button, "New session tab", c.accent)
-        .focus_visible(inset_ring(c.accent))
         .when_some(chord("tab.new", cx), |d, k| d.aria_keyshortcuts(k))
         .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.new_tab())))
         .map(|d| press_keeps_focus(d, cx))
@@ -1130,7 +1117,6 @@ fn tab_strip(
                     .child(div().font_family(fonts::MONO).child(n.to_string()))
                     .tooltip(tooltip(hidden_label.clone()))
                     .pressable(Role::Button, hidden_label, c.accent)
-                    .focus_visible(inset_ring(c.accent))
                     .disclosure(open)
                     .when_some(chevron_focus, |d, f| d.track_focus(&f))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -1167,7 +1153,6 @@ fn tab_strip(
             .child(icon(IconName::SquareX, 14., c.muted))
             .tooltip(tooltip("Close all tabs".into()))
             .pressable(Role::Button, "Close all tabs", c.accent)
-            .focus_visible(inset_ring(c.accent))
             .on_click(cx.listener(|this, _, _, cx| this.update_state(cx, |s| s.close_all_tabs())))
             .map(|d| press_keeps_focus(d, cx))
             .a11y()
@@ -1234,7 +1219,7 @@ fn tab(
     let close_key = t.active.then(|| chord("tab.close", cx)).flatten();
     let accent = c.accent;
     // Shown while the keyboard focuses it, even where it hides until hover.
-    let ring = move |s: StyleRefinement| inset_ring(accent)(s).opacity(1.);
+    let ring = move |s: StyleRefinement| Ring::from(accent).style(s).opacity(1.);
     let compact = t.compact();
     let id = t.id.clone();
     let close_id = t.id.clone();
@@ -1559,7 +1544,6 @@ fn overflow_menu(
                             if t.pinned { "Unpin tab" } else { "Pin tab" },
                             c.accent,
                         )
-                        .focus_visible(inset_ring(c.accent))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             let id = pin_id.clone();
@@ -1587,7 +1571,6 @@ fn overflow_menu(
                         .hover(|d| d.bg(c.panel))
                         .child(icon(IconName::X, 12., c.muted))
                         .pressable(Role::Button, close_tab_label(&name), c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             let id = close_id.clone();
@@ -1598,7 +1581,6 @@ fn overflow_menu(
                         .a11y(),
                 )
                 .pressable(Role::Button, name.clone(), c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .when_some(key, |d, k| d.aria_keyshortcuts(k))
                 .when_some(first, |d, f| d.track_focus(&f))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1645,4 +1627,24 @@ fn overflow_menu(
     )
     .with_priority(1)
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use claudius_a11y::Place;
+
+    /// U22d2: the active tile's focus ring is outside the tile, as every
+    /// tile's, and not in the accent its own ring has.
+    #[test]
+    fn a_workspace_tiles_focus_ring_is_outside_it_and_not_the_accent_when_active() {
+        for theme in [ThemeName::Dark, ThemeName::Light] {
+            let c = Colors::of(theme);
+            assert_ne!(c.foreground, c.accent);
+            let (active, other) = (tile_ring(true, &c), tile_ring(false, &c));
+            assert_eq!((active.place, other.place), (Place::Outer, Place::Outer));
+            assert_eq!(active.color, c.foreground);
+            assert_eq!(other.color, c.accent);
+        }
+    }
 }

@@ -35,9 +35,9 @@ use futures::StreamExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, BoxShadow, Context, Div, ElementId, EventEmitter, FocusHandle, FontWeight, Hsla,
+    AnyElement, Context, Div, ElementId, EventEmitter, FocusHandle, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Task, Window, deferred, div, px,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, deferred, div, px,
 };
 
 use crate::center::{self, Body, Center, RowModel};
@@ -508,22 +508,6 @@ fn text(d: Div, size: f32) -> Div {
     d.text_size(px(size)).line_height(px(size * 1.5))
 }
 
-/// The keyboard focus ring of a control without a background of its own:
-/// claudius-a11y's outer `Ring` is a drop shadow, which GPUI paints under
-/// the whole box and so fills a transparent control with the accent. An
-/// inset shadow is painted over the background and cut to the element: a
-/// 2 px ring along its inside edge (U22e's `inset_ring`).
-fn inset_ring(c: Rgba) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
-    let color = hsla(c);
-    move |s| {
-        s.shadow(vec![
-            BoxShadow::new(px(0.), px(0.), color)
-                .spread_radius(px(claudius_a11y::press::RING_WIDTH))
-                .inset(),
-        ])
-    }
-}
-
 fn sel(s: String) -> impl Fn() -> String + 'static {
     move || s.clone()
 }
@@ -538,7 +522,6 @@ impl Render for NotificationCenter {
             // NotificationsDrawer.tsx:96-115: a button whose text names it,
             // its `title` ("3 unread notifications") the description.
             .pressable(Role::Button, center::TITLE, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .aria_description(center::title_attr(unread))
             .disclosure(self.center.open)
             .on_mouse_down(
@@ -630,7 +613,6 @@ impl NotificationCenter {
                         .id("notifications-mark-all")
                         .debug_selector(|| "notifications-mark-all".into())
                         .pressable(Role::Button, center::MARK_ALL, c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -664,7 +646,6 @@ impl NotificationCenter {
                             .id("notifications-turn-on")
                             .debug_selector(|| "notifications-turn-on".into())
                             .pressable(Role::Button, center::TURN_ON, c.accent)
-                            .focus_visible(inset_ring(c.accent))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(h(c.accent))
                             .cursor_pointer()
@@ -785,7 +766,6 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
             .debug_selector(sel(format!("notification-peek-expand-{}", r.id)))
             // Named by its `title`; `aria-expanded`.
             .pressable(Role::Button, expand_title(r.expanded), c.accent)
-            .focus_visible(inset_ring(c.accent))
             .disclosure(r.expanded)
             .flex_none()
             .text_size(px(9.))
@@ -834,7 +814,6 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
             ))
             .debug_selector(sel(format!("notification-mark-read-{}", r.id)))
             .pressable(Role::Button, center::MARK_READ, c.accent)
-            .focus_visible(inset_ring(c.accent))
             .cursor_pointer()
             .hover(|d| d.text_color(h(c.foreground)))
             .child(center::MARK_READ)

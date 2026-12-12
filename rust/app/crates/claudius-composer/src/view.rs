@@ -70,7 +70,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role};
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::effect::{FetchOutcome, TimerId};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons};
@@ -106,7 +106,7 @@ mod fake_audio;
 mod live;
 mod voice;
 pub use fake_audio::FakeAudio;
-use live::{KeepsFocus as _, inset_ring, sr_status};
+use live::{KeepsFocus as _, sr_status};
 pub use live::{MODE_LIVE_ID, ModeLive, QUEUE_LIVE_ID};
 pub use voice::{
     AudioSource, Capture, DEFAULT_LANGUAGE, MicLook, VoiceLink, VoiceStream, mic_look,
@@ -1443,7 +1443,6 @@ impl ComposerView {
                 .child(s.clone())
                 // PromptSuggestions.tsx:29: a `<button>` named by its text.
                 .pressable(Role::Button, s.clone(), c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .keeps_focus()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let pick = pick.clone();
@@ -1535,7 +1534,6 @@ impl ComposerView {
                             .child(rules::SEND_ALL_NOW)
                             // QueueIndicator.tsx:74-82.
                             .pressable(Role::Button, rules::SEND_ALL_NOW, c.accent)
-                            .focus_visible(inset_ring(c.accent))
                             .keeps_focus()
                             .aria_description(SEND_ALL_TITLE)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -1579,7 +1577,6 @@ impl ComposerView {
                         .child(q.text.clone())
                         // QueueIndicator.tsx:93-100: named by the message.
                         .pressable(Role::Button, q.text.clone(), c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .keeps_focus()
                         .aria_description(rules::QUEUE_TEXT_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -1596,7 +1593,6 @@ impl ComposerView {
                         .map(|d| {
                             if i > 0 {
                                 d.pressable(Role::Button, "Up", c.accent)
-                                    .focus_visible(inset_ring(c.accent))
                                     .keeps_focus()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let id = up.clone();
@@ -1616,7 +1612,6 @@ impl ComposerView {
                         .map(|d| {
                             if i + 1 < n {
                                 d.pressable(Role::Button, "Down", c.accent)
-                                    .focus_visible(inset_ring(c.accent))
                                     .keeps_focus()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let id = down.clone();
@@ -1633,7 +1628,6 @@ impl ComposerView {
                         .debug_selector(move || format!("queue-send-now-{i}"))
                         // QueueIndicator.tsx:124-131.
                         .pressable(Role::Button, "Send now", c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .keeps_focus()
                         .aria_description(rules::QUEUE_SEND_NOW_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -1647,7 +1641,6 @@ impl ComposerView {
                         .debug_selector(move || format!("queue-edit-{i}"))
                         // QueueIndicator.tsx:134-142.
                         .pressable(Role::Button, "Edit", c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .keeps_focus()
                         .aria_description(rules::QUEUE_EDIT_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -1661,7 +1654,6 @@ impl ComposerView {
                         .debug_selector(move || format!("queue-remove-{i}"))
                         // QueueIndicator.tsx:144-151.
                         .pressable(Role::Button, "Remove", c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .keeps_focus()
                         .aria_description(rules::QUEUE_REMOVE_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -1743,7 +1735,6 @@ impl ComposerView {
                         format!("{} \u{b7} ignore", hint.label),
                         c.accent,
                     )
-                    .focus_visible(inset_ring(c.accent))
                     .keeps_focus()
                     .aria_description(rules::HINT_DISMISS_TITLE)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1767,7 +1758,6 @@ impl ComposerView {
                         format!("{} \u{b7} undo", hint.ignored_label.unwrap_or_default()),
                         c.accent,
                     )
-                    .focus_visible(inset_ring(c.accent))
                     .keeps_focus()
                     .aria_description(rules::HINT_RESTORE_TITLE)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1800,7 +1790,6 @@ impl ComposerView {
                             // is "(Ctrl+Enter)" on every platform.
                             .tooltip(tip(SEND_ALL_TITLE.into()))
                             .pressable(Role::Button, rules::SEND_NOW_HINT, c.accent)
-                            .focus_visible(inset_ring(c.accent))
                             .keeps_focus()
                             .aria_description(SEND_ALL_TITLE)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -1907,7 +1896,6 @@ impl ComposerView {
                                 .cursor_pointer()
                                 .child("Cancel")
                                 .pressable(Role::Button, "Cancel", c.accent)
-                                .focus_visible(inset_ring(c.accent))
                                 .keeps_focus()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.model.sudo_cancel();
@@ -1931,7 +1919,6 @@ impl ComposerView {
                                 .cursor_pointer()
                                 .child(sudo_run_label(running))
                                 .pressable(Role::Button, sudo_run_label(running), c.accent)
-                                .focus_visible(inset_ring(c.accent))
                                 .keeps_focus()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.submit_sudo(window, cx);
@@ -2038,7 +2025,6 @@ impl ComposerView {
                         d.cursor_pointer()
                             .hover(|d| d.bg(a(c.accent, 25.)))
                             .pressable(Role::Button, "Queue", c.accent)
-                            .focus_visible(inset_ring(c.accent))
                             .keeps_focus()
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
                     }
@@ -2062,7 +2048,6 @@ impl ComposerView {
                 // PromptInput.tsx:2300-2311. The ring is the foreground's:
                 // the accent's would not show on a filled button.
                 .pressable(Role::Button, INTERRUPT_TITLE, c.foreground)
-                .focus_visible(inset_ring(c.foreground))
                 .keeps_focus()
                 .on_click(cx.listener(|this, _, window, cx| this.interrupt(window, cx)))
                 .a11y_disabled(false)
@@ -2086,7 +2071,6 @@ impl ComposerView {
                         d.cursor_pointer()
                             .hover(|d| d.opacity(0.9))
                             .pressable(Role::Button, SEND_TITLE, c.foreground)
-                            .focus_visible(inset_ring(c.foreground))
                             .keeps_focus()
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
                     }
@@ -2127,7 +2111,6 @@ impl ComposerView {
                     // `title`.
                     .tooltip(tip(ATTACH_TITLE.into()))
                     .pressable(Role::Button, ATTACH_TITLE, c.accent)
-                    .focus_visible(inset_ring(c.accent))
                     .keeps_focus()
                     .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
                     .a11y(),
@@ -2657,11 +2640,11 @@ impl ComposerView {
                         .child(picture)
                         // An image button, named by its `title`. The ring
                         // is claudius-a11y's outer one: the picture covers
-                        // an inset one.
+                        // an inset one (`focus-visible:ring-2`, :1980).
                         .pressable(
                             Role::Button,
                             format!("Click to zoom \u{b7} [Image #{ordinal}]"),
-                            c.accent,
+                            Ring::from(c.accent).outer(),
                         )
                         .keeps_focus()
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -2688,7 +2671,6 @@ impl ComposerView {
                         // PromptInput.tsx:1992.
                         .tooltip(tip(format!("Remove [Image #{ordinal}]")))
                         .pressable(Role::Button, format!("Remove [Image #{ordinal}]"), c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .keeps_focus()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.remove_image(&id, window, cx);

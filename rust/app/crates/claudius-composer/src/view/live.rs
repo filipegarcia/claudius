@@ -1,11 +1,7 @@
-//! The composer's accessibility helpers (U22g): the focus ring its controls
-//! draw, the visually hidden live regions, and ModeSelector's announcement.
+//! The composer's accessibility helpers (U22g): the visually hidden live
+//! regions and ModeSelector's announcement. The controls' focus ring is
+//! claudius-a11y's (`Ring`).
 //!
-//! - [`inset_ring`]: the keyboard focus ring. claudius-a11y's outer `Ring`
-//!   is a drop shadow GPUI paints as a filled box under the element, so a
-//!   control without an opaque background (the paperclip, the queue rows'
-//!   buttons, the hints) would fill with the accent; an inset shadow is cut
-//!   to the element (U22e's and U22d's `inset_ring`).
 //! - [`KeepsFocus`]: a mouse press on a control doesn't move the focus.
 //! - [`sr_status`]: `<div role="status" aria-live="polite"
 //!   className="sr-only">` (ChatSurface.tsx:2318, ModeSelector.tsx:120-127):
@@ -17,12 +13,10 @@
 //!   until the next change.
 
 use claudius_a11y::{A11yExt as _, A11yExtra, Live, Role};
-use claudius_gpui_theme::hsla;
-use claudius_theme::Rgba;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    BoxShadow, Div, InteractiveElement, MouseButton, SharedString, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
+    Div, InteractiveElement, MouseButton, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, div, px,
 };
 
 /// The element id of the "Message queued." live region: the TS's
@@ -31,18 +25,6 @@ pub const QUEUE_LIVE_ID: &str = "chat-live-announcer";
 /// The element id of the permission mode's live region: the TS's
 /// `data-testid` (ModeSelector.tsx:121).
 pub const MODE_LIVE_ID: &str = "mode-selector-announcement";
-
-/// A 2 px ring along the inside edge of a focused control, in `c`.
-pub(super) fn inset_ring(c: Rgba) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
-    let color = hsla(c);
-    move |s| {
-        s.shadow(vec![
-            BoxShadow::new(px(0.), px(0.), color)
-                .spread_radius(px(claudius_a11y::press::RING_WIDTH))
-                .inset(),
-        ])
-    }
-}
 
 /// A mouse press on a composer control leaves the focus where it is, as
 /// every press on one did before the controls became focusable (U22g): the

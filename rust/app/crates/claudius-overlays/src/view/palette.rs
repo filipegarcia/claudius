@@ -34,7 +34,7 @@ use gpui_kit::{
 };
 
 use super::frame::Overlay;
-use super::style::{Colors, a, h, icon, inset_ring, tagged};
+use super::style::{Colors, a, h, icon, tagged};
 use crate::frame::FrameProps;
 use crate::palette::{Activation, Item, ItemKind, NO_MATCHES, PLACEHOLDER, Palette, PaletteKey};
 
@@ -172,7 +172,6 @@ impl CommandPaletteView {
             // An option, not a tab stop (`tabIndex={-1}`).
             .pressable(Role::ListBoxOption, item.label.clone(), c.accent)
             .tab_stop(false)
-            .focus_visible(inset_ring(c.accent))
             .when_some(item.detail.clone(), |d, detail| d.aria_description(detail))
             .aria_selected(active)
             .aria_position_in_set(i + 1)

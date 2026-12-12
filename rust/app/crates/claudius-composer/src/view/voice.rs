@@ -27,7 +27,7 @@ use gpui_kit::{
 };
 
 use super::live::KeepsFocus as _;
-use super::{ComposerView, a, h, icon, inset_ring, step, tip};
+use super::{ComposerView, a, h, icon, step, tip};
 use crate::voice::{self, CaptureError, MicTone, StreamEvent, VoiceOut};
 
 /// The voice routes, as the page's `fetch` and `EventSource` reach them.
@@ -340,7 +340,6 @@ impl ComposerView {
             .child(glyph)
             // An icon button, named by its `title` (PromptInput.tsx:2258).
             .pressable(Role::Button, v.mic_title(), c.accent)
-            .focus_visible(inset_ring(c.accent))
             .keeps_focus()
             .when_some(described, |d, notice| d.aria_description(notice))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_voice(window, cx)))
@@ -398,7 +397,6 @@ impl ComposerView {
                     .child("\u{b7} dismiss")
                     // PromptInput.tsx:2403-2411.
                     .pressable(Role::Button, "\u{b7} dismiss", c.accent)
-                    .focus_visible(inset_ring(c.accent))
                     .keeps_focus()
                     .aria_description("Dismiss")
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_voice_notice(cx)))

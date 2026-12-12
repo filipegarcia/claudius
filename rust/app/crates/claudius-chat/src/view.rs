@@ -40,7 +40,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as AxRole};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -55,8 +55,7 @@ use gpui_kit::{
     FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
     InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
     ObjectFit, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, StyledImage as _, Subscription, Task, Window, div, img, list,
-    point, px, relative,
+    Styled as _, StyledImage as _, Subscription, Task, Window, div, img, list, point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
@@ -122,25 +121,6 @@ fn tone(c: &Colors, t: Tone) -> Hsla {
         Tone::Amber => h(step("amber-400")),
         Tone::Violet => h(step("violet-400")),
         Tone::Red => h(step("red-400")),
-    }
-}
-
-/// The keyboard focus ring inside a control (Tailwind's `ring-2
-/// ring-inset`), which overrides `claudius-a11y`'s outer `ring-2` on the
-/// transcript's controls: GPUI paints a drop shadow as a filled box under
-/// the element (it isn't cut to outside the border box, as CSS's is), so on
-/// the controls without an opaque background (the card toggles, the
-/// `<summary>`s, the pill toggles) the outer ring fills the whole control
-/// with the accent. An inset shadow is painted over the background and cut
-/// to the element: a 2 px ring along its inside edge.
-fn inset_ring(c: Rgba) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
-    let color = hsla(c);
-    move |s| {
-        s.shadow(vec![
-            BoxShadow::new(px(0.), px(0.), color)
-                .spread_radius(px(claudius_a11y::press::RING_WIDTH))
-                .inset(),
-        ])
     }
 }
 
@@ -1413,7 +1393,6 @@ impl TranscriptView {
                     // PeerMessageHeader.tsx:129-143: a button named by its
                     // preview, `aria-expanded`.
                     .pressable(AxRole::Button, preview.clone(), c.accent)
-                    .focus_visible(inset_ring(c.accent))
                     .disclosure(*open)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // `stopPropagation`: not the bubble's jump.
@@ -1498,7 +1477,6 @@ impl TranscriptView {
                     // UserMessage.tsx:359-370: a button named by its
                     // `$ command`, its `title` the description.
                     .pressable(AxRole::Button, format!("$ {command}"), c.accent)
-                    .focus_visible(inset_ring(c.accent))
                     .aria_description(if open {
                         "Collapse output"
                     } else {
@@ -1593,8 +1571,13 @@ impl TranscriptView {
                                 // UserMessage.tsx:273-285: a button named by
                                 // its image's `alt`, its `title` the
                                 // description.
-                                // The image covers it: the toolkit's outer ring.
-                                .pressable(AxRole::Button, format!("Image #{ord}"), c.accent)
+                                // The image covers it: the toolkit's outer
+                                // ring (`focus-visible:ring-2`, :280).
+                                .pressable(
+                                    AxRole::Button,
+                                    format!("Image #{ord}"),
+                                    Ring::from(c.accent).outer(),
+                                )
                                 .aria_description(format!("Click to zoom \u{b7} Image #{ord}"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
@@ -1684,7 +1667,6 @@ impl TranscriptView {
                         // button named by its text, `expanded` while the
                         // whole text shows.
                         .pressable(AxRole::Button, label.clone(), c.accent)
-                        .focus_visible(inset_ring(c.accent))
                         .disclosure(expanded)
                         .debug_selector(move || {
                             if matches!(label.as_str(), "Show less") {
@@ -1930,7 +1912,6 @@ impl TranscriptView {
                                                     },
                                                     c.accent,
                                                 )
-                                                .focus_visible(inset_ring(c.accent))
                                                 .disclosure(open)
                                                 .rounded(px(4.))
                                                 .border_1()
@@ -2027,7 +2008,6 @@ impl TranscriptView {
                             format!("System reminder — {title}"),
                             c.accent,
                         )
-                        .focus_visible(inset_ring(c.accent))
                         .aria_description(if *expanded {
                             "Hide reminder text"
                         } else {
@@ -2096,7 +2076,6 @@ impl TranscriptView {
                             })
                             .when(has_stderr, |d| {
                                 d.pressable(AxRole::Button, name.clone(), c.accent)
-                                    .focus_visible(inset_ring(c.accent))
                                     .aria_description(if *expanded {
                                         "Show less of the hook output"
                                     } else {
@@ -2336,7 +2315,6 @@ fn thinking(
                 // ThinkingBlock.tsx:52-68: a button named by its text; the
                 // native one also says whether it is open.
                 .pressable(AxRole::Button, label, c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .disclosure(open)
                 .flex()
                 .items_center()
@@ -2443,7 +2421,11 @@ impl Render for TranscriptView {
                                 // MessageList.tsx:761-765.
                                 // Opaque (the accent), so the toolkit's outer
                                 // ring shows as a ring.
-                                .pressable(AxRole::Button, "Jump to latest", c.accent)
+                                .pressable(
+                                    AxRole::Button,
+                                    "Jump to latest",
+                                    Ring::from(c.accent).outer(),
+                                )
                                 .debug_selector(|| "jump-to-latest".into())
                                 .flex()
                                 .items_center()
@@ -2470,22 +2452,6 @@ impl Render for TranscriptView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The transcript's focus ring is one 2 px unblurred inset shadow in the
-    /// accent (U22e; why inset: [`inset_ring`]).
-    #[test]
-    fn the_focus_ring_is_a_two_pixel_inset_accent_ring() {
-        let accent = Tokens::of(ThemeName::Dark).palette.accent;
-        let s = inset_ring(accent)(StyleRefinement::default());
-        let shadows = s.box_shadow.expect("a shadow");
-        assert_eq!(shadows.len(), 1);
-        let ring = &shadows[0];
-        assert!(ring.inset, "inside the control, not under it");
-        assert_eq!(ring.spread_radius, px(2.));
-        assert_eq!(ring.blur_radius, px(0.));
-        assert_eq!(ring.offset, point(px(0.), px(0.)));
-        assert_eq!(ring.color, hsla(accent));
-    }
 
     #[test]
     fn kb_has_one_decimal_under_ten() {

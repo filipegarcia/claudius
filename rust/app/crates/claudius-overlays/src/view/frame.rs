@@ -35,7 +35,7 @@ use gpui_kit::{
     px,
 };
 
-use super::style::{Colors, h, icon, inset_ring, tagged};
+use super::style::{Colors, h, icon, tagged};
 use crate::frame::{FrameProps, SIDE_PADDING, top_offset};
 
 gpui_kit::actions!(overlay, [Dismiss]);
@@ -163,7 +163,6 @@ impl Overlay {
                 .debug_selector(move || id.to_string())
                 // Overlay.tsx:174, :183: `aria-label="Minimize"` / "Close".
                 .pressable(Role::Button, label, c.accent)
-                .focus_visible(inset_ring(c.accent))
                 .flex_none()
                 .rounded(px(4.))
                 .p(px(4.))

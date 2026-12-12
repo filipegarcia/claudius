@@ -17,7 +17,8 @@
 //!   ~3077-3135: the key's release fires a `ClickEvent::Keyboard` when focus
 //!   didn't move since its press). Don't add key handlers for it.
 //! - The ring only shows on a keyboard focus (`focus_visible`, CSS's
-//!   `:focus-visible`), never on a click.
+//!   `:focus-visible`), never on a click. It is drawn inside the control
+//!   unless the [`Ring`] is [`Ring::outer`]: see [`Place`].
 //! - `on_click` also gives the node AccessKit's Click action, so VoiceOver's
 //!   VO-Space presses it.
 //! - With your own `track_focus(&handle)`, make the handle itself a tab stop
@@ -32,31 +33,76 @@ use gpui_kit::{
     accesskit::Toggled, px,
 };
 
-/// The focus ring's width: Tailwind's `ring-2`.
+/// The focus ring's width: Tailwind's `ring-2`, and about what Chromium's
+/// default `:focus-visible` outline draws on the React UI's buttons that
+/// set no ring of their own.
 pub const RING_WIDTH: f32 = 2.;
 
-/// The keyboard focus ring's colour: the palette's `--accent`, as the React
-/// UI's `focus-visible:ring-[var(--accent)]` (and gpui-component's `ring`,
-/// which `claudius-gpui-theme` maps to the same token).
+/// Which side of a control's edge its [`Ring`] is drawn on.
 ///
-/// GPUI's `focus_visible` takes the style when the element is built, where
-/// there is no `App` to read the theme from, so the colour comes in: a
-/// [`ThemeName`] (what the pages carry), a palette colour or a GPUI one.
+/// GPUI has no outline, and it paints an outer `box-shadow` as a filled box
+/// under the element (gpui-pre `Style::paint`: `paint_drop_shadows` before
+/// the background, not cut to outside the border box as CSS cuts it). So an
+/// outer ring is a ring only where the control hides the box under it, and
+/// on a control without an opaque background it fills the whole control
+/// with the ring's colour (U22c3). An inset shadow is painted over the
+/// background and cut to the element, so it is a ring on any background,
+/// but under the children.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Place {
+    /// Tailwind's `ring-2 ring-inset`: along the inside of the edge. Right
+    /// for a transparent, translucent or filled control whose content
+    /// leaves its edge free (a text or icon button, a row). The default.
+    #[default]
+    Inset,
+    /// Tailwind's `ring-2`: around the outside of the edge, as the React
+    /// UI's `focus-visible:ring-2 focus-visible:ring-[var(--accent)]` on
+    /// its image buttons (UserMessage.tsx:280, PromptInput.tsx:1980,
+    /// FilePreview.tsx:79, Markdown.tsx:258). Only for a control that is
+    /// opaque over its whole box: one whose content covers it (a
+    /// thumbnail, an icon tile), where an inset ring would be hidden, or
+    /// one with an opaque background.
+    Outer,
+}
+
+/// The keyboard focus ring: its colour and its [`Place`].
+///
+/// The colour is the palette's `--accent`, as the React UI's
+/// `focus-visible:ring-[var(--accent)]` (and gpui-component's `ring`, which
+/// `claudius-gpui-theme` maps to the same token). GPUI's `focus_visible`
+/// takes the style when the element is built, where there is no `App` to
+/// read the theme from, so the colour comes in: a [`ThemeName`] (what the
+/// pages carry), a palette colour or a GPUI one. Each of them converts to
+/// an inset ring; [`outer`](Self::outer) moves it outside.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ring(pub Hsla);
+pub struct Ring {
+    pub color: Hsla,
+    pub place: Place,
+}
 
 impl Ring {
-    /// The palette's accent.
+    /// The palette's accent, inset.
     pub fn of(theme: ThemeName) -> Ring {
-        Ring(hsla(Tokens::of(theme).palette.accent))
+        Ring::from(hsla(Tokens::of(theme).palette.accent))
     }
 
-    /// Tailwind's `ring-2`: a 2 px `box-shadow` spread outside the border box,
-    /// unblurred, so it takes no layout space.
+    /// The same ring around the outside of the control: see
+    /// [`Place::Outer`] for the controls it is right for.
+    pub fn outer(self) -> Ring {
+        Ring {
+            place: Place::Outer,
+            ..self
+        }
+    }
+
+    /// The ring as a style: one 2 px unblurred `box-shadow` (so it takes no
+    /// layout space), inset or not by its [`Place`].
     pub fn style(self, s: StyleRefinement) -> StyleRefinement {
-        s.shadow(vec![
-            BoxShadow::new(px(0.), px(0.), self.0).spread_radius(px(RING_WIDTH)),
-        ])
+        let ring = BoxShadow::new(px(0.), px(0.), self.color).spread_radius(px(RING_WIDTH));
+        s.shadow(vec![match self.place {
+            Place::Inset => ring.inset(),
+            Place::Outer => ring,
+        }])
     }
 }
 
@@ -67,14 +113,17 @@ impl From<ThemeName> for Ring {
 }
 
 impl From<Hsla> for Ring {
-    fn from(c: Hsla) -> Ring {
-        Ring(c)
+    fn from(color: Hsla) -> Ring {
+        Ring {
+            color,
+            place: Place::Inset,
+        }
     }
 }
 
 impl From<Rgba> for Ring {
     fn from(c: Rgba) -> Ring {
-        Ring(hsla(c))
+        Ring::from(hsla(c))
     }
 }
 

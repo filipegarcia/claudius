@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use super::OverlayEvent;
 use super::frame::{Overlay, caps};
-use super::style::{Colors, a, h, icon, inset_ring, step, tagged, tooltip};
+use super::style::{Colors, a, h, icon, step, tagged, tooltip};
 use crate::data::OverlayData;
 use crate::frame::FrameProps;
 use crate::skills::{NONE, SUBTITLE, SkillsModel, TITLE, TOGGLE_NOTE, WIDTH, column_heading};
@@ -215,7 +215,6 @@ impl SkillsOverlayView {
                         })
                         .when(!r.disabled, |d| {
                             d.pressable(Role::Switch, r.title.clone(), c.accent)
-                                .focus_visible(inset_ring(c.accent))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(&name, cx)))
                         })

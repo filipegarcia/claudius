@@ -1,9 +1,9 @@
 //! The helpers' AccessKit nodes, through the probe's `node_of` (the node an
 //! element writes, before it is drawn): `pressable`, `toggle`,
-//! `disclosure`, each `A11yExtra` field, and the `Ring`.
+//! `disclosure`, each `A11yExtra` field, and the `Ring` (inset and outer).
 
 use claudius_a11y::probe::{Snapshot, node_of};
-use claudius_a11y::{A11yExt as _, Invalid, Live, Pressable as _, Ring, Role, Toggled};
+use claudius_a11y::{A11yExt as _, Invalid, Live, Place, Pressable as _, Ring, Role, Toggled};
 use claudius_gpui_theme::{ThemeName, hsla};
 use claudius_theme::Theme as Tokens;
 use gpui::{
@@ -179,25 +179,58 @@ fn the_extras_combine_and_keep_the_inner_node() {
     assert_eq!(n.invalid(), Some(Invalid::Grammar));
 }
 
-#[test]
-fn the_ring_is_the_palettes_accent_two_pixels_out() {
-    for theme in [ThemeName::Dark, ThemeName::Light] {
-        let accent = hsla(Tokens::of(theme).palette.accent);
-        assert_eq!(Ring::of(theme), Ring(accent));
-        assert_eq!(Ring::from(theme), Ring(accent));
-        assert_eq!(Ring::from(Tokens::of(theme).palette.accent), Ring(accent));
-    }
-    let red: Hsla = gpui::red();
-    assert_eq!(Ring::from(red), Ring(red));
-    let s = Ring(red).style(StyleRefinement::default());
+/// One 2 px unblurred shadow in `color`, not offset.
+#[track_caller]
+fn ring_shadow(ring: Ring, color: Hsla) -> gpui::BoxShadow {
+    let s = ring.style(StyleRefinement::default());
     let shadows = s.box_shadow.expect("the ring is a box shadow");
     assert_eq!(shadows.len(), 1);
-    let ring = &shadows[0];
-    assert_eq!(ring.color, red);
-    assert_eq!(ring.spread_radius, px(2.));
-    assert_eq!(ring.blur_radius, px(0.));
-    assert_eq!(ring.offset, gpui::point(px(0.), px(0.)));
-    assert!(!ring.inset);
+    let shadow = shadows[0].clone();
+    assert_eq!(shadow.color, color);
+    assert_eq!(shadow.spread_radius, px(2.));
+    assert_eq!(shadow.blur_radius, px(0.));
+    assert_eq!(shadow.offset, gpui::point(px(0.), px(0.)));
+    shadow
+}
+
+/// The default ring (U22c3): inside the control's edge, so it is a ring on
+/// a control without a background too (GPUI fills the box under an outer
+/// shadow; `ring_pixels.rs` reads the drawn pixels).
+#[test]
+fn the_ring_is_the_palettes_accent_two_pixels_inside_the_edge() {
+    assert_eq!(Place::default(), Place::Inset);
+    let inset = |color| Ring {
+        color,
+        place: Place::Inset,
+    };
+    for theme in [ThemeName::Dark, ThemeName::Light] {
+        let accent = hsla(Tokens::of(theme).palette.accent);
+        assert_eq!(Ring::of(theme), inset(accent));
+        assert_eq!(Ring::from(theme), inset(accent));
+        assert_eq!(Ring::from(Tokens::of(theme).palette.accent), inset(accent));
+    }
+    let red: Hsla = gpui::red();
+    assert_eq!(Ring::from(red), inset(red));
+    assert!(ring_shadow(Ring::from(red), red).inset);
+}
+
+/// `outer()` is the same ring outside the edge (Tailwind's `ring-2`), for
+/// a control its content covers.
+#[test]
+fn an_outer_ring_is_the_same_two_pixels_outside_the_edge() {
+    let red: Hsla = gpui::red();
+    let outer = Ring::from(red).outer();
+    assert_eq!(
+        outer,
+        Ring {
+            color: red,
+            place: Place::Outer
+        }
+    );
+    assert_eq!(outer.outer(), outer);
+    assert!(!ring_shadow(outer, red).inset);
+    let accent = Ring::of(ThemeName::Light);
+    assert_eq!(accent.outer().color, accent.color);
 }
 
 /// U05l's math view (`claudius-chat/src/view/math_view.rs` ~290-300,
