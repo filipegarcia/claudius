@@ -73,12 +73,27 @@ test.describe("auto-memory toggle on /settings (CC 2.1.345)", () => {
     await page.waitForTimeout(150);
     await page.screenshot({ path: resolve(SHOTS_DIR, "auto-memory-off.png"), fullPage: false });
 
-    // Re-checking drops the key so the default (on) applies again.
+    // Re-checking writes an explicit true (needed for a Project/Local tab to
+    // override a lower file's false; a no-op at User scope).
     await toggle.check();
     await save.click();
     await expect
-      .poll(async () => Object.hasOwn(await readUserSettings(page), "autoMemoryEnabled"), { timeout: 10_000 })
-      .toBe(false);
+      .poll(async () => (await readUserSettings(page)).autoMemoryEnabled, { timeout: 10_000 })
+      .toBe(true);
     await expect(toggle).toBeChecked();
+  });
+
+  test("the Project tab shows the user file's false when it doesn't set the key", async ({ page }) => {
+    await page.request.put("/api/settings/full", {
+      data: { scope: "user", patch: { set: { autoMemoryEnabled: false }, unset: [] } },
+    });
+
+    await page.goto("/settings");
+    const toggle = page.getByTestId("settings-auto-memory-enabled");
+    await expect(toggle).toBeVisible({ timeout: 15_000 });
+    await expect(toggle).not.toBeChecked();
+
+    await page.getByRole("button", { name: "Project", exact: true }).click();
+    await expect(toggle).not.toBeChecked();
   });
 });
