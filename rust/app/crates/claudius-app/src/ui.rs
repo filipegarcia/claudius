@@ -1135,7 +1135,7 @@ fn tab_strip(
             )
             .when(open, |d| {
                 let first = this.chrome.overflow_focus.as_ref().map(|f| f.first.clone());
-                d.child(overflow_menu(&views, &hidden, len, first, c, cx))
+                d.child(overflow_menu(&views, &hidden, len, first, &unread, c, cx))
             })
     });
     let close_all = (len > 0).then(|| {
@@ -1427,7 +1427,13 @@ fn tab(
                 return;
             }
             let id = id.clone();
+            // `onSelect` (ChatSurface.tsx:2366-2373): a click on the tab
+            // already on screen still marks it read (U15a3).
+            let reclick = this.is_active_tab(&id);
             this.update_state(cx, |s| s.select_tab(&id));
+            if reclick {
+                this.mark_tab_read(&id, cx);
+            }
         }))
         .map(|d| press_keeps_focus(d, cx))
         .a11y();
@@ -1456,11 +1462,16 @@ const SHIFT_SPRING: SpringConfig = SpringConfig::new(1130., 67.2, 1.);
 /// its tab's label with its number's chord (:953-981); its pin "Pin tab" /
 /// "Unpin tab" (:992-993) and its close "Close tab <label>" (:1010). The
 /// first row tracks `first`, which a keyboard open of the chevron focuses.
+///
+/// A row whose tab has unread notifications draws the tab's badge between
+/// its label and its number (:967-974, U15a3), and says the badge's
+/// `aria-label` as its description (as a tab does, after its status).
 fn overflow_menu(
     views: &[TabView],
     hidden: &[String],
     len: usize,
     first: Option<gpui_kit::FocusHandle>,
+    unread: &std::collections::BTreeMap<String, u32>,
     c: &Colors,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -1479,6 +1490,7 @@ fn overflow_menu(
             let name = t.a11y_name();
             let key = number_chord(shortcut, by_number, cfg!(target_os = "macos"));
             let first = first.clone().filter(|_| k == 0);
+            let n = unread.get(&t.id).copied().unwrap_or(0);
             div()
                 .id(ElementId::Name(format!("overflow-{}", t.id).into()))
                 .debug_selector(move || selector.clone())
@@ -1499,6 +1511,8 @@ fn overflow_menu(
                         .font_family(fonts::MONO)
                         .child(t.label.clone()),
                 )
+                // `t.unread > 0` (:967): the badge, before the number.
+                .children(crate::notifications::overflow_badge(n, i, c))
                 .when_some(shortcut, |d, n| {
                     let prefix = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx))
                         .map(|b| fmt(Binding { code: None, ..b }))
@@ -1510,6 +1524,7 @@ fn overflow_menu(
                         .to_owned();
                     d.child(
                         div()
+                            .debug_selector(move || format!("overflow-number-{i}"))
                             .flex_none()
                             .font_family(fonts::MONO)
                             .map(text_px(9.))
@@ -1581,6 +1596,10 @@ fn overflow_menu(
                         .a11y(),
                 )
                 .pressable(Role::Button, name.clone(), c.accent)
+                .when_some(
+                    crate::notifications::overflow_row_description(n),
+                    |d, text| d.aria_description(text),
+                )
                 .when_some(key, |d, k| d.aria_keyshortcuts(k))
                 .when_some(first, |d, f| d.track_focus(&f))
                 .on_click(cx.listener(move |this, _, _, cx| {

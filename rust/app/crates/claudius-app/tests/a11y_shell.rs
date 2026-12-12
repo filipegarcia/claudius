@@ -6,7 +6,10 @@
 //! one, the workspace rail's buttons and the side nav's links by name with
 //! their chords, the Tab order (workspace rail → side nav → tabs → page →
 //! composer → the title bar's own buttons), Escape on the hidden tabs' menu
-//! (SessionTabs.tsx:691), and ⌘⌥T (`session.focusTitle`).
+//! (SessionTabs.tsx:691), and ⌘⌥T (`session.focusTitle`). And the unread
+//! notifications (U15a3): a hidden tab's badge in the menu's row
+//! (SessionTabs.tsx:967-974), and a click on the active tab marking it read
+//! (ChatSurface.tsx:2366-2373).
 //! The AccessKit nodes are read through `claudius-a11y`'s probe. macOS (the
 //! CoreText text system).
 
@@ -28,7 +31,7 @@ use claudius_chat::fixture::FixtureTranscripts;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
 use claudius_notifications::NotificationsData;
-use claudius_notifications::fixture::{FixtureNotificationsData, row};
+use claudius_notifications::fixture::{Call, FixtureNotificationsData, row};
 use gpui::{
     AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
@@ -953,4 +956,264 @@ fn unread_counts_are_read_with_the_tab_and_the_workspace() {
         tile.description()
             .is_some_and(|d| d.starts_with("3 unread notifications\nclaudius (active)\n"))
     );
+}
+
+// ---- unread in the hidden tabs' menu, and the active tab's re-click (U15a3) ----
+
+/// The fixture's tabs in the strip's order (a selector's index).
+const ORDER: [&str; 6] = [PINNED, RUNNING, NEEDS, UNTITLED, LEAK, NO_ROW];
+
+fn index(id: &str) -> usize {
+    ORDER
+        .iter()
+        .position(|t| *t == id)
+        .unwrap_or_else(|| panic!("{id} isn't a fixture tab"))
+}
+
+fn sel(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn idle(id: &str, session: &str, at: f64) -> claudius_notifications::types::NotificationRow {
+    row(
+        id,
+        W1,
+        Some(session),
+        "session_idle",
+        "Claude finished a turn",
+        None,
+        at,
+    )
+}
+
+/// The `read-by-session` requests so far, as (workspace, session).
+fn session_reads(data: &FixtureNotificationsData) -> Vec<(String, String)> {
+    data.calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            Call::MarkSession { workspace, session } => Some((workspace, session)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn start_notifications(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    rows: Vec<claudius_notifications::types::NotificationRow>,
+) -> FixtureNotificationsData {
+    let fixture = FixtureNotificationsData::new(rows);
+    let data: Arc<dyn NotificationsData> = Arc::new(fixture.clone());
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.set_notifications_data(data, cx)));
+    settle(cx);
+    fixture
+}
+
+#[test]
+fn a_hidden_tab_s_menu_row_carries_its_unread_badge() {
+    let mut app = app();
+    let (shell, mut cx) = open(&mut app, 760., false);
+    let cx = &mut cx;
+    let hidden = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
+    let before = hidden(cx);
+    assert!(before.len() >= 2, "two hidden tabs: {before:?}");
+    let (a, b) = (before[0].clone(), before[1].clone());
+    let (ia, ib) = (index(&a), index(&b));
+    let badge = |i: usize| sel(format!("overflow-unread-{i}"));
+
+    // No notifications yet: the rows as U22d left them, with no badge.
+    click(cx, "tabs-overflow");
+    let plain = node(cx, &format!("overflow-{a}"));
+    assert_eq!(plain.role(), Some(Role::Button));
+    assert_eq!(plain.description(), None);
+    assert!(cx.debug_bounds(badge(ia)).is_none());
+    assert!(cx.debug_bounds(badge(ib)).is_none());
+
+    // Two unread rows for the first hidden tab: its badge appears, in the
+    // open menu.
+    let fixture = start_notifications(&shell, cx, vec![idle("n1", &a, 1.), idle("n2", &a, 2.)]);
+    assert!(cx.read(|cx| shell.read(cx).overflow_open()));
+    assert_eq!(hidden(cx), before, "the same tabs are hidden");
+    let with = node(cx, &format!("overflow-{a}"));
+    // The badge's `aria-label` (SessionTabs.tsx:969); the name, the role
+    // and the chord are the row's own, as before.
+    assert_eq!(with.description(), Some("2 unread notifications"));
+    assert_eq!(with.name(), plain.name());
+    assert_eq!(with.role(), Some(Role::Button));
+    assert_eq!(with.keyboard_shortcut(), plain.keyboard_shortcut());
+    assert!(with.focusable() && with.clickable());
+    // Drawn in the row, between the label and the number (:964-982), which
+    // the pin and the close follow.
+    let pill = cx.debug_bounds(badge(ia)).expect("the first row's badge");
+    let row_box = cx.debug_bounds(sel(format!("overflow-{ia}"))).unwrap();
+    // The row's dot pulses for exactly `running` and `needs_input`
+    // (StatusDot, SessionTabs.tsx:1104-1109); a pulsing dot's selector ends
+    // in `-pulse`, and the other one isn't drawn.
+    let status = cx.read(|cx| {
+        let s = shell.read(cx);
+        let views = s.state().tab_views(s.bound_state(W1), current_year());
+        views.iter().find(|t| t.id == a).unwrap().status
+    });
+    let pulses = match status {
+        TabStatus::Running | TabStatus::NeedsInput => true,
+        TabStatus::Idle | TabStatus::Starting | TabStatus::Error | TabStatus::Background => false,
+    };
+    let (shown, absent) = if pulses {
+        (
+            format!("overflow-dot-{ia}-pulse"),
+            format!("overflow-dot-{ia}"),
+        )
+    } else {
+        (
+            format!("overflow-dot-{ia}"),
+            format!("overflow-dot-{ia}-pulse"),
+        )
+    };
+    assert!(cx.debug_bounds(sel(absent)).is_none(), "{status:?}");
+    let dot = cx
+        .debug_bounds(sel(shown))
+        .unwrap_or_else(|| panic!("the row's {status:?} dot"));
+    let number = cx
+        .debug_bounds(sel(format!("overflow-number-{ia}")))
+        .unwrap();
+    let pin = cx.debug_bounds(sel(format!("overflow-pin-{ia}"))).unwrap();
+    assert!(row_box.top() <= pill.top() && pill.bottom() <= row_box.bottom());
+    assert!(dot.right() < pill.left(), "after the dot and the label");
+    assert!(pill.right() <= number.left(), "before the number");
+    assert!(number.right() <= pin.left());
+    assert!(pill.size.width > px(0.) && pill.size.height > px(0.));
+    // The other row has none.
+    assert!(cx.debug_bounds(badge(ib)).is_none());
+    assert_eq!(node(cx, &format!("overflow-{b}")).description(), None);
+    // No tooltip element and no node of its own: the row says it.
+    assert!(!drawn(cx, &format!("overflow-unread-{a}")));
+
+    // A row arrives for the other hidden tab: one, singular.
+    fixture.push(idle("n3", &b, 3.));
+    settle(cx);
+    assert!(cx.debug_bounds(badge(ib)).is_some());
+    assert_eq!(
+        node(cx, &format!("overflow-{b}")).description(),
+        Some("1 unread notification")
+    );
+    assert_eq!(
+        node(cx, &format!("overflow-{a}")).description(),
+        Some("2 unread notifications")
+    );
+    assert_eq!(session_reads(&fixture), [], "nothing read so far");
+
+    // The row's click selects its tab (:955-958), which reads it: the
+    // badge clears there, and stays on the other one.
+    click(cx, sel(format!("overflow-{ia}")));
+    assert!(!cx.read(|cx| shell.read(cx).overflow_open()));
+    assert_eq!(active_tab(&shell, cx).as_deref(), Some(a.as_str()));
+    settle(cx);
+    assert_eq!(session_reads(&fixture), [(W1.to_owned(), a.clone())]);
+    assert!(
+        fixture
+            .rows()
+            .iter()
+            .all(|r| r.unread() == (r.session_id.as_deref() == Some(b.as_str())))
+    );
+    let tab = node(cx, &format!("tab-{a}"));
+    assert_eq!(tab.selected(), Some(true));
+    assert!(
+        !tab.description().unwrap_or_default().contains("unread"),
+        "{:?}",
+        tab.description()
+    );
+    // The menu again: the other tab's badge is still there, if it is still
+    // hidden; the read one's is gone wherever it is.
+    let after = hidden(cx);
+    assert!(!after.contains(&a), "the active tab is never hidden");
+    if after.contains(&b) {
+        click(cx, "tabs-overflow");
+        assert!(cx.debug_bounds(badge(ib)).is_some());
+        assert!(cx.debug_bounds(badge(ia)).is_none());
+    } else {
+        assert!(
+            node(cx, &format!("tab-{b}"))
+                .description()
+                .is_some_and(|d| d.ends_with(", 1 unread notification"))
+        );
+    }
+}
+
+#[test]
+fn a_click_on_the_active_tab_marks_it_read() {
+    let mut app = app();
+    // Wide enough for every tab with its badge.
+    let (shell, mut cx) = open(&mut app, 1800., false);
+    let cx = &mut cx;
+    assert_eq!(active_tab(&shell, cx).as_deref(), Some(RUNNING));
+    // Unread rows for the tab on screen and for another one, there before
+    // the center's first counts (so the mount's read found nothing).
+    let fixture = start_notifications(
+        &shell,
+        cx,
+        vec![
+            idle("n1", RUNNING, 1.),
+            idle("n2", RUNNING, 2.),
+            idle("n3", LEAK, 3.),
+        ],
+    );
+    let description = |cx: &mut VisualTestContext, id: &str| {
+        node(cx, &format!("tab-{id}"))
+            .description()
+            .map(str::to_owned)
+    };
+    let unread_of = |fixture: &FixtureNotificationsData, id: &str| {
+        fixture
+            .rows()
+            .iter()
+            .filter(|r| r.session_id.as_deref() == Some(id) && r.unread())
+            .count()
+    };
+    assert_eq!(
+        description(cx, RUNNING).as_deref(),
+        Some("running, 2 unread notifications")
+    );
+    assert!(
+        cx.debug_bounds(sel(format!("tab-unread-{}", index(RUNNING))))
+            .is_some()
+    );
+    assert_eq!(session_reads(&fixture), [], "the badge stays until a click");
+
+    // The click on the tab already on screen (`onSelect` runs for it too,
+    // SessionTabs.tsx:776): `read-by-session` for it, in its workspace.
+    click(cx, sel(format!("tab-{}", index(RUNNING))));
+    assert_eq!(active_tab(&shell, cx).as_deref(), Some(RUNNING));
+    assert_eq!(
+        session_reads(&fixture),
+        [(W1.to_owned(), RUNNING.to_owned())]
+    );
+    assert_eq!(unread_of(&fixture, RUNNING), 0);
+    assert_eq!(unread_of(&fixture, LEAK), 1, "only the clicked tab");
+    assert_eq!(description(cx, RUNNING).as_deref(), Some("running"));
+    assert!(
+        cx.debug_bounds(sel(format!("tab-unread-{}", index(RUNNING))))
+            .is_none()
+    );
+    assert_eq!(
+        description(cx, LEAK).as_deref(),
+        Some("background, 1 unread notification")
+    );
+    // Again, with nothing left to clear: the cheap exit, no request.
+    click(cx, sel(format!("tab-{}", index(RUNNING))));
+    assert_eq!(session_reads(&fixture).len(), 1);
+
+    // A click on another tab still switches, and reads that one once.
+    click(cx, sel(format!("tab-{}", index(LEAK))));
+    assert_eq!(active_tab(&shell, cx).as_deref(), Some(LEAK));
+    assert_eq!(
+        session_reads(&fixture),
+        [
+            (W1.to_owned(), RUNNING.to_owned()),
+            (W1.to_owned(), LEAK.to_owned())
+        ]
+    );
+    assert_eq!(unread_of(&fixture, LEAK), 0);
+    assert_eq!(description(cx, LEAK).as_deref(), Some("background"));
+    assert_eq!(node(cx, &format!("tab-{LEAK}")).selected(), Some(true));
+    assert_eq!(node(cx, &format!("tab-{RUNNING}")).selected(), Some(false));
 }

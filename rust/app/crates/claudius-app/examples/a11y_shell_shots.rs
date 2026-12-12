@@ -2,7 +2,8 @@
 //! fixture, light and dark, drawn offscreen by gpui's headless Metal
 //! renderer: the focus ring on a workspace tile, on a side-nav link, on the
 //! active tab, on an inactive tab's pin, on the active tab's close button,
-//! and on the hidden tabs' first row after Enter on the chevron. The focus
+//! and on the hidden tabs' first row after Enter on the chevron; and the
+//! hidden tabs' menu with its rows' unread badges (U15a3). The focus
 //! comes from Tab / Enter (a mouse press leaves it to the shell); a key no
 //! one binds then makes the keyboard the last input, so `focus_visible`
 //! (the ring) applies.
@@ -32,6 +33,8 @@ mod shots {
     use claudius_chat::TranscriptSource;
     use claudius_chat::fixture::FixtureTranscripts;
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+    use claudius_notifications::NotificationsData;
+    use claudius_notifications::fixture::{FixtureNotificationsData, row};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, KeyDownEvent,
         KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
@@ -40,6 +43,8 @@ mod shots {
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
     const NEEDS: &str = "b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e";
+    /// The fixture's active workspace.
+    const WORKSPACE: &str = "wks_3f2a9c81d0e4";
 
     type Act = fn(&mut HeadlessAppContext, AnyWindowHandle, &Entity<Shell>) -> anyhow::Result<()>;
 
@@ -118,6 +123,58 @@ mod shots {
                     key(cx, handle, "shift-tab")?;
                     key(cx, handle, "shift-tab")?;
                     key(cx, handle, "enter")
+                },
+            },
+            Scene {
+                name: "overflow-unread",
+                width: 760.,
+                height: 640.,
+                // The hidden tabs' menu with unread rows (U15a3): 2 on its
+                // first row, 99+ on its second, and 1 on the tab on screen.
+                act: |cx, handle, shell| {
+                    let (hidden, active) = cx.update(|cx| {
+                        let s = shell.read(cx);
+                        let state = s.state();
+                        let active = state
+                            .active_workspace()
+                            .and_then(|w| state.strip(&w.id))
+                            .and_then(|t| t.active())
+                            .map(str::to_owned);
+                        (s.hidden_tabs().to_vec(), active)
+                    });
+                    let mut rows = Vec::new();
+                    let mut add = |session: &str, n: usize| {
+                        for _ in 0..n {
+                            let id = format!("n{}", rows.len());
+                            rows.push(row(
+                                &id,
+                                WORKSPACE,
+                                Some(session),
+                                "session_idle",
+                                "Claude finished a turn",
+                                None,
+                                rows.len() as f64,
+                            ));
+                        }
+                    };
+                    if let Some(id) = hidden.first() {
+                        add(id, 2);
+                    }
+                    if let Some(id) = hidden.get(1) {
+                        add(id, 120);
+                    }
+                    if let Some(id) = &active {
+                        add(id, 1);
+                    }
+                    let data: Arc<dyn NotificationsData> =
+                        Arc::new(FixtureNotificationsData::new(rows));
+                    cx.update(|cx| {
+                        shell.update(cx, |s, cx| {
+                            s.set_notifications_data(data, cx);
+                            s.toggle_overflow(cx);
+                        })
+                    });
+                    draw(cx, handle)
                 },
             },
         ]

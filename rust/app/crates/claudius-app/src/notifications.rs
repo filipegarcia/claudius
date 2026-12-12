@@ -110,6 +110,27 @@ impl Shell {
         }
     }
 
+    /// Whether `session_id` is the tab on screen (`id === session.sessionId`).
+    pub(crate) fn is_active_tab(&self, session_id: &str) -> bool {
+        let state = self.state();
+        state
+            .active_workspace()
+            .and_then(|w| state.strip(&w.id))
+            .and_then(|s| s.active())
+            == Some(session_id)
+    }
+
+    /// A click on the tab already on screen (U15a3): `onSelect`'s
+    /// `markSessionRead(id)` (ChatSurface.tsx:2366-2373, from the tab's
+    /// button, SessionTabs.tsx:770-777). The center's cheap exit makes it
+    /// nothing when the session has nothing to clear. A click that switches
+    /// is read by [`sync`] when the session on screen changes.
+    pub(crate) fn mark_tab_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if let Some(c) = self.notifications.center.clone() {
+            c.update(cx, |c, cx| c.mark_session_read(session_id, cx));
+        }
+    }
+
     fn on_center_event(&mut self, ev: &CenterEvent, cx: &mut Context<Self>) {
         match ev {
             CenterEvent::Jump(jump) => {
@@ -363,24 +384,50 @@ pub(crate) fn corner_badge(
 pub(crate) fn tab_badge(n: u32, idx: usize, c: &crate::ui::Colors) -> Option<AnyElement> {
     (n > 0).then(|| {
         let title = tab_badge_title(n);
-        div()
+        unread_pill(n, c)
             .id(gpui_kit::ElementId::Name(
                 format!("tab-unread-{idx}").into(),
             ))
             .debug_selector(move || format!("tab-unread-{idx}"))
-            .flex_none()
-            .rounded_full()
-            .px(px(6.))
-            .py(px(1.))
-            .bg(c.alpha(c.accent, 85.))
-            .text_color(c.background)
-            .text_size(px(9.))
-            .line_height(px(9.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(badge_label(n))
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
             })
             .into_any_element()
     })
+}
+
+/// A hidden tab's badge in the overflow menu's row (U15a3,
+/// SessionTabs.tsx:967-974): the tab badge's pill, `99+` past 99, with no
+/// `title` (so no tooltip) and no test id. Its `aria-label` is the row's
+/// description ([`overflow_row_description`]).
+pub(crate) fn overflow_badge(n: u32, idx: usize, c: &crate::ui::Colors) -> Option<AnyElement> {
+    (n > 0).then(|| {
+        unread_pill(n, c)
+            .debug_selector(move || format!("overflow-unread-{idx}"))
+            .into_any_element()
+    })
+}
+
+/// What a hidden tab's row says after its name: the badge's `aria-label`
+/// (`${n} unread notification${n === 1 ? "" : "s"}`, SessionTabs.tsx:969),
+/// nothing while it has no badge.
+pub fn overflow_row_description(unread: u32) -> Option<String> {
+    (unread > 0).then(|| tab_badge_title(unread))
+}
+
+/// `shrink-0 rounded-full bg-[var(--accent)]/85 px-1.5 py-px text-[9px]
+/// font-semibold leading-none text-[var(--background)]` around
+/// `n > 99 ? "99+" : n` (SessionTabs.tsx:837-842, :970-972).
+fn unread_pill(n: u32, c: &crate::ui::Colors) -> gpui_kit::Div {
+    div()
+        .flex_none()
+        .rounded_full()
+        .px(px(6.))
+        .py(px(1.))
+        .bg(c.alpha(c.accent, 85.))
+        .text_color(c.background)
+        .text_size(px(9.))
+        .line_height(px(9.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(badge_label(n))
 }
