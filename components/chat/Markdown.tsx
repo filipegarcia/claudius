@@ -16,6 +16,7 @@ import { isMarkdownTooCostly, isMarkdownTooDeep } from "@/lib/shared/markdown-ne
 import { hasPathologicalDollarRuns, normalizeMathDelimiters } from "@/lib/shared/math-delimiters";
 import { preserveLoneBackslashes } from "@/lib/shared/lone-backslash";
 import { keepLiteralAsterisks } from "@/lib/shared/user-asterisks";
+import { keepLiteralUnderscores } from "@/lib/shared/literal-underscores";
 import { CodeBlock } from "./CodeBlock";
 import { ImageLightbox } from "./ImageLightbox";
 import { LazyPreview } from "./LazyPreview";
@@ -527,9 +528,14 @@ export const Markdown = memo(function Markdown({
   // CC 2.1.311 — keep a lone `\` in `"\"` / `(\)` / `[\]` visible (CommonMark
   // would read it as an escape). Runs before the math pass, which keeps the
   // doubled backslash as a pair.
+  // CC 2.1.346 — keep the underscores of file names and paths (`__init__.py`,
+  // `src/__tests__/a.ts`) instead of reading them as strong emphasis, for
+  // every caller. Runs last: the backslashes it inserts are never seen (and
+  // doubled) by the lone-backslash pass, and the math pass has already turned
+  // every formula into a `$$…$$` span it skips.
   const source = useMemo(() => {
     const kept = preserveLoneBackslashes(literalAsterisks ? keepLiteralAsterisks(children) : children);
-    return mathOn ? normalizeMathDelimiters(kept) : kept;
+    return keepLiteralUnderscores(mathOn ? normalizeMathDelimiters(kept) : kept, { math: mathOn });
   }, [children, mathOn, literalAsterisks]);
   const remarkPlugins = useMemo(() => {
     // CC 2.1.329 — "Fixed a single tilde drawing strikethrough, e.g. in
