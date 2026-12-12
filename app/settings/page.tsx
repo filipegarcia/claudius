@@ -15,6 +15,7 @@ import type {
 import { useTheme, THEMES, type ThemeId } from "@/lib/client/theme";
 import { useLinkTarget } from "@/lib/client/link-target";
 import { LINK_TARGETS } from "@/lib/shared/link-target";
+import { autoMemoryValueFor, isAutoMemoryOn } from "@/lib/shared/auto-memory-setting";
 import { useIsElectron } from "@/lib/client/useElectron";
 import { EDITORS, useEditor, type EditorId } from "@/lib/client/ide";
 import { UpdaterSettingsSection } from "@/components/updater/UpdaterSettingsSection";
@@ -688,8 +689,10 @@ export default function SettingsPage() {
                   <ToggleRow
                     label="autoMemoryEnabled"
                     note={overrideNote("autoMemoryEnabled")}
-                    checked={Boolean(draft.autoMemoryEnabled)}
-                    onChange={(b) => update({ autoMemoryEnabled: b ? true : undefined })}
+                    testId="settings-auto-memory-enabled"
+                    // CC 2.1.345 — absent means on; unchecking writes `false`.
+                    checked={isAutoMemoryOn(draft.autoMemoryEnabled)}
+                    onChange={(b) => update({ autoMemoryEnabled: autoMemoryValueFor(b) })}
                     description="Enable auto-memory for this project. When false, Claude will not read from or write to the auto-memory directory."
                   />
                   )}
@@ -950,17 +953,20 @@ function ToggleRow({
   checked,
   onChange,
   note,
+  testId,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (b: boolean) => void;
   note?: React.ReactNode;
+  testId?: string;
 }) {
   const row = (
     <label className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--border)] bg-[var(--panel-2)]/40 p-2">
       <input
         type="checkbox"
+        data-testid={testId}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         className="mt-0.5 h-3.5 w-3.5"
