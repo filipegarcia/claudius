@@ -140,6 +140,28 @@ describe("normalizeModelPicker", () => {
     });
   });
 
+  test("legacy replace with no non-blank entries stays an append picker (old no-op)", () => {
+    expect(normalizeModelPicker({ mode: "replace" })).toEqual({ options: [], replaceBuiltInOptions: false });
+    expect(normalizeModelPicker({ mode: "replace", entries: [] })).toEqual({
+      options: [],
+      replaceBuiltInOptions: false,
+    });
+    // Blank rows are kept for the editor, but don't turn replace on.
+    expect(normalizeModelPicker({ mode: "replace", entries: [{ id: "" }] })).toEqual({
+      options: [{ model: "" }],
+      replaceBuiltInOptions: false,
+    });
+    expect(normalizeModelPicker({ mode: "replace", entries: [{ id: "  " }, { id: "opus" }] })).toEqual({
+      options: [{ model: "  " }, { model: "opus" }],
+      replaceBuiltInOptions: true,
+    });
+  });
+
+  test("legacy replace with no entries leaves the built-in lineup untouched", () => {
+    expect(applyModelPickerCuration(BUILTIN, { mode: "replace" })).toEqual(BUILTIN);
+    expect(applyModelPickerCuration(BUILTIN, { mode: "replace", entries: [{ id: "" }] })).toEqual(BUILTIN);
+  });
+
   test("junk values normalize to an empty append picker", () => {
     for (const v of [undefined, null, "opusplan", 3, [], { options: "nope" }]) {
       expect(normalizeModelPicker(v)).toEqual({ options: [], replaceBuiltInOptions: false });

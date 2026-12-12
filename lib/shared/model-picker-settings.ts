@@ -51,7 +51,9 @@ export type NormalizedModelPicker = {
  * Normalize a raw `modelPicker` value (SDK shape, legacy shape, or junk) to
  * the SDK shape. `options` wins when present; otherwise legacy `entries`
  * map to options (`id` → `model`) and `mode: "replace"` →
- * `replaceBuiltInOptions: true`. Non-object rows are dropped; blank-model
+ * `replaceBuiltInOptions: true` — but only when at least one entry has a
+ * non-blank id (a legacy replace with no models was a no-op, not "Default
+ * only"). Non-object rows are dropped; blank-model
  * rows are KEPT here (the editor needs them while the user is typing) —
  * {@link curatedPickerOptions} drops them for the model list.
  */
@@ -69,11 +71,18 @@ export function normalizeModelPicker(value: unknown): NormalizedModelPicker {
     };
   }
   const entries = Array.isArray(v.entries) ? v.entries : [];
+  const options = entries
+    .filter((e) => Boolean(e) && typeof e === "object" && typeof e.id === "string")
+    .map((e) => (e.label ? { model: e.id, label: e.label } : { model: e.id }));
+  // The old editor saved `{mode: "replace"}` as soon as the mode was picked,
+  // before any row was added, and the old curation treated a replace with no
+  // (non-blank) entries as a no-op. Honor that: a legacy replace only
+  // replaces the built-in lineup when it names at least one model.
+  const legacyReplace =
+    v.mode === "replace" && options.some((o) => o.model.trim().length > 0);
   return {
-    options: entries
-      .filter((e) => Boolean(e) && typeof e === "object" && typeof e.id === "string")
-      .map((e) => (e.label ? { model: e.id, label: e.label } : { model: e.id })),
-    replaceBuiltInOptions: v.replaceBuiltInOptions === true || v.mode === "replace",
+    options,
+    replaceBuiltInOptions: v.replaceBuiltInOptions === true || legacyReplace,
   };
 }
 

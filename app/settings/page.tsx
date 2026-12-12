@@ -12,6 +12,7 @@ import type {
   SettingsScope,
 } from "@/lib/server/settings";
 import {
+  curatedPickerOptions,
   normalizeModelPicker,
   type ModelPickerOption,
   type ModelPickerSettings,
@@ -160,6 +161,8 @@ export default function SettingsPage() {
           return;
         }
         toWrite = parsed as ClaudeSettings;
+      } else {
+        toWrite = dropBlankModelPickerRows(draft);
       }
       // Clearing `dirty` here (rather than letting the post-save refetch
       // do it) is what lets the re-seed guard above protect unsaved edits.
@@ -1972,6 +1975,34 @@ function CatalogField({
  * a legacy value migrates it. Unedited per-row fields (`description`,
  * `behavesAs`) are preserved.
  */
+/**
+ * Save-time cleanup for the `modelPicker` editor: drop blank rows
+ * (`{model: ""}` from "Add model" never filled in) so the engine never sees
+ * an empty model id. Done at save, not in the editor's `commit`, because
+ * the editor renders from the draft — filtering there would make a freshly
+ * added row vanish before the user can type. Only touches an SDK-shape
+ * `options` array that actually has a blank row; a legacy `{mode, entries}`
+ * value is left as-is (it migrates on its first real edit).
+ */
+function dropBlankModelPickerRows(settings: ClaudeSettings): ClaudeSettings {
+  const raw = (settings as Record<string, unknown>).modelPicker;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return settings;
+  const picker = raw as ModelPickerSettings;
+  if (!Array.isArray(picker.options)) return settings;
+  const isBlank = (o: unknown) =>
+    Boolean(o) && typeof o === "object" && typeof (o as ModelPickerOption).model === "string" &&
+    (o as ModelPickerOption).model.trim().length === 0;
+  if (!picker.options.some(isBlank)) return settings;
+  const options = picker.options.filter((o) => !isBlank(o));
+  const next = { ...settings } as Record<string, unknown>;
+  if (options.length === 0 && picker.replaceBuiltInOptions !== true) {
+    delete next.modelPicker;
+  } else {
+    next.modelPicker = { ...picker, options };
+  }
+  return next as ClaudeSettings;
+}
+
 function ModelPickerCatalogField({
   value,
   set,
@@ -1979,8 +2010,11 @@ function ModelPickerCatalogField({
   value: unknown;
   set: (v: unknown) => void;
 }) {
-  const { options, replaceBuiltInOptions } = normalizeModelPicker(value);
+  const picker = normalizeModelPicker(value);
+  const { options, replaceBuiltInOptions } = picker;
   const isSet = options.length > 0 || replaceBuiltInOptions;
+  // Replace with nothing to replace with collapses /model to the Default row.
+  const replaceIsEmpty = replaceBuiltInOptions && curatedPickerOptions(picker).length === 0;
 
   const commit = (nextOptions: ModelPickerOption[], nextReplace: boolean) => {
     // Persist whenever there's an option to curate OR replace was
@@ -2036,6 +2070,14 @@ function ModelPickerCatalogField({
           <option value="replace">Replace built-in lineup (keeps Default)</option>
         </select>
       </div>
+      {replaceIsEmpty && (
+        <div
+          data-testid="model-picker-replace-empty-warning"
+          className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300"
+        >
+          Replace with no models leaves only Default in /model — add a model or switch to Append.
+        </div>
+      )}
       <ul className="space-y-1.5">
         {options.map((option, i) => (
           <li key={i} className="flex items-center gap-1.5">

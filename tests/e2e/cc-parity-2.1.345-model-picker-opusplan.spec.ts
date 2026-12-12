@@ -12,7 +12,9 @@
  * unmocked `/api/models` — there's no live session in the e2e server), and
  * asserts the picker shows only the Default row and the "Opus Plan" row.
  * A second test checks a legacy `{mode, entries}` value still works and
- * that the Settings editor reads it.
+ * that the Settings editor reads it. The last two check that a legacy
+ * `{mode: "replace"}` with no entries stays a no-op, and that the editor
+ * warns about a replace with no models and drops blank rows on save.
  *
  * Screenshot target: docs/cc-parity/2.1.346/model-picker-opusplan.png
  */
@@ -118,5 +120,52 @@ test.describe("modelPicker opusplan row (CC 2.1.345)", () => {
     await expect
       .poll(async () => (await readUserSettings(page)).modelPicker, { timeout: 10_000 })
       .toEqual({ options: [{ model: "opusplan", label: "Opus Plan Mode" }], replaceBuiltInOptions: true });
+  });
+
+  test("a legacy {mode: \"replace\"} with no entries is a no-op, not Default-only", async ({ page }) => {
+    await page.goto("/settings");
+    await writeModelPicker(page, { mode: "replace" });
+
+    const body = (await page.request.get("/api/models").then((r) => r.json())) as ModelsBody;
+    // The built-in lineup is still there — more than just the Default row.
+    expect(body.models.length).toBeGreaterThan(1);
+    expect(body.models[0].value).toBe("default");
+
+    await page.reload();
+    await page.getByLabel("Search settings").fill("modelPicker");
+    const field = page.getByTestId("catalog-field-modelPicker");
+    await expect(field).toBeVisible({ timeout: 15_000 });
+    await expect(field.getByTestId("model-picker-mode")).toHaveValue("append");
+    await expect(field.getByTestId("model-picker-replace-empty-warning")).toHaveCount(0);
+  });
+
+  test("the editor warns when replace has no models, and drops blank rows on save", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByLabel("Search settings").fill("modelPicker");
+    const field = page.getByTestId("catalog-field-modelPicker");
+    await expect(field).toBeVisible({ timeout: 15_000 });
+    const warning = field.getByTestId("model-picker-replace-empty-warning");
+
+    await field.getByTestId("model-picker-mode").selectOption("replace");
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText("leaves only Default in /model");
+
+    // A blank row doesn't count as a model.
+    await field.getByTestId("model-picker-add-entry").click();
+    await expect(warning).toBeVisible();
+    await field.getByTestId("model-picker-add-entry").click();
+    await field.getByTestId("model-picker-entry-id").first().fill("opusplan");
+    await expect(warning).toHaveCount(0);
+
+    // Back to append clears it too.
+    await field.getByTestId("model-picker-mode").selectOption("append");
+    await expect(warning).toHaveCount(0);
+    await field.getByTestId("model-picker-mode").selectOption("replace");
+
+    // The second (blank) row is dropped from what gets saved.
+    await page.getByRole("button", { name: /^Save$/ }).click();
+    await expect
+      .poll(async () => (await readUserSettings(page)).modelPicker, { timeout: 10_000 })
+      .toEqual({ options: [{ model: "opusplan" }], replaceBuiltInOptions: true });
   });
 });
