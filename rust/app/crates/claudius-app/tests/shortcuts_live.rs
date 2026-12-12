@@ -264,3 +264,116 @@ fn the_settings_card_records_stores_and_rebinds() {
     keys(cx, "cmd-alt-g");
     assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
 }
+
+fn shown(cx: &mut VisualTestContext, selector: String) -> bool {
+    cx.debug_bounds(Box::leak(selector.into_boxed_str()))
+        .is_some()
+}
+
+/// U18a3: the card's "app menu" badge is on the rows the TS puts it on
+/// (`electronMenuOwned`), and the rows the menu bar owns with a chord of
+/// its own (Quit, the window and the zoom items) say so and take no chord.
+/// Every other row keeps its Record button.
+#[test]
+fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
+    let mut app = app();
+    let (shell, cx) = open(&mut app, 9000.);
+    shell.update(cx, |s, cx| {
+        s.set_settings_data(Arc::new(FixtureSettingsData::demo()), ".".into(), cx)
+    });
+    keys(cx, "cmd-,");
+    assert_eq!(route(&shell, cx), Route::Settings);
+
+    let fixed = [
+        "window.minimize",
+        "window.zoom",
+        "window.toggleFullscreen",
+        "app.quit",
+    ];
+    let fixed_off = ["view.zoomIn", "view.zoomOut", "view.zoomReset"];
+    let not_native = ["view.toggleDevTools", "view.reload"];
+    let reasons = [
+        ("shortcut-menu-fixed", &fixed[..]),
+        ("shortcut-menu-fixed-off", &fixed_off[..]),
+        ("shortcut-not-native", &not_native[..]),
+    ];
+    let mut badges = 0;
+    let mut editable = 0;
+    for a in &shortcuts::REGISTRY {
+        let id = a.id;
+        assert!(shown(cx, format!("shortcut-row-{id}")), "{id}");
+        // The badge: the TS's flag.
+        assert_eq!(
+            shown(cx, format!("shortcut-menu-badge-{id}")),
+            a.menu_owned,
+            "{id}"
+        );
+        badges += usize::from(a.menu_owned);
+        // The reason: the one of the row's kind, and no other.
+        let mut locked = false;
+        for (selector, ids) in reasons {
+            let want = ids.contains(&id);
+            assert_eq!(
+                shown(cx, format!("{selector}-{id}")),
+                want,
+                "{selector} {id}"
+            );
+            locked |= want;
+        }
+        // A locked row has no Record, Disable, Restore or Reset button;
+        // every other row has its Record button.
+        assert_eq!(shown(cx, format!("shortcut-record-{id}")), !locked, "{id}");
+        assert_eq!(shortcuts::rebindable(id), !locked, "{id}");
+        if locked {
+            for button in ["disable", "restore", "reset"] {
+                assert!(
+                    !shown(cx, format!("shortcut-{button}-{id}")),
+                    "{button} {id}"
+                );
+            }
+        } else {
+            editable += 1;
+            // Its Disable button is there while it has a chord.
+            assert_eq!(
+                shown(cx, format!("shortcut-disable-{id}")),
+                a.default.is_some(),
+                "{id}"
+            );
+        }
+    }
+    assert_eq!(badges, 25);
+    assert_eq!(editable, shortcuts::REGISTRY.len() - 9);
+
+    // Every locked row carries the badge here (the TS flags them all).
+    for id in fixed.iter().chain(&fixed_off).chain(&not_native) {
+        assert!(shown(cx, format!("shortcut-menu-badge-{id}")), "{id}");
+    }
+
+    // A press on a fixed row, its badge or its reason records nothing.
+    for selector in [
+        "shortcut-row-app.quit",
+        "shortcut-menu-badge-app.quit",
+        "shortcut-menu-fixed-app.quit",
+        "shortcut-row-window.minimize",
+        "shortcut-menu-fixed-off-view.zoomIn",
+    ] {
+        click(cx, selector);
+        assert_eq!(recording(&shell, cx), None, "{selector}");
+    }
+    keys(cx, "cmd-alt-y");
+    assert_eq!(stored(&shell, cx), None);
+    assert_eq!(route(&shell, cx), Route::Settings);
+
+    // A badged row that isn't fixed still records.
+    click(cx, "shortcut-record-tab.new");
+    assert_eq!(recording(&shell, cx), Some("tab.new"));
+    keys(cx, "cmd-alt-y");
+    assert_eq!(recording(&shell, cx), None);
+    assert_eq!(
+        stored(&shell, cx).as_deref(),
+        Some(r#"{"tab.new":{"mod":true,"alt":true,"shift":false,"code":"KeyY"}}"#)
+    );
+    // Customised, it keeps the badge.
+    assert!(shown(cx, "shortcut-menu-badge-tab.new".into()));
+    assert!(shown(cx, "shortcut-reset-tab.new".into()));
+}

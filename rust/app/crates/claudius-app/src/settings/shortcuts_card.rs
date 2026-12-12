@@ -7,13 +7,19 @@
 //! `claudius.shortcuts.v1` and rebinds the keymap live.
 //!
 //! Native differences from the TS card:
-//! - An action the app has no handler for yet (the Electron menu's window
-//!   and view items, Open Workspace and Quit, the sidebar toggle, the title
-//!   focus) is read-only, with the reason, instead of taking a chord that
-//!   would do nothing.
-//! - No "browser reserves this" warning and no "app menu" badge: the
-//!   window gets every chord (the TS card drops the warning in Electron
-//!   too), and the native app has no OS menu yet (U18).
+//! - The "app menu" badge (ShortcutsSection.tsx:279-286) is on the rows
+//!   the TS puts it on in Electron: the registry's `electronMenuOwned`
+//!   ones ([`RegistryAction::menu_owned`]).
+//! - A row whose chord an override can't reach is read-only, with the
+//!   reason, instead of taking a chord that would do nothing (the TS
+//!   records one there, and nothing changes). Which rows, and why, comes
+//!   from the menu bar's own model ([`menu_bar::fixed_item`], U18a3): Quit,
+//!   the window items and the zoom items are the menu's fixed chords (the
+//!   zoom items disabled until the app zooms, U18a1); a row the app
+//!   neither binds nor has in its menu (Reload, the developer tools) has
+//!   no handler at all.
+//! - No "browser reserves this" warning: the window gets every chord (the
+//!   TS card drops the warning in Electron too).
 //! - The recorder takes the keys the keymap has codes for (letters,
 //!   digits, arrows, punctuation, editing and F1–F12 keys); another key
 //!   shows a note and keeps listening. A stored code outside them (a
@@ -37,6 +43,7 @@ use gpui_kit::{
 };
 
 use super::{SettingsEvent, SettingsScreen, card_plain};
+use crate::menu_bar;
 use crate::shortcuts::{
     self, Binding, Edit, Overrides, REGISTRY, Recorded, RegistryAction, format_binding,
 };
@@ -48,6 +55,99 @@ const KEYBINDINGS: &str = "/keybindings";
 
 /// Why a row without a native handler is read-only.
 const NOT_NATIVE: &str = "The native app doesn\u{2019}t handle this action yet, so its chord can\u{2019}t be changed here.";
+
+/// Why a row the menu bar owns with a chord of its own is read-only.
+const MENU_FIXED: &str = "Fixed menu chord \u{2014} the app menu owns this action, so its chord can\u{2019}t be changed here.";
+
+/// The same for a menu item that is disabled (the zoom items, U18a1).
+const MENU_FIXED_OFF: &str = "Fixed menu chord \u{2014} its menu item is disabled: the native app doesn\u{2019}t handle this action yet.";
+
+/// The badge on a menu-owned row (ShortcutsSection.tsx:284), drawn in
+/// capitals as the TS's `uppercase` does.
+const BADGE: &str = "app menu";
+
+/// The badge as drawn: GPUI has no `text-transform`.
+fn badge_label() -> String {
+    BADGE.to_uppercase()
+}
+
+/// The badge's tooltip (the TS `title`, ShortcutsSection.tsx:281).
+const BADGE_TITLE: &str = "The native app menu owns the canonical handler for this chord. Remapping here still works, but the menu accelerator is what reliably reaches the app when the chord is browser-reserved.";
+
+/// The tooltip on a fixed row: [`BADGE_TITLE`]'s first sentence, without
+/// "Remapping here still works", which isn't true of a row with no Record
+/// button.
+const BADGE_TITLE_FIXED: &str = "The native app menu owns the canonical handler for this chord.";
+
+/// Why a row can't be rebound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lock {
+    /// The menu bar has the action as an item with a chord of its own.
+    MenuFixed,
+    /// The same, and the item is disabled.
+    MenuFixedOff,
+    /// The app neither binds the action nor has it in its menu.
+    NoHandler,
+}
+
+impl Lock {
+    fn reason(self) -> &'static str {
+        match self {
+            Lock::MenuFixed => MENU_FIXED,
+            Lock::MenuFixedOff => MENU_FIXED_OFF,
+            Lock::NoHandler => NOT_NATIVE,
+        }
+    }
+
+    /// The reason line's test selector, before the action's id.
+    fn selector(self) -> &'static str {
+        match self {
+            Lock::MenuFixed => "shortcut-menu-fixed",
+            Lock::MenuFixedOff => "shortcut-menu-fixed-off",
+            Lock::NoHandler => "shortcut-not-native",
+        }
+    }
+}
+
+/// What a row says about the app menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MenuMarks {
+    /// The "app menu" badge: `action.electronMenuOwned && isElectron`
+    /// (ShortcutsSection.tsx:279); the native app is the desktop one.
+    badge: bool,
+    /// The badge's tooltip.
+    badge_title: Option<&'static str>,
+    /// Why the row is read-only; `None` when it takes a chord.
+    lock: Option<Lock>,
+}
+
+/// A row's marks. The badge is the registry's flag, as in the TS; the lock
+/// is read from the keymap ([`shortcuts::rebindable`]) and the menu bar's
+/// model ([`menu_bar::fixed_item`]), so the card says "fixed menu chord"
+/// exactly where the menu has one.
+fn menu_marks(a: &RegistryAction, mac: bool) -> MenuMarks {
+    let lock = if shortcuts::rebindable(a.id) {
+        None
+    } else {
+        Some(match menu_bar::fixed_item(a.id, mac) {
+            Some(item) if item.enabled => Lock::MenuFixed,
+            Some(_) => Lock::MenuFixedOff,
+            None => Lock::NoHandler,
+        })
+    };
+    let badge_title = match lock {
+        _ if !a.menu_owned => None,
+        None => Some(BADGE_TITLE),
+        Some(Lock::MenuFixed | Lock::MenuFixedOff) => Some(BADGE_TITLE_FIXED),
+        // The menu doesn't have the action: nothing true to say.
+        Some(Lock::NoHandler) => None,
+    };
+    MenuMarks {
+        badge: a.menu_owned,
+        badge_title,
+        lock,
+    }
+}
 
 /// The card's state: the overrides it shows (the keymap's, pushed by the
 /// shell) and the press-to-record widget.
@@ -323,14 +423,15 @@ impl SettingsScreen {
         let binding = overrides.resolve(id);
         let custom = overrides.is_custom(id);
         let recording = self.keymap.recording == Some(id);
-        let editable = shortcuts::rebindable(id);
+        let mac = cfg!(target_os = "macos");
+        let marks = menu_marks(a, mac);
+        let editable = marks.lock.is_none();
         let collides_with: Vec<&str> = binding
             .map(shortcuts::canonical_key)
             .and_then(|key| collisions.iter().find(|(k, _)| *k == key))
             .map(|(_, ids)| ids.iter().copied().filter(|other| *other != id).collect())
             .unwrap_or_default();
         let unbindable = editable && binding.is_some_and(|b| !shortcuts::bindable(id, b));
-        let mac = cfg!(target_os = "macos");
         let warn = Colors::step("amber-300");
 
         let mut title = div().flex().items_center().gap(px(8.)).child(
@@ -344,6 +445,16 @@ impl SettingsScreen {
         }
         if custom {
             title = title.child(pill("customised", c.accent, c.alpha(c.accent, 15.)));
+        }
+        if marks.badge {
+            let selector = format!("shortcut-menu-badge-{id}");
+            let badge = pill(badge_label(), c.muted, c.panel)
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector.clone());
+            title = title.child(match marks.badge_title {
+                Some(text) => badge.tooltip(tooltip(text.to_owned())),
+                None => badge,
+            });
         }
         let mut left = div()
             .flex()
@@ -383,12 +494,14 @@ impl SettingsScreen {
                     .into(),
             ));
         }
-        if !editable {
+        if let Some(lock) = marks.lock {
+            let selector = format!("{}-{id}", lock.selector());
             left = left.child(
                 div()
+                    .debug_selector(move || selector.clone())
                     .text_size(px(10.5))
                     .text_color(c.muted)
-                    .child(NOT_NATIVE),
+                    .child(lock.reason()),
             );
         }
         if let Some(note) = self.keymap.note.clone().filter(|_| recording) {
@@ -537,15 +650,15 @@ impl SettingsScreen {
     }
 }
 
-/// A small marker beside the label (`+ 1–9`, `customised`).
-fn pill(text: &'static str, fg: Hsla, bg: Hsla) -> Div {
+/// A small marker beside the label (`+ 1–9`, `customised`, `APP MENU`).
+fn pill(text: impl Into<SharedString>, fg: Hsla, bg: Hsla) -> Div {
     div()
         .px(px(6.))
         .rounded(px(4.))
         .bg(bg)
         .text_size(px(9.))
         .text_color(fg)
-        .child(text)
+        .child(text.into())
 }
 
 /// `BindingChip`: the chord; "Press keys…" while listening with nothing
@@ -599,5 +712,246 @@ mod tests {
     #[test]
     fn the_subtitle_links_keybindings() {
         assert_eq!(&SUBTITLE[link_range()], KEYBINDINGS);
+    }
+
+    fn tsx() -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../components/settings/ShortcutsSection.tsx");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// The registry ids whose row has `lock`, in the registry's order.
+    fn locked(lock: Lock, mac: bool) -> Vec<&'static str> {
+        REGISTRY
+            .iter()
+            .filter(|a| menu_marks(a, mac).lock == Some(lock))
+            .map(|a| a.id)
+            .collect()
+    }
+
+    /// The badge, its condition and its title are ShortcutsSection.tsx's
+    /// (279-286). When this fails the TS card's wording moved: port it.
+    #[test]
+    fn the_badge_and_its_title_are_the_tsxs() {
+        let tsx = tsx();
+        assert!(tsx.contains("{action.electronMenuOwned && isElectron && ("));
+        assert!(tsx.contains(&format!("title=\"{BADGE_TITLE}\"")));
+        assert!(tsx.contains(&format!(
+            "uppercase tracking-wide text-[var(--muted)]\"\n            >\n              {BADGE}\n            </span>"
+        )));
+        assert_eq!(BADGE, "app menu");
+        assert_eq!(badge_label(), "APP MENU");
+        // The fixed rows' title is the TS title's first sentence.
+        assert_eq!(
+            BADGE_TITLE.split_inclusive(". ").next().map(str::trim_end),
+            Some(BADGE_TITLE_FIXED)
+        );
+        // The TS has no read-only row, so no reason of its own to port.
+        assert!(!tsx.to_lowercase().contains("fixed menu chord"));
+    }
+
+    #[test]
+    fn the_badge_is_on_the_registrys_menu_owned_rows() {
+        for a in &REGISTRY {
+            assert_eq!(menu_marks(a, true).badge, a.menu_owned, "{}", a.id);
+            assert_eq!(menu_marks(a, false).badge, a.menu_owned, "{}", a.id);
+        }
+        let badge = |id: &str| menu_marks(shortcuts::action(id).expect(id), true).badge;
+        for id in [
+            "tab.next",
+            "tab.new",
+            "tab.go8",
+            "app.preferences",
+            "app.openWorkspace",
+            "app.quit",
+            "window.minimize",
+            "view.zoomIn",
+            "view.reload",
+        ] {
+            assert!(badge(id), "{id}");
+        }
+        for id in [
+            "tab.selectByNumber",
+            "nav.git",
+            "workspace.go1",
+            "session.focusTitle",
+            "nav.commandPalette",
+        ] {
+            assert!(!badge(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn the_quit_window_and_view_rows_are_locked_with_their_reason() {
+        assert_eq!(
+            locked(Lock::MenuFixed, true),
+            [
+                "window.minimize",
+                "window.zoom",
+                "window.toggleFullscreen",
+                "app.quit"
+            ]
+        );
+        assert_eq!(
+            locked(Lock::MenuFixedOff, true),
+            ["view.zoomIn", "view.zoomOut", "view.zoomReset"]
+        );
+        assert_eq!(
+            locked(Lock::NoHandler, true),
+            ["view.toggleDevTools", "view.reload"]
+        );
+        // Off macOS the Window menu has no Zoom item.
+        assert_eq!(
+            locked(Lock::MenuFixed, false),
+            ["window.minimize", "window.toggleFullscreen", "app.quit"]
+        );
+        assert_eq!(
+            locked(Lock::NoHandler, false),
+            ["window.zoom", "view.toggleDevTools", "view.reload"]
+        );
+        assert_eq!(
+            Lock::MenuFixed.reason(),
+            "Fixed menu chord \u{2014} the app menu owns this action, so its chord can\u{2019}t be changed here."
+        );
+        assert_eq!(
+            Lock::MenuFixedOff.reason(),
+            "Fixed menu chord \u{2014} its menu item is disabled: the native app doesn\u{2019}t handle this action yet."
+        );
+        assert_eq!(
+            Lock::NoHandler.reason(),
+            "The native app doesn\u{2019}t handle this action yet, so its chord can\u{2019}t be changed here."
+        );
+        assert_eq!(Lock::MenuFixed.selector(), "shortcut-menu-fixed");
+        assert_eq!(Lock::MenuFixedOff.selector(), "shortcut-menu-fixed-off");
+        assert_eq!(Lock::NoHandler.selector(), "shortcut-not-native");
+    }
+
+    /// Every other row takes a chord, as before: the lock is exactly "the
+    /// app doesn't bind it".
+    #[test]
+    fn a_row_is_locked_only_when_the_app_does_not_bind_it() {
+        for mac in [true, false] {
+            for a in &REGISTRY {
+                assert_eq!(
+                    menu_marks(a, mac).lock.is_none(),
+                    shortcuts::rebindable(a.id),
+                    "{}",
+                    a.id
+                );
+            }
+        }
+        assert_eq!(
+            REGISTRY
+                .iter()
+                .filter(|a| menu_marks(a, true).lock.is_some())
+                .count(),
+            9
+        );
+    }
+
+    /// From the menu's side, so the card can't drift from it: each item
+    /// with a chord of its own that stands for a registry row locks that
+    /// row (disabled or not, as the item is), and each registry-dispatched
+    /// item's row takes a chord.
+    #[test]
+    fn the_locks_follow_the_menu_bars_model() {
+        for mac in [true, false] {
+            let mut fixed = Vec::new();
+            for menu in menu_bar::model(mac, &Overrides::default()) {
+                for item in menu.items() {
+                    let Some(id) = item.command.registry_id() else {
+                        continue;
+                    };
+                    let a = shortcuts::action(id).unwrap_or_else(|| panic!("{id} is a row"));
+                    let lock = menu_marks(a, mac).lock;
+                    if matches!(item.command, menu_bar::Command::Shortcut(_)) {
+                        assert_eq!(lock, None, "{id}");
+                    } else {
+                        let want = if item.enabled {
+                            Lock::MenuFixed
+                        } else {
+                            Lock::MenuFixedOff
+                        };
+                        assert_eq!(lock, Some(want), "{id}");
+                        // The TS marks each of them `electronMenuOwned`.
+                        assert!(a.menu_owned, "{id}");
+                        fixed.push(id);
+                    }
+                }
+            }
+            // And nothing else says "fixed menu chord".
+            let mut said: Vec<&str> = locked(Lock::MenuFixed, mac);
+            said.extend(locked(Lock::MenuFixedOff, mac));
+            fixed.sort_unstable();
+            said.sort_unstable();
+            assert_eq!(said, fixed);
+        }
+    }
+
+    /// Where the TS card and the native menu disagree, the card keeps the
+    /// TS's wording. Pinned, so a change on either side shows here.
+    #[test]
+    fn the_known_disagreements_with_the_menu_are_pinned() {
+        let menus = menu_bar::model(true, &Overrides::default());
+        let in_menu: Vec<&str> = menus
+            .iter()
+            .flat_map(|m| m.items())
+            .filter_map(|i| i.command.registry_id())
+            .collect();
+        // In the menu, without the TS's flag: no badge.
+        let unbadged: Vec<&str> = REGISTRY
+            .iter()
+            .filter(|a| in_menu.contains(&a.id) && !a.menu_owned)
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(
+            unbadged,
+            ["nav.commandPalette", "nav.toggleSidebar", "nav.cheatsheet"]
+        );
+        // Flagged by the TS, with no native menu item: the badge shows.
+        let menuless: Vec<&str> = REGISTRY
+            .iter()
+            .filter(|a| a.menu_owned && !in_menu.contains(&a.id))
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(menuless, ["view.toggleDevTools", "view.reload"]);
+        // A fixed row's chip is the registry's chord, as in the TS, which
+        // isn't the menu's for full screen (Electron's role chord).
+        let differs = |mac: bool| -> Vec<&'static str> {
+            REGISTRY
+                .iter()
+                .filter(|a| {
+                    menu_bar::fixed_item(a.id, mac).is_some_and(|i| {
+                        i.accel
+                            != a.default
+                                .and_then(|b| menu_bar::Accel::from_binding(b, mac))
+                    })
+                })
+                .map(|a| a.id)
+                .collect()
+        };
+        assert_eq!(differs(true), ["window.toggleFullscreen"]);
+        assert_eq!(differs(false), ["window.toggleFullscreen"]);
+    }
+
+    #[test]
+    fn the_badges_title_says_remapping_works_only_where_it_does() {
+        let title = |id: &str| menu_marks(shortcuts::action(id).expect(id), true).badge_title;
+        // Rebindable, menu-owned: the TS title.
+        assert_eq!(title("tab.new"), Some(BADGE_TITLE));
+        assert_eq!(title("app.preferences"), Some(BADGE_TITLE));
+        // Fixed (enabled or not): its first sentence.
+        assert_eq!(title("app.quit"), Some(BADGE_TITLE_FIXED));
+        assert_eq!(title("window.minimize"), Some(BADGE_TITLE_FIXED));
+        assert_eq!(title("view.zoomIn"), Some(BADGE_TITLE_FIXED));
+        // Not in the native menu: the badge alone.
+        assert_eq!(title("view.reload"), None);
+        // No badge, no title.
+        assert_eq!(title("nav.git"), None);
+        assert_eq!(title("nav.commandPalette"), None);
+        for a in &REGISTRY {
+            let m = menu_marks(a, true);
+            assert!(m.badge || m.badge_title.is_none(), "{}", a.id);
+        }
     }
 }

@@ -12,8 +12,8 @@
 use std::time::{Duration, Instant};
 
 use claudius_app::menu_bar::{
-    Accel, Command, Entry, GITHUB_URL, ISSUES_URL, QuitChord, QuitStep, fixed_bindings, key_token,
-    model,
+    Accel, Command, Entry, GITHUB_URL, ISSUES_URL, QuitChord, QuitStep, fixed_bindings, fixed_item,
+    key_token, model,
 };
 use claudius_app::shortcuts::{self, Overrides};
 use serde_json::Value;
@@ -456,4 +456,92 @@ fn the_quit_chord_is_handle_quit_chord() {
         chord.press(start + Duration::from_millis(20)),
         QuitStep::Warn
     );
+}
+
+/// The registry rows the menu owns with a chord of its own (U18a3): the
+/// Settings card reads them from here. Each role item stands for the
+/// registry row of the same name, a registry-dispatched item is not fixed,
+/// and every id named is a registry row.
+#[test]
+fn the_fixed_items_name_their_registry_rows() {
+    let rows = [
+        ("app.quit", Command::Quit, None),
+        ("window.minimize", Command::Minimize, Some("minimize")),
+        ("window.zoom", Command::Zoom, Some("zoom")),
+        (
+            "window.toggleFullscreen",
+            Command::ToggleFullscreen,
+            Some("togglefullscreen"),
+        ),
+        ("view.zoomReset", Command::ResetZoom, Some("resetZoom")),
+        ("view.zoomIn", Command::ZoomIn, Some("zoomIn")),
+        ("view.zoomOut", Command::ZoomOut, Some("zoomOut")),
+    ];
+    for (id, command, role) in rows {
+        assert_eq!(command.registry_id(), Some(id));
+        assert_eq!(command.role(), role, "{id}");
+        let item = fixed_item(id, true).unwrap_or_else(|| panic!("{id} has an item"));
+        assert_eq!(item.command, command, "{id}");
+        // The zoom items are in the menu, disabled (U18a1).
+        assert_eq!(item.enabled, !id.starts_with("view."), "{id}");
+    }
+    // The item's own chord, not the registry's (full screen's differs).
+    assert_eq!(
+        fixed_item("window.toggleFullscreen", true).and_then(|i| i.accel),
+        Accel::parse("Control+Command+F", true)
+    );
+    assert_eq!(
+        fixed_item("app.quit", false).and_then(|i| i.accel),
+        Accel::parse("Ctrl+Q", false)
+    );
+    // Off macOS the Window menu has no Zoom.
+    assert_eq!(fixed_item("window.zoom", false), None);
+    // Registry-dispatched items follow the overrides: not fixed. Nor is an
+    // action the menu doesn't have.
+    for id in [
+        "tab.new",
+        "app.preferences",
+        "nav.commandPalette",
+        "view.reload",
+        "nav.git",
+    ] {
+        assert_eq!(fixed_item(id, true), None, "{id}");
+        assert_eq!(fixed_item(id, false), None, "{id}");
+    }
+    assert_eq!(Command::Shortcut("tab.new").registry_id(), Some("tab.new"));
+    // Seven fixed rows on macOS, six elsewhere; every id is a registry row,
+    // and no row has two items.
+    for (mac, want) in [(true, 7), (false, 6)] {
+        let mut ids: Vec<&str> = model(mac, &Overrides::default())
+            .iter()
+            .flat_map(|m| m.items())
+            .filter(|i| !matches!(i.command, Command::Shortcut(_)))
+            .filter_map(|i| i.command.registry_id())
+            .collect();
+        assert_eq!(ids.len(), want);
+        for id in &ids {
+            assert!(shortcuts::action(id).is_some(), "{id}");
+            assert!(!shortcuts::rebindable(id), "{id}");
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), want);
+    }
+    // The items with no registry row.
+    for command in [
+        Command::About,
+        Command::Services,
+        Command::Hide,
+        Command::HideOthers,
+        Command::ShowAll,
+        Command::Undo,
+        Command::Paste,
+        Command::BringAllToFront,
+        Command::WindowList,
+        Command::Close,
+        Command::WhatsNew,
+        Command::AboutClaudius,
+    ] {
+        assert_eq!(command.registry_id(), None, "{command:?}");
+    }
 }

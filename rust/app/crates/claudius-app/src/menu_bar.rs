@@ -197,6 +197,44 @@ impl Command {
         })
     }
 
+    /// The shortcut-registry action (`SHORTCUT_ACTIONS`) the item stands
+    /// for: a [`Command::Shortcut`]'s own, and for a role item the registry
+    /// row that names the same thing (`window.minimize` is the Minimize
+    /// role). The Settings card reads its menu-fixed rows from here
+    /// ([`fixed_item`]). No wildcard arm: a new command has to say.
+    pub fn registry_id(self) -> Option<&'static str> {
+        match self {
+            Command::Shortcut(id) => Some(id),
+            Command::Quit => Some("app.quit"),
+            Command::Minimize => Some("window.minimize"),
+            Command::Zoom => Some("window.zoom"),
+            Command::ToggleFullscreen => Some("window.toggleFullscreen"),
+            Command::ResetZoom => Some("view.zoomReset"),
+            Command::ZoomIn => Some("view.zoomIn"),
+            Command::ZoomOut => Some("view.zoomOut"),
+            Command::About
+            | Command::Services
+            | Command::Hide
+            | Command::HideOthers
+            | Command::ShowAll
+            | Command::Undo
+            | Command::Redo
+            | Command::Cut
+            | Command::Copy
+            | Command::Paste
+            | Command::PasteAndMatchStyle
+            | Command::Delete
+            | Command::SelectAll
+            | Command::BringAllToFront
+            | Command::WindowList
+            | Command::Close
+            | Command::WhatsNew
+            | Command::OpenGitHub
+            | Command::ReportIssue
+            | Command::AboutClaudius => None,
+        }
+    }
+
     /// macOS's own handling of the item, where AppKit has one.
     fn os_action(self) -> Option<OsAction> {
         match self {
@@ -626,6 +664,18 @@ pub fn model(mac: bool, overrides: &Overrides) -> Vec<Menu> {
         ],
     });
     menus
+}
+
+/// The menu item that owns registry action `id` with a chord of its own (a
+/// role's, or menu.ts's literal one), which no override reaches: Quit, the
+/// window items and the zoom items. `None` for an action the menu
+/// dispatches through the registry (its chord follows the overrides) and
+/// for one the menu doesn't have.
+pub fn fixed_item(id: &str, mac: bool) -> Option<Item> {
+    model(mac, &Overrides::default())
+        .iter()
+        .flat_map(|m| m.items().cloned().collect::<Vec<_>>())
+        .find(|i| !matches!(i.command, Command::Shortcut(_)) && i.command.registry_id() == Some(id))
 }
 
 /// The model as GPUI menus. The key equivalents GPUI shows come from the
