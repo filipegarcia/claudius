@@ -799,6 +799,9 @@ export function BackgroundTasksPanel({
               {subagents.map((t) => {
                 const Icon = taskIcon(t.taskType);
                 const elapsed = taskElapsedSeconds(t, now);
+                const messageMode = messageTaskMode(t);
+                const liveMessageMode =
+                  messageMode === "running" || messageMode === "foreground" ? messageMode : null;
                 return (
                 <li
                   key={t.taskId}
@@ -835,15 +838,17 @@ export function BackgroundTasksPanel({
                         subagent's panel": SendMessage reaches a live subagent
                         too, so a running/pending local_agent row gets the same
                         Message action as "Earlier in this session" (prefills
-                        the composer; delivered at the agent's next step).
-                        Workflows / shells aren't SendMessage targets. */}
-                    {onMessageTask && messageTaskMode(t) === "running" && (
+                        the composer). A backgrounded agent gets it at its next
+                        step; a foreground one blocks Claude's turn, so the
+                        tooltip points at Send now. Workflows / shells aren't
+                        SendMessage targets. */}
+                    {onMessageTask && liveMessageMode && (
                       <button
                         type="button"
                         data-testid="task-message"
                         onClick={() => onMessageTask(t)}
-                        title={messageTaskTitle("running")}
-                        aria-label="Message this agent"
+                        title={messageTaskTitle(liveMessageMode)}
+                        aria-label="Message this subagent"
                         className="shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-[var(--foreground)]"
                       >
                         <MessageSquare className="h-3 w-3" />
@@ -1156,7 +1161,7 @@ export function BackgroundTasksPanel({
                         Open
                       </button>
                     )}
-                    {onMessageTask && (
+                    {onMessageTask && messageTaskMode(t) === "finished" && (
                       <button
                         type="button"
                         data-testid="earlier-subagent-message"

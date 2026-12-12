@@ -56,29 +56,42 @@ export function canResumeWorkflow(w: {
  * - `"finished"` — a subagent in "Earlier in this session" (CC 2.1.319):
  *   SendMessage resumes it from its saved transcript.
  * - `"running"` — CC 2.1.345 "Added a message box to a running subagent's
- *   panel": SendMessage also reaches a live subagent (the Agent tool's `name`
- *   is addressable while it runs); the message is delivered at its next step.
+ *   panel": a live BACKGROUNDED subagent (`isBackgrounded === true`). The main
+ *   turn isn't waiting on it, so SendMessage reaches it at its next step.
+ * - `"foreground"` — a live subagent the main turn is blocked on (inside the
+ *   Agent tool call). A normal send waits until that tool call returns, i.e.
+ *   until the subagent finishes; only Send now (`priority: "now"`, Ctrl+Enter
+ *   on the queue) joins the running turn, backgrounding the subagent so the
+ *   message can reach it while it works.
  * - `null` — not messageable: only subagents (`local_agent`) take SendMessage,
  *   so workflows, shells and monitors don't; housekeeping (`skipTranscript`)
  *   tasks aren't the user's agents; a usage-limit-`paused` task is held.
  */
-export type MessageTaskMode = "running" | "finished";
+export type MessageTaskMode = "running" | "foreground" | "finished";
 
 const MESSAGE_RUNNING = new Set<TaskStatus>(["running", "pending"]);
 const MESSAGE_FINISHED = new Set<TaskStatus>(["completed", "failed", "stopped", "killed"]);
 
 export function messageTaskMode(
-  t: Pick<TaskInfo, "taskType" | "status" | "skipTranscript">,
+  t: Pick<TaskInfo, "taskType" | "status" | "skipTranscript" | "isBackgrounded">,
 ): MessageTaskMode | null {
   if (t.taskType !== "local_agent" || t.skipTranscript === true) return null;
-  if (MESSAGE_RUNNING.has(t.status)) return "running";
+  if (MESSAGE_RUNNING.has(t.status)) return t.isBackgrounded === true ? "running" : "foreground";
   if (MESSAGE_FINISHED.has(t.status)) return "finished";
   return null;
 }
 
 /** Tooltip for the Message button — says when the message lands. */
 export function messageTaskTitle(mode: MessageTaskMode): string {
-  return mode === "running"
-    ? "Ask Claude to send this running subagent a message — delivered at its next step"
-    : "Ask Claude to send this subagent a message — it continues from where it stopped";
+  switch (mode) {
+    case "running":
+      return "Ask Claude to message this background subagent — delivered at its next step";
+    case "foreground":
+      return (
+        "Ask Claude to message this subagent. Claude is waiting on it, so a normal send arrives after it finishes — " +
+        "press Enter to queue, then Send now (Ctrl+Enter) to deliver it while the subagent works"
+      );
+    case "finished":
+      return "Ask Claude to message this subagent — it continues from where it stopped";
+  }
 }
