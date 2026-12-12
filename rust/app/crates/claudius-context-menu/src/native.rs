@@ -89,8 +89,10 @@ struct HostCaps(Host);
 
 impl Global for HostCaps {}
 
-/// Registers the handlers of the actions above. Call once at startup.
+/// Registers the handlers of the actions above, and binds Shift-F10
+/// ([`crate::keys::bind`]). Call once at startup.
 pub fn init(cx: &mut App) {
+    crate::keys::bind(cx);
     cx.set_global(LastShown::default());
     cx.set_global(HostCaps::default());
     cx.on_action(|a: &OpenLink, cx| open_link(&a.url, cx));

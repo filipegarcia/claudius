@@ -13,6 +13,8 @@ claudius-core.workspace = true
 gpui-kit.workspace = true
 
 [dev-dependencies]
+# The probe: the show-menu action on a node (U22h).
+claudius-a11y.workspace = true
 # `TestAppContext` and `VisualTestContext` (as the pages' view tests).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 

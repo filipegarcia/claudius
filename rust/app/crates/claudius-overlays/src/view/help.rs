@@ -4,9 +4,18 @@
 //! 768px, `md:grid-cols-2`) and the handler legend. The same layout shows
 //! the keyboard cheatsheet ([`HelpContent::Shortcuts`]): each shortcut's
 //! label, chord and description, by `ShortcutsSection`'s categories.
+//!
+//! Accessibility (U22h): each section's `<h3>` is a level-3 `Heading`
+//! named by its text (HelpOverlay.tsx:77-79, before CSS's `uppercase`),
+//! its `<ul>` a `List` and each `<li>` a `ListItem` (:80-81): a command
+//! named "/name args", a shortcut by its label with its chord as the
+//! keyboard shortcut, the description as the item's description. The
+//! filter box is named by its placeholder, as the TS's unlabelled `<input>`
+//! (:62-68).
 
 use std::rc::Rc;
 
+use claudius_a11y::{A11yExt as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -150,19 +159,31 @@ impl HelpOverlayView {
 
     fn section(&self, sel: String, heading: String, items: Vec<AnyElement>) -> AnyElement {
         let c = self.colors;
-        tagged(SharedString::from(sel))
+        tagged(SharedString::from(sel.clone()))
             .flex()
             .flex_col()
             .child(
-                div()
+                tagged(format!("{sel}-heading"))
+                    .role(Role::Heading)
+                    .aria_level(3)
+                    .aria_label(heading.clone())
                     .mb(px(8.))
                     .text_size(px(10.))
                     .line_height(px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(h(c.muted))
-                    .child(caps(&heading)),
+                    .child(caps(&heading))
+                    .a11y(),
             )
-            .child(div().flex().flex_col().gap(px(6.)).children(items))
+            .child(
+                tagged(format!("{sel}-list"))
+                    .role(Role::List)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .children(items)
+                    .a11y(),
+            )
             .into_any_element()
     }
 
@@ -184,7 +205,15 @@ impl HelpOverlayView {
             Handler::Sdk => h(step("sky-400")),
             Handler::External => h(c.muted),
         };
+        let name = match &cmd.args_hint {
+            Some(hint) => format!("/{} {hint}", cmd.name),
+            None => format!("/{}", cmd.name),
+        };
         self.item_box()
+            .id(SharedString::from(format!("help-command-{}", cmd.id)))
+            .role(Role::ListItem)
+            .aria_label(name)
+            .aria_description(cmd.description.clone())
             .debug_selector({
                 let id = cmd.id.clone();
                 move || format!("help-command-{id}")
@@ -225,12 +254,18 @@ impl HelpOverlayView {
                     .text_color(h(c.muted))
                     .child(cmd.description.clone()),
             )
+            .a11y()
             .into_any_element()
     }
 
     fn shortcut(&self, row: &ShortcutRow) -> AnyElement {
         let c = self.colors;
         self.item_box()
+            .id(SharedString::from(format!("help-shortcut-{}", row.id)))
+            .role(Role::ListItem)
+            .aria_label(row.label.clone())
+            .when_some(row.chord.clone(), |d, chord| d.aria_keyshortcuts(chord))
+            .when_some(row.description.clone(), |d, desc| d.aria_description(desc))
             .debug_selector({
                 let id = row.id.clone();
                 move || format!("help-shortcut-{id}")
@@ -275,6 +310,7 @@ impl HelpOverlayView {
                         .child(desc),
                 )
             })
+            .a11y()
             .into_any_element()
     }
 

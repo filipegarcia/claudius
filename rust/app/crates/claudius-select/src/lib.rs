@@ -39,6 +39,23 @@
 //! `focus_accent` (`focus:border-[var(--accent)]`) and `fit` (a select
 //! without `w-full`, as wide as its widest option, as the browser sizes
 //! it).
+//!
+//! Accessibility (U22h): the trigger is a `ComboBox` (Chromium's `<select>`
+//! role), named by [`Spec::label`] (the page's `<label>`), its value the
+//! selected option's text, `expanded` while the list is open; the list is a
+//! `ListBox` with the same name, each option a `ListBoxOption` named by its
+//! text, with its position and the set's size, the active one selected
+//! (Chromium marks the highlighted option selected in the popup). Options
+//! are not tab stops, and a press on one leaves the focus on the trigger.
+//! No focus ring is added: the TS selects say `focus:outline-none`.
+//!
+//! No `aria_active_descendant` on the active option: GPUI only reports one
+//! when the focused node is an ancestor of the claiming node (gpui-pre
+//! `window/a11y.rs`, `focus_is_ancestor_of_current`), and the focused
+//! trigger is the list's sibling, so the claim would do nothing; and an
+//! option that is itself focused (VoiceOver's focus action) while it claims
+//! panics a debug build (`set_active_descendant called on the focused
+//! node`).
 
 pub mod keys;
 pub mod type_ahead;
@@ -46,6 +63,7 @@ pub mod type_ahead;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens};
 use gpui_kit::component::Icon;
@@ -199,6 +217,9 @@ pub struct Spec {
     /// The options' keys in their selectors (`<option>-<key>`), in
     /// order; empty: their text is (see [`Spec::keys`]).
     pub keys: Vec<SharedString>,
+    /// The accessible name: the page's `<label>` for the select
+    /// ([`Spec::label`]).
+    pub label: Option<SharedString>,
 }
 
 impl Spec {
@@ -214,7 +235,14 @@ impl Spec {
             open: false,
             look: Look::default(),
             keys: Vec::new(),
+            label: None,
         }
+    }
+
+    /// The select's accessible name (its `<label>`'s text).
+    pub fn label(mut self, label: impl Into<SharedString>) -> Spec {
+        self.label = Some(label.into());
+        self
     }
 
     /// Name the options' selectors by these keys (an `<option>`'s
@@ -359,6 +387,7 @@ impl PageSelect {
             open,
             look,
             keys: _,
+            label,
         } = &self.spec;
         let (open, selected, look) = (*open, *selected, *look);
         let key = |k: Key| {
@@ -439,6 +468,10 @@ impl PageSelect {
             div().min_w_0().truncate().child(self.spec.text())
         };
         let mut trigger = hit(&ids.trigger)
+            .role(Role::ComboBox)
+            .when_some(label.clone(), |d, l| d.aria_label(l))
+            .aria_value(self.spec.text())
+            .aria_expanded(open)
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .flex()
@@ -482,7 +515,7 @@ impl PageSelect {
         let mut root = div()
             .relative()
             .when(!look.fit, |d| d.w_full())
-            .child(trigger);
+            .child(trigger.a11y());
         if open {
             root = root.child(self.list(ids, options, selected, look, &c, &on_answer, cx));
         }
@@ -515,6 +548,8 @@ impl PageSelect {
         let mut list = div()
             .id(ElementId::Name(ids.list.clone()))
             .debug_selector(move || sel.clone())
+            .role(Role::ListBox)
+            .when_some(self.spec.label.clone(), |d, l| d.aria_label(l))
             .track_scroll(&self.scroll)
             .occlude()
             .absolute()
@@ -533,11 +568,20 @@ impl PageSelect {
             .py(px(4.))
             .text_size(px(look.text_size))
             .when(look.mono, |d| d.font_family(fonts::MONO));
+        let count = options.len();
         for (i, label) in options.iter().enumerate() {
             let hover = self.state.clone();
             let click = (self.state.clone(), on_answer.clone(), self.focus.clone());
             list = list.child(
                 hit(&SharedString::from(self.spec.option_id(i)))
+                    // An option of the popup, never a tab stop; the trigger
+                    // keeps the focus.
+                    .pressable(Role::ListBoxOption, label.clone(), c.accent)
+                    .tab_stop(false)
+                    .aria_selected(i == active)
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(count)
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .px(px(look.pad_x))
                     .py(px(4.))
                     .cursor_pointer()
@@ -561,7 +605,8 @@ impl PageSelect {
                         };
                         window.focus(focus, cx);
                         on_answer(view, answer, window, cx);
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let out = (self.state.clone(), on_answer.clone());
@@ -576,7 +621,7 @@ impl PageSelect {
             }
             on_answer(view, Answer::Close, window, cx);
         }));
-        deferred(list)
+        deferred(list.a11y())
             .with_priority(look.priority)
             .into_any_element()
     }

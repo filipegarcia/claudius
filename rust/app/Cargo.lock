@@ -1294,6 +1294,7 @@ dependencies = [
 name = "claudius-context-menu"
 version = "0.1.0"
 dependencies = [
+ "claudius-a11y",
  "claudius-core",
  "gpui-kit",
  "gpui-pre",
@@ -1367,6 +1368,7 @@ name = "claudius-dialog"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "claudius-a11y",
  "claudius-gpui-theme",
  "claudius-theme",
  "gpui-kit",
@@ -1565,6 +1567,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-gpui-theme",
  "claudius-theme",
@@ -1597,6 +1600,7 @@ name = "claudius-overlays"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-git",
@@ -1762,6 +1766,7 @@ name = "claudius-select"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "claudius-a11y",
  "claudius-gpui-theme",
  "claudius-theme",
  "gpui-kit",

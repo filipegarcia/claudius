@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Accessibility (U22h): `pressable` controls, `A11yExtra` (modal), the probe.
+claudius-a11y.workspace = true
 # `String(n)` (ECMAScript `Number::toString`) for the token counts (U10b1).
 claudius-agent.workspace = true
 # `collate::locale_compare` (the palette's and `mergeSuggestions`'

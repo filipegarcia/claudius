@@ -7,6 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -16,7 +17,7 @@ use gpui_kit::{
 
 use super::OverlayEvent;
 use super::frame::{Overlay, caps};
-use super::style::{Colors, a, h, icon, step, tagged, tooltip};
+use super::style::{Colors, a, h, icon, inset_ring, step, tagged, tooltip};
 use crate::data::OverlayData;
 use crate::frame::FrameProps;
 use crate::skills::{NONE, SUBTITLE, SkillsModel, TITLE, TOGGLE_NOTE, WIDTH, column_heading};
@@ -201,19 +202,30 @@ impl SkillsOverlayView {
                 .into_iter()
                 .map(|r| {
                     let name = r.name.clone();
+                    // SkillsOverlay.tsx:144-160: an icon button named by its
+                    // `title`, its on / off state the switch's; `disabled`
+                    // takes it out of the Tab order.
                     let toggle = tagged(format!("skills-overlay-toggle-{}", r.name))
                         .flex_none()
                         .tooltip(tooltip(r.title.clone()))
-                        .when(r.disabled, |d| d.opacity(0.5))
+                        .when(r.disabled, |d| {
+                            d.opacity(0.5)
+                                .role(Role::Switch)
+                                .aria_label(r.title.clone())
+                        })
                         .when(!r.disabled, |d| {
-                            d.cursor_pointer()
+                            d.pressable(Role::Switch, r.title.clone(), c.accent)
+                                .focus_visible(inset_ring(c.accent))
+                                .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(&name, cx)))
                         })
+                        .toggle(!r.off)
                         .children(if r.off {
                             icon("Circle", 12., h(c.muted))
                         } else {
                             icon("CircleDot", 12., h(step("emerald-400")))
-                        });
+                        })
+                        .a11y_disabled(r.disabled);
                     self.item_box()
                         .debug_selector({
                             let s = format!("skills-overlay-skill-row-{}", r.name);

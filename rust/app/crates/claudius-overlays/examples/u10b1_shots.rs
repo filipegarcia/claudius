@@ -4,7 +4,8 @@
 //! error), the skills overlay, the diff overlay on a file and with no
 //! changes; and a `title` tooltip open in each (U10b1a: a bar segment, a
 //! skill's toggle, a renamed file's row), the pointer resting on it past
-//! the tooltip delay.
+//! the tooltip delay; and the keyboard focus ring (U22h): Tab into the
+//! skills overlay's header X, then on to the first skill's toggle.
 //!
 //! `cargo run -p claudius-overlays --example u10b1_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-<scene>.png` at 2x. macOS only.
@@ -35,8 +36,9 @@ mod shots {
     use claudius_overlays::skills::SkillsModel;
     use claudius_overlays::{ContextOverlayView, DiffOverlayView, SkillsOverlayView};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Modifiers,
-        MouseMoveEvent, PlatformInput, Render, WindowBounds, WindowOptions, point, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
+        KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, PlatformInput, Render,
+        WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
     use serde_json::json;
@@ -53,6 +55,10 @@ mod shots {
         ContextTooltip,
         SkillsTooltip,
         DiffTooltip,
+        /// Tab once: the header's X with its focus ring.
+        SkillsFocusClose,
+        /// Tab twice: the first skill's toggle with its focus ring.
+        SkillsFocusToggle,
     }
 
     impl Scene {
@@ -68,6 +74,17 @@ mod shots {
                 Scene::ContextTooltip => "context-tooltip",
                 Scene::SkillsTooltip => "skills-tooltip",
                 Scene::DiffTooltip => "diff-tooltip",
+                Scene::SkillsFocusClose => "u22h-focus-close",
+                Scene::SkillsFocusToggle => "u22h-focus-toggle",
+            }
+        }
+
+        /// How many Tabs from the overlay's own focus.
+        fn tabs(self) -> usize {
+            match self {
+                Scene::SkillsFocusClose => 1,
+                Scene::SkillsFocusToggle => 2,
+                _ => 0,
             }
         }
 
@@ -101,7 +118,14 @@ mod shots {
         cx: &mut HeadlessAppContext,
         make: impl FnOnce(&mut Context<V>) -> V + 'static,
     ) -> anyhow::Result<AnyWindowHandle> {
-        let (handle, _): (AnyWindowHandle, Entity<V>) = cx.update(|cx| {
+        Ok(open_view(cx, make)?.0)
+    }
+
+    fn open_view<V: Render + 'static>(
+        cx: &mut HeadlessAppContext,
+        make: impl FnOnce(&mut Context<V>) -> V + 'static,
+    ) -> anyhow::Result<(AnyWindowHandle, Entity<V>)> {
+        let (handle, view): (AnyWindowHandle, Entity<V>) = cx.update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -116,7 +140,29 @@ mod shots {
                 move |_window, cx| cx.new(make),
             )
         })?;
-        Ok(handle)
+        Ok((handle, view))
+    }
+
+    /// A key's press and release, as the keyboard sends them (so a focus it
+    /// moves is a keyboard focus, and draws its ring).
+    fn press(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        key: &'static str,
+    ) -> anyhow::Result<()> {
+        let keystroke = Keystroke::parse(key)?;
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        })?;
+        draw(cx, handle)
     }
 
     fn shoot(theme: ThemeName, scene: Scene, out: &Path) -> anyhow::Result<PathBuf> {
@@ -152,7 +198,10 @@ mod shots {
             | Scene::ContextTooltip => open(&mut cx, move |cx| {
                 ContextOverlayView::new(Some("s1".into()), Some(data), theme, cx)
             })?,
-            Scene::Skills | Scene::SkillsTooltip => {
+            Scene::Skills
+            | Scene::SkillsTooltip
+            | Scene::SkillsFocusClose
+            | Scene::SkillsFocusToggle => {
                 let model = SkillsModel::new(
                     vec![
                         "general-purpose".into(),
@@ -168,9 +217,21 @@ mod shots {
                     vec!["compact".into(), "review".into(), "security-review".into()],
                     Some("/Users/demo/src/claudius".into()),
                 );
-                open(&mut cx, move |cx| {
+                let (handle, view) = open_view(&mut cx, move |cx| {
                     SkillsOverlayView::new(model, Some("s1".into()), Some(data), theme, cx)
-                })?
+                })?;
+                if scene.tabs() > 0 {
+                    draw(&mut cx, handle)?;
+                    cx.update_window(handle, |_, window, cx| {
+                        let focus = view.read(cx).focus(cx);
+                        window.focus(&focus, cx);
+                    })?;
+                    draw(&mut cx, handle)?;
+                    for _ in 0..scene.tabs() {
+                        press(&mut cx, handle, "tab")?;
+                    }
+                }
+                handle
             }
             Scene::Diff | Scene::DiffEmpty | Scene::DiffTooltip => {
                 let git = FixtureGitData::demo();
@@ -230,6 +291,8 @@ mod shots {
                 Scene::ContextTooltip,
                 Scene::SkillsTooltip,
                 Scene::DiffTooltip,
+                Scene::SkillsFocusClose,
+                Scene::SkillsFocusToggle,
             ] {
                 let path = shoot(theme, scene, &out)?;
                 println!("{}", path.display());

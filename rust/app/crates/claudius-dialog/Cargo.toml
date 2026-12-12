@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Accessibility (U22h): `pressable` controls, `A11yExtra` (modal), the probe.
+claudius-a11y.workspace = true
 # The palette (`panel`, `border`, `accent`, ...) and its GPUI colours.
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true

@@ -23,6 +23,12 @@
 //! the accent); a button focused from the keyboard also gets a foreground
 //! border, the browser's focus ring (`:focus-visible`).
 //!
+//! Accessibility (U22h): the card is a modal `AlertDialog` (`alert()`,
+//! `confirm()`) or `Dialog` (`prompt()`), named by its message (the
+//! browser's simple dialogs have no title of their own here); the prompt's
+//! field is named by the message too; Cancel and OK are `pressable`
+//! Buttons, keeping the foreground focus border above as their ring.
+//!
 //! A page keeps its pure model's pending dialog as it was. Its view holds an
 //! `Option<PageDialog>`, calls [`sync`] with the model's dialog as a [`Spec`]
 //! at the top of `render` (that opens, replaces or closes it, and moves the
@@ -31,6 +37,7 @@
 
 use std::rc::Rc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::input::{Input, InputState};
@@ -38,8 +45,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, Focusable as _,
     Global, Hsla, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window,
-    deferred, div, px,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Window, deferred, div, px,
 };
 
 gpui_kit::actions!(page_dialog, [Cancel, Confirm, FocusNext, FocusPrev]);
@@ -295,6 +302,14 @@ fn select_field(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// An element with an id and a test selector.
+fn hit(id: &SharedString) -> Stateful<Div> {
+    let sel = id.to_string();
+    div()
+        .id(ElementId::Name(id.clone()))
+        .debug_selector(move || sel.clone())
+}
+
 /// An open dialog: the view's half of the model's pending dialog.
 pub struct PageDialog {
     spec: Spec,
@@ -406,6 +421,8 @@ impl PageDialog {
             let click = answer(ok);
             let space = answer(ok);
             button(id, label, ok, look, &c)
+                .pressable(Role::Button, label, c.accent)
+                .focus_visible(focus_border(look, &c))
                 .track_focus(handle)
                 .on_click(cx.listener(move |view, _, window, cx| click(view, window, cx)))
                 .on_key_down(cx.listener(move |view, e: &KeyDownEvent, window, cx| {
@@ -414,6 +431,7 @@ impl PageDialog {
                         space(view, window, cx);
                     }
                 }))
+                .a11y()
         };
         let mut buttons = div().flex().justify_end().gap(px(8.));
         if *kind != Kind::Alert {
@@ -422,6 +440,7 @@ impl PageDialog {
         buttons = buttons.child(control(&ids.ok, "OK", true, cx));
         let field = self.parts.input.as_ref().map(|i| {
             let input = Input::new(i)
+                .aria_label(message.clone())
                 .h(px(26.))
                 .text_size(px(12.))
                 .when(look.mono_input, |i| i.font_family(fonts::MONO));
@@ -436,7 +455,13 @@ impl PageDialog {
         });
         let (cancel, confirm) = (answer(false), answer(true));
         let (next, prev) = (self.parts.clone(), self.parts.clone());
-        let card = tag(div(), &ids.card)
+        let role = match kind {
+            Kind::Prompt { .. } => Role::Dialog,
+            Kind::Alert | Kind::Confirm => Role::AlertDialog,
+        };
+        let card = hit(&ids.card)
+            .role(role)
+            .aria_label(message.clone())
             .key_context(CONTEXT)
             .on_action(cx.listener(move |view, _: &Cancel, window, cx| cancel(view, window, cx)))
             .on_action(cx.listener(move |view, _: &Confirm, window, cx| confirm(view, window, cx)))
@@ -463,7 +488,8 @@ impl PageDialog {
                     .child(message.clone()),
             )
             .children(field)
-            .child(buttons);
+            .child(buttons)
+            .a11y_modal(true);
         let backdrop = hit(&ids.backdrop)
             .absolute()
             .inset_0()
@@ -542,13 +568,6 @@ fn step(name: &str) -> Rgba {
     tailwind::color(name).unwrap_or_else(|| panic!("{name} is a Tailwind step"))
 }
 
-fn hit(id: &SharedString) -> Stateful<Div> {
-    let sel = id.to_string();
-    div()
-        .id(ElementId::Name(id.clone()))
-        .debug_selector(move || sel.clone())
-}
-
 fn tag(d: Div, id: &SharedString) -> Div {
     let sel = id.to_string();
     d.debug_selector(move || sel.clone())
@@ -566,7 +585,7 @@ fn button(
     look: &Look,
     c: &Colors,
 ) -> Stateful<Div> {
-    let (panel, panel_2, ring) = (h(c.panel), h(c.panel_2), h(c.foreground));
+    let (panel, panel_2) = (h(c.panel), h(c.panel_2));
     let base = hit(id)
         .flex_none()
         .px(px(12.))
@@ -584,7 +603,6 @@ fn button(
                     .bg(panel_2)
                     .hover(move |d| d.bg(panel))
             })
-            .focus_visible(move |s| s.border_1().border_color(ring))
     } else {
         base.border_1()
             .border_color(h(c.border))
@@ -594,7 +612,20 @@ fn button(
                     .border_color(h(c.accent))
             })
             .when(!primary, |d| d.bg(panel).hover(move |d| d.bg(panel_2)))
-            .focus_visible(move |s| s.border_color(ring))
     };
     styled.cursor_pointer().child(label)
+}
+
+/// A button's keyboard focus ring: a foreground border (`:focus-visible`),
+/// over [`claudius_a11y::Pressable`]'s accent ring.
+fn focus_border(look: &Look, c: &Colors) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
+    let ring = h(c.foreground);
+    let form = look.form_buttons;
+    move |s| {
+        if form {
+            s.border_1().border_color(ring)
+        } else {
+            s.border_color(ring)
+        }
+    }
 }

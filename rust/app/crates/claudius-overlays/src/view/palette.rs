@@ -4,20 +4,37 @@
 //! activates it, a hovered row is selected, a clicked one activated. The
 //! host (the app's shell) opens and closes it and follows its
 //! [`PaletteEvent`]s.
+//!
+//! Accessibility (U22h): the field is named "Command palette search"
+//! (CommandPalette.tsx:321); the results are a `ListBox` named "Command
+//! palette results" (:329-330) whose rows are `ListBoxOption`s named by
+//! their label (the detail is the description), the highlighted one
+//! selected, each with its position and the set's size. The rows are not
+//! tab stops (`tabIndex={-1}`, :400, :408), and a press on one leaves the
+//! focus in the field.
+//!
+//! No `aria_active_descendant` on the highlighted row: GPUI only reports
+//! one when the focused node is an ancestor of the claiming node (gpui-pre
+//! `window/a11y.rs`, `focus_is_ancestor_of_current`), and the focused field
+//! is the list's sibling, so the claim would do nothing; and a row that is
+//! itself focused (VoiceOver's focus action) while it claims panics a debug
+//! build (`set_active_descendant called on the focused node`). The TS has
+//! no `aria-activedescendant` either.
 
 use std::rc::Rc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use super::frame::Overlay;
-use super::style::{Colors, a, h, icon, tagged};
+use super::style::{Colors, a, h, icon, inset_ring, tagged};
 use crate::frame::FrameProps;
 use crate::palette::{Activation, Item, ItemKind, NO_MATCHES, PLACEHOLDER, Palette, PaletteKey};
 
@@ -30,6 +47,10 @@ pub const CONTEXT: &str = "CommandPalette";
 pub const TITLE: &str = "Command palette";
 pub const SUBTITLE: &str = "Cmd+K";
 pub const WIDTH: f32 = 680.;
+/// The field's `aria-label` (CommandPalette.tsx:321).
+pub const SEARCH_LABEL: &str = "Command palette search";
+/// The results' `aria-label` (CommandPalette.tsx:330).
+pub const RESULTS_LABEL: &str = "Command palette results";
 
 /// What the palette asks of its host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,14 +151,34 @@ impl CommandPaletteView {
         cx.emit(PaletteEvent::Close);
     }
 
-    fn row(&self, i: usize, item: &Item, active: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn row(
+        &self,
+        i: usize,
+        count: usize,
+        item: &Item,
+        active: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let c = self.colors;
         let name = match item.kind {
             ItemKind::Nav => "Navigation",
             ItemKind::Slash => "Terminal",
             ItemKind::Shortcut => "Keyboard",
         };
-        tagged(SharedString::from(format!("command-palette-row-{i}")))
+        let id = SharedString::from(format!("command-palette-row-{i}"));
+        div()
+            .id(id.clone())
+            .debug_selector(move || id.to_string())
+            // An option, not a tab stop (`tabIndex={-1}`).
+            .pressable(Role::ListBoxOption, item.label.clone(), c.accent)
+            .tab_stop(false)
+            .focus_visible(inset_ring(c.accent))
+            .when_some(item.detail.clone(), |d, detail| d.aria_description(detail))
+            .aria_selected(active)
+            .aria_position_in_set(i + 1)
+            .aria_size_of_set(count)
+            // The field keeps the focus: a press on a row doesn't take it.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .flex()
             .items_center()
             .gap(px(8.))
@@ -187,6 +228,7 @@ impl CommandPaletteView {
             .when(item.href.is_some() && active, |d| {
                 d.children(icon("ArrowRight", 12., h(c.muted)).map(|i| i.flex_none().ml(px(4.))))
             })
+            .a11y()
             .into_any_element()
     }
 }
@@ -212,10 +254,11 @@ impl Render for CommandPaletteView {
             ]
         } else {
             let items: Vec<Item> = self.model.rows().to_vec();
+            let count = items.len();
             items
                 .iter()
                 .enumerate()
-                .map(|(i, it)| self.row(i, it, i as i64 == active, cx))
+                .map(|(i, it)| self.row(i, count, it, i as i64 == active, cx))
                 .collect()
         };
         let search = div()
@@ -233,7 +276,12 @@ impl Render for CommandPaletteView {
                     .debug_selector(|| "command-palette-input".into())
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.input).appearance(false).text_size(px(14.))),
+                    .child(
+                        Input::new(&self.input)
+                            .appearance(false)
+                            .text_size(px(14.))
+                            .aria_label(SEARCH_LABEL),
+                    ),
             )
             .child(
                 div()
@@ -250,12 +298,15 @@ impl Render for CommandPaletteView {
                     .child("ESC"),
             );
         let results = tagged("command-palette-results")
+            .role(Role::ListBox)
+            .aria_label(RESULTS_LABEL)
             .max_h(px(vh * 0.6))
             .overflow_y_scroll()
             .py(px(4.))
             .flex()
             .flex_col()
-            .children(rows);
+            .children(rows)
+            .a11y();
         let this = cx.entity().downgrade();
         let on_close = Rc::new(move |_: &mut Window, cx: &mut gpui_kit::App| {
             this.update(cx, |v, cx| v.close(cx)).ok();

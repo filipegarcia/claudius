@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_git::changes::DiffMode;
 use claudius_git::data::GitData;
 use claudius_gpui_theme::{ThemeName, fonts};
@@ -25,7 +26,7 @@ use gpui_kit::{
 
 use super::OverlayEvent;
 use super::frame::Overlay;
-use super::style::{Colors, a, h, step, tagged, tooltip};
+use super::style::{Colors, a, h, inset_ring, step, tagged, tooltip};
 use crate::diff::{
     Body, DiffModel, EMPTY, Fetch, LOADING, LOADING_DIFF, MAX_HEIGHT_VH, NOT_REPO, Pane, SUBTITLE,
     TITLE, UNAVAILABLE, WIDTH,
@@ -186,6 +187,12 @@ impl DiffOverlayView {
         let rows = self.model.rows().into_iter().map(|r| {
             let (path, mode) = (r.path.clone(), r.mode);
             tagged(format!("diff-overlay-file-{}", r.path))
+                // DiffOverlay.tsx:230-248: a button named by its path (the
+                // status letter is `aria-hidden`), its `title` the
+                // description.
+                .pressable(Role::Button, r.label.clone(), c.accent)
+                .focus_visible(inset_ring(c.accent))
+                .aria_description(r.title.clone())
                 .flex()
                 .w_full()
                 .items_center()
@@ -215,6 +222,7 @@ impl DiffOverlayView {
                         .child(r.badge),
                 )
                 .child(div().min_w_0().truncate().child(r.label))
+                .a11y()
         });
         let list = tagged("diff-overlay-file-list")
             .w(px(224.))

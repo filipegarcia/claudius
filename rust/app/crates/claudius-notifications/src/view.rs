@@ -14,20 +14,30 @@
 //! counts fetched again each time), and the drawer's list fetch, then a
 //! refetch on every state tick (an older fetch's answer is dropped, as the
 //! effect's abort drops it).
+//!
+//! Accessibility (U22h): every control is a `pressable` Button, reached by
+//! Tab and pressed by Enter or Space: the trigger (named "Notifications",
+//! its `title` the description, `expanded` with the drawer), "Mark all
+//! read", "Turn on", each row (NotificationsDrawer.tsx:246-256's
+//! `role="button" tabIndex={0}` with Enter / Space; named by its primary
+//! text, the second line its description; its focus shows `panel-2`, the
+//! TS's `focus-visible:bg-[var(--panel-2)]`), the peek's expander (named
+//! by its `title`, `aria-expanded`, :275-288) and "Mark read" (:308-317).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, EventEmitter, FocusHandle, FontWeight, Hsla,
+    AnyElement, BoxShadow, Context, Div, ElementId, EventEmitter, FocusHandle, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, deferred, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Task, Window, deferred, div, px,
 };
 
 use crate::center::{self, Body, Center, RowModel};
@@ -498,6 +508,22 @@ fn text(d: Div, size: f32) -> Div {
     d.text_size(px(size)).line_height(px(size * 1.5))
 }
 
+/// The keyboard focus ring of a control without a background of its own:
+/// claudius-a11y's outer `Ring` is a drop shadow, which GPUI paints under
+/// the whole box and so fills a transparent control with the accent. An
+/// inset shadow is painted over the background and cut to the element: a
+/// 2 px ring along its inside edge (U22e's `inset_ring`).
+fn inset_ring(c: Rgba) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
+    let color = hsla(c);
+    move |s| {
+        s.shadow(vec![
+            BoxShadow::new(px(0.), px(0.), color)
+                .spread_radius(px(claudius_a11y::press::RING_WIDTH))
+                .inset(),
+        ])
+    }
+}
+
 fn sel(s: String) -> impl Fn() -> String + 'static {
     move || s.clone()
 }
@@ -509,6 +535,23 @@ impl Render for NotificationCenter {
         let trigger = div()
             .id("notifications-drawer-trigger")
             .debug_selector(|| "notifications-drawer-trigger".into())
+            // NotificationsDrawer.tsx:96-115: a button whose text names it,
+            // its `title` ("3 unread notifications") the description.
+            .pressable(Role::Button, center::TITLE, c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .aria_description(center::title_attr(unread))
+            .disclosure(self.center.open)
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.swallow_click = std::mem::take(&mut this.closed_by_press);
+                }),
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                if !std::mem::take(&mut this.swallow_click) {
+                    this.toggle(window, cx);
+                }
+            }))
             .flex()
             .w_full()
             .items_center()
@@ -551,22 +594,13 @@ impl Render for NotificationCenter {
                         .text_color(gpui_kit::white())
                         .child(state::badge_label(unread)),
                 )
-            })
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    this.swallow_click = std::mem::take(&mut this.closed_by_press);
-                }),
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                if !std::mem::take(&mut this.swallow_click) {
-                    this.toggle(window, cx);
-                }
-            }));
+            });
         let tooltip_text = center::title_attr(unread);
-        let trigger = trigger.tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx)
-        });
+        let trigger = trigger
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx)
+            })
+            .a11y();
         div()
             .relative()
             .mb(px(12.))
@@ -595,6 +629,8 @@ impl NotificationCenter {
                     text(div(), 10.)
                         .id("notifications-mark-all")
                         .debug_selector(|| "notifications-mark-all".into())
+                        .pressable(Role::Button, center::MARK_ALL, c.accent)
+                        .focus_visible(inset_ring(c.accent))
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -603,7 +639,8 @@ impl NotificationCenter {
                         .hover(|d| d.text_color(h(c.foreground)))
                         .child(icon("CheckCheck", 12., h(c.muted)))
                         .child(center::MARK_ALL)
-                        .on_click(cx.listener(|this, _, _, cx| this.mark_all(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.mark_all(cx)))
+                        .a11y(),
                 )
             });
         let banner = match self.host.permission {
@@ -626,13 +663,16 @@ impl NotificationCenter {
                         div()
                             .id("notifications-turn-on")
                             .debug_selector(|| "notifications-turn-on".into())
+                            .pressable(Role::Button, center::TURN_ON, c.accent)
+                            .focus_visible(inset_ring(c.accent))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(h(c.accent))
                             .cursor_pointer()
                             .child(center::TURN_ON)
                             .on_click(
                                 cx.listener(|_, _, _, cx| cx.emit(CenterEvent::RequestPermission)),
-                            ),
+                            )
+                            .a11y(),
                     )
                     .into_any_element(),
             ),
@@ -743,6 +783,10 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
                 format!("notification-peek-expand-{}", r.id).into(),
             ))
             .debug_selector(sel(format!("notification-peek-expand-{}", r.id)))
+            // Named by its `title`; `aria-expanded`.
+            .pressable(Role::Button, expand_title(r.expanded), c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .disclosure(r.expanded)
             .flex_none()
             .text_size(px(9.))
             .line_height(px(13.5))
@@ -754,6 +798,7 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
                 cx.stop_propagation();
                 this.toggle_expanded(&id, cx);
             }))
+            .a11y()
     });
     let dot = r.unread.then(|| {
         div()
@@ -788,6 +833,8 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
                 format!("notification-mark-read-{}", r.id).into(),
             ))
             .debug_selector(sel(format!("notification-mark-read-{}", r.id)))
+            .pressable(Role::Button, center::MARK_READ, c.accent)
+            .focus_visible(inset_ring(c.accent))
             .cursor_pointer()
             .hover(|d| d.text_color(h(c.foreground)))
             .child(center::MARK_READ)
@@ -795,6 +842,7 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
                 cx.stop_propagation();
                 this.mark_row_read(&id, cx);
             }))
+            .a11y()
     });
     let meta = div()
         .flex()
@@ -818,6 +866,15 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
             div()
                 .id(ElementId::Name(format!("notification-row-{}", r.id).into()))
                 .debug_selector(sel(format!("notification-row-{}", r.id)))
+                // `role="button" tabIndex={0}`, Enter / Space (GPUI's
+                // keyboard click), `focus-visible:bg-[var(--panel-2)]`.
+                .pressable(Role::Button, r.primary.clone(), c.accent)
+                .focus_visible({
+                    let bg = h(c.panel_2);
+                    move |s| s.bg(bg)
+                })
+                .when_some(r.secondary.clone(), |d, s| d.aria_description(s))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_row(&id, cx)))
                 .flex()
                 .w_full()
                 .items_start()
@@ -851,7 +908,16 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
                         .children(second)
                         .child(meta),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.open_row(&id, cx))),
+                .a11y(),
         )
         .into_any_element()
+}
+
+/// The peek expander's `title` (NotificationsDrawer.tsx:279).
+pub fn expand_title(expanded: bool) -> &'static str {
+    if expanded {
+        "Show less"
+    } else {
+        "Show full message"
+    }
 }

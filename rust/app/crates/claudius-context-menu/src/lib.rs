@@ -16,9 +16,14 @@
 //! Cut / Copy / Paste / Select All menu on a right click in every field,
 //! dispatching the same `input::{Cut, Copy, Paste, SelectAll}` actions as
 //! the key bindings and the Edit menu (see the crate's tests).
+//!
+//! [`keys`] (U22h) opens a menu from the keyboard: Shift-F10 and
+//! VoiceOver's show-menu action, through [`MenuKeys::on_show_menu`].
 
+pub mod keys;
 pub mod native;
 pub mod rules;
 
+pub use keys::{MenuKeys, SHOW_MENU_KEY, ShowMenu};
 pub use native::{init, on_link_click, show, show_selection_menu};
 pub use rules::{Command, EditFlags, Entry, Host, Target, build};

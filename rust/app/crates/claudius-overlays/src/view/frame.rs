@@ -12,9 +12,22 @@
 //! Not drawn: the backdrop's blur (`backdrop-blur-sm`: GPUI has no
 //! backdrop filter) and the `draggable` header (its clamp and drag rules
 //! are ported in [`crate::frame`]; no overlay here is draggable yet).
+//!
+//! Accessibility (U22h): the panel is a `Dialog` named by its title
+//! ([`Overlay::title`] given text, or [`Overlay::name`]), modal while it has
+//! its backdrop (Overlay.tsx:26-31: without one the overlay is
+//! non-modal). A modal panel is also gpui-base's focus trap, so Tab and
+//! Shift-Tab (gpui-base `Root`'s) cycle through its own tab stops and never
+//! reach the page under it; the TS has no trap (Overlay.tsx:125-132 only
+//! handles Escape). The header's minimize and close buttons are
+//! `pressable` Buttons named "Minimize" and "Close" (Overlay.tsx:174,
+//! :183), with a 2 px inset accent ring on a keyboard focus.
 
+use std::any::Any;
 use std::rc::Rc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
@@ -22,7 +35,7 @@ use gpui_kit::{
     px,
 };
 
-use super::style::{Colors, h, icon, tagged};
+use super::style::{Colors, h, icon, inset_ring, tagged};
 use crate::frame::{FrameProps, SIDE_PADDING, top_offset};
 
 gpui_kit::actions!(overlay, [Dismiss]);
@@ -40,6 +53,8 @@ pub struct Overlay {
     props: FrameProps,
     colors: Colors,
     title: Option<AnyElement>,
+    /// The panel's accessible name: the title's text, or [`Self::name`].
+    name: Option<SharedString>,
     subtitle: Option<SharedString>,
     /// A subtitle drawn as given (`subtitle` as a node, U28a).
     subtitle_element: Option<AnyElement>,
@@ -63,6 +78,7 @@ impl Overlay {
             props,
             colors,
             title: None,
+            name: None,
             subtitle: None,
             subtitle_element: None,
             on_close,
@@ -72,8 +88,20 @@ impl Overlay {
         }
     }
 
-    pub fn title(mut self, title: impl IntoElement) -> Self {
+    /// The header's title. Given as text (`&'static str`, `String`,
+    /// `SharedString`), it also names the dialog; a title that is an
+    /// element doesn't (give the name with [`Self::name`]).
+    pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
+        if self.name.is_none() {
+            self.name = text_of(&title);
+        }
         self.title = Some(title.into_any_element());
+        self
+    }
+
+    /// The dialog's accessible name, over the title's text.
+    pub fn name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
         self
     }
 
@@ -112,12 +140,13 @@ impl Overlay {
         self
     }
 
-    pub fn render(self, window: &mut Window, _cx: &mut App) -> AnyElement {
+    pub fn render(self, window: &mut Window, cx: &mut App) -> AnyElement {
         let Overlay {
             id,
             props,
             colors: c,
             title,
+            name,
             subtitle,
             subtitle_element,
             on_close,
@@ -127,8 +156,14 @@ impl Overlay {
         } = self;
         let vp = window.viewport_size();
         let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
-        let button = |name: &'static str, sel: String, f: Handler| {
-            tagged(sel)
+        let button = |name: &'static str, label: &'static str, sel: String, f: Handler| {
+            let id = SharedString::from(sel);
+            div()
+                .id(id.clone())
+                .debug_selector(move || id.to_string())
+                // Overlay.tsx:174, :183: `aria-label="Minimize"` / "Close".
+                .pressable(Role::Button, label, c.accent)
+                .focus_visible(inset_ring(c.accent))
                 .flex_none()
                 .rounded(px(4.))
                 .p(px(4.))
@@ -139,6 +174,7 @@ impl Overlay {
                     cx.stop_propagation();
                     f(window, cx)
                 })
+                .a11y()
         };
         let subtitle = match subtitle_element {
             Some(el) => el,
@@ -184,12 +220,19 @@ impl Overlay {
             .when_some(on_minimize, |d, f| {
                 // `title="Minimize"`: the close button has no tooltip.
                 d.child(
-                    button("Minus", format!("{id}-minimize"), f).tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Minimize").build(window, cx)
-                    }),
+                    button("Minus", "Minimize", format!("{id}-minimize"), f).tooltip(
+                        |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new("Minimize").build(window, cx)
+                        },
+                    ),
                 )
             })
-            .child(button("X", format!("{id}-close"), on_close.clone()));
+            .child(button(
+                "X",
+                "Close",
+                format!("{id}-close"),
+                on_close.clone(),
+            ));
         let panel = tagged(id.clone())
             .w(px(props.panel_width(vw)))
             .max_h(px(props.max_height(vh)))
@@ -205,7 +248,8 @@ impl Overlay {
             // A click on the panel stays on the panel (`stopPropagation`):
             // it occludes the layer under it.
             .occlude()
-            .when_some(focus, |d, f| d.track_focus(&f))
+            .role(Role::Dialog)
+            .when_some(name, |d, name| d.aria_label(name))
             .child(header)
             .child(
                 tagged(format!("{id}-body"))
@@ -216,6 +260,27 @@ impl Overlay {
                     .overflow_y_scroll()
                     .children(children),
             );
+        let panel = if props.layer_takes_pointer() {
+            // Modal: a focus trap. Its container focus is the overlay's own
+            // (Escape's), or one the frame keeps while it is drawn.
+            let trap = focus.unwrap_or_else(|| {
+                window
+                    .use_keyed_state(SharedString::from(format!("{id}-trap")), cx, |_, cx| {
+                        cx.focus_handle()
+                    })
+                    .read(cx)
+                    .clone()
+            });
+            panel
+                .focus_trap(id.clone(), &trap)
+                .a11y_modal(true)
+                .into_any_element()
+        } else {
+            panel
+                .when_some(focus, |d, f| d.track_focus(&f))
+                .a11y()
+                .into_any_element()
+        };
         let escape = on_close.clone();
         tagged(format!("{id}-backdrop"))
             .key_context(CONTEXT)
@@ -249,4 +314,34 @@ impl Overlay {
 /// The header's subtitle as the TS draws it: `uppercase` text.
 pub fn caps(text: &str) -> SharedString {
     text.to_uppercase().into()
+}
+
+/// A title's text, when it is given as text.
+fn text_of<T: 'static>(title: &T) -> Option<SharedString> {
+    let any = title as &dyn Any;
+    if let Some(s) = any.downcast_ref::<&'static str>() {
+        Some(SharedString::from(*s))
+    } else if let Some(s) = any.downcast_ref::<String>() {
+        Some(SharedString::from(s.clone()))
+    } else {
+        any.downcast_ref::<SharedString>().cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{SharedString, div};
+
+    use super::text_of;
+
+    #[test]
+    fn a_text_title_names_the_dialog_and_an_element_does_not() {
+        assert_eq!(text_of(&"Skills"), Some("Skills".into()));
+        assert_eq!(text_of(&String::from("Diff")), Some("Diff".into()));
+        assert_eq!(
+            text_of(&SharedString::from("Context")),
+            Some("Context".into())
+        );
+        assert_eq!(text_of(&div()), None);
+    }
 }

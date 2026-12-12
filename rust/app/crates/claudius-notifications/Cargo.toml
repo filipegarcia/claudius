@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Accessibility (U22h): `pressable` controls, `A11yExtra` (modal), the probe.
+claudius-a11y.workspace = true
 # `JSON.parse` (V8's messages) and `String(n)` for the clocks.
 claudius-agent.workspace = true
 claudius-gpui-theme.workspace = true
