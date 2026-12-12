@@ -842,5 +842,26 @@ pub fn sdk_queued_turns_label(n: f64) -> String {
     format!("{} more {unit} sent \u{b7} runs automatically", num_text(n))
 }
 
+// The controls' `title`s, which the native controls carry as their
+// accessible descriptions (U22g).
+
+/// The queued message's own button (QueueIndicator.tsx:97).
+pub const QUEUE_TEXT_TITLE: &str = "Edit (move text back into the prompt)";
+/// QueueIndicator.tsx:107.
+pub const QUEUE_UP_TITLE: &str = "Move up in the queue";
+/// QueueIndicator.tsx:116.
+pub const QUEUE_DOWN_TITLE: &str = "Move down in the queue";
+/// QueueIndicator.tsx:127.
+pub const QUEUE_SEND_NOW_TITLE: &str =
+    "Send now \u{2014} skip the queue and run as the very next turn";
+/// QueueIndicator.tsx:138.
+pub const QUEUE_EDIT_TITLE: &str = "Edit \u{2014} pull the text back into the composer";
+/// QueueIndicator.tsx:147.
+pub const QUEUE_REMOVE_TITLE: &str = "Remove from the queue";
+/// The active keyword hint's button (PromptInput.tsx:2418).
+pub const HINT_DISMISS_TITLE: &str = "Dismiss this hint";
+/// The ignored keyword hint's button (PromptInput.tsx:2436).
+pub const HINT_RESTORE_TITLE: &str = "Restore this hint";
+
 #[cfg(test)]
 mod tests;

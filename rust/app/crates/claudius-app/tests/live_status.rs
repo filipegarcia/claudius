@@ -14,6 +14,8 @@
 //! verbosity and focus. U09p: a bare `/advisor` opens the picker under the
 //! rail card's header, at the chip once focus hides the card.
 //! U04l: the user's `prefersReducedMotion` is read for the chat's cwd.
+//! U22g: each mode change is said by ModeSelector's polite live region
+//! (`cc-parity-2.1.210-mode-change-announce`).
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -82,6 +84,15 @@ fn wait<T>(
     }
 }
 
+/// ModeSelector's live region (U22g): its value, `None` while it is silent
+/// or not drawn.
+fn mode_said(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|window, _| {
+        claudius_a11y::probe::find(window, claudius_composer::view::MODE_LIVE_ID)
+            .and_then(|n| n.value().map(str::to_owned))
+    })
+}
+
 /// The status line as it draws now.
 fn line(s: &Shell, cx: &gpui::App) -> Option<StatusLineModel> {
     s.status_view()?.read(cx).model()
@@ -111,6 +122,7 @@ fn fetch(w: &World, ws: &str, req: Request) -> Value {
 fn the_status_line_runs_over_the_in_process_engine() {
     let w = world(test_bins::fake_claude(), &["Alpha"]);
     let ws = w.workspaces[0].id.clone();
+    claudius_a11y::probe::enable();
     let mut app = TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
         None,
@@ -165,6 +177,18 @@ fn the_status_line_runs_over_the_in_process_engine() {
         "the status line is above the transcript"
     );
 
+    // ── U22g: the mode's live region is there from the first render,
+    // polite and empty: the mount is no change (ModeSelector.tsx:91-93,
+    // :120-127; the spec's first assertions)
+    let live = cx
+        .update(|window, _| {
+            claudius_a11y::probe::find(window, claudius_composer::view::MODE_LIVE_ID)
+        })
+        .expect("the mode's live region is drawn");
+    assert_eq!(live.role(), Some(claudius_a11y::Role::Status));
+    assert_eq!(live.live(), Some(claudius_a11y::Live::Polite));
+    assert_eq!(live.value(), None);
+
     // ── a mode from the menu reaches the server
     click(cx, "mode-selector-trigger");
     assert!(cx.debug_bounds("mode-selector-menu").is_some());
@@ -178,6 +202,15 @@ fn the_status_line_runs_over_the_in_process_engine() {
     wait(cx, &shell, "the trigger on plan", |s, cx| {
         (line(s, cx)?.mode.meta.mode == "plan").then_some(())
     });
+    // U22g: the change is announced (`Permission mode: ${label} —
+    // ${description}`, ModeSelector.tsx:95).
+    settle(cx);
+    assert_eq!(
+        mode_said(cx).as_deref(),
+        Some(
+            "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+        )
+    );
 
     // ── another tab's change: the server's `mode_changed` comes back
     let body = json!({ "mode": "acceptEdits" }).to_string();
@@ -190,6 +223,13 @@ fn the_status_line_runs_over_the_in_process_engine() {
     assert!(
         cx.debug_bounds("mode-selector-label").is_some(),
         "wide: labelled"
+    );
+    // U22g: a second change re-announces with the new mode's own text,
+    // whoever made it.
+    settle(cx);
+    assert_eq!(
+        mode_said(cx).as_deref(),
+        Some("Permission mode: Accept edits \u{2014} Auto-approve file edits, prompt for the rest")
     );
 
     // ── a turn: the working label, then idle with the done time

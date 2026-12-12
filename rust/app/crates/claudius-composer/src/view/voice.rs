@@ -15,17 +15,19 @@
 
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_client::env::{ClientEnv as _, SystemEnv};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::{ComposerView, a, h, icon, step, tip};
+use super::live::KeepsFocus as _;
+use super::{ComposerView, a, h, icon, inset_ring, step, tip};
 use crate::voice::{self, CaptureError, MicTone, StreamEvent, VoiceOut};
 
 /// The voice routes, as the page's `fetch` and `EventSource` reach them.
@@ -313,6 +315,15 @@ impl ComposerView {
             glyph
         };
         let hover = look.hover;
+        let c = self.colors();
+        // `aria-describedby` (PromptInput.tsx:2267-2271): the footer's
+        // self-stop notice, while the footer shows it.
+        let described = v
+            .footer_notice()
+            .filter(|_| {
+                self.model.send_failed_notice().is_none() && self.model.invisible_notice().is_none()
+            })
+            .map(str::to_owned);
         let button = div()
             .id("composer-mic")
             .debug_selector(|| "composer-mic".into())
@@ -327,7 +338,13 @@ impl ComposerView {
             .when_some(hover, |d, bg| d.hover(move |s| s.bg(h(bg))))
             .tooltip(tip(v.mic_title()))
             .child(glyph)
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_voice(window, cx)));
+            // An icon button, named by its `title` (PromptInput.tsx:2258).
+            .pressable(Role::Button, v.mic_title(), c.accent)
+            .focus_visible(inset_ring(c.accent))
+            .keeps_focus()
+            .when_some(described, |d, notice| d.aria_description(notice))
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_voice(window, cx)))
+            .a11y();
         Some(if look.pulse {
             pulsing(button)
         } else {
@@ -338,13 +355,22 @@ impl ComposerView {
     /// The footer's self-stop notice (PromptInput.tsx:2397): `MicOff` at
     /// 1.1 em of the footer's `text` × 0.79, the notice (truncated, its
     /// title the whole), "· dismiss".
-    pub(super) fn voice_notice(&self, notice: &str, text: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn voice_notice(
+        &self,
+        notice: &str,
+        text: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let c = self.colors();
         let amber = h(step("amber-400"));
         let muted70 = a(c.muted, 70.);
         let fg = h(c.foreground);
         let label = notice.to_owned();
+        // `role="status"` (PromptInput.tsx:2396).
         div()
+            .id("composer-voice-stop-notice")
+            .role(Role::Status)
+            .aria_value(label.clone())
             .debug_selector(|| "composer-voice-stop-notice".into())
             .flex()
             .min_w_0()
@@ -370,15 +396,23 @@ impl ComposerView {
                     .hover(move |s| s.text_color(fg))
                     .tooltip(tip("Dismiss".into()))
                     .child("\u{b7} dismiss")
-                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_voice_notice(cx))),
+                    // PromptInput.tsx:2403-2411.
+                    .pressable(Role::Button, "\u{b7} dismiss", c.accent)
+                    .focus_visible(inset_ring(c.accent))
+                    .keeps_focus()
+                    .aria_description("Dismiss")
+                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_voice_notice(cx)))
+                    .a11y(),
             )
+            .a11y_live(Live::Polite)
+            .into_any_element()
     }
 }
 
 /// `animate-pulse` on the whole button, background and glyph
 /// (claudius-chat's curve). Reduce motion holds it at full opacity (GPUI's
 /// rule for a repeating animation).
-fn pulsing(el: gpui_kit::Stateful<Div>) -> AnyElement {
+fn pulsing(el: impl IntoElement + gpui_kit::Styled + 'static) -> AnyElement {
     use gpui_kit::{Animation, AnimationExt as _};
     el.with_animation(
         "composer-mic-pulse",

@@ -70,7 +70,7 @@ Seeded on 2026-12-07 from the U21 research, then checked by U21c the same day. T
 | spec | native test(s) | status | value | note |
 |---|---|---|---|---|
 | `cc-parity-2.1.198-api-retry` | `claudius-app/tests/flow_chat_smoke.rs::cc_parity_2_1_198_api_retry`; `claudius-chat/tests/row_actions.rs::a_retry_replaces_the_tip_and_an_overload_links_the_status_page`; `claudius-chat/src/spinner.rs::the_first_attempt_is_a_generic_line`; `claudius-chat/src/spinner.rs::an_overload_links_the_status_page_at_any_attempt` | `ported` | H | flow port (U21d): the spec's stream is the fake CLI's script (`script_from_events`), so the retry goes through the real engine; the port sends a prompt to start the turn (the spec replays it on load) and opens the 2nd and 3rd sessions with the strip's +. The tip's text is read from `TranscriptView::tip_line`, the link's target from the click |
-| `cc-parity-2.1.291-chat-surface` | `claudius-chat/tests/parity_view.rs::a_message_nested_too_deeply_is_plain_text_with_the_note`; `claudius-chat/tests/parity_view.rs::a_hidden_stamp_shows_while_its_row_is_hovered`; `claudius-composer/tests/dispatch_view.rs::message_queued_is_announced_while_a_turn_runs` | `partial` | H | Not checked: the ❯ pointer on the picked row; the polite live region (“Message queued.” is model state: U22g); the deep-nesting note text |
+| `cc-parity-2.1.291-chat-surface` | `claudius-chat/tests/parity_view.rs::a_message_nested_too_deeply_is_plain_text_with_the_note`; `claudius-chat/tests/parity_view.rs::a_hidden_stamp_shows_while_its_row_is_hovered`; `claudius-composer/tests/dispatch_view.rs::message_queued_is_announced_while_a_turn_runs`; `claudius-composer/tests/a11y.rs::message_queued_is_said_by_a_polite_live_region` | `partial` | H | Not checked: the ❯ pointer on the picked row; the deep-nesting note text. The polite live region is `chat-live-announcer` (U22g) |
 | `chat-scroll-pin` | `claudius-app/tests/flow_chat.rs::chat_scroll_pin`; `claudius-chat/tests/view.rs::a_reader_who_scrolled_up_is_not_yanked_down`; `claudius-chat/tests/view.rs::the_list_sticks_to_the_bottom_while_a_reply_streams`; `claudius-chat/tests/view.rs::a_reply_appended_while_the_reader_is_up_keeps_their_place` | `ported` | H | flow port (U21f) over the engine, the spec's three tests: a reader who scrolled up stays there, a reader at the bottom follows a burst, a record that sorts to the front leaves them at the bottom. `dev-broadcast` is `Session::broadcast` (the in-process engine keeps dev routes off) |
 | `cc-parity-2.1.199-hook-stderr` | `claudius-chat/src/rows/tests.rs::a_failed_hook_is_red_with_its_stderr_and_a_passing_one_plain`; `rust/crates/claudius-client/tests/client_session_golden.rs::replays_the_ts_golden` | `partial` | M | Not checked: the reason opening on a click. Unbuilt: the native pill draws the stderr only when expanded (claudius-chat/src/view.rs `Pill::HookFailure`); the TS shows its first 3 lines by default (`line-clamp-3`, `data-expanded="false"`) |
 | `cc-parity-2.1.210-tool-call-elapsed` | `claudius-chat/tests/cards.rs::a_running_timer_ticks_each_second_and_stops_when_the_result_lands`; `claudius-chat/src/cards/tests.rs::a_call_without_a_result_is_running_since_its_start`; `rust/crates/claudius-client/tests/client_session_golden.rs::replays_the_ts_golden` | `covered` | M | card elapsed counter |
@@ -169,6 +169,7 @@ Seeded on 2026-12-07 from the U21 research, then checked by U21c the same day. T
 | `sdk-update-0.3.170-fable-model` | `claudius-status/tests/model.rs::the_current_row_is_checked_and_tags_effort_and_fast`; `claudius-status/tests/model.rs::the_model_list_skips_rows_without_a_value`; `claudius-status/tests/view.rs::picking_a_model_an_effort_and_fast_mode` | `covered` | L | generic: the picker draws the server's list; no test uses a Fable row |
 | `sdk-update-0.3.197-sonnet-5-advisor` | `claudius-status/tests/status_advisor_golden.rs::advisor_options_match_the_ts`; `claudius-status/tests/sections_view.rs::the_advisor_section_draws_its_rows_and_a_pick_posts_it` | `covered` | L | the click is tested on another row with the same handler |
 | `sdk-update-0.3.219-fast-mode-disabled-reason` | `claudius-status/tests/model.rs::the_fast_chip_shows_for_a_state_other_than_off`; `claudius-app/src/chat_banners.rs::the_fast_mode_panel_by_kind`; `claudius-status/tests/status_line_golden.rs::the_helpers_replay_the_ts` | `covered` | L | the draft said gap |
+| `cc-parity-2.1.210-mode-change-announce` | `claudius-app/tests/live_status.rs::the_status_line_runs_over_the_in_process_engine`; `claudius-composer/tests/a11y.rs::a_permission_mode_change_is_said_by_a_polite_live_region`; `claudius-composer/tests/a11y.rs::the_mode_region_goes_with_the_selector_and_a_new_mount_starts_silent` | `covered` | M | the live region is the composer's (U22g), next to the box, not inside the selector; live_status.rs picks Plan from the menu, then Accept edits comes from the server |
 
 ## Right rail (session card, goal, activity)
 
@@ -426,12 +427,6 @@ Seeded on 2026-12-07 from the U21 research, then checked by U21c the same day. T
 | spec | native test(s) | status | value | note |
 |---|---|---|---|---|
 | `whats-new` | `claudius-app/tests/release_notes_live.rs` | `todo:U14e1` | L | the What's new window is U14e1; the release-notes history page half is native (release_notes_live.rs) |
-
-## Not built yet: U22g
-
-| spec | native test(s) | status | value | note |
-|---|---|---|---|---|
-| `cc-parity-2.1.210-mode-change-announce` |  | `todo:U22g` | M | visual half B (claudius-status/tests/view.rs); the announcement is a11y |
 
 ## Not built yet: U26
 

@@ -38,8 +38,19 @@
 //! [`SendFacts`] off its state; what a slash command asks of the host
 //! leaves as a [`ComposerEvent::Host`] (the shell opens the help overlay, a
 //! page, the status line's picker, ...). "Message queued." is the model's
-//! [`Composer::announcement`]: GPUI has no accessibility tree yet, so the
-//! polite live region is state only (nothing is drawn, as `sr-only`).
+//! [`Composer::announcement`], drawn as ChatSurface's polite live region
+//! ([`QUEUE_LIVE_ID`], U22g).
+//!
+//! Accessibility (U22g, on `claudius-a11y`): every control is a named
+//! Button reached by Tab and pressed by Enter or Space, with a 2 px inset
+//! focus ring; the editor is named by its placeholder, as a `<textarea>`
+//! without a label is; the pickers are ListBoxes of options with their
+//! selection, position and set size (the editor keeps the focus; no
+//! `aria_active_descendant`, which GPUI only honours for a descendant of
+//! the focused node, and the editor is the pickers' sibling); the sudo card
+//! is a modal Dialog; the notices are live Status nodes; and the host's
+//! permission mode is announced as ModeSelector announces it
+//! ([`MODE_LIVE_ID`], [`ComposerView::set_mode_words`]).
 //!
 //! Attachments (U07c) come in through the editor's paste hook
 //! (`Textarea::on_paste`: a clipboard image or copied files, else the text
@@ -59,6 +70,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::effect::{FetchOutcome, TimerId};
 use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons};
@@ -91,8 +103,11 @@ use crate::target::{ComposerTarget, SessionCall};
 use crate::wide_drop::WideDrop;
 
 mod fake_audio;
+mod live;
 mod voice;
 pub use fake_audio::FakeAudio;
+use live::{KeepsFocus as _, inset_ring, sr_status};
+pub use live::{MODE_LIVE_ID, ModeLive, QUEUE_LIVE_ID};
 pub use voice::{
     AudioSource, Capture, DEFAULT_LANGUAGE, MicLook, VoiceLink, VoiceStream, mic_look,
 };
@@ -225,6 +240,33 @@ pub fn read_attach(a: Attach) -> Incoming {
     }
 }
 
+/// The composer's key context: the focus is in the box or on one of the
+/// composer's controls while `window.context_stack()` holds it.
+pub const KEY_CONTEXT: &str = "Composer";
+
+/// A permission mode's announcement, worded by the host (ModeSelector's
+/// `Permission mode: ${meta.label} \u{2014} ${meta.description}`,
+/// ModeSelector.tsx:95; the labels are claudius-status's).
+pub type ModeWords = Rc<dyn Fn(&str) -> String>;
+
+/// The paperclip's `title` (PromptInput.tsx:2097): its tooltip and its name.
+pub const ATTACH_TITLE: &str = "Attach file \u{2014} images embed inline, other files are \
+                                inserted as @path mentions";
+/// The Queue button's `title` (PromptInput.tsx:2294).
+pub const QUEUE_TITLE: &str = "Queue \u{2014} sends after current response";
+/// The Stop button's `title` (PromptInput.tsx:2308).
+pub const INTERRUPT_TITLE: &str = "Interrupt";
+/// The Send button's `title` (PromptInput.tsx:2322).
+pub const SEND_TITLE: &str = "Send";
+/// "Send all now" and the footer hint's `title` (QueueIndicator.tsx:78,
+/// PromptInput.tsx:2459).
+pub const SEND_ALL_TITLE: &str = "Send all queued messages now (Ctrl+Enter) \u{2014} running tools move to \
+                                  the background";
+/// The sudo card's `aria-label` (PromptInput.tsx:2514).
+pub const SUDO_LABEL: &str = "Enter sudo password";
+/// The sudo field's `placeholder` (PromptInput.tsx:2551), its name.
+pub const SUDO_FIELD_LABEL: &str = "Password";
+
 /// What the composer tells its host.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComposerEvent {
@@ -300,6 +342,12 @@ pub struct ComposerView {
     /// The live microphone, and the task waiting for it then reading it.
     capture: Option<Box<dyn Capture>>,
     capture_task: Option<Task<()>>,
+    /// ModeSelector's live region (U22g): its state, the host's wording
+    /// ([`Self::set_mode_words`]) and whether the selector is mounted
+    /// ([`Self::set_mode_selector_shown`]).
+    mode_live: ModeLive,
+    mode_words: Option<ModeWords>,
+    mode_shown: bool,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
 }
@@ -428,6 +476,9 @@ impl ComposerView {
             voice_stream: None,
             capture: None,
             capture_task: None,
+            mode_live: ModeLive::default(),
+            mode_words: None,
+            mode_shown: true,
             _subs: vec![
                 on_edit,
                 on_sudo,
@@ -550,12 +601,77 @@ impl ComposerView {
         self.focus_deps = ReadyDeps::default();
         self.menu_scroll = ScrollHandle::new();
         self.scrolled_to = None;
+        // ModeSelector unmounts with the page.
+        self.mode_live.unmount();
         // `set_value` clears the editor's undo history, as a new textarea
         // has none (`sync_editor` skips an editor already empty, and takes
         // the moved `text_rev` on the next bind).
         self.editor.update(cx, |s, cx| s.set_value("", window, cx));
         self.sudo.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
+    }
+
+    /// How the host words a permission mode's announcement (U22g). With
+    /// it the composer draws ModeSelector's polite live region
+    /// ([`MODE_LIVE_ID`]): silent for the mode the selector mounts with,
+    /// then each change of the bound session's mode is said
+    /// (ModeSelector.tsx:91-97, :120-127).
+    pub fn set_mode_words(&mut self, words: ModeWords, cx: &mut Context<Self>) {
+        self.mode_words = Some(words);
+        self.follow_mode(cx);
+    }
+
+    /// Whether the host gave [`Self::set_mode_words`].
+    pub fn has_mode_words(&self) -> bool {
+        self.mode_words.is_some()
+    }
+
+    /// Whether ModeSelector is mounted (`!zen`, StatusLine.tsx:675). Its
+    /// unmount drops the announcement, and the next mount starts silent.
+    pub fn set_mode_selector_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.mode_shown == shown {
+            return;
+        }
+        self.mode_shown = shown;
+        if shown {
+            self.follow_mode(cx);
+        } else if self.mode_live.unmount() {
+            cx.notify();
+        }
+    }
+
+    /// The permission mode's live region text (empty until a change).
+    pub fn mode_announcement(&self) -> &str {
+        self.mode_live.said()
+    }
+
+    /// The bound session's permission mode (`session.permissionMode`:
+    /// `default` until the session says).
+    fn permission_mode(&self) -> Option<String> {
+        let id = self.model.session_id()?;
+        let mut mode = String::from("default");
+        self.target.read(id, &mut |s| {
+            if let Some(m) = s.permission_mode.as_ref().and_then(|v| v.as_str()) {
+                mode = m.to_owned();
+            }
+        });
+        Some(mode)
+    }
+
+    /// ModeSelector's effect on its `mode` prop (ModeSelector.tsx:91).
+    fn follow_mode(&mut self, cx: &mut Context<Self>) {
+        if !self.mode_shown {
+            return;
+        }
+        let Some(words) = self.mode_words.clone() else {
+            return;
+        };
+        let Some(mode) = self.permission_mode() else {
+            return;
+        };
+        if self.mode_live.observe(&mode, |m| words(m)) {
+            cx.notify();
+        }
     }
 
     /// How the host answers the focus frame's checks (U07f; none: no
@@ -980,6 +1096,7 @@ impl ComposerView {
     }
 
     fn reread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_mode(cx);
         self.view = self.read_view();
         let outs = self.model.observe(&self.view);
         self.run(outs, window, cx);
@@ -992,6 +1109,7 @@ impl ComposerView {
     /// command names off the same [`SessionView`], so they follow it here
     /// too ([`Composer::observe`]).
     fn on_session_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_mode(cx);
         let view = self.read_view();
         if view != self.view {
             self.view = view;
@@ -1304,11 +1422,16 @@ impl ComposerView {
                 .hover(|d| d.border_color(a(c.accent, 60.)).bg(h(c.panel)))
                 .cursor_pointer()
                 .child(s.clone())
+                // PromptSuggestions.tsx:29: a `<button>` named by its text.
+                .pressable(Role::Button, s.clone(), c.accent)
+                .focus_visible(inset_ring(c.accent))
+                .keeps_focus()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let pick = pick.clone();
                     this.refresh_facts();
                     this.act(window, cx, |m| m.pick_suggestion(&pick));
                 }))
+                .a11y()
         });
         Some(
             div()
@@ -1391,9 +1514,15 @@ impl ComposerView {
                             .hover(|d| d.text_color(h(c.foreground)))
                             .children(icon("Send", 12., h(c.muted)))
                             .child(rules::SEND_ALL_NOW)
+                            // QueueIndicator.tsx:74-82.
+                            .pressable(Role::Button, rules::SEND_ALL_NOW, c.accent)
+                            .focus_visible(inset_ring(c.accent))
+                            .keeps_focus()
+                            .aria_description(SEND_ALL_TITLE)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.act(window, cx, Composer::queue_send_all);
-                            })),
+                            }))
+                            .a11y(),
                     )
                 })
         });
@@ -1429,54 +1558,98 @@ impl ComposerView {
                         .hover(|d| d.text_color(h(c.foreground)))
                         .cursor_text()
                         .child(q.text.clone())
+                        // QueueIndicator.tsx:93-100: named by the message.
+                        .pressable(Role::Button, q.text.clone(), c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .keeps_focus()
+                        .aria_description(rules::QUEUE_TEXT_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let id = e1.clone();
                             this.act(window, cx, |m| m.queue_edit(&id));
-                        })),
+                        }))
+                        .a11y(),
                 )
                 .child(
                     self.queue_button(("queue-up", i), "ArrowUp", "Up", i > 0, c)
                         .debug_selector(move || format!("queue-up-{i}"))
-                        .when(i > 0, |d| {
-                            d.on_click(cx.listener(move |this, _, window, cx| {
-                                let id = up.clone();
-                                this.act(window, cx, |m| m.queue_move(&id, -1.0));
-                            }))
-                        }),
+                        // QueueIndicator.tsx:103-111 (`disabled={i === 0}`).
+                        .aria_description(rules::QUEUE_UP_TITLE)
+                        .map(|d| {
+                            if i > 0 {
+                                d.pressable(Role::Button, "Up", c.accent)
+                                    .focus_visible(inset_ring(c.accent))
+                                    .keeps_focus()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let id = up.clone();
+                                        this.act(window, cx, |m| m.queue_move(&id, -1.0));
+                                    }))
+                            } else {
+                                d.role(Role::Button).aria_label("Up")
+                            }
+                        })
+                        .a11y_disabled(i == 0),
                 )
                 .child(
                     self.queue_button(("queue-down", i), "ArrowDown", "Down", i + 1 < n, c)
                         .debug_selector(move || format!("queue-down-{i}"))
-                        .when(i + 1 < n, |d| {
-                            d.on_click(cx.listener(move |this, _, window, cx| {
-                                let id = down.clone();
-                                this.act(window, cx, |m| m.queue_move(&id, 1.0));
-                            }))
-                        }),
+                        // QueueIndicator.tsx:112-120.
+                        .aria_description(rules::QUEUE_DOWN_TITLE)
+                        .map(|d| {
+                            if i + 1 < n {
+                                d.pressable(Role::Button, "Down", c.accent)
+                                    .focus_visible(inset_ring(c.accent))
+                                    .keeps_focus()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let id = down.clone();
+                                        this.act(window, cx, |m| m.queue_move(&id, 1.0));
+                                    }))
+                            } else {
+                                d.role(Role::Button).aria_label("Down")
+                            }
+                        })
+                        .a11y_disabled(i + 1 >= n),
                 )
                 .child(
                     self.queue_button(("queue-now", i), "Send", "Send now", true, c)
                         .debug_selector(move || format!("queue-send-now-{i}"))
+                        // QueueIndicator.tsx:124-131.
+                        .pressable(Role::Button, "Send now", c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .keeps_focus()
+                        .aria_description(rules::QUEUE_SEND_NOW_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let id = now.clone();
                             this.act(window, cx, |m| m.queue_send_now(&id));
-                        })),
+                        }))
+                        .a11y(),
                 )
                 .child(
                     self.queue_button(("queue-edit", i), "Pencil", "Edit", true, c)
                         .debug_selector(move || format!("queue-edit-{i}"))
+                        // QueueIndicator.tsx:134-142.
+                        .pressable(Role::Button, "Edit", c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .keeps_focus()
+                        .aria_description(rules::QUEUE_EDIT_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let id = e2.clone();
                             this.act(window, cx, |m| m.queue_edit(&id));
-                        })),
+                        }))
+                        .a11y(),
                 )
                 .child(
                     self.queue_button(("queue-remove", i), "X", "Remove", true, c)
                         .debug_selector(move || format!("queue-remove-{i}"))
+                        // QueueIndicator.tsx:144-151.
+                        .pressable(Role::Button, "Remove", c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .keeps_focus()
+                        .aria_description(rules::QUEUE_REMOVE_TITLE)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let id = rm.clone();
                             this.act(window, cx, |m| m.queue_remove(&id));
-                        })),
+                        }))
+                        .a11y(),
                 )
         });
         let amber = step("amber-500");
@@ -1517,10 +1690,15 @@ impl ComposerView {
         let muted70 = a(c.muted, 70.);
         let amber = h(step("amber-400"));
         let left: AnyElement = if let Some(n) = self.model.send_failed_notice() {
+            // `role="status"` (PromptInput.tsx:2375).
             div()
+                .id("composer-send-failed-notice")
+                .role(Role::Status)
+                .aria_value(n.to_owned())
                 .debug_selector(|| "composer-send-failed-notice".into())
                 .text_color(amber)
                 .child(n.to_owned())
+                .a11y_live(Live::Polite)
                 .into_any_element()
         } else if let Some(n) = self.model.invisible_notice() {
             div()
@@ -1528,7 +1706,7 @@ impl ComposerView {
                 .child(n.to_owned())
                 .into_any_element()
         } else if let Some(n) = self.model.voice().footer_notice() {
-            self.voice_notice(n, text, cx).into_any_element()
+            self.voice_notice(n, text, cx)
         } else if let Some((hint, state)) = self.model.hint() {
             match state {
                 HintState::Active => div()
@@ -1540,10 +1718,20 @@ impl ComposerView {
                     .cursor_pointer()
                     .child(hint.label)
                     .child(div().text_color(muted70).child("\u{b7} ignore"))
+                    // PromptInput.tsx:2413-2423.
+                    .pressable(
+                        Role::Button,
+                        format!("{} \u{b7} ignore", hint.label),
+                        c.accent,
+                    )
+                    .focus_visible(inset_ring(c.accent))
+                    .keeps_focus()
+                    .aria_description(rules::HINT_DISMISS_TITLE)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model.dismiss_hint();
                         cx.notify();
                     }))
+                    .a11y()
                     .into_any_element(),
                 HintState::Ignored => div()
                     .id("composer-hint")
@@ -1554,10 +1742,20 @@ impl ComposerView {
                     .cursor_pointer()
                     .child(hint.ignored_label.unwrap_or_default())
                     .child(div().text_color(muted70).child("\u{b7} undo"))
+                    // PromptInput.tsx:2424-2440.
+                    .pressable(
+                        Role::Button,
+                        format!("{} \u{b7} undo", hint.ignored_label.unwrap_or_default()),
+                        c.accent,
+                    )
+                    .focus_visible(inset_ring(c.accent))
+                    .keeps_focus()
+                    .aria_description(rules::HINT_RESTORE_TITLE)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model.restore_hint();
                         cx.notify();
                     }))
+                    .a11y()
                     .into_any_element(),
             }
         } else {
@@ -1577,9 +1775,15 @@ impl ComposerView {
                             .cursor_pointer()
                             .hover(|d| d.text_color(h(c.foreground)))
                             .child(rules::SEND_NOW_HINT)
+                            // PromptInput.tsx:2453-2466.
+                            .pressable(Role::Button, rules::SEND_NOW_HINT, c.accent)
+                            .focus_visible(inset_ring(c.accent))
+                            .keeps_focus()
+                            .aria_description(SEND_ALL_TITLE)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.act(window, cx, Composer::queue_send_all);
-                            })),
+                            }))
+                            .a11y(),
                     )
                 })
                 .into_any_element()
@@ -1623,7 +1827,12 @@ impl ComposerView {
         let cmd = self.model.sudo_prompt()?.to_owned();
         let running = self.model.bash_running();
         Some(
+            // `role="dialog" aria-modal="true" aria-label="Enter sudo
+            // password"` (PromptInput.tsx:2512-2514).
             div()
+                .id("composer-sudo-modal")
+                .role(Role::Dialog)
+                .aria_label(SUDO_LABEL)
                 .debug_selector(|| "composer-sudo-modal".into())
                 .mb(px(8.))
                 .w_full()
@@ -1654,7 +1863,12 @@ impl ComposerView {
                         .text_color(h(c.foreground))
                         .child(cmd),
                 )
-                .child(Input::new(&self.sudo).disabled(running))
+                // Named by its placeholder, as the TS's `<input>` is.
+                .child(
+                    Input::new(&self.sudo)
+                        .aria_label(SUDO_FIELD_LABEL)
+                        .disabled(running),
+                )
                 .child(
                     div()
                         .flex()
@@ -1669,11 +1883,15 @@ impl ComposerView {
                                 .text_color(h(c.muted))
                                 .cursor_pointer()
                                 .child("Cancel")
+                                .pressable(Role::Button, "Cancel", c.accent)
+                                .focus_visible(inset_ring(c.accent))
+                                .keeps_focus()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.model.sudo_cancel();
                                     this.sudo.update(cx, |s, cx| s.set_value("", window, cx));
                                     cx.notify();
-                                })),
+                                }))
+                                .a11y(),
                         )
                         .child(
                             div()
@@ -1688,10 +1906,14 @@ impl ComposerView {
                                 .text_size(px(14.))
                                 .text_color(h(step("amber-300")))
                                 .cursor_pointer()
-                                .child(if running { "Running\u{2026}" } else { "Run" })
+                                .child(sudo_run_label(running))
+                                .pressable(Role::Button, sudo_run_label(running), c.accent)
+                                .focus_visible(inset_ring(c.accent))
+                                .keeps_focus()
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.submit_sudo(window, cx);
-                                })),
+                                }))
+                                .a11y(),
                         ),
                 )
                 .child(
@@ -1699,6 +1921,7 @@ impl ComposerView {
                         "The password is sent once over a local request and never persisted.",
                     ),
                 )
+                .a11y_modal(true)
                 .into_any_element(),
         )
     }
@@ -1751,7 +1974,9 @@ impl ComposerView {
                 .child("BASH")
         });
         let weak = cx.entity().downgrade();
+        // A `<textarea>` with no label: named by its placeholder.
         let editor = Textarea::new(&self.editor)
+            .aria_label(self.placeholder)
             .appearance(false)
             .disabled(self.disabled)
             .on_paste(move |item, window, cx| {
@@ -1781,12 +2006,21 @@ impl ComposerView {
                 .text_color(h(c.accent))
                 .children(icon("Hourglass", 14., h(c.accent)))
                 .child("Queue")
-                .when(send_disabled, |d| d.opacity(0.4))
-                .when(!send_disabled, |d| {
-                    d.cursor_pointer()
-                        .hover(|d| d.bg(a(c.accent, 25.)))
-                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                // PromptInput.tsx:2284-2298 (`disabled`: no tab stop).
+                .aria_description(QUEUE_TITLE)
+                .map(|d| {
+                    if send_disabled {
+                        d.role(Role::Button).aria_label("Queue").opacity(0.4)
+                    } else {
+                        d.cursor_pointer()
+                            .hover(|d| d.bg(a(c.accent, 25.)))
+                            .pressable(Role::Button, "Queue", c.accent)
+                            .focus_visible(inset_ring(c.accent))
+                            .keeps_focus()
+                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                    }
                 })
+                .a11y_disabled(send_disabled)
         });
         let end_btn = if pending {
             div()
@@ -1802,7 +2036,13 @@ impl ComposerView {
                 .cursor_pointer()
                 .hover(|d| d.bg(h(step("red-500"))))
                 .children(icon("Square", 14., gpui_kit::white()))
+                // PromptInput.tsx:2300-2311. The ring is the foreground's:
+                // the accent's would not show on a filled button.
+                .pressable(Role::Button, INTERRUPT_TITLE, c.foreground)
+                .focus_visible(inset_ring(c.foreground))
+                .keeps_focus()
                 .on_click(cx.listener(|this, _, window, cx| this.interrupt(window, cx)))
+                .a11y_disabled(false)
         } else {
             div()
                 .id("composer-send")
@@ -1815,12 +2055,20 @@ impl ComposerView {
                 .rounded_full()
                 .bg(h(c.accent))
                 .children(icon("ArrowUp", 16., gpui_kit::white()))
-                .when(send_disabled, |d| d.opacity(0.4))
-                .when(!send_disabled, |d| {
-                    d.cursor_pointer()
-                        .hover(|d| d.opacity(0.9))
-                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                // PromptInput.tsx:2312-2325 (`disabled`: no tab stop).
+                .map(|d| {
+                    if send_disabled {
+                        d.role(Role::Button).aria_label(SEND_TITLE).opacity(0.4)
+                    } else {
+                        d.cursor_pointer()
+                            .hover(|d| d.opacity(0.9))
+                            .pressable(Role::Button, SEND_TITLE, c.foreground)
+                            .focus_visible(inset_ring(c.foreground))
+                            .keeps_focus()
+                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+                    }
                 })
+                .a11y_disabled(send_disabled)
         };
         div()
             .debug_selector(|| "composer-frame".into())
@@ -1852,13 +2100,14 @@ impl ComposerView {
                     .cursor_pointer()
                     .hover(|d| d.bg(h(c.panel)))
                     .children(icon("Paperclip", 16., h(c.muted)))
-                    // PromptInput.tsx:2097.
-                    .tooltip(tip(
-                        "Attach file \u{2014} images embed inline, other files are \
-                                  inserted as @path mentions"
-                            .into(),
-                    ))
-                    .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx))),
+                    // PromptInput.tsx:2097: an icon button, named by its
+                    // `title`.
+                    .tooltip(tip(ATTACH_TITLE.into()))
+                    .pressable(Role::Button, ATTACH_TITLE, c.accent)
+                    .focus_visible(inset_ring(c.accent))
+                    .keeps_focus()
+                    .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
+                    .a11y(),
             )
             .child(
                 div()
@@ -1873,6 +2122,11 @@ impl ComposerView {
             .children(queue_btn)
             .child(end_btn)
     }
+}
+
+/// The sudo card's submit button's text (PromptInput.tsx:2573).
+fn sudo_run_label(running: bool) -> &'static str {
+    if running { "Running\u{2026}" } else { "Run" }
 }
 
 /// `Date.now()`.
@@ -1897,15 +2151,33 @@ impl ComposerView {
             self.scrolled_to = Some((kind, hi));
             self.menu_scroll.scroll_to_item(child);
         }
-        let (id, max_h, body) = match menu {
-            Menu::Slash(m) => ("composer-slash-picker", 384., self.slash_menu(m, c, cx)),
-            Menu::At(m) => ("composer-at-picker", 288., self.at_menu(m, c, cx)),
-            Menu::Emoji(m) => ("composer-emoji-picker", 288., self.emoji_menu(m, c, cx)),
+        // A ListBox named by its header; its rows are the options.
+        let (id, name, max_h, body) = match menu {
+            Menu::Slash(m) => (
+                "composer-slash-picker",
+                crate::slash::HEADER,
+                384.,
+                self.slash_menu(m, c, cx),
+            ),
+            Menu::At(m) => (
+                "composer-at-picker",
+                crate::mention::HEADER,
+                288.,
+                self.at_menu(m, c, cx),
+            ),
+            Menu::Emoji(m) => (
+                "composer-emoji-picker",
+                crate::emoji::HEADER,
+                288.,
+                self.emoji_menu(m, c, cx),
+            ),
         };
         Some(
             deferred(
                 div()
                     .id(id)
+                    .role(Role::ListBox)
+                    .aria_label(name)
                     .debug_selector(move || id.into())
                     .occlude()
                     .absolute()
@@ -1923,7 +2195,8 @@ impl ComposerView {
                     .p(px(4.))
                     .shadow_2xl()
                     .text_color(h(c.foreground))
-                    .children(body),
+                    .children(body)
+                    .a11y(),
             )
             .with_priority(1)
             .into_any_element(),
@@ -1931,16 +2204,33 @@ impl ComposerView {
     }
 
     /// A row: hover highlights, a press picks (the editor keeps focus).
+    /// An option of the picker's ListBox: `name`d, `selected` while
+    /// highlighted, the `i`th of `count`; a screen reader's press picks it.
+    /// It takes no focus and makes no active-descendant claim (see the
+    /// module docs).
+    #[allow(clippy::too_many_arguments)]
     fn menu_row(
         &self,
         id: (&'static str, usize),
         i: usize,
+        count: usize,
+        name: String,
         selected: bool,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<Div> {
+        let weak = cx.entity().downgrade();
         div()
             .id(id)
+            .role(Role::ListBoxOption)
+            .aria_label(name)
+            .aria_selected(selected)
+            .aria_position_in_set(i + 1)
+            .aria_size_of_set(count)
+            .on_a11y_action(gpui_kit::accesskit::Action::Click, move |_, window, cx| {
+                weak.update(cx, |this, cx| this.pick_row(i, window, cx))
+                    .ok();
+            })
             .w_full()
             .flex()
             .gap(px(8.))
@@ -1984,6 +2274,7 @@ impl ComposerView {
             .text_color(h(c.muted))
             .child(crate::slash::HEADER.to_uppercase())
             .into_any_element();
+        let count = m.rows.len();
         let rows = m.rows.into_iter().enumerate().map(|(i, row)| {
             let selected = i == m.hi;
             let s = &row.suggestion;
@@ -2053,32 +2344,42 @@ impl ComposerView {
             div()
                 .children(category)
                 .child(
-                    self.menu_row(("slash-row", i), i, selected, c, cx)
-                        .debug_selector(move || format!("composer-slash-row-{i}"))
-                        .items_start()
-                        .py(px(6.))
-                        .child(Self::pointer(selected, c).mt(px(2.)))
-                        .child(
+                    self.menu_row(
+                        ("slash-row", i),
+                        i,
+                        count,
+                        format!("/{}", s.name),
+                        selected,
+                        c,
+                        cx,
+                    )
+                    .aria_description(s.description.clone())
+                    .debug_selector(move || format!("composer-slash-row-{i}"))
+                    .items_start()
+                    .py(px(6.))
+                    .child(Self::pointer(selected, c).mt(px(2.)))
+                    .child(
+                        div()
+                            .mt(px(2.))
+                            .size(px(16.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.))
+                            .bg(bg)
+                            .children(icon(icon_name, 10., fg)),
+                    )
+                    .child(
+                        div().flex_1().min_w_0().child(line).child(
                             div()
-                                .mt(px(2.))
-                                .size(px(16.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(4.))
-                                .bg(bg)
-                                .children(icon(icon_name, 10., fg)),
-                        )
-                        .child(
-                            div().flex_1().min_w_0().child(line).child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(h(c.muted))
-                                    .child(s.description.clone()),
-                            ),
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(h(c.muted))
+                                .child(s.description.clone()),
                         ),
+                    )
+                    .a11y(),
                 )
                 .into_any_element()
         });
@@ -2102,18 +2403,28 @@ impl ComposerView {
             )
             .into_any_element();
         let error = m.error.map(|e| {
+            // `role="alert"` (AtMentionPicker.tsx:204).
             div()
+                .id("composer-at-search-error")
+                .role(Role::Alert)
+                .aria_value(e.clone())
                 .debug_selector(|| "composer-at-search-error".into())
                 .px(px(8.))
                 .py(px(4.))
                 .text_size(px(12.))
                 .text_color(h(step("red-300")))
                 .child(e)
+                .a11y_live(Live::Assertive)
                 .into_any_element()
         });
+        let count = m.rows.len();
         let rows = m.rows.into_iter().enumerate().map(|(i, item)| {
             let selected = i == m.hi;
-            self.menu_row(("at-row", i), i, selected, c, cx)
+            let label = item.label().to_owned();
+            self.menu_row(("at-row", i), i, count, label, selected, c, cx)
+                .when_some(item.aside(), |d, aside| {
+                    d.aria_description(aside.to_owned())
+                })
                 .debug_selector(move || format!("composer-at-row-{i}"))
                 .items_center()
                 .py(px(4.))
@@ -2137,6 +2448,7 @@ impl ComposerView {
                         .text_color(h(c.muted))
                         .child(aside.to_owned())
                 }))
+                .a11y()
                 .into_any_element()
         });
         std::iter::once(header).chain(error).chain(rows).collect()
@@ -2154,8 +2466,11 @@ impl ComposerView {
             .child(crate::emoji::HEADER.to_uppercase())
             .child(m.count.to_uppercase())
             .into_any_element();
+        let count = m.rows.len();
         let rows = m.rows.into_iter().enumerate().map(|(i, (name, emoji))| {
-            self.menu_row(("emoji-row", i), i, i == m.hi, c, cx)
+            // The option's text (EmojiShortcodePicker.tsx:91-110).
+            let label = format!("{emoji} :{name}:");
+            self.menu_row(("emoji-row", i), i, count, label, i == m.hi, c, cx)
                 .debug_selector(move || format!("composer-emoji-row-{i}"))
                 .items_center()
                 .py(px(4.))
@@ -2169,6 +2484,7 @@ impl ComposerView {
                         .text_color(h(c.muted))
                         .child(format!(":{name}:")),
                 )
+                .a11y()
                 .into_any_element()
         });
         std::iter::once(header).chain(rows).collect()
@@ -2213,6 +2529,9 @@ impl Render for ComposerView {
         let wide = self.wide_drop_target;
         div()
             .id("composer")
+            // Names the composer in the focus path, around the box and
+            // its controls alike (U22g): no binding reads it.
+            .key_context(KEY_CONTEXT)
             .debug_selector(|| "composer".into())
             .on_action(|_: &Mounted, _, _| {})
             .flex_none()
@@ -2227,6 +2546,14 @@ impl Render for ComposerView {
                     this.drop_paths(paths, window, cx);
                 }))
             })
+            // ChatSurface's "Message queued." live region
+            // (ChatSurface.tsx:2318) and ModeSelector's
+            // (ModeSelector.tsx:120-127), both `sr-only`.
+            .child(sr_status(QUEUE_LIVE_ID, self.model.announcement()))
+            .children(
+                (self.mode_shown && self.mode_words.is_some())
+                    .then(|| sr_status(MODE_LIVE_ID, self.mode_live.said())),
+            )
             .children(suggestions.map(|s| column(div().px(px(16.))).child(s)))
             .children(queue.map(|q| column(div().px(px(16.))).child(q)))
             .child(
@@ -2305,10 +2632,20 @@ impl ComposerView {
                         // PromptInput.tsx:1979.
                         .tooltip(tip(format!("Click to zoom \u{b7} [Image #{ordinal}]")))
                         .child(picture)
+                        // An image button, named by its `title`. The ring
+                        // is claudius-a11y's outer one: the picture covers
+                        // an inset one.
+                        .pressable(
+                            Role::Button,
+                            format!("Click to zoom \u{b7} [Image #{ordinal}]"),
+                            c.accent,
+                        )
+                        .keeps_focus()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_lightbox(&zoom, cx);
                             window.focus(&this.lightbox_focus, cx);
-                        })),
+                        }))
+                        .a11y(),
                 )
                 .child(
                     div()
@@ -2327,9 +2664,13 @@ impl ComposerView {
                         .hover(move |d| d.text_color(red400))
                         // PromptInput.tsx:1992.
                         .tooltip(tip(format!("Remove [Image #{ordinal}]")))
+                        .pressable(Role::Button, format!("Remove [Image #{ordinal}]"), c.accent)
+                        .focus_visible(inset_ring(c.accent))
+                        .keeps_focus()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.remove_image(&id, window, cx);
-                        })),
+                        }))
+                        .a11y(),
                 )
                 .child(
                     div()

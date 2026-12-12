@@ -560,3 +560,95 @@ fn leaving_the_chat_page_releases_the_mic() {
     assert!(rig.link.closed());
     assert!(!rig.link.urls().iter().any(|u| u.contains("/close")));
 }
+
+#[test]
+fn the_mic_and_the_self_stop_notice_are_named_for_a_screen_reader() {
+    // U22g: the mic is an icon button named by its `title`
+    // (PromptInput.tsx:2258-2266) and described by the footer's notice
+    // while it shows (`aria-describedby`, :2267-2271); the notice is a
+    // `role="status"` (:2396) with a "· dismiss" button (:2403-2411).
+    use claudius_a11y::{Live, Role, probe};
+    use gpui::Focusable as _;
+    probe::enable();
+    let mut app = app();
+    let (view, cx, rig) = open(&mut app, FakeAudio::new(), true);
+    let node = |cx: &mut VisualTestContext, id: &str| {
+        cx.update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} is probed"))
+    };
+    let mic = node(cx, "composer-mic");
+    assert_eq!(mic.role(), Some(Role::Button));
+    assert_eq!(mic.name(), Some("Voice dictation"));
+    assert_eq!(mic.description(), None);
+    assert!(mic.focusable() && mic.clickable() && mic.in_tree());
+    assert!(cx.update(|window, _| probe::find(window, "composer-voice-stop-notice").is_none()));
+    // Listening (the button pulses: the node is the same one).
+    dictating(cx, &rig);
+    let mic = node(cx, "composer-mic");
+    assert_eq!(mic.name(), Some("Stop dictation"));
+    assert_eq!(mic.description(), None);
+    assert!(
+        cx.update(|window, cx| view.read(cx).focus_handle(cx).is_focused(window)),
+        "a click on the mic leaves the focus in the box"
+    );
+    // A self-stop: the notice, and the mic carries it.
+    emit(cx, &rig, said("TranscriptText", "kept"));
+    emit(
+        cx,
+        &rig,
+        frame("close", r#"{"code":1011,"reason":"idle timeout"}"#),
+    );
+    let notice = cx
+        .update(|_, cx| {
+            view.read(cx)
+                .model()
+                .voice()
+                .footer_notice()
+                .map(str::to_owned)
+        })
+        .expect("a notice");
+    let mic = node(cx, "composer-mic");
+    assert_eq!(
+        mic.name(),
+        Some(format!("{notice} Click to dictate again.").as_str())
+    );
+    assert_eq!(mic.description(), Some(notice.as_str()));
+    let status = node(cx, "composer-voice-stop-notice");
+    assert_eq!(status.role(), Some(Role::Status));
+    assert_eq!(status.live(), Some(Live::Polite));
+    assert_eq!(status.value(), Some(notice.as_str()));
+    assert!(!status.focusable());
+    let dismiss = node(cx, "composer-voice-stop-notice-dismiss");
+    assert_eq!(dismiss.role(), Some(Role::Button));
+    assert_eq!(dismiss.name(), Some("\u{b7} dismiss"));
+    assert_eq!(dismiss.description(), Some("Dismiss"));
+    assert!(dismiss.focusable() && dismiss.clickable());
+    // Dismissed: the status goes, and the mic is plain again.
+    click(cx, "composer-voice-stop-notice-dismiss");
+    assert!(cx.update(|window, _| probe::find(window, "composer-voice-stop-notice").is_none()));
+    let mic = node(cx, "composer-mic");
+    assert_eq!(mic.name(), Some("Voice dictation"));
+    assert_eq!(mic.description(), None);
+    // A failed send's notice takes the footer before the self-stop's
+    // (PromptInput.tsx:2375 over :2396): the mic isn't described by a
+    // notice the footer doesn't show (:2267-2271).
+    view.update_in(cx, |v, window, cx| {
+        v.set_session(None, window, cx);
+        v.inject("nowhere to go", window, cx);
+        v.submit(window, cx);
+    });
+    settle(cx);
+    dictating(cx, &rig);
+    emit(
+        cx,
+        &rig,
+        frame("close", r#"{"code":1011,"reason":"idle timeout"}"#),
+    );
+    assert!(cx.update(|_, cx| {
+        let m = view.read(cx).model();
+        m.voice().footer_notice().is_some() && m.send_failed_notice().is_some()
+    }));
+    assert!(drawn(cx, "composer-send-failed-notice"));
+    assert!(!drawn(cx, "composer-voice-stop-notice"));
+    assert_eq!(node(cx, "composer-mic").description(), None);
+}

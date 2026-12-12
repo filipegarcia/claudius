@@ -30,8 +30,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_theme::prompt::PromptColor;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
-        WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, Keystroke,
+        WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -42,6 +42,8 @@ mod shots {
         setup: Setup,
         /// Reply batches to play once the setup ran.
         play: usize,
+        /// Keys pressed last, from the box (U22g: the focus ring).
+        keys: &'static [&'static str],
     }
 
     fn submit(
@@ -62,6 +64,7 @@ mod shots {
                 name: "empty",
                 setup: |_, _, _| {},
                 play: 0,
+                keys: &[],
             },
             Scene {
                 name: "multiline-draft",
@@ -75,6 +78,7 @@ mod shots {
                     });
                 },
                 play: 0,
+                keys: &[],
             },
             Scene {
                 name: "bash-mode",
@@ -82,6 +86,7 @@ mod shots {
                     view.update(cx, |v, cx| v.inject("!git status --short", window, cx));
                 },
                 play: 0,
+                keys: &[],
             },
             Scene {
                 name: "running-two-queued",
@@ -94,11 +99,13 @@ mod shots {
                     });
                 },
                 play: 3,
+                keys: &[],
             },
             Scene {
                 name: "suggestions",
                 setup: |view, window, cx| submit(view, "What can the composer do?", window, cx),
                 play: usize::MAX,
+                keys: &[],
             },
             Scene {
                 name: "prompt-color",
@@ -110,6 +117,7 @@ mod shots {
                     });
                 },
                 play: 0,
+                keys: &[],
             },
             // The pickers (U07b): a filtered slash list with its matched
             // letters, the `@` files and agents, the `:shortcode:` list.
@@ -119,6 +127,7 @@ mod shots {
                     view.update(cx, |v, cx| v.inject("/co", window, cx));
                 },
                 play: 0,
+                keys: &[],
             },
             Scene {
                 name: "at-picker",
@@ -126,6 +135,7 @@ mod shots {
                     view.update(cx, |v, cx| v.inject("Look at @co", window, cx));
                 },
                 play: 0,
+                keys: &[],
             },
             Scene {
                 name: "emoji-picker",
@@ -133,6 +143,26 @@ mod shots {
                     view.update(cx, |v, cx| v.inject("Nice work :smi", window, cx));
                 },
                 play: 0,
+                keys: &[],
+            },
+            // U22g: Tab from the box is Send, with its keyboard focus ring.
+            Scene {
+                name: "focus-send",
+                setup: |view, window, cx| {
+                    view.update(cx, |v, cx| v.inject("Sent by keyboard", window, cx));
+                },
+                play: 0,
+                keys: &["tab"],
+            },
+            // U22g: Shift-Tab into the queue strip rings a row's last button.
+            Scene {
+                name: "focus-queue-row",
+                setup: |view, window, cx| {
+                    submit(view, "Port the composer's queue strip", window, cx);
+                    submit(view, "Then run the app gate", window, cx);
+                },
+                play: 3,
+                keys: &["shift-tab", "shift-tab"],
             },
         ]
     }
@@ -206,6 +236,21 @@ mod shots {
             }
         }
         draw(&mut cx, handle)?;
+        if !scene.keys.is_empty() {
+            cx.update_window(handle, |_, window, cx| {
+                let focus = gpui::Focusable::focus_handle(view.read(cx), cx);
+                window.focus(&focus, cx);
+            })?;
+            draw(&mut cx, handle)?;
+            // The keys, then one no one binds: the keyboard is the last
+            // input, so the ring draws.
+            for key in scene.keys.iter().chain(&["f19"]) {
+                cx.update_window(handle, |_, window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse(key).expect("a key"), cx);
+                })?;
+                draw(&mut cx, handle)?;
+            }
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-composer-{}.png", theme.id(), scene.name));
         image.save(&path)?;

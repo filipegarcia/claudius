@@ -496,3 +496,67 @@ fn removing_the_zoomed_image_closes_the_lightbox() {
         None
     );
 }
+
+#[test]
+fn an_image_chips_buttons_are_named_by_their_titles() {
+    // U22g: the thumbnail and its X are image / icon buttons named by
+    // their `title`s (PromptInput.tsx:1979, :1992).
+    use claudius_a11y::{Role, probe};
+    probe::enable();
+    let dir = Scratch::new("a11y");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    paste(
+        cx,
+        ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png())),
+    );
+    paste(
+        cx,
+        ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png())),
+    );
+    assert_eq!(images(&view, cx).len(), 2);
+    for (i, ordinal) in [(0, 1), (1, 2)] {
+        let zoom = cx
+            .update(|window, _| probe::find(window, &format!("composer-image-zoom-{i}")))
+            .expect("the thumbnail is probed");
+        assert_eq!(zoom.role(), Some(Role::Button));
+        assert_eq!(
+            zoom.name(),
+            Some(format!("Click to zoom \u{b7} [Image #{ordinal}]").as_str())
+        );
+        assert!(zoom.focusable() && zoom.clickable() && zoom.in_tree());
+        let remove = cx
+            .update(|window, _| probe::find(window, &format!("composer-image-remove-{i}")))
+            .expect("the X is probed");
+        assert_eq!(remove.role(), Some(Role::Button));
+        assert_eq!(
+            remove.name(),
+            Some(format!("Remove [Image #{ordinal}]").as_str())
+        );
+        assert!(remove.focusable() && remove.clickable() && remove.in_tree());
+    }
+    // A press on a thumbnail leaves the focus in the box (released
+    // elsewhere: no zoom).
+    let at = cx.debug_bounds("composer-image-zoom-1").expect("drawn");
+    cx.simulate_mouse_down(
+        gpui::point(at.left() + gpui::px(3.), at.bottom() - gpui::px(3.)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    settle(cx);
+    assert!(
+        cx.update(|window, cx| {
+            gpui::Focusable::focus_handle(view.read(cx), cx).is_focused(window)
+        }),
+        "the box keeps the focus"
+    );
+    cx.simulate_mouse_up(
+        gpui::point(gpui::px(1.), gpui::px(1.)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    settle(cx);
+    click(cx, "composer-image-remove-0");
+    assert_eq!(images(&view, cx).len(), 1);
+}

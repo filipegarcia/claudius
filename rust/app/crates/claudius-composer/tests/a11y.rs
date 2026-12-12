@@ -1,0 +1,950 @@
+//! The composer's accessibility (U22g), headless under gpui-kit's `Root`
+//! (its Tab / Shift-Tab, as the app's windows) with claudius-a11y's probe:
+//! the frame's controls are named Buttons reached by Tab and pressed by
+//! Enter or Space, a mouse press on one leaves the focus in the box, the
+//! queue strip's rows, the suggestion chips, the footer's hints and
+//! notices, the pickers as ListBoxes of options with their selection,
+//! position and set size, the sudo card as a modal Dialog, and the two live
+//! regions ("Message queued.", the permission mode). The names are the TS
+//! markup's (PromptInput.tsx, QueueIndicator.tsx, the pickers,
+//! ModeSelector.tsx). macOS (the CoreText text system).
+//!
+//! The probe sees each element's own node, not the tree (U22c): what
+//! VoiceOver says, and which node it reports as focused, are U22b's.
+
+#![cfg(target_os = "macos")]
+
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use claudius_a11y::probe::{self, Snapshot};
+use claudius_a11y::{Live, Role};
+use claudius_chat::fixture::FixtureTranscripts;
+use claudius_chat::source::TranscriptChange;
+use claudius_client::effect::{FetchOutcome, FetchRequest};
+use claudius_client::state::ChatState;
+use claudius_composer::fixture::FixtureComposer;
+use claudius_composer::model::Menu;
+use claudius_composer::view::{
+    ATTACH_TITLE, INTERRUPT_TITLE, MODE_LIVE_ID, QUEUE_LIVE_ID, QUEUE_TITLE, SEND_ALL_TITLE,
+    SEND_TITLE, SUDO_LABEL,
+};
+use claudius_composer::{ComposerTarget, ComposerView, SessionCall, rules};
+use claudius_gpui_theme::ThemeName;
+use futures::channel::{mpsc, oneshot};
+use gpui::{
+    AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::{Value, json};
+
+const S1: &str = "a11y-s1";
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn fixture() -> Arc<FixtureComposer> {
+    FixtureComposer::new(Arc::new(FixtureTranscripts::new()), None)
+}
+
+/// The composer under gpui-kit's `Root`, bound to `S1`, its box focused.
+fn open(
+    app: &mut TestAppContext,
+    target: Arc<dyn ComposerTarget>,
+) -> (Entity<ComposerView>, VisualTestContext) {
+    probe::enable();
+    let (handle, view) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| ComposerView::new(target, ThemeName::Dark, window, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(900.), px(700.)));
+    view.update_in(&mut cx, |v, window, cx| v.set_session(Some(S1), window, cx));
+    settle(&mut cx);
+    assert!(in_box(&view, &mut cx), "the box takes the focus");
+    (view, cx)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+fn keys(cx: &mut VisualTestContext, k: &str) {
+    cx.simulate_keystrokes(k);
+    settle(cx);
+}
+
+/// A key's press and release (GPUI clicks a focused control on the
+/// release).
+fn press(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    settle(cx);
+}
+
+fn typed(cx: &mut VisualTestContext, text: &str) {
+    cx.simulate_input(text);
+    settle(cx);
+}
+
+fn send(cx: &mut VisualTestContext, text: &str) {
+    typed(cx, text);
+    keys(cx, "enter");
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(b.center(), Modifiers::default());
+    settle(cx);
+}
+
+/// A mouse press on each drawn control leaves the focus where it was
+/// (the release is elsewhere, so nothing is clicked). The controls' ids.
+fn presses_keep_the_focus(cx: &mut VisualTestContext) -> Vec<String> {
+    let controls: Vec<(String, gpui::Point<gpui::Pixels>)> = cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            .filter(|s| s.focusable())
+            .filter_map(|s| Some((s.path.last()?.clone(), s.bounds?.center())))
+            .collect()
+    });
+    let before = cx.update(|window, cx| window.focused(cx));
+    assert!(before.is_some(), "something has the focus");
+    let mut ids = Vec::new();
+    for (id, at) in controls {
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+        settle(cx);
+        let now = cx.update(|window, cx| window.focused(cx));
+        assert!(now == before, "{id}: a press moved the focus");
+        cx.simulate_mouse_up(
+            gpui::point(px(1.), px(1.)),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        settle(cx);
+        ids.push(id);
+    }
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// The drawn node with the element id `id`.
+fn node(cx: &mut VisualTestContext, id: &str) -> Snapshot {
+    cx.update(|window, _| probe::find(window, id))
+        .unwrap_or_else(|| panic!("{id} is probed"))
+}
+
+fn gone(cx: &mut VisualTestContext, id: &str) -> bool {
+    cx.update(|window, _| probe::find(window, id)).is_none()
+}
+
+/// A control Tab reaches and Enter / Space / VoiceOver press.
+#[track_caller]
+fn is_button(n: &Snapshot, name: &str) {
+    assert_eq!(n.role(), Some(Role::Button), "{name}");
+    assert_eq!(n.name(), Some(name));
+    assert!(n.in_tree(), "{name}: in the tree");
+    assert!(n.focusable(), "{name}: focusable");
+    assert!(n.clickable(), "{name}: clickable");
+    assert!(!n.disabled(), "{name}: enabled");
+}
+
+/// A `disabled` button: named, in the tree, but no focus and no press.
+#[track_caller]
+fn is_disabled_button(n: &Snapshot, name: &str) {
+    assert_eq!(n.role(), Some(Role::Button), "{name}");
+    assert_eq!(n.name(), Some(name));
+    assert!(n.disabled(), "{name}: disabled");
+    assert!(!n.focusable(), "{name}: no focus");
+    assert!(!n.clickable(), "{name}: no press");
+}
+
+fn in_box(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| view.read(cx).focus_handle(cx).is_focused(window))
+}
+
+fn editor_text(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> String {
+    cx.update(|_, cx| view.read(cx).editor().read(cx).value().to_string())
+}
+
+fn queued(fx: &FixtureComposer) -> Vec<String> {
+    let mut out = Vec::new();
+    fx.read(S1, &mut |s| {
+        out = s
+            .queue
+            .iter()
+            .map(|q| q["text"].as_str().unwrap_or("").to_owned())
+            .collect();
+    });
+    out
+}
+
+fn sends(fx: &FixtureComposer) -> Vec<String> {
+    fx.calls()
+        .into_iter()
+        .filter_map(|(_, c)| match c {
+            SessionCall::Send { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pending(fx: &FixtureComposer) -> bool {
+    let mut p = false;
+    fx.read(S1, &mut |s| p = s.pending);
+    p
+}
+
+// ------------------------------------------------------------ the frame
+
+#[test]
+fn the_frames_controls_are_named_buttons() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    // The paperclip: an icon button named by its `title`
+    // (PromptInput.tsx:2095-2097).
+    is_button(&node(cx, "composer-attach"), ATTACH_TITLE);
+    assert!(ATTACH_TITLE.starts_with("Attach file \u{2014} images embed inline"));
+    // Send with an empty box is `disabled` (PromptInput.tsx:2315).
+    is_disabled_button(&node(cx, "composer-send"), SEND_TITLE);
+    assert_eq!(SEND_TITLE, "Send");
+    assert!(gone(cx, "composer-interrupt"));
+    assert!(gone(cx, "composer-queue"));
+    typed(cx, "hi");
+    is_button(&node(cx, "composer-send"), "Send");
+    // A turn running: Stop, and Queue (`disabled` while the box is empty).
+    keys(cx, "enter");
+    assert!(pending(&fx));
+    assert!(gone(cx, "composer-send"));
+    is_button(&node(cx, "composer-interrupt"), INTERRUPT_TITLE);
+    assert_eq!(INTERRUPT_TITLE, "Interrupt");
+    let queue = node(cx, "composer-queue");
+    is_disabled_button(&queue, "Queue");
+    assert_eq!(queue.description(), Some(QUEUE_TITLE));
+    assert_eq!(QUEUE_TITLE, "Queue \u{2014} sends after current response");
+    typed(cx, "next");
+    let queue = node(cx, "composer-queue");
+    is_button(&queue, "Queue");
+    assert_eq!(queue.description(), Some(QUEUE_TITLE));
+}
+
+#[test]
+fn tab_reaches_send_and_enter_presses_it() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    typed(cx, "by keyboard");
+    // Tab leaves the box (PromptInput lets the browser move the focus) for
+    // the next control: Send.
+    keys(cx, "tab");
+    assert!(!in_box(&view, cx));
+    assert_eq!(editor_text(&view, cx), "by keyboard", "no tab typed");
+    press(cx, "enter");
+    assert_eq!(sends(&fx), ["by keyboard"]);
+    // A send gives the focus back to the box (U07f).
+    assert!(in_box(&view, cx));
+    // Shift-Tab from the box is the paperclip; Tab comes back.
+    fx.finish(S1);
+    settle(cx);
+    typed(cx, "x");
+    keys(cx, "shift-tab");
+    assert!(!in_box(&view, cx));
+    keys(cx, "tab");
+    assert!(in_box(&view, cx));
+    // Space presses too: Tab to Send, Space.
+    keys(cx, "tab");
+    press(cx, "space");
+    assert_eq!(sends(&fx), ["by keyboard", "x"]);
+}
+
+#[test]
+fn tab_skips_a_disabled_send() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    // An empty box: Send is disabled, so Tab from the box wraps to the
+    // first control, the paperclip, and one more Tab is the box again.
+    keys(cx, "tab");
+    assert!(!in_box(&view, cx));
+    press(cx, "enter");
+    assert_eq!(sends(&fx), Vec::<String>::new(), "nothing to press");
+    keys(cx, "tab");
+    assert!(in_box(&view, cx), "attach, then the box: Send was skipped");
+}
+
+#[test]
+fn queue_and_stop_are_pressed_from_the_keyboard() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "running");
+    typed(cx, "later");
+    // Tab: Queue. Space queues the draft.
+    keys(cx, "tab");
+    press(cx, "space");
+    assert_eq!(queued(&fx), ["later"]);
+    assert!(in_box(&view, cx), "a queued send focuses the box");
+    // Queue is disabled again (an empty box), so Tab is Stop.
+    keys(cx, "tab");
+    press(cx, "enter");
+    assert!(
+        fx.calls()
+            .iter()
+            .any(|(_, c)| matches!(c, SessionCall::Interrupt)),
+        "Stop was pressed"
+    );
+}
+
+#[test]
+fn a_mouse_press_on_a_control_leaves_the_focus_in_the_box() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "running");
+    send(cx, "alpha");
+    send(cx, "beta");
+    // The press alone, on every control drawn: the frame's, the strip's
+    // and the footer's hint.
+    typed(cx, "a draft");
+    let calls = fx.calls().len();
+    let ids = presses_keep_the_focus(cx);
+    assert_eq!(ids.len(), 15, "{ids:?}");
+    assert_eq!(queued(&fx), ["alpha", "beta"]);
+    assert_eq!(fx.calls().len(), calls, "nothing was clicked");
+    assert_eq!(editor_text(&view, cx), "a draft");
+    keys(cx, "cmd-a");
+    keys(cx, "backspace");
+    for (selector, after) in [
+        ("queue-down-0", vec!["beta", "alpha"]),
+        ("queue-up-1", vec!["alpha", "beta"]),
+        ("queue-remove-0", vec!["beta"]),
+    ] {
+        click(cx, selector);
+        assert_eq!(queued(&fx), after, "{selector}");
+        assert!(in_box(&view, cx), "{selector}: the box keeps the focus");
+    }
+    // The keys still go to the box.
+    typed(cx, "typed after the clicks");
+    assert_eq!(editor_text(&view, cx), "typed after the clicks");
+}
+
+// -------------------------------------------------------- the queue strip
+
+#[test]
+fn the_queue_rows_are_named_buttons_with_their_titles() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "running");
+    send(cx, "alpha");
+    send(cx, "beta");
+    assert_eq!(queued(&fx), ["alpha", "beta"]);
+    // "Send all now" (QueueIndicator.tsx:74-82).
+    let all = node(cx, "queue-send-all-now");
+    is_button(&all, "Send all now");
+    assert_eq!(all.description(), Some(SEND_ALL_TITLE));
+    assert_eq!(
+        SEND_ALL_TITLE,
+        "Send all queued messages now (Ctrl+Enter) \u{2014} running tools move to the background"
+    );
+    for (i, text) in ["alpha", "beta"].into_iter().enumerate() {
+        // The message itself is a button (QueueIndicator.tsx:93-100).
+        let row = node(cx, &format!("queue-text-{i}"));
+        is_button(&row, text);
+        assert_eq!(
+            row.description(),
+            Some("Edit (move text back into the prompt)")
+        );
+        for (id, name, title) in [
+            (
+                "queue-now",
+                "Send now",
+                "Send now \u{2014} skip the queue and run as the very next turn",
+            ),
+            (
+                "queue-edit",
+                "Edit",
+                "Edit \u{2014} pull the text back into the composer",
+            ),
+            ("queue-remove", "Remove", "Remove from the queue"),
+        ] {
+            let n = node(cx, &format!("{id}-{i}"));
+            is_button(&n, name);
+            assert_eq!(n.description(), Some(title), "{id}-{i}");
+        }
+    }
+    // Up on the first row and Down on the last are `disabled`
+    // (QueueIndicator.tsx:105, :114).
+    let up0 = node(cx, "queue-up-0");
+    is_disabled_button(&up0, "Up");
+    assert_eq!(up0.description(), Some("Move up in the queue"));
+    let down0 = node(cx, "queue-down-0");
+    is_button(&down0, "Down");
+    assert_eq!(down0.description(), Some("Move down in the queue"));
+    is_button(&node(cx, "queue-up-1"), "Up");
+    is_disabled_button(&node(cx, "queue-down-1"), "Down");
+    // The titles are the constants the view uses.
+    assert_eq!(
+        rules::QUEUE_TEXT_TITLE,
+        "Edit (move text back into the prompt)"
+    );
+    assert_eq!(rules::QUEUE_UP_TITLE, "Move up in the queue");
+    assert_eq!(rules::QUEUE_DOWN_TITLE, "Move down in the queue");
+}
+
+#[test]
+fn shift_tab_walks_back_into_the_queue_and_the_keys_press_its_buttons() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "running");
+    send(cx, "alpha");
+    send(cx, "beta");
+    // From the box, backwards: the paperclip, the last row's Remove, its
+    // Edit. Enter lifts the message into the box and focuses it.
+    keys(cx, "shift-tab");
+    keys(cx, "shift-tab");
+    keys(cx, "shift-tab");
+    assert!(!in_box(&view, cx));
+    press(cx, "enter");
+    assert_eq!(queued(&fx), ["alpha"]);
+    assert_eq!(editor_text(&view, cx), "beta");
+    assert!(in_box(&view, cx), "a lift focuses the box");
+    // The paperclip, then the remaining row's Remove: Space removes it.
+    keys(cx, "shift-tab");
+    keys(cx, "shift-tab");
+    press(cx, "space");
+    assert_eq!(queued(&fx), Vec::<String>::new());
+    assert_eq!(editor_text(&view, cx), "beta", "the draft is untouched");
+    // The pressed button went with its row, and the focus with it (the
+    // DOM's goes to `<body>`).
+    assert!(!in_box(&view, cx));
+}
+
+// ------------------------------------------------- suggestions and footer
+
+#[test]
+fn a_suggestion_chip_is_a_button_named_by_its_text() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "hi");
+    fx.finish(S1);
+    settle(cx);
+    let chip = node(cx, "suggestion-0");
+    is_button(&chip, "What does Ctrl+Enter do?");
+    assert!(presses_keep_the_focus(cx).contains(&"suggestion-0".to_owned()));
+}
+
+#[test]
+fn the_keyword_hints_are_buttons_and_the_send_now_hint_too() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    typed(cx, "run a workflow");
+    // PromptInput.tsx:2413-2423.
+    let hint = node(cx, "composer-hint");
+    is_button(
+        &hint,
+        "Dynamic workflow requested for this turn \u{b7} ignore",
+    );
+    assert_eq!(hint.description(), Some("Dismiss this hint"));
+    assert!(presses_keep_the_focus(cx).contains(&"composer-hint".to_owned()));
+    // By keyboard: the hint is the last control, so Tab from the box goes
+    // Send, then the hint.
+    keys(cx, "tab");
+    keys(cx, "tab");
+    press(cx, "enter");
+    // :2424-2440.
+    let hint = node(cx, "composer-hint");
+    is_button(
+        &hint,
+        "Workflow keyword ignored for this prompt \u{b7} undo",
+    );
+    assert_eq!(hint.description(), Some("Restore this hint"));
+    press(cx, "space");
+    assert_eq!(
+        node(cx, "composer-hint").name(),
+        Some("Dynamic workflow requested for this turn \u{b7} ignore")
+    );
+    assert_eq!(editor_text(&view, cx), "run a workflow");
+    // The footer's "send now" link while a turn runs with a queue
+    // (PromptInput.tsx:2453-2466).
+    cx.update(|window, cx| {
+        let f = view.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    keys(cx, "cmd-a");
+    keys(cx, "backspace");
+    send(cx, "running");
+    send(cx, "queued");
+    let link = node(cx, "composer-send-now-hint");
+    is_button(&link, "\u{b7} Ctrl+Enter to send now");
+    assert_eq!(link.description(), Some(SEND_ALL_TITLE));
+}
+
+#[test]
+fn the_send_failed_notice_is_a_polite_status() {
+    // `role="status"` (PromptInput.tsx:2375).
+    let mut app = app();
+    let fx = fixture();
+    let target: Arc<dyn ComposerTarget> = fx.clone();
+    probe::enable();
+    let (view, cx) =
+        app.add_window_view(|window, cx| ComposerView::new(target, ThemeName::Dark, window, cx));
+    cx.simulate_resize(size(px(900.), px(700.)));
+    settle(cx);
+    assert!(gone(cx, "composer-send-failed-notice"));
+    // No session bound: the send comes back to the box.
+    view.update_in(cx, |v, window, cx| {
+        v.inject("nowhere to go", window, cx);
+        v.submit(window, cx);
+    });
+    settle(cx);
+    let notice = node(cx, "composer-send-failed-notice");
+    assert_eq!(notice.role(), Some(Role::Status));
+    assert_eq!(notice.live(), Some(Live::Polite));
+    assert_eq!(
+        notice.value(),
+        Some("Message not sent \u{2014} it's back in the box.")
+    );
+    assert!(!notice.focusable());
+}
+
+// ------------------------------------------------------------ the pickers
+
+/// A picker row's node, with its place in the set.
+#[track_caller]
+fn is_option(n: &Snapshot, name: &str, selected: bool, position: usize, size: usize) {
+    assert_eq!(n.role(), Some(Role::ListBoxOption), "{name}");
+    assert_eq!(n.name(), Some(name));
+    assert_eq!(n.selected(), Some(selected), "{name}: selected");
+    assert_eq!(n.node().position_in_set(), Some(position), "{name}");
+    assert_eq!(n.node().size_of_set(), Some(size), "{name}");
+    // A screen reader's press picks it; it takes no focus (the editor
+    // keeps it).
+    assert!(n.clickable(), "{name}: a press picks");
+    assert!(!n.focusable(), "{name}: no focus");
+}
+
+#[test]
+fn the_slash_picker_is_a_listbox_whose_highlight_is_the_selected_option() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    assert!(gone(cx, "composer-slash-picker"));
+    typed(cx, "/");
+    let list = node(cx, "composer-slash-picker");
+    assert_eq!(list.role(), Some(Role::ListBox));
+    assert_eq!(list.name(), Some(claudius_composer::slash::HEADER));
+    assert!(!list.focusable());
+    let Some(Menu::Slash(m)) = cx.update(|_, cx| view.read(cx).model().menu()) else {
+        panic!("the slash picker")
+    };
+    let n = m.rows.len();
+    assert_eq!(n, 16);
+    for (i, row) in m.rows.iter().enumerate() {
+        let opt = node(cx, &format!("slash-row-{i}"));
+        is_option(&opt, &format!("/{}", row.suggestion.name), i == 0, i + 1, n);
+        assert_eq!(opt.description(), Some(row.suggestion.description.as_str()));
+    }
+    assert_eq!(node(cx, "slash-row-0").name(), Some("/clear"));
+    // The highlight moves: the selection follows, the focus stays.
+    keys(cx, "down");
+    assert_eq!(node(cx, "slash-row-0").selected(), Some(false));
+    assert_eq!(node(cx, "slash-row-1").selected(), Some(true));
+    assert!(in_box(&view, cx), "the editor keeps the focus");
+    keys(cx, "up");
+    assert_eq!(node(cx, "slash-row-0").selected(), Some(true));
+    // Filtering renumbers the set.
+    typed(cx, "dep");
+    let Some(Menu::Slash(m)) = cx.update(|_, cx| view.read(cx).model().menu()) else {
+        panic!("the slash picker")
+    };
+    let first = node(cx, "slash-row-0");
+    is_option(&first, "/deploy", true, 1, m.rows.len());
+    assert!(gone(cx, &format!("slash-row-{}", m.rows.len())));
+    // Escape closes it: the list and its options leave the tree.
+    keys(cx, "escape");
+    assert!(gone(cx, "composer-slash-picker"));
+    assert!(gone(cx, "slash-row-0"));
+}
+
+#[test]
+fn the_at_picker_lists_options_and_a_failed_search_is_an_alert() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    typed(cx, "@agent-");
+    let list = node(cx, "composer-at-picker");
+    assert_eq!(list.role(), Some(Role::ListBox));
+    assert_eq!(list.name(), Some(claudius_composer::mention::HEADER));
+    let Some(Menu::At(m)) = cx.update(|_, cx| view.read(cx).model().menu()) else {
+        panic!("the @ picker")
+    };
+    assert_eq!(m.rows.len(), 4);
+    for (i, item) in m.rows.iter().enumerate() {
+        let opt = node(cx, &format!("at-row-{i}"));
+        is_option(&opt, item.label(), i == m.hi, i + 1, 4);
+        // An agent's aside (its model, else its description).
+        assert_eq!(opt.description(), item.aside());
+    }
+    assert_eq!(node(cx, "at-row-0").name(), Some("code-reviewer"));
+    assert!(
+        m.rows.iter().any(|r| r.aside().is_some()),
+        "the fixture's agents have asides"
+    );
+    assert!(gone(cx, "composer-at-search-error"));
+    assert!(in_box(&view, cx));
+    // `role="alert"` (AtMentionPicker.tsx:204).
+    keys(cx, "escape");
+    keys(cx, "cmd-a");
+    keys(cx, "backspace");
+    fx.fail_file_search(Some((
+        403,
+        "Search failed: permission denied \u{2014} can't read this folder (EACCES)",
+    )));
+    typed(cx, "@src");
+    let alert = node(cx, "composer-at-search-error");
+    assert_eq!(alert.role(), Some(Role::Alert));
+    assert_eq!(alert.live(), Some(Live::Assertive));
+    assert!(alert.value().unwrap().contains("EACCES"));
+}
+
+#[test]
+fn the_emoji_picker_names_each_option_by_its_glyph_and_shortcode() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    typed(cx, ":smi");
+    let list = node(cx, "composer-emoji-picker");
+    assert_eq!(list.role(), Some(Role::ListBox));
+    assert_eq!(list.name(), Some(claudius_composer::emoji::HEADER));
+    let Some(Menu::Emoji(m)) = cx.update(|_, cx| view.read(cx).model().menu()) else {
+        panic!("the emoji picker")
+    };
+    assert!(m.rows.len() > 1);
+    for (i, (name, glyph)) in m.rows.iter().enumerate() {
+        let opt = node(cx, &format!("emoji-row-{i}"));
+        is_option(
+            &opt,
+            &format!("{glyph} :{name}:"),
+            i == m.hi,
+            i + 1,
+            m.rows.len(),
+        );
+    }
+    assert!(in_box(&view, cx));
+}
+
+// --------------------------------------------------------- the sudo card
+
+#[test]
+fn the_sudo_card_is_a_modal_dialog_with_named_buttons() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    assert!(gone(cx, "composer-sudo-modal"));
+    send(cx, "!sudo whoami");
+    // PromptInput.tsx:2512-2514.
+    let dialog = node(cx, "composer-sudo-modal");
+    assert_eq!(dialog.role(), Some(Role::Dialog));
+    assert_eq!(dialog.name(), Some(SUDO_LABEL));
+    assert_eq!(SUDO_LABEL, "Enter sudo password");
+    assert!(dialog.modal());
+    assert!(dialog.in_tree());
+    is_button(&node(cx, "composer-sudo-cancel"), "Cancel");
+    is_button(&node(cx, "composer-sudo-run"), "Run");
+    // The field has the focus (its mount); Tab is Cancel, then Run.
+    let sudo = cx.update(|_, cx| view.read(cx).sudo_input().clone());
+    assert!(cx.update(|window, cx| sudo.read(cx).focus_handle(cx).is_focused(window)));
+    typed(cx, "hunter2");
+    keys(cx, "tab");
+    keys(cx, "tab");
+    press(cx, "enter");
+    let post = fx
+        .requests()
+        .into_iter()
+        .find(|(m, _, _)| m == "POST")
+        .expect("Run was pressed: the bash POST");
+    assert_eq!(
+        post.2.as_deref(),
+        Some(r#"{"command":"sudo whoami","sudoPassword":"hunter2"}"#)
+    );
+    assert!(gone(cx, "composer-sudo-modal"));
+}
+
+#[test]
+fn cancel_on_the_sudo_card_is_pressed_from_the_keyboard() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "!sudo whoami");
+    typed(cx, "secret");
+    keys(cx, "tab");
+    press(cx, "space");
+    assert!(gone(cx, "composer-sudo-modal"), "Cancel closes the card");
+    assert!(fx.requests().iter().all(|(m, _, _)| m != "POST"));
+}
+
+// -------------------------------------------------------- the live regions
+
+#[test]
+fn message_queued_is_said_by_a_polite_live_region() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    // The region is there from the first frame, silent
+    // (ChatSurface.tsx:2318).
+    let live = node(cx, QUEUE_LIVE_ID);
+    assert_eq!(QUEUE_LIVE_ID, "chat-live-announcer");
+    assert_eq!(live.role(), Some(Role::Status));
+    assert_eq!(live.live(), Some(Live::Polite));
+    assert_eq!(live.value(), None);
+    assert!(live.in_tree());
+    assert!(!live.focusable());
+    // `sr-only`: 1 px, nothing to see.
+    let b = live.bounds.expect("drawn");
+    assert_eq!((b.size.width, b.size.height), (px(1.), px(1.)));
+    // An idle send says nothing.
+    send(cx, "first");
+    cx.executor().advance_clock(Duration::from_millis(200));
+    settle(cx);
+    assert_eq!(node(cx, QUEUE_LIVE_ID).value(), None);
+    // A send while the turn runs: emptied, said 100 ms later, emptied
+    // again 5 s after that (ChatSurface.tsx:1924-1931).
+    send(cx, "second");
+    assert_eq!(queued(&fx), ["second"]);
+    assert_eq!(node(cx, QUEUE_LIVE_ID).value(), None);
+    cx.executor().advance_clock(Duration::from_millis(100));
+    settle(cx);
+    let live = node(cx, QUEUE_LIVE_ID);
+    assert_eq!(live.value(), Some("Message queued."));
+    assert_eq!(live.live(), Some(Live::Polite));
+    cx.executor().advance_clock(Duration::from_millis(4900));
+    settle(cx);
+    assert_eq!(node(cx, QUEUE_LIVE_ID).value(), Some("Message queued."));
+    cx.executor().advance_clock(Duration::from_millis(200));
+    settle(cx);
+    assert_eq!(node(cx, QUEUE_LIVE_ID).value(), None);
+}
+
+/// A session whose permission mode the test sets.
+struct ModeTarget {
+    state: Mutex<ChatState>,
+    feed: Mutex<Vec<mpsc::UnboundedSender<TranscriptChange>>>,
+}
+
+impl ModeTarget {
+    fn new(mode: Option<&str>) -> Arc<ModeTarget> {
+        let mut s = ChatState::new("tab");
+        s.session_id = Some(S1.into());
+        s.ready = true;
+        s.permission_mode = mode.map(|m| json!(m));
+        Arc::new(ModeTarget {
+            state: Mutex::new(s),
+            feed: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// The session's mode changes (the menu, Shift+Tab, another tab).
+    fn set_mode(&self, mode: &str) {
+        self.state.lock().unwrap().permission_mode = Some(json!(mode));
+        for f in self.feed.lock().unwrap().iter() {
+            f.unbounded_send(TranscriptChange {
+                session_id: S1.into(),
+            })
+            .ok();
+        }
+    }
+}
+
+impl ComposerTarget for ModeTarget {
+    fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        let s = self.state.lock().unwrap();
+        if s.session_id.as_deref() != Some(session_id) {
+            return false;
+        }
+        f(&s);
+        true
+    }
+
+    fn subscribe(&self) -> mpsc::UnboundedReceiver<TranscriptChange> {
+        let (tx, rx) = mpsc::unbounded();
+        self.feed.lock().unwrap().push(tx);
+        rx
+    }
+
+    fn call(&self, _session_id: &str, _call: SessionCall) -> oneshot::Receiver<Value> {
+        oneshot::channel().1
+    }
+
+    fn fetch(&self, _req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        let (tx, rx) = oneshot::channel();
+        let _ = tx.send(FetchOutcome::Response {
+            status: 200,
+            body: "{}".into(),
+        });
+        rx
+    }
+}
+
+fn words(mode: &str) -> String {
+    format!("Permission mode: {mode}")
+}
+
+#[test]
+fn a_permission_mode_change_is_said_by_a_polite_live_region() {
+    let mut app = app();
+    let t = ModeTarget::new(None);
+    let (view, mut cx) = open(&mut app, t.clone());
+    let cx = &mut cx;
+    // Without the host's words there is no region.
+    assert!(gone(cx, MODE_LIVE_ID));
+    assert!(!cx.update(|_, cx| view.read(cx).has_mode_words()));
+    view.update(cx, |v, cx| v.set_mode_words(Rc::new(words), cx));
+    settle(cx);
+    assert!(cx.update(|_, cx| view.read(cx).has_mode_words()));
+    // The region exists from the first render and stays empty until the
+    // mode changes: the mount is no change (ModeSelector.tsx:91-93,
+    // :120-127).
+    let live = node(cx, MODE_LIVE_ID);
+    assert_eq!(MODE_LIVE_ID, "mode-selector-announcement");
+    assert_eq!(live.role(), Some(Role::Status));
+    assert_eq!(live.live(), Some(Live::Polite));
+    assert_eq!(live.value(), None);
+    assert!(live.in_tree());
+    let b = live.bounds.expect("drawn");
+    assert_eq!((b.size.width, b.size.height), (px(1.), px(1.)));
+    // A session that hasn't said its mode is in `default`: `default` again
+    // is no change.
+    t.set_mode("default");
+    settle(cx);
+    assert_eq!(node(cx, MODE_LIVE_ID).value(), None);
+    t.set_mode("acceptEdits");
+    settle(cx);
+    assert_eq!(
+        node(cx, MODE_LIVE_ID).value(),
+        Some("Permission mode: acceptEdits")
+    );
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).mode_announcement().to_owned()),
+        "Permission mode: acceptEdits"
+    );
+    // A second change says the new mode; the text stays (no timer).
+    t.set_mode("plan");
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_secs(60));
+    settle(cx);
+    assert_eq!(
+        node(cx, MODE_LIVE_ID).value(),
+        Some("Permission mode: plan")
+    );
+    // The "Message queued." region is its own node.
+    assert_eq!(node(cx, QUEUE_LIVE_ID).value(), None);
+}
+
+#[test]
+fn the_mode_region_goes_with_the_selector_and_a_new_mount_starts_silent() {
+    let mut app = app();
+    let t = ModeTarget::new(Some("plan"));
+    let (view, mut cx) = open(&mut app, t.clone());
+    let cx = &mut cx;
+    view.update(cx, |v, cx| v.set_mode_words(Rc::new(words), cx));
+    settle(cx);
+    // Mounted in `plan`: silent.
+    assert_eq!(node(cx, MODE_LIVE_ID).value(), None);
+    t.set_mode("auto");
+    settle(cx);
+    assert_eq!(
+        node(cx, MODE_LIVE_ID).value(),
+        Some("Permission mode: auto")
+    );
+    // Zen unmounts ModeSelector (StatusLine.tsx:675): no region, and a
+    // change meanwhile is not said when it comes back.
+    view.update(cx, |v, cx| v.set_mode_selector_shown(false, cx));
+    settle(cx);
+    assert!(gone(cx, MODE_LIVE_ID));
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).mode_announcement().to_owned()),
+        ""
+    );
+    t.set_mode("default");
+    settle(cx);
+    t.set_mode("acceptEdits");
+    settle(cx);
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).mode_announcement().to_owned()),
+        "",
+        "nothing is said while it is unmounted"
+    );
+    view.update(cx, |v, cx| v.set_mode_selector_shown(true, cx));
+    settle(cx);
+    assert_eq!(node(cx, MODE_LIVE_ID).value(), None, "a new mount");
+    t.set_mode("plan");
+    settle(cx);
+    assert_eq!(
+        node(cx, MODE_LIVE_ID).value(),
+        Some("Permission mode: plan")
+    );
+    // Leaving the chat page remounts PromptInput and the status line with
+    // it (U07n): silent again.
+    view.update_in(cx, |v, window, cx| {
+        v.remount(window, cx);
+        v.set_session(Some(S1), window, cx);
+    });
+    settle(cx);
+    assert_eq!(node(cx, MODE_LIVE_ID).value(), None, "remounted");
+    t.set_mode("auto");
+    settle(cx);
+    assert_eq!(
+        node(cx, MODE_LIVE_ID).value(),
+        Some("Permission mode: auto")
+    );
+}

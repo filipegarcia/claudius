@@ -182,6 +182,10 @@ fn region(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> &'static str {
         }
         let stack = window.context_stack();
         let has = |n: &str| stack.iter().any(|c| c.contains(n));
+        // The composer's own controls are tab stops too (U22g).
+        if has(claudius_composer::view::KEY_CONTEXT) {
+            return "composer";
+        }
         if has(nav::HIDDEN_TABS_CONTEXT) {
             "hidden-tabs"
         } else if has(nav::SESSION_TABS_CONTEXT) {
@@ -628,6 +632,30 @@ fn tab_to(shell: &Entity<Shell>, cx: &mut VisualTestContext, want: &str, max: us
     assert_eq!(region(shell, cx), want, "Tab never reached {want}");
 }
 
+/// Whether the composer's box has the focus.
+fn in_box(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        c.read(cx).focus_handle(cx).is_focused(window)
+    })
+}
+
+/// The composer's focusable controls by id, the box aside (gpui-component's
+/// input isn't in the probe's tree: U22h5).
+fn composer_stops(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        let mut ids: Vec<String> = probe::all(window)
+            .into_iter()
+            .filter(|s| s.focusable())
+            .filter_map(|s| s.path.last().cloned())
+            .filter(|id| id.starts_with("composer-"))
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    })
+}
+
 #[test]
 fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     let mut app = app();
@@ -646,7 +674,7 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
         keys(cx, "tab");
         let r = region(&shell, cx);
         lap.push(r);
-        if r == "composer" {
+        if in_box(&shell, cx) {
             break;
         }
     }
@@ -695,6 +723,13 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     assert_eq!(count("tabs"), stops(cx, "session-tabs"));
     // The peer header and the two reminders.
     assert_eq!(count("page"), 3);
+    // The paperclip, the box, and Stop: this tab's turn is running
+    // (U22g).
+    assert_eq!(count("composer"), 3, "{:?}", composer_stops(cx));
+    assert_eq!(
+        composer_stops(cx),
+        ["composer-attach", "composer-interrupt"]
+    );
     // Back, forward, appearance.
     assert_eq!(count("other"), 3);
 }

@@ -37,7 +37,7 @@ const CEILING: &[(&str, usize)] = &[
     ("claudius-assets", 9),
     ("claudius-chat", 18),
     ("claudius-community", 42),
-    ("claudius-composer", 21),
+    ("claudius-composer", 0),
     ("claudius-cost", 15),
     ("claudius-dialog", 0),
     ("claudius-doctor", 4),

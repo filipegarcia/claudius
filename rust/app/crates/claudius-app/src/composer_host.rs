@@ -43,6 +43,11 @@
 //! one, [`platform_audio`]). Without a microphone the mic button doesn't
 //! show (`voice.supported`). [`sync_composer_host`] wires both each render.
 //!
+//! ModeSelector's screen-reader announcement (U22g, ModeSelector.tsx:91-97,
+//! :120-127) is drawn by the composer, which follows the bound session:
+//! the shell gives it the words ([`mode_words`], claudius-status's labels)
+//! and whether the selector is mounted (`!zen`, StatusLine.tsx:675).
+//!
 //! Named seams (nothing visible yet, the request is kept for tests):
 //! the overlays U10b hasn't built (`cost`, `status`, `rename`,
 //! `worktrees`, `output-style`, `mobile`; U10b1 built `context`, `skills`
@@ -210,12 +215,24 @@ pub(crate) fn sync_composer_host(
         }
         _ => None,
     };
+    let mode_shown = this.state.focus() != FocusLevel::Zen;
     composer.update(cx, |v, cx| {
         v.set_wide_drop_target(true);
+        if !v.has_mode_words() {
+            v.set_mode_words(Rc::new(mode_words), cx);
+        }
+        v.set_mode_selector_shown(mode_shown, cx);
         if let Some((link, audio)) = wire {
             v.set_voice(link, audio, &language(), cx);
         }
     });
+}
+
+/// `Permission mode: ${meta.label} \u{2014} ${meta.description}`
+/// (ModeSelector.tsx:95) for `mode`; a mode the table doesn't list reads as
+/// the trigger shows it ([`claudius_status::modes::trigger_meta`]).
+pub(crate) fn mode_words(mode: &str) -> String {
+    claudius_status::modes::announcement(claudius_status::modes::trigger_meta(mode))
 }
 
 /// The composer's focus frame asks the page (U07f): is a permission card
@@ -533,6 +550,24 @@ fn claims_fast(v: &claudius_status::StatusLineView) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_mode_is_announced_with_its_label_and_description() {
+        // ModeSelector.tsx:95 over PERMISSION_MODE_META (:12-49).
+        assert_eq!(
+            super::mode_words("acceptEdits"),
+            "Permission mode: Accept edits \u{2014} Auto-approve file edits, prompt for the rest"
+        );
+        assert_eq!(
+            super::mode_words("plan"),
+            "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+        );
+        // A mode the table doesn't list shows as `default` does.
+        assert_eq!(
+            super::mode_words("nope"),
+            "Permission mode: Default \u{2014} Prompt for risky tools"
+        );
+    }
+
     #[test]
     fn a_push_to_the_root_leaves_the_chat_page() {
         // `router.push("/?session=…")` (ChatSurface.tsx:1900, :2680) goes

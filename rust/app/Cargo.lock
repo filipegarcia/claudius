@@ -1277,6 +1277,7 @@ dependencies = [
 name = "claudius-composer"
 version = "0.1.0"
 dependencies = [
+ "claudius-a11y",
  "claudius-agent",
  "claudius-chat",
  "claudius-client",
