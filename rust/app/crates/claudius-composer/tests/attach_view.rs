@@ -299,6 +299,88 @@ fn a_large_text_paste_goes_out_as_an_inline_paste() {
     assert_eq!(sends[0].2.inline_pastes, vec![big.to_owned()]);
 }
 
+/// `cc-parity-2.1.326-cleared-draft-paste`: Up after Esc Esc brings back
+/// the paste as pasted and the image without an ordinal clash.
+#[test]
+fn a_cleared_draft_comes_back_with_its_paste_and_image() {
+    use claudius_a11y::probe;
+    use claudius_composer::view::images_caption;
+    probe::enable();
+    let dir = Scratch::new("cleared");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    let image = || ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png()));
+    // The X of chip `i`, by its accessible name (the spec's `getByTitle`).
+    let remove = |cx: &mut VisualTestContext, i: usize| {
+        cx.update(|window, _| probe::find(window, &format!("composer-image-remove-{i}")))
+            .and_then(|n| n.name().map(str::to_owned))
+    };
+    let ordinals = |view: &Entity<ComposerView>, cx: &mut VisualTestContext| {
+        images(view, cx)
+            .iter()
+            .map(|i| i.ordinal)
+            .collect::<Vec<_>>()
+    };
+
+    cx.simulate_input("Review these logs: ");
+    settle(cx);
+    // More than two line breaks: a large paste, marked as `inline_pastes`.
+    let pasted = [
+        "2026-11-16T09:00:01Z INFO  worker started",
+        "2026-11-16T09:00:02Z WARN  queue depth 412",
+        "2026-11-16T09:00:03Z ERROR job 7731 timed out",
+        "2026-11-16T09:00:04Z INFO  retrying job 7731",
+    ]
+    .join("\n");
+    paste(cx, ClipboardItem::new_string(pasted.clone()));
+    assert_eq!(box_text(&view, cx), format!("Review these logs: {pasted}"));
+    paste(cx, image());
+    let drafted = format!("Review these logs: {pasted}[Image #1] ");
+    assert_eq!(box_text(&view, cx), drafted);
+    assert_eq!(remove(cx, 0).as_deref(), Some("Remove [Image #1]"));
+
+    // :132-136: Esc Esc wipes the box and the chip.
+    cx.simulate_keystrokes("escape escape");
+    settle(cx);
+    assert_eq!(box_text(&view, cx), "");
+    assert_eq!(editor_text(&view, cx), "");
+    assert!(images(&view, cx).is_empty());
+    assert!(cx.debug_bounds("composer-images").is_none());
+    assert_eq!(remove(cx, 0), None);
+
+    // :138-142: Up on the empty box restores the text and the image.
+    cx.simulate_keystrokes("up");
+    settle(cx);
+    assert_eq!(box_text(&view, cx), drafted);
+    assert_eq!(editor_text(&view, cx), drafted);
+    assert_eq!(ordinals(&view, cx), [1.0]);
+    assert!(cx.debug_bounds("composer-image-0").is_some());
+    assert_eq!(remove(cx, 0).as_deref(), Some("Remove [Image #1]"));
+    assert!(cx.debug_bounds("composer-images-count").is_some());
+    assert_eq!(images_caption(1), "1 image attached");
+
+    // :144-149: a new attach after the restore is #2, not a second #1.
+    paste(cx, image());
+    assert_eq!(box_text(&view, cx), format!("{drafted}[Image #2] "));
+    assert_eq!(ordinals(&view, cx), [1.0, 2.0]);
+    assert_eq!(remove(cx, 0).as_deref(), Some("Remove [Image #1]"));
+    assert_eq!(remove(cx, 1).as_deref(), Some("Remove [Image #2]"));
+    assert_eq!(remove(cx, 2), None);
+    assert!(cx.debug_bounds("composer-images-count").is_some());
+    assert_eq!(images_caption(2), "2 images attached");
+
+    // :154-159: the restored paste still goes out marked as pasted, with
+    // both images.
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    let sends = t.sends();
+    assert_eq!(sends.len(), 1);
+    assert_eq!(sends[0].0, format!("{drafted}[Image #2]"), "trimmed");
+    assert_eq!(sends[0].2.inline_pastes, vec![pasted]);
+    assert_eq!(sends[0].1.len(), 2);
+}
+
 #[test]
 fn a_crlf_paste_with_hidden_characters_lands_cleaned() {
     let dir = Scratch::new("hidden");

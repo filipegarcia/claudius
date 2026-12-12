@@ -235,10 +235,59 @@ fn ticks(r: &Row, now: f64) -> bool {
 /// The base64 thumbnails decoded so far (most recent last).
 const THUMB_CACHE: usize = 64;
 
-/// A tooltip with `text`.
+/// A tooltip with `text` (the TS's `title=`), in a view whose test
+/// selector is `tooltip: {text}` (as claudius-composer's `tip`), so a test
+/// can see which one a hover opened.
 fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| {
+        let tip = Tooltip::new(text.clone()).build(window, cx);
+        let text = text.clone();
+        gpui_kit::AppContext::new(cx, |_| Tip { text, tip }).into()
+    }
 }
+
+struct Tip {
+    text: String,
+    tip: AnyView,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sel = format!("tooltip: {}", self.text);
+        div().debug_selector(move || sel).child(self.tip.clone())
+    }
+}
+
+/// The badge on a reply an interrupt cut short (`AssistantMessage.tsx:111`).
+pub const ABORTED_BADGE: &str = "Interrupted";
+
+/// Its `title` (`AssistantMessage.tsx:109`).
+pub const ABORTED_TITLE: &str =
+    "This message was cut short by an interrupt before it finished streaming.";
+
+/// The compaction row's line in a resumed session, before the transcript's
+/// path (`SystemPill.tsx:410`).
+pub const EARLIER_SAVED_LEAD: &str =
+    "Earlier messages aren't loaded in this resumed session \u{2014} they're saved in ";
+
+/// The link after the path (`SystemPill.tsx:422`).
+pub const EARLIER_HISTORY_LINK: &str = "View full history";
+
+/// `historyHref` without a workspace (`SystemPill.tsx:377-379`): the
+/// session viewer, which reads the whole transcript. The shell's redirect
+/// rules put it in the active workspace.
+pub fn history_href(session_id: &str) -> String {
+    let id = claudius_core::js_string::encode_uri_component(session_id)
+        .unwrap_or_else(|| session_id.to_owned());
+    format!("/sessions/{id}")
+}
+
+/// How many lines of a failed hook's stderr show before the toggle opens
+/// the rest (`SystemPill.tsx:330`, `line-clamp-3`).
+pub const HOOK_REASON_LINES: usize = 3;
+
+/// The line height of that text (`leading-5`).
+const HOOK_REASON_LEADING: f32 = 20.;
 
 /// What the host does with a card's link ([`TranscriptView::set_on_action`]).
 pub type ActionHandler = Box<dyn Fn(&CardAction, &mut Window, &mut App)>;
@@ -1741,12 +1790,18 @@ impl TranscriptView {
                 )
             })
             .when(m.aborted, |d| {
-                d.child(badge(
-                    "Interrupted".into(),
-                    a(amber, 30.),
-                    a(amber, 10.),
-                    h(step("amber-300")),
-                ))
+                // AssistantMessage.tsx:105-113.
+                d.child(
+                    badge(
+                        ABORTED_BADGE.into(),
+                        a(amber, 30.),
+                        a(amber, 10.),
+                        h(step("amber-300")),
+                    )
+                    .id(SharedString::from(format!("aborted-{}", m.uuid)))
+                    .debug_selector(|| "assistant-aborted-badge".into())
+                    .tooltip(tip(ABORTED_TITLE.into())),
+                )
             })
             .when_some(m.error_label.clone(), |d, label| {
                 d.child(badge(label, a(red, 40.), a(red, 10.), h(step("red-300"))))
@@ -1935,13 +1990,48 @@ impl TranscriptView {
                             .child(line(c)),
                     )
                     .when_some(earlier_saved_in.clone(), |d, path| {
+                        // SystemPill.tsx:408-427.
+                        let session = self.acts.session.clone();
                         d.child(
                             text_px(div(), 10., 14.)
+                                .debug_selector(|| "compact-earlier-saved".into())
                                 .mt(px(4.))
                                 .flex()
+                                .flex_wrap()
                                 .justify_center()
                                 .opacity(0.8)
-                                .child(format!("Earlier messages aren't loaded. Saved in {path}")),
+                                .child(EARLIER_SAVED_LEAD)
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("{toggle_id}-path")))
+                                        .debug_selector(|| "compact-earlier-path".into())
+                                        .min_w_0()
+                                        .font_family(fonts::MONO)
+                                        .tooltip(tip(path.clone()))
+                                        .child(path),
+                                )
+                                .when_some(session, |d, session| {
+                                    d.child(" \u{b7} ").child(
+                                        div()
+                                            .id(SharedString::from(format!("{toggle_id}-history")))
+                                            .debug_selector(|| {
+                                                "compact-earlier-history-link".into()
+                                            })
+                                            .pressable(AxRole::Link, EARLIER_HISTORY_LINK, c.accent)
+                                            .underline()
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(h(c.foreground)))
+                                            .child(EARLIER_HISTORY_LINK)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.row_action(
+                                                    RowAction::Navigate(history_href(&session)),
+                                                    Some(window),
+                                                    cx,
+                                                )
+                                            }))
+                                            .a11y(),
+                                    )
+                                }),
                         )
                     })
                     .when(open, |d| {
@@ -2102,19 +2192,44 @@ impl TranscriptView {
                             })
                             .a11y_disabled(!has_stderr),
                     )
-                    .when(*expanded && has_stderr, |d| {
+                    .when(has_stderr, |d| {
+                        // SystemPill.tsx:324-335: the reason always shows,
+                        // its first lines until the toggle opens the rest.
+                        //
+                        // Not `.line_clamp(3)`: gpui's wrapped-line cache
+                        // doesn't key on the clamp, so the same text opened
+                        // would keep the clamped layout. The lines past the
+                        // third are cut off instead (no ellipsis).
+                        let open = *expanded;
                         d.child(
-                            text_px(div(), 10.5, 18.)
+                            text_px(div(), 10.5, HOOK_REASON_LEADING)
+                                .debug_selector(move || {
+                                    if open {
+                                        "hook-failure-reason-expanded".into()
+                                    } else {
+                                        "hook-failure-reason".into()
+                                    }
+                                })
                                 .ml(px(20.))
                                 .mt(px(4.))
                                 .p(px(8.))
                                 .rounded(px(6.))
                                 .border_1()
                                 .border_color(a(step("red-500"), 30.))
-                                .bg(a(step("red-500"), 5.))
+                                .bg(a(step("red-500"), 10.))
+                                .text_color(h(step("red-200")))
                                 .font_family(fonts::MONO)
                                 .whitespace_normal()
-                                .child(stderr.as_deref().unwrap_or_default().to_owned()),
+                                .child(
+                                    div()
+                                        .when(!open, |d| {
+                                            d.max_h(px(
+                                                HOOK_REASON_LINES as f32 * HOOK_REASON_LEADING
+                                            ))
+                                            .overflow_hidden()
+                                        })
+                                        .child(stderr.as_deref().unwrap_or_default().to_owned()),
+                                ),
                         )
                     })
             }

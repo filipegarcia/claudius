@@ -47,6 +47,33 @@ mod shots {
         setup: Setup,
     }
 
+    /// U21j: a resumed session's compaction row (where the earlier
+    /// messages are saved), a failed hook with a long stderr (its first
+    /// three lines show), and a reply an interrupt cut short.
+    fn u21j_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        use serde_json::json;
+        let mut s = Script::new("u21j", t);
+        s.event(json!({"type": "ready", "sessionId": "u21j",
+            "transcriptPath": "~/.claude/projects/-Users-me-claudius/aaaaaaaa-bbbb-cccc-dddd-000002301b01.jsonl"}));
+        s.event(json!({"type": "sdk", "message": {
+            "type": "system", "subtype": "compact_boundary", "uuid": "cb-301",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 182_400, "post_tokens": 14_900}}}));
+        s.replay_done();
+        s.user("Now add the migration for the new column.");
+        s.hook(
+            "PreToolUse:Bash",
+            "PreToolUse",
+            Some("lint-staged: 4 files failed\n  src/rows.rs: no parser could be inferred\n  src/view.rs: no parser could be inferred\n  src/text.rs: no parser could be inferred\n  src/cards.rs: no parser could be inferred\nexit status 2"),
+        );
+        s.event(json!({"type": "sdk", "at": t + 4000.0, "message": {
+            "type": "assistant", "uuid": "a1", "parent_tool_use_id": null, "aborted": true,
+            "session_id": "u21j",
+            "message": {"id": "msg_1", "model": "claude-sonnet-4-6",
+                "content": [{"type": "text",
+                    "text": "Let me walk through the migration plan. First, we'll need to update the datab"}]}}}));
+        s.lines()
+    }
+
     fn source() -> Arc<FixtureTranscripts> {
         let src = FixtureTranscripts::new();
         let t = DEMO_START_MS;
@@ -64,6 +91,7 @@ mod shots {
             &script::limit_turns("limits", t, serde_json::json!({})),
         );
         src.insert("json-token", &json_token_turn(t));
+        src.insert("u21j", &u21j_turn(t));
         src.insert("jump", &jump_turns(t));
         src.insert(
             "cards-running",
@@ -363,6 +391,24 @@ mod shots {
                 name: "system-hooks",
                 session: "hooks",
                 height: 700.,
+                setup: expand_hook_failures,
+            },
+            Scene {
+                name: "system-hooks-collapsed",
+                session: "hooks",
+                height: 700.,
+                setup: |_, _| {},
+            },
+            Scene {
+                name: "u21j-rows",
+                session: "u21j",
+                height: 500.,
+                setup: |_, _| {},
+            },
+            Scene {
+                name: "u21j-rows-open",
+                session: "u21j",
+                height: 500.,
                 setup: expand_hook_failures,
             },
             Scene {

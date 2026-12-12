@@ -204,6 +204,12 @@ impl Render for Tip {
     }
 }
 
+/// The line beside the attached images' chips (PromptInput.tsx:2001):
+/// "1 image attached", "2 images attached".
+pub fn images_caption(n: usize) -> String {
+    format!("{n} image{} attached", if n == 1 { "" } else { "s" })
+}
+
 /// A file to attach, before it is read: a clipboard image, or a path (a
 /// drop, the paperclip's pick, copied files).
 #[derive(Clone, Debug, PartialEq)]
@@ -2716,10 +2722,7 @@ impl ComposerView {
                         .self_center()
                         .text_size(px(10.))
                         .text_color(h(c.muted))
-                        .child(format!(
-                            "{n} image{} attached",
-                            if n == 1 { "" } else { "s" }
-                        )),
+                        .child(images_caption(n)),
                 )
                 .into_any_element(),
         )

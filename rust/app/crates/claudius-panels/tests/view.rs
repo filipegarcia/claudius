@@ -519,6 +519,126 @@ fn a_loop_cancels() {
     assert_eq!(m.loops.as_ref().unwrap().badge.as_deref(), Some("(1)"));
 }
 
+/// The spec's `scheduleWakeup(n, input, atOffsetMs)`: the assistant's
+/// `ScheduleWakeup` call, through the client.
+fn schedule_wakeup(chat: &FixtureRail, n: u32, input: Value, at_offset_ms: f64) {
+    chat.status.event(json!({
+        "type": "sdk",
+        "at": T0 + at_offset_ms,
+        "message": {
+            "type": "assistant",
+            "uuid": format!("a-wakeup-{n}"),
+            "parent_tool_use_id": null,
+            "message": {
+                "id": format!("msg_wakeup_{n}"),
+                "model": "claude-sonnet-4-6",
+                "content": [{ "type": "tool_use", "id": format!("toolu_wakeup_{n}"),
+                              "name": "ScheduleWakeup", "input": input }],
+                "usage": { "input_tokens": 40, "output_tokens": 20 }
+            }
+        }
+    }));
+}
+
+/// `cc-parity-2.1.295-stop-self-paced-loop`: the wake-up chip's X asks for
+/// a `ScheduleWakeup` stop, and the stop flips the chip to cancelled.
+#[gpui::test]
+fn a_self_paced_loop_stops() {
+    const REASON: &str = "waiting on the CI run for the release branch";
+    let mut app = app();
+    let chat = chat();
+    schedule_wakeup(
+        &chat,
+        1,
+        json!({ "delaySeconds": 600, "reason": REASON, "prompt": "<<autonomous-loop-dynamic>>" }),
+        0.,
+    );
+    let mut o = open(&mut app, &chat, Prefs::new());
+    let loops = |o: &mut Opened<'_>| model(o).loops.expect("the loops section").body;
+
+    // :156-159: the section, the chip's reason and its countdown.
+    assert!(drawn(o.cx, "activity-section-loops"));
+    let rows = loops(&mut o);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let id = rows[0].id.clone();
+    assert_eq!(rows[0].reason, Some(format!("\u{b7} {REASON}")));
+    assert_eq!(rows[0].cadence, "fires in 10m");
+    // :162-166: one X, drawn, with the self-paced label; nothing cancelled.
+    assert_eq!(
+        rows[0].cancel.map(|c| c.0),
+        Some("Ask the agent to stop this self-paced loop")
+    );
+    assert_eq!(rows[0].state, None);
+    let cancel = format!("scheduled-loop-cancel-{id}");
+    let cancelled = format!("scheduled-loop-cancelled-{id}");
+    assert!(drawn(o.cx, &cancel));
+    assert!(!drawn(o.cx, &cancelled));
+
+    // :175-177: "cancelling..." at once.
+    click(o.cx, &cancel);
+    assert!(drawn(o.cx, &cancelled));
+    assert!(!drawn(o.cx, &cancel));
+    assert_eq!(loops(&mut o)[0].state, Some("cancelling\u{2026}"));
+    // :179-183: what it asks the agent.
+    let held = chat.held();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].0, "send");
+    let text = &held[0].1;
+    assert!(text.contains("ScheduleWakeup"), "{text}");
+    assert!(text.contains("stop: true"), "{text}");
+    assert!(!text.contains("CronDelete"), "{text}");
+
+    // :186: the agent complies.
+    schedule_wakeup(&chat, 2, json!({ "stop": true }), 5_000.);
+    settle(o.cx);
+    // :190-198: the same chip reads cancelled and stopped; no ghost chip,
+    // no X, no countdown.
+    let rows = loops(&mut o);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].id, id);
+    assert_eq!(rows[0].state, Some("cancelled"));
+    assert_eq!(rows[0].reason, Some(format!("\u{b7} {REASON}")));
+    assert_eq!(rows[0].cancel, None);
+    assert_eq!(rows[0].cadence, "stopped");
+    assert!(drawn(o.cx, &format!("scheduled-loop-{id}")));
+    assert!(drawn(o.cx, &cancelled));
+    assert!(!drawn(o.cx, &cancel));
+    // :196-197: still stopped just past its fire time (never "due now").
+    o.rail.update(o.cx, |r, cx| r.set_now(T0 + 630_000., cx));
+    settle(o.cx);
+    assert_eq!(loops(&mut o)[0].cadence, "stopped");
+}
+
+/// The same stop without the click (the agent ends the loop itself): the
+/// chip is cancelled, and a cancelled chip has no X.
+#[gpui::test]
+fn a_self_paced_loop_the_agent_stopped_has_no_x() {
+    let mut app = app();
+    let chat = chat();
+    schedule_wakeup(
+        &chat,
+        1,
+        json!({ "delaySeconds": 600, "reason": "polling", "prompt": "<<autonomous-loop-dynamic>>" }),
+        0.,
+    );
+    let mut o = open(&mut app, &chat, Prefs::new());
+    let id = model(&mut o).loops.expect("the loops section").body[0]
+        .id
+        .clone();
+    let cancel = format!("scheduled-loop-cancel-{id}");
+    assert!(drawn(o.cx, &cancel));
+
+    schedule_wakeup(&chat, 2, json!({ "stop": true }), 5_000.);
+    settle(o.cx);
+    let rows = model(&mut o).loops.expect("the loops section").body;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].state, Some("cancelled"));
+    assert_eq!(rows[0].cancel, None);
+    assert!(!drawn(o.cx, &cancel));
+    assert!(drawn(o.cx, &format!("scheduled-loop-cancelled-{id}")));
+    assert!(chat.held().is_empty(), "nothing was asked of the agent");
+}
+
 fn plan(s: &mut ChatState) {
     s.plan_usage = json!({
         "subscriptionType": "max",
