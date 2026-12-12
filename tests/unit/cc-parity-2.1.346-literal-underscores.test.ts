@@ -79,6 +79,29 @@ describe("Markdown — file names keep their underscores", () => {
     expect(html).toContain('href="src/pkg/__init__.py"');
   });
 
+  test("link label with a URL or file:// destination renders as typed, href unchanged", () => {
+    for (const href of [
+      "https://github.com/o/r/blob/main/src/pkg/__init__.py",
+      "file:///home/me/src/pkg/__init__.py",
+    ]) {
+      const md = `Open [see __init__.py](${href}) now.`;
+      expect(keepLiteralUnderscores(md)).toBe(`Open [see \\_\\_init\\_\\_.py](${href}) now.`);
+      const html = render(md);
+      expect(html).not.toContain("<strong>");
+      expect(visible(html)).toContain("Open see __init__.py now.");
+    }
+    expect(render("[__init__.py](https://github.com/o/r/blob/main/src/pkg/__init__.py)")).toContain(
+      'href="https://github.com/o/r/blob/main/src/pkg/__init__.py"',
+    );
+    // Outside a workspace a `file://` link renders as text titled with its path.
+    expect(render("[__init__.py](file:///home/me/src/pkg/__init__.py)")).toContain("/home/me/src/pkg/__init__.py — outside");
+  });
+
+  test("scoped-package paths are paths, not e-mails", () => {
+    expect(keepLiteralUnderscores("packages/@app/__tests__/x.ts")).toBe("packages/@app/\\_\\_tests\\_\\_/x.ts");
+    expect(visible(render("Edit packages/@app/__tests__/x.ts now."))).toContain("packages/@app/__tests__/x.ts");
+  });
+
   test("bare path and path:line render as typed", () => {
     const html = render("Look at src/pkg/__init__.py and __main__.py:12 and src/__tests__/a.ts.");
     expect(html).not.toContain("<strong>");

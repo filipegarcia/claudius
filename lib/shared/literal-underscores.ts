@@ -59,9 +59,16 @@ function destinationEnd(text: string, open: number): number {
   return -1;
 }
 
-/** Whether a whitespace-delimited word is a URL, `www.` link or e-mail (GFM autolinks it). */
+/** Longest stretch looked back over for the start of a word; past it the word counts as a link. */
+const MAX_WORD_LOOKBACK = 2048;
+const EMAIL = /[\p{L}\p{N}.+_-]@[\p{L}\p{N}-]+\./u;
+
+/**
+ * Whether a whitespace-delimited word is a URL, `www.` link or e-mail (GFM
+ * autolinks it). A `/@` (`packages/@app/x.ts`) is a path, not an e-mail.
+ */
 function isLinkWord(word: string): boolean {
-  return word.includes("://") || /^[<([*_"']*www\./i.test(word) || word.includes("@");
+  return word.includes("://") || /^[<([*_"']*www\./i.test(word) || EMAIL.test(word);
 }
 
 /** Escape the delimiter-capable `_` runs of one path-character run, when it reads as a path. */
@@ -104,7 +111,7 @@ function escapeInProse(text: string, math: boolean): string {
   let out = "";
   let i = 0;
   const n = text.length;
-  // Bounds of the whitespace-delimited word last checked by `isLinkWord`.
+  // End of the word last checked by `isLinkWord`, and its verdict.
   let wordEnd = -1;
   let wordIsLink = false;
   while (i < n) {
@@ -146,7 +153,8 @@ function escapeInProse(text: string, math: boolean): string {
     if (ch === "<") {
       // An autolink (`<https://…>`, `<a@b.c>`) has no whitespace inside.
       let j = i + 1;
-      while (j < n && text[j] !== ">" && !/\s/.test(text[j])) j++;
+      // Stopping at another `<` keeps a run of `<<<…` linear.
+      while (j < n && text[j] !== ">" && text[j] !== "<" && !/\s/.test(text[j])) j++;
       if (j < n && text[j] === ">" && j > i + 1) {
         out += text.slice(i, j + 1);
         i = j + 1;
@@ -159,12 +167,15 @@ function escapeInProse(text: string, math: boolean): string {
       const run = text.slice(i, j);
       if (run.includes("_")) {
         if (i >= wordEnd) {
+          // The word ends at whitespace or at a link's `](`, so the label of
+          // `[__init__.py](https://…/__init__.py)` isn't judged by its URL
+          // (the destination itself is copied verbatim above).
           let ws = i;
-          while (ws > 0 && !/\s/.test(text[ws - 1])) ws--;
+          while (ws > 0 && i - ws < MAX_WORD_LOOKBACK && !/\s/.test(text[ws - 1])) ws--;
           let we = j;
-          while (we < n && !/\s/.test(text[we])) we++;
+          while (we < n && !/\s/.test(text[we]) && !(text[we] === "]" && text[we + 1] === "(")) we++;
           wordEnd = we;
-          wordIsLink = isLinkWord(text.slice(ws, we));
+          wordIsLink = (ws > 0 && !/\s/.test(text[ws - 1])) || isLinkWord(text.slice(ws, we));
         }
         out += wordIsLink ? run : escapeRun(run);
       } else out += run;
