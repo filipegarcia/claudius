@@ -8,6 +8,7 @@ import {
 } from "@/lib/server/mcp";
 import { sessionManager } from "@/lib/server/session-manager";
 import { resolveTrustedCwd } from "@/lib/server/trusted-cwd";
+import { redactMcpServerList } from "@/lib/shared/mcp-redact";
 
 export const runtime = "nodejs";
 
@@ -41,7 +42,16 @@ export async function GET(req: Request) {
     }
   }
 
-  return NextResponse.json({ cwd, configured, status, statusError });
+  // CC 2.1.346 — like `claude mcp get`, hide header and env values (e.g. an
+  // Authorization token) behind "[REDACTED]". Display-only: whitespace
+  // warnings were already computed from the real values in `listConfigured`,
+  // and nothing writes this `config` back.
+  return NextResponse.json({
+    cwd,
+    configured: redactMcpServerList(configured),
+    status: redactMcpServerList(status),
+    statusError,
+  });
 }
 
 type PostBody = {
