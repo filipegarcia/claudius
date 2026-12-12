@@ -41,17 +41,48 @@ export function parseAtMentionQuery(query: string): { agentMode: boolean; filter
  * leading `./`; a bare `@.` (no slash) is left alone.
  */
 export function normalizeFileMentionQuery(query: string): string {
-  return query.replace(/^\.\//, "");
+  // CC 2.1.346 — a picked name that needed quoting is inserted as
+  // `@"café.md" `. If the user deletes the trailing space the menu reopens on
+  // that token; drop the quotes so it still searches for the name.
+  return query.replace(/^"/, "").replace(/"$/, "").replace(/^\.\//, "");
+}
+
+/** Paths that read back as one `@path` token as-is: plain ASCII path characters. */
+const AT_MENTION_SAFE_RE = /^[A-Za-z0-9_./-]+$/;
+
+/**
+ * CC 2.1.346 — "Fixed the @ list attaching the wrong file, or none, for some
+ * names with non-English letters, symbols or spaces". Picking `my file.ts`
+ * inserted `@my file.ts`, which the engine reads as `@my`. The engine also
+ * accepts `@"path"`, so any path outside a conservative ASCII set is quoted.
+ *
+ * A path containing `"` can't go inside the quotes (the engine reads
+ * `@"([^"]+)"`), so it stays unquoted with its spaces backslash-escaped
+ * (`@a\ "b".ts`), the other form the engine reads.
+ *
+ * Returns the token body (no leading `@`); see {@link atMentionToken}.
+ */
+export function atMentionBody(path: string): string {
+  if (AT_MENTION_SAFE_RE.test(path)) return path;
+  if (path.includes('"')) return path.replace(/ /g, "\\ ");
+  return `"${path}"`;
+}
+
+/** CC 2.1.346 — the `@` mention for a file path, quoted when it needs to be. */
+export function atMentionToken(path: string): string {
+  return `@${atMentionBody(path)}`;
 }
 
 /**
  * The token body passed to `onSelect` (no leading `@`): files keep their
- * relative path; agents become `agent-<name>` so the parent's `insertAtMention`
- * wraps them to `@agent-<name> ` unchanged — matching the SDK `@agent-name`
- * directed-delegation syntax.
+ * relative path, quoted when needed (CC 2.1.346, {@link atMentionBody});
+ * agents become `agent-<name>` so the parent's `insertAtMention` wraps them to
+ * `@agent-<name> ` unchanged — matching the SDK `@agent-name`
+ * directed-delegation syntax (never quoted: a plugin agent's `:` would
+ * otherwise turn it into a quoted file mention).
  */
 export function itemToken(item: PickerItem): string {
-  return item.kind === "agent" ? `${AGENT_PREFIX}${item.name}` : item.relPath;
+  return item.kind === "agent" ? `${AGENT_PREFIX}${item.name}` : atMentionBody(item.relPath);
 }
 
 /**

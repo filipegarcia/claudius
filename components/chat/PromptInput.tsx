@@ -18,7 +18,7 @@ import { SlashArgPicker, SlashCommandPicker } from "./SlashCommandPicker";
 import { AtMentionPicker } from "./AtMentionPicker";
 import { EmojiShortcodePicker } from "./EmojiShortcodePicker";
 import { filterEmojiShortcodes, lookupEmojiShortcode, parseEmojiTrigger } from "@/lib/shared/emoji-shortcodes";
-import { atTokenBlocksEnter } from "./at-mention";
+import { atMentionToken, atTokenBlocksEnter } from "./at-mention";
 import { ImageLightbox } from "./ImageLightbox";
 import { useVoice } from "@/lib/client/useVoice";
 import { useSdkCommands } from "@/lib/client/useSdkCommands";
@@ -1827,6 +1827,10 @@ export function PromptInput({
     }
   }
 
+  /**
+   * `rel` is the picker's token body (`itemToken`): a file path already quoted
+   * when it needs it (CC 2.1.346 — `@"my file.ts" `), or `agent-<name>`.
+   */
   function insertAtMention(rel: string) {
     const el = taRef.current;
     const caret = el?.selectionStart ?? value.length;
@@ -2030,7 +2034,8 @@ export function PromptInput({
 
     if (droppedPaths.length) {
       setValue((prev) => {
-        const tokens = droppedPaths.map((p) => `@${p}`).join(" ");
+        // CC 2.1.346 — quote names with spaces / non-ASCII (`@"my file.ts"`).
+        const tokens = droppedPaths.map(atMentionToken).join(" ");
         const sep = prev && !prev.endsWith(" ") ? " " : "";
         return prev + sep + tokens + " ";
       });
