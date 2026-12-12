@@ -4,6 +4,7 @@ import { applyRuleDelta } from "@/lib/shared/settings-patch";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { WorktreeSettings } from "@/lib/shared/worktree-settings";
+import type { ModelPickerSettings } from "@/lib/shared/model-picker-settings";
 import { sanitizeJsonParseReason, settingsSaveFailedMessage } from "@/lib/shared/settings-load-error";
 
 import { assertWithin } from "./safe-path";
@@ -379,8 +380,11 @@ export type ClaudeSettings = {
   // lineup." Read at request time by `lib/server/model-picker-curation.ts`
   // and applied to the model lists `/api/models` and
   // `/api/sessions/[id]/model` already return — see that module for the
-  // curation logic. `mode: "append"` (default/absent) adds `entries` after
-  // the SDK's own list; `"replace"` shows ONLY the curated entries.
+  // curation logic. SDK shape: `options` are added after the built-in
+  // lineup; `replaceBuiltInOptions: true` shows only the Default row and
+  // `options`. CC 2.1.345 — the SDK's `{options, replaceBuiltInOptions}`
+  // shape replaced Claudius's old `{mode, entries}` one (still read as a
+  // fallback), which is why an `opusplan` option never showed.
   modelPicker?: ModelPickerSettings;
   // Claude Code 2.1.243 — "Added modelPricing managed setting so an
   // organization's contracted per-model rates and discount multiplier are
@@ -470,12 +474,15 @@ export type ClaudeSettings = {
   [key: string]: unknown;
 };
 
-/** The SDK's `Settings.modelPicker` shape (Claude Code 2.1.243). */
-export type ModelPickerSettings = {
-  /** "append" (default) adds `entries` after the built-in lineup; "replace" shows ONLY `entries`. */
-  mode?: "append" | "replace";
-  entries?: { id: string; label?: string }[];
-};
+/**
+ * The SDK's `Settings.modelPicker` shape (Claude Code 2.1.243) —
+ * `{options: [{model, label?, description?, behavesAs?}],
+ * replaceBuiltInOptions?}`. CC 2.1.345: defined in
+ * `lib/shared/model-picker-settings.ts` (the Settings page's editor reads it
+ * too); it also carries the legacy `{mode, entries}` fields as a read-only
+ * fallback for files written by older Claudius builds.
+ */
+export type { ModelPickerSettings } from "@/lib/shared/model-picker-settings";
 
 /**
  * The SDK's `Settings.modelPricing` shape (Claude Code 2.1.243). Claude

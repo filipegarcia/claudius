@@ -9,7 +9,9 @@
  * those routes already build — see `lib/server/model-picker-curation.ts`.
  * The Settings UI gets a bespoke list editor (`ModelPickerCatalogField`)
  * rather than the generic scalar catalog row, since the value is a
- * structured `{mode, entries[]}` object — same treatment as `advisorModel`.
+ * structured `{options[], replaceBuiltInOptions}` object (the SDK shape —
+ * CC 2.1.345 moved it off Claudius's old `{mode, entries[]}`) — same
+ * treatment as `advisorModel`.
  *
  * This spec drives the real editor through the Settings UI, asserts it
  * round-trips through the settings API, and confirms `/api/models`
@@ -76,12 +78,13 @@ test.describe("modelPicker settings (CC 2.1.243)", () => {
     await expect
       .poll(async () => await readUserSettings(page), { timeout: 10_000 })
       .toMatchObject({
-        // `mode` is never touched in this test, so it stays absent
-        // (append is the implicit default — see model-picker-curation.ts).
+        // The mode is never touched in this test, so
+        // `replaceBuiltInOptions` stays absent (append is the implicit
+        // default — see model-picker-curation.ts).
         modelPicker: {
-          entries: [
-            { id: "bedrock:anthropic.claude-opus-4-8", label: "Org Opus (Bedrock)" },
-            { id: "vertex:claude-haiku-4-5", label: "House Haiku (Vertex)" },
+          options: [
+            { model: "bedrock:anthropic.claude-opus-4-8", label: "Org Opus (Bedrock)" },
+            { model: "vertex:claude-haiku-4-5", label: "House Haiku (Vertex)" },
           ],
         },
       });
@@ -126,6 +129,6 @@ test.describe("modelPicker settings (CC 2.1.243)", () => {
 
     await expect
       .poll(async () => (await readUserSettings(page)).modelPicker, { timeout: 10_000 })
-      .toMatchObject({ mode: "replace", entries: [{ id: "claude-opus-4-8" }] });
+      .toEqual({ options: [{ model: "claude-opus-4-8" }], replaceBuiltInOptions: true });
   });
 });
