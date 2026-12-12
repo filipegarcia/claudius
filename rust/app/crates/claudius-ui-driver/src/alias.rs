@@ -38,6 +38,14 @@ pub const ALIASES: &[(&str, &str)] = &[
         "prompt-voice-stop-notice-dismiss",
         "composer-voice-stop-notice-dismiss",
     ),
+    // QueueIndicator.tsx's ids on each row are the composer's per-index
+    // selectors (claudius-composer/src/view.rs `queue_strip`).
+    ("queue-item", "queue-item-{n}"),
+    ("queue-item-edit", "queue-edit-{n}"),
+    // ChatSurface.tsx's `session.createError` banner (:2416) is the empty
+    // chat's `chat-create-error` (claudius-app/src/screens.rs). Its other
+    // `session-error`, the chat's error list (:2832), isn't built (U26).
+    ("session-error", "chat-create-error"),
     // SessionTabs.tsx's ids on each tab are claudius-app/src/ui.rs's
     // per-index selectors.
     ("session-tab", "tab-{n}"),
@@ -49,6 +57,9 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("session-tabs-overflow", "tabs-overflow"),
     ("session-tabs-overflow-item", "overflow-{n}"),
     ("session-tabs-overflow-pin", "overflow-pin-{n}"),
+    // UserMessage.tsx's bubble is the transcript's `user-row`
+    // (claudius-chat/src/view.rs).
+    ("user-message", "user-row"),
 ];
 
 /// The native selector a React test id stands for, if it was renamed.

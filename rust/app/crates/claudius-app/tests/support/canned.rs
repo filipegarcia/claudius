@@ -10,8 +10,9 @@
 //! handler (the last one added is asked first, as Playwright asks them),
 //! a handler's `None` is `route.fallback()`, and a request no handler
 //! takes goes to the fallback transport (the world's engine, as the dev
-//! server; without one it answers 404). It logs every request, so a spec's
-//! counters are [`CannedTransport::count`].
+//! server; without one it answers 404). A handler's [`Reply::abort`] is
+//! `route.abort()`: the request fails with no response (U21f). It logs
+//! every request, so a spec's counters are [`CannedTransport::count`].
 //!
 //! [`mock_chat_backend`] registers `mockChatBackend`'s routes: the session
 //! POST answers the id, the session's `/stream` replays the events then a
@@ -51,7 +52,11 @@ pub struct Seen {
     pub body: Option<String>,
 }
 
-/// `route.fulfill({ status, headers, body })`.
+/// The status of a [`Reply::abort`]: no HTTP status, the request fails.
+pub const ABORTED: u16 = 0;
+
+/// `route.fulfill({ status, headers, body })`, or `route.abort(reason)`
+/// ([`Reply::abort`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     pub status: u16,
@@ -80,6 +85,17 @@ impl Reply {
                 ("connection", "keep-alive".into()),
             ],
             body: sse_body(events),
+        }
+    }
+
+    /// `route.abort(reason)`: the request fails at the network layer (the
+    /// page's `fetch` rejects). No response goes out: [`ABORTED`] only
+    /// marks the reply for [`CannedTransport`]'s `send`.
+    pub fn abort(reason: &str) -> Reply {
+        Reply {
+            status: ABORTED,
+            headers: vec![],
+            body: reason.to_owned(),
         }
     }
 
@@ -189,6 +205,9 @@ impl Transport for CannedTransport {
         };
         self.inner.log.lock().unwrap().push(seen.clone());
         if let Some(reply) = self.answer(&seen) {
+            if reply.status == ABORTED {
+                return Err(TransportError::Network(reply.body));
+            }
             return Ok(reply.response());
         }
         match &self.inner.fallback {

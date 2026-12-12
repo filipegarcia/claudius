@@ -571,6 +571,23 @@ fn what_no_route_takes_goes_to_the_fallback() {
     assert_eq!(t.count(None, "**/api/limits*"), 1);
 }
 
+/// `route.abort()` (U21f): the request fails with no response, the engine
+/// behind the page isn't asked, and the log counts it all the same.
+#[test]
+fn an_aborted_request_fails_and_never_reaches_the_fallback() {
+    let t = CannedTransport::new(Some(Arc::new(Echo)));
+    t.route("**/api/sessions/*/input", |r| {
+        (r.method == "POST").then(|| Reply::abort("connectionrefused"))
+    });
+    let err = block_on(t.fetch(Request::post("/api/sessions/s1/input").json("{}"))).unwrap_err();
+    assert_eq!(err, TransportError::Network("connectionrefused".into()));
+    assert_eq!(err.page_text(), "TypeError: Failed to fetch");
+    assert_eq!(t.count(Some("POST"), "**/api/sessions/s1/input"), 1);
+    // Another method on the same URL falls through, as `route.fallback()`.
+    let res = fetch(&t, Request::get("/api/sessions/s1/input"));
+    assert_eq!(res.text(), "engine: GET /api/sessions/s1/input");
+}
+
 #[test]
 fn the_glob_is_playwright_s() {
     let on = |p: &str, path: &str| glob_matches(p, &format!("http://localhost{path}"));
