@@ -90,3 +90,36 @@ pub fn world_env(
         workspaces: made,
     }
 }
+
+/// The variable that tells a test binary it is [`own_process`]'s child,
+/// running the test it names.
+const OWN_PROCESS: &str = "CLAUDIUS_TEST_OWN_PROCESS";
+
+/// Runs `body` in a process of its own: this test binary again, with only
+/// the test `name` (`--exact`). A world is one per process (the HOME and
+/// config overrides are process-wide), so a test file with several world
+/// tests (the flow ports, one per spec) runs each this way; each gets a
+/// fresh world, and its CLIs end with its process. The child's output is
+/// shown when it fails.
+#[allow(dead_code)] // the flow tests only
+pub fn own_process(name: &str, body: impl FnOnce()) {
+    if std::env::var(OWN_PROCESS).as_deref() == Ok(name) {
+        body();
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env(OWN_PROCESS, name)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "{name}, in its own process, failed:\n{stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "{name} didn't run in its process:\n{stdout}\n{stderr}"
+    );
+}
