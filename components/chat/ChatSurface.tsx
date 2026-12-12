@@ -3864,7 +3864,8 @@ export default function ChatSurface({
         onOpenBash={setOpenBash}
         onMessageTask={(t) => {
           // CC 2.1.319 — "Earlier in this session" → Message: prefill, don't
-          // send; the model's SendMessage resumes the finished subagent.
+          // send; the model's SendMessage resumes the finished subagent (or,
+          // CC 2.1.345, reaches a running one at its next step).
           draftTokenRef.current += 1;
           setDraftInjection({ token: draftTokenRef.current, text: messageSubagentDraft(t.taskId) });
         }}

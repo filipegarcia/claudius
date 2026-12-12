@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, Bell, Bot, Brain, Check, CircleStop, Eraser, Loader2, MinusCircle, PanelRightClose, PanelRightOpen, Plus, Terminal, WifiOff, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, Bell, Bot, Brain, Check, CircleStop, Eraser, Loader2, MessageSquare, MinusCircle, PanelRightClose, PanelRightOpen, Plus, Terminal, WifiOff, Wrench } from "lucide-react";
 import { useStreamDisconnected } from "@/lib/client/stream-status-context";
 import { useActivityPanelCollapsed } from "@/lib/client/useActivityPanelCollapsed";
 import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
@@ -42,7 +42,7 @@ import { BackgroundBashes } from "./widgets/BackgroundBashes";
 import { ScheduledLoops } from "./widgets/ScheduledLoops";
 import { RecentEdits } from "./widgets/RecentEdits";
 import { cn } from "@/lib/utils/cn";
-import { openTaskInTranscript } from "@/lib/client/open-task";
+import { messageTaskMode, messageTaskTitle, openTaskInTranscript } from "@/lib/client/open-task";
 
 type Props = {
   progress: Record<string, ToolProgressInfo>;
@@ -108,7 +108,8 @@ type Props = {
   /**
    * CC 2.1.319 — "Earlier in this session" → Message: put a SendMessage
    * prompt for this finished subagent in the composer (not sent — the user
-   * types the message). Omitting hides the Message button.
+   * types the message). CC 2.1.345 — running subagents get it too (see
+   * `messageTaskMode`). Omitting hides the Message buttons.
    */
   onMessageTask?: (task: TaskInfo) => void;
   /**
@@ -830,6 +831,24 @@ export function BackgroundTasksPanel({
                     >
                       {taskStatusLabel(t)}
                     </span>
+                    {/* CC 2.1.345 — "Added a message box to a running
+                        subagent's panel": SendMessage reaches a live subagent
+                        too, so a running/pending local_agent row gets the same
+                        Message action as "Earlier in this session" (prefills
+                        the composer; delivered at the agent's next step).
+                        Workflows / shells aren't SendMessage targets. */}
+                    {onMessageTask && messageTaskMode(t) === "running" && (
+                      <button
+                        type="button"
+                        data-testid="task-message"
+                        onClick={() => onMessageTask(t)}
+                        title={messageTaskTitle("running")}
+                        aria-label="Message this agent"
+                        className="shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-[var(--foreground)]"
+                      >
+                        <MessageSquare className="h-3 w-3" />
+                      </button>
+                    )}
                     {sessionId && (
                       <button
                         onClick={() => stopTask(t.taskId)}
@@ -1143,7 +1162,7 @@ export function BackgroundTasksPanel({
                         data-testid="earlier-subagent-message"
                         onClick={() => onMessageTask(t)}
                         className="rounded border border-[var(--border)] bg-[var(--panel)] px-1.5 py-0.5 text-[10px] text-[var(--muted)] hover:text-[var(--foreground)]"
-                        title="Ask Claude to send this subagent a message — it continues from where it stopped"
+                        title={messageTaskTitle("finished")}
                       >
                         Message
                       </button>

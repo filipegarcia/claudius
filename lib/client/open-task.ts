@@ -1,3 +1,5 @@
+import type { TaskInfo, TaskStatus } from "./types";
+
 /**
  * CC 2.1.319 parity — "Earlier in this session" → Open: expand a finished
  * subagent's TaskBlock in the transcript and scroll to it. The rail and the
@@ -16,4 +18,37 @@ export function openTaskInTranscript(toolUseId: string): void {
 /** The composer text "Message" drops in: the model then calls SendMessage. */
 export function messageSubagentDraft(taskId: string): string {
   return `Use SendMessage to send agent ${taskId} this message: `;
+}
+
+/**
+ * Which "Message" affordance a task row gets, if any.
+ *
+ * - `"finished"` — a subagent in "Earlier in this session" (CC 2.1.319):
+ *   SendMessage resumes it from its saved transcript.
+ * - `"running"` — CC 2.1.345 "Added a message box to a running subagent's
+ *   panel": SendMessage also reaches a live subagent (the Agent tool's `name`
+ *   is addressable while it runs); the message is delivered at its next step.
+ * - `null` — not messageable: only subagents (`local_agent`) take SendMessage,
+ *   so workflows, shells and monitors don't; housekeeping (`skipTranscript`)
+ *   tasks aren't the user's agents; a usage-limit-`paused` task is held.
+ */
+export type MessageTaskMode = "running" | "finished";
+
+const MESSAGE_RUNNING = new Set<TaskStatus>(["running", "pending"]);
+const MESSAGE_FINISHED = new Set<TaskStatus>(["completed", "failed", "stopped", "killed"]);
+
+export function messageTaskMode(
+  t: Pick<TaskInfo, "taskType" | "status" | "skipTranscript">,
+): MessageTaskMode | null {
+  if (t.taskType !== "local_agent" || t.skipTranscript === true) return null;
+  if (MESSAGE_RUNNING.has(t.status)) return "running";
+  if (MESSAGE_FINISHED.has(t.status)) return "finished";
+  return null;
+}
+
+/** Tooltip for the Message button — says when the message lands. */
+export function messageTaskTitle(mode: MessageTaskMode): string {
+  return mode === "running"
+    ? "Ask Claude to send this running subagent a message — delivered at its next step"
+    : "Ask Claude to send this subagent a message — it continues from where it stopped";
 }
