@@ -110,12 +110,9 @@ fn open_composer(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
     });
 }
 
-/// `locator.fill(text)`: focus the box, clear it, type.
+/// `locator.fill(text)` on the composer: its whole value in one input event.
 fn fill(cx: &mut VisualTestContext, text: &str) {
-    cx.click("prompt-input");
-    cx.press("cmd-a backspace");
-    cx.simulate_input(text);
-    cx.settle();
+    cx.fill("prompt-input", text);
 }
 
 fn box_text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
@@ -709,16 +706,43 @@ fn app_functionality_flow() {
     cx.click("new-workspace");
     // :298-299: the form's Name field.
     assert!(cx.drawn("ws-form") && cx.drawn("ws-form-name"));
-    // A short path: the box takes it a character at a time, and the form
-    // asks the engine about the folder at each one.
+    // :316-318: the spec's own folder, `mkdtemp(os.tmpdir() + "/claudius-e2e-uiws-")`.
     let ui_root = tempfile::Builder::new()
-        .prefix("u21d-")
-        .tempdir_in("/tmp")
+        .prefix("claudius-e2e-uiws-")
+        .tempdir()
         .unwrap();
+    let root = ui_root.path().display().to_string();
+    // A real one's length (73 characters under macOS's temp dir; U21d
+    // counted 59 requests for 59), not the 16 of U21d's `/tmp/u21d-XXXXXX`.
+    assert!(root.chars().count() > 16, "{root}");
     let ws_name = "E2E workspace 1";
-    // :325-328
-    cx.type_in("ws-form-name", ws_name);
-    cx.type_in("ws-form-root", &ui_root.path().display().to_string());
+    // The form asks the engine which agents the root folder has, once per
+    // change of the root (WorkspaceForm.tsx:201); none yet, the root empty.
+    let agents = "**/api/agents?cwd=*";
+    assert_eq!(front.count(None, agents), 0);
+    // :325-328: `locator.fill`, the whole value in one input event.
+    cx.fill("ws-form-name", ws_name);
+    cx.fill("ws-form-root", &root);
+    // One change of the root, so one request, for the whole path.
+    cx.wait_until_real("the agents request", LIMIT, |_| {
+        front.count(Some("GET"), agents) > 0
+    });
+    let asked: Vec<String> = front
+        .requests()
+        .into_iter()
+        .filter(|r| r.url.starts_with("/api/agents"))
+        .map(|r| r.url)
+        .collect();
+    // `encodeURIComponent` of a temp path: only its slashes are escaped.
+    assert!(
+        root.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/-_.".contains(c)),
+        "{root}"
+    );
+    assert_eq!(
+        asked,
+        [format!("/api/agents?cwd={}", root.replace('/', "%2F"))]
+    );
     // :332-334
     let form = cx
         .read(|cx| shell.read(cx).workspace_form())
@@ -729,6 +753,8 @@ fn app_functionality_flow() {
     cx.wait_until_real("the form closed", LIMIT, |cx| {
         cx.hidden("ws-form") && cx.read(|cx| shell.read(cx).workspace_form().is_none())
     });
+    // The form's whole life cost that one agents request.
+    assert_eq!(front.count(None, agents), 1);
     // :343: the form POSTed a body.
     let posted = front
         .requests()

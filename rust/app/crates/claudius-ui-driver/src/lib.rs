@@ -9,6 +9,7 @@
 //! let (shell, cx) = open(&mut app, size(px(1440.), px(900.)), |w, cx| Shell::new(…, w, cx));
 //! cx.click("prompt-input"); // the React id: `composer-input`
 //! cx.type_in("composer-input", "hello");
+//! cx.fill("ws-form-root", "/Users/you/projects/claudius"); // one input event
 //! cx.press("enter");
 //! cx.wait_until("the reply", Duration::from_secs(2), |cx| cx.drawn("assistant-0"));
 //! ```
@@ -26,6 +27,9 @@
 //!   the same exact selector can't be told apart from a test.
 //! - **Every action settles** ([`Drive::settle`]): the tasks run, then the
 //!   window draws three times (the views that measure, then fit).
+//! - **Text**: [`Drive::type_in`] types a character at a time (a change per
+//!   character, as a person typing); [`Drive::fill`] is Playwright's
+//!   `locator.fill`, the whole value in one input event.
 //! - **Waits**: [`Drive::wait_until`] on the test clock, for views over
 //!   fixtures; [`Drive::wait_until_real`] on the wall clock, for the live
 //!   tests whose engine runs on its own threads.
@@ -34,6 +38,7 @@
 //!   reads the others' AccessKit nodes.
 
 pub mod alias;
+mod field;
 pub mod kit;
 pub mod registry;
 pub mod select;
@@ -41,9 +46,11 @@ pub mod select;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Bounds, Context, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    Render, Size, TestAppContext, TestDispatcher, VisualTestContext, Window, point,
+    Bounds, Context, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Pixels, Point, Render, Size, TestAppContext, TestDispatcher, VisualTestContext, Window, point,
 };
+
+use crate::field::{Field, fields_in};
 
 use crate::registry::Registry;
 use crate::select::{Resolved, Target, intern, resolve};
@@ -182,6 +189,21 @@ pub trait Drive {
     fn hover<'a>(&mut self, at: impl Into<Spot<'a>>);
     /// Clicks the element (focusing it), then types `text` into the focus.
     fn type_in<'a>(&mut self, at: impl Into<Spot<'a>>, text: &str);
+    /// Playwright's `locator.fill`: sets the whole value of the text field
+    /// `selector` names (a gpui-kit `Input`, `Textarea` or `Editor` drawn in
+    /// that element) in one input event, as a paste over a select-all does.
+    /// It clicks the field, presses select-all, then hands `text` to the
+    /// focused field's input handler in one call, so the field reports one
+    /// change, with the final value. `""` clears it (no event when it is
+    /// empty already). Nothing is written behind the view: a view that
+    /// ignores its field sees nothing.
+    ///
+    /// Panics when the selector isn't drawn (as every verb), when it names
+    /// no text field or more than one, and when the field can't be edited:
+    /// disabled or under something else (the click doesn't focus it), or
+    /// read-only (its value stays). A field that exposes no value (a
+    /// password) can't be checked for read-only, nor known to be empty.
+    fn fill(&mut self, selector: &str, text: &str);
     /// Keystrokes, GPUI's syntax: `"cmd-alt-g"`, `"tab space"`.
     fn press(&mut self, keystrokes: &str);
     /// A left-button drag: down at `from`, four moves to `to` (past any
@@ -366,6 +388,58 @@ impl Drive for VisualTestContext {
         self.settle();
     }
 
+    fn fill(&mut self, selector: &str, text: &str) {
+        let r = resolve(selector);
+        let field = field_of(self, &r);
+        self.click(field.bounds.center());
+        let field = field_of(self, &r);
+        assert!(
+            field.focused,
+            "{r} can't be filled: the click didn't focus the field \
+             (is it disabled, or under something else?)"
+        );
+        let before = field.value;
+        if text.is_empty() && before.as_deref() == Some("") {
+            // Nothing to clear: no input event, as in a browser.
+            return;
+        }
+        // Select-all through the keymap, as the person's own chord.
+        let (modifiers, chord) = if cfg!(target_os = "macos") {
+            (Modifiers::command(), "cmd-a")
+        } else {
+            (Modifiers::control(), "ctrl-a")
+        };
+        let select_all = Keystroke {
+            modifiers,
+            key: "a".into(),
+            key_char: None,
+        };
+        let selected = self.update(|window, cx| window.dispatch_keystroke(select_all, cx));
+        assert!(
+            selected,
+            "{r} can't be filled: the field didn't take select-all ({chord}). \
+             Was `gpui_kit::init` run?"
+        );
+        // One text insertion over the selection: no key (nothing for the
+        // keymap to match), the whole text for the field's input handler,
+        // which is what a paste or an input method's commit hands it.
+        let insert = Keystroke {
+            modifiers: Modifiers::none(),
+            key: String::new(),
+            key_char: Some(text.to_owned()),
+        };
+        let taken = self.update(|window, cx| window.dispatch_keystroke(insert, cx));
+        assert!(taken, "{r} can't be filled: no input handler took the text");
+        self.settle();
+        let after = field_of(self, &r).value;
+        if let (Some(before), Some(after)) = (before, after) {
+            assert!(
+                after != before || after == text,
+                "{r} can't be filled: the field is read-only (its value is still {before:?})"
+            );
+        }
+    }
+
     fn press(&mut self, keystrokes: &str) {
         self.simulate_keystrokes(keystrokes);
         self.settle();
@@ -438,6 +512,22 @@ impl Drive for VisualTestContext {
             );
             std::thread::sleep(REAL_WAIT_STEP);
         }
+    }
+}
+
+/// The one text field `r` names: drawn in its element. Panics when the
+/// selector isn't drawn (as [`Drive::bounds`]), or names none or several.
+fn field_of(cx: &mut VisualTestContext, r: &Resolved) -> Field {
+    let within = match find(cx, r) {
+        Found::One(b) => b,
+        Found::Many(hits) => ambiguous(r, &hits),
+        Found::None => missing(cx, r),
+    };
+    let mut fields = fields_in(cx, within);
+    match fields.len() {
+        1 => fields.remove(0),
+        0 => panic!("{r} can't be filled: no text field is drawn in it"),
+        n => panic!("{r} can't be filled: {n} text fields are drawn in it. Name one"),
     }
 }
 
