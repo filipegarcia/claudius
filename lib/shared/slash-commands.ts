@@ -235,7 +235,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // ── Info / meta ──────────────────────────────────────────────────────
   { id: "help", name: "help", description: "Show all slash commands and shortcuts.", category: "info", handler: "native" },
   { id: "status", name: "status", description: "Show session/account/connectivity status.", category: "info", handler: "native" },
-  { id: "release-notes", name: "release-notes", description: "Open the changelog.", category: "info", handler: "native" },
+  // CC 2.1.345 — `/release-notes` was renamed `/changelog` (what's new since
+  // your last update, searchable); the old name still works as an alias. The
+  // id stays `release-notes` so ChatSurface's `runNative` case still matches.
+  { id: "release-notes", name: "changelog", aliases: ["release-notes"], description: "What's new since your last update; searchable.", category: "info", handler: "native" },
   { id: "feedback", name: "feedback", aliases: ["bug"], description: "Submit feedback via GitHub Issues.", category: "info", handler: "native" },
   { id: "insights", name: "insights", description: "Generate report on session patterns.", category: "info", handler: "sdk" },
   { id: "team-onboarding", name: "team-onboarding", description: "Generate team onboarding guide.", category: "info", handler: "sdk" },
@@ -249,7 +252,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // new "Prompt audit" section (`app/doctor/page.tsx`) instead of just the
   // top of the page. See `ChatSurface.tsx`'s `case "doctor":`.
   { id: "doctor", name: "doctor", aliases: ["checkup"], description: "Full setup checkup — diagnose and fix installation/auth/git/permissions issues.", category: "info", handler: "native", argsHint: "[prompt-audit]" },
-  { id: "powerup", name: "powerup", description: "Open the Release notes (Claudius's feature-tour surface).", category: "info", handler: "native" },
+  { id: "powerup", name: "powerup", description: "Open the Changelog (Claudius's feature-tour surface).", category: "info", handler: "native" },
   { id: "add-dir", name: "add-dir", description: "Add a working directory to this session.", category: "info", handler: "native", argsHint: "<path>" },
   { id: "worktrees", name: "worktrees", aliases: ["worktree"], description: "Open a chat session in a git worktree.", category: "session", handler: "native" },
   { id: "files", name: "files", description: "Browse files in the active workspace.", category: "session", handler: "native" },

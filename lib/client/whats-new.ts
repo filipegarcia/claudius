@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Client plumbing for the "What's new" window and the /release-notes history.
+ * Client plumbing for the "What's new" window and the /changelog history
+ * (served at /release-notes).
  *
  *  - `useReleaseNotes()` — the bundled release history (lib/shared/release-notes.ts),
  *    fetched once per page load and shared by every consumer.
@@ -16,13 +17,15 @@
 import { useEffect, useState } from "react";
 import {
   RELEASE_NOTES_URL,
+  advanceSeenVersions,
   isVersion,
-  laterVersion,
   parseReleaseNotes,
   type ReleaseNote,
 } from "@/lib/shared/release-notes";
 
 const LAST_SEEN_KEY = "claudius.whatsNew.lastSeen";
+/** CC 2.1.345 — the last-seen version before the most recent update (see `advanceSeenVersions`). */
+const PREVIOUS_SEEN_KEY = "claudius.whatsNew.previousSeen";
 const OPEN_EVENT = "claudius:whats-new:open";
 
 let notesPromise: Promise<ReleaseNote[]> | null = null;
@@ -63,19 +66,39 @@ export function useReleaseNotes(enabled = true): ReleaseNotesState {
   return state;
 }
 
-export function readLastSeenVersion(): string | null {
+function readVersion(key: string): string | null {
   try {
-    const v = window.localStorage.getItem(LAST_SEEN_KEY);
+    const v = window.localStorage.getItem(key);
     return isVersion(v) ? v : null;
   } catch {
     return null;
   }
 }
 
-/** Record `version` as seen. Never moves backwards (see `laterVersion`). */
+export function readLastSeenVersion(): string | null {
+  return readVersion(LAST_SEEN_KEY);
+}
+
+/**
+ * CC 2.1.345 — the version the user was on before their last update, the
+ * baseline `/changelog` marks "New since your last update" from.
+ */
+export function readPreviousSeenVersion(): string | null {
+  return readVersion(PREVIOUS_SEEN_KEY);
+}
+
+/**
+ * Record `version` as seen. Never moves backwards (see `laterVersion`); an
+ * upgrade also keeps the version it moved from as previous-seen.
+ */
 export function rememberSeenVersion(version: string): void {
   try {
-    window.localStorage.setItem(LAST_SEEN_KEY, laterVersion(readLastSeenVersion(), version));
+    const next = advanceSeenVersions(
+      { lastSeen: readLastSeenVersion(), previousSeen: readPreviousSeenVersion() },
+      version,
+    );
+    window.localStorage.setItem(LAST_SEEN_KEY, next.lastSeen);
+    if (next.previousSeen) window.localStorage.setItem(PREVIOUS_SEEN_KEY, next.previousSeen);
   } catch {
     // Private mode / quota — worst case the window shows again next launch.
   }

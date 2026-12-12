@@ -2313,7 +2313,7 @@ export default function ChatSurface({
         case "powerup":
           // No animated tour in Claudius. The Release notes page is the
           // closest analog — it's where "what's new in this version" lives.
-          showToast("Feature tour lives on the Release notes page");
+          showToast("Feature tour lives on the Changelog page");
           router.push("/release-notes");
           return true;
 

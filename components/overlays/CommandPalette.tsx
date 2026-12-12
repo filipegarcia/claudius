@@ -95,7 +95,8 @@ const GLOBAL_NAV: Array<{ label: string; path: string }> = [
   { label: "Community", path: "/community" },
   { label: "Usage / Billing", path: "/usage" },
   { label: "Doctor", path: "/doctor" },
-  { label: "Release notes", path: "/release-notes" },
+  // CC 2.1.345 — renamed to Changelog; "release notes" kept so either word finds it.
+  { label: "Changelog (release notes)", path: "/release-notes" },
   { label: "Updater", path: "/updater" },
 ];
 
