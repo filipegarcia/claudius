@@ -97,9 +97,10 @@ export function WorkspaceForm({
   // Fallback model id — empty = no fallback. Plain text (not the model picker)
   // since it's an advanced field and accepts any model id alias.
   const [defaultFallback, setDefaultFallback] = useState(initial?.defaults?.fallbackModel ?? "");
-  // Sandbox toggle — runs shell commands under bubblewrap (Linux). The Session
-  // forwards `failIfUnavailable: false` so this is a no-op on macOS rather
-  // than a fatal config error.
+  // Sandbox toggle — runs shell commands in the engine's sandbox (Seatbelt on
+  // macOS, bubblewrap on Linux/WSL). The Session forwards
+  // `failIfUnavailable: false` so a machine without sandbox support degrades
+  // to unsandboxed rather than a fatal config error.
   const [defaultSandbox, setDefaultSandbox] = useState<boolean>(
     initial?.defaults?.sandboxEnabled === true,
   );
@@ -124,6 +125,11 @@ export function WorkspaceForm({
   // sandbox is on — cleared alongside it on save.
   const [defaultSandboxLogins, setDefaultSandboxLogins] = useState<boolean>(
     initial?.defaults?.sandboxAllowSavedLogins === true,
+  );
+  // SDK 0.3.346 — macOS sandbox: allow `git clone` / `git init` in the cwd
+  // (`sandbox.allowNewRepositories`). Cleared alongside the sandbox on save.
+  const [defaultSandboxNewRepos, setDefaultSandboxNewRepos] = useState<boolean>(
+    initial?.defaults?.sandboxAllowNewRepositories === true,
   );
   // 1M-token context beta — off by default; raises cost a lot and is Sonnet-only.
   const [default1m, setDefault1m] = useState<boolean>(
@@ -270,6 +276,8 @@ export function WorkspaceForm({
       // Without filesystem isolation saved logins are readable anyway.
       if (defaultSandbox && !defaultSandboxNoFs && defaultSandboxLogins) defaults.sandboxAllowSavedLogins = true;
       else delete defaults.sandboxAllowSavedLogins;
+      if (defaultSandbox && defaultSandboxNewRepos) defaults.sandboxAllowNewRepositories = true;
+      else delete defaults.sandboxAllowNewRepositories;
       // CC 2.1.219 — network allow-list, only when the sandbox is on.
       const sandboxDomains = defaultSandboxDomains
         .split("\n")
@@ -635,13 +643,14 @@ export function WorkspaceForm({
                         setDefaultSandboxNoFs(false);
                         setDefaultSandboxStrict(false);
                         setDefaultSandboxLogins(false);
+                        setDefaultSandboxNewRepos(false);
                       }
                     }}
                     className="h-3 w-3 rounded border-[var(--border)] bg-[var(--panel-2)]"
                   />
                   <span>Sandbox shell commands</span>
                   <span className="text-[10px] text-[var(--muted)]">
-                    Linux only (bubblewrap); no-op on macOS.
+                    macOS (Seatbelt) and Linux (bubblewrap).
                   </span>
                 </label>
                 {defaultSandbox && (
@@ -676,6 +685,21 @@ export function WorkspaceForm({
                       {defaultSandboxNoFs
                         ? "Already readable without filesystem isolation."
                         : "For git over SSH and cloud CLIs: exposes ~/.ssh, ~/.aws, gcloud, GnuPG and Claude's own sign-in."}
+                    </span>
+                  </label>
+                )}
+                {defaultSandbox && (
+                  <label className="mt-2 ml-5 flex cursor-pointer items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      data-testid="workspace-sandbox-new-repos"
+                      checked={defaultSandboxNewRepos}
+                      onChange={(e) => setDefaultSandboxNewRepos(e.target.checked)}
+                      className="h-3 w-3 rounded border-[var(--border)] bg-[var(--panel-2)]"
+                    />
+                    <span>Let sandboxed commands create git repositories</span>
+                    <span className="text-[10px] text-[var(--muted)]">
+                      macOS: allows git clone / git init in the working directory. Existing repositories stay protected.
                     </span>
                   </label>
                 )}

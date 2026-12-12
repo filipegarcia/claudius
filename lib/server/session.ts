@@ -1935,6 +1935,8 @@ export class Session {
   readonly sandboxNetworkStrictAllowlist?: boolean;
   /** CC 2.1.341 — forwarded as `Options.sandbox.credentials.preset: "none"` under an enabled sandbox. */
   readonly sandboxAllowSavedLogins?: boolean;
+  /** SDK 0.3.346 — forwarded as `Options.sandbox.allowNewRepositories` (macOS: git clone/init under the cwd). */
+  readonly sandboxAllowNewRepositories?: boolean;
   /**
    * Enable the 1M-token context window beta — when true the Options.betas
    * array carries `context-1m-2025-08-07`. Only meaningful for Sonnet 4/4.5;
@@ -2616,6 +2618,7 @@ export class Session {
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
     sandboxAllowSavedLogins?: boolean;
+    sandboxAllowNewRepositories?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -2651,6 +2654,7 @@ export class Session {
     this.sandboxNetworkAllowedDomains = opts.sandboxNetworkAllowedDomains;
     this.sandboxNetworkStrictAllowlist = opts.sandboxNetworkStrictAllowlist;
     this.sandboxAllowSavedLogins = opts.sandboxAllowSavedLogins;
+    this.sandboxAllowNewRepositories = opts.sandboxAllowNewRepositories;
     this.enable1mContext = opts.enable1mContext;
     this.persistSession = opts.persistSession;
     this.additionalDirectories = opts.additionalDirectories;
@@ -3322,7 +3326,8 @@ export class Session {
       ...(this.fallbackModel ? { fallbackModel: this.fallbackModel } : {}),
       // Sandbox shell commands. autoAllowBashIfSandboxed avoids permission
       // hammering once the sandbox is on; failIfUnavailable:false lets it
-      // degrade gracefully on macOS (no bubblewrap) rather than failing the
+      // degrade gracefully where the sandbox is unavailable (e.g. Linux without
+      // bubblewrap) rather than failing the
       // whole query. The SDK leaves the actual access policy to the existing
       // Bash/WebFetch permission rules.
       // sandboxFilesystemDisabled (CC 2.1.216) only has an effect nested under
@@ -3343,6 +3348,12 @@ export class Session {
               // "Let sandboxed commands read saved logins" turns that off.
               ...(this.sandboxAllowSavedLogins
                 ? { credentials: { preset: "none" as const } }
+                : {}),
+              // SDK 0.3.346 — macOS: let sandboxed commands `git clone` /
+              // `git init` in the working directory (the sandbox otherwise
+              // keeps git hooks/config read-only there). Linux/WSL ignore it.
+              ...(this.sandboxAllowNewRepositories
+                ? { allowNewRepositories: true }
                 : {}),
               // CC 2.1.219 — network egress allow-list. `allowedDomains`
               // names the hosts the sandboxed process may reach;
@@ -7344,6 +7355,7 @@ export class Session {
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
     sandboxAllowSavedLogins?: boolean;
+    sandboxAllowNewRepositories?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -7368,6 +7380,7 @@ export class Session {
       sandboxNetworkAllowedDomains: this.sandboxNetworkAllowedDomains,
       sandboxNetworkStrictAllowlist: this.sandboxNetworkStrictAllowlist,
       sandboxAllowSavedLogins: this.sandboxAllowSavedLogins,
+      sandboxAllowNewRepositories: this.sandboxAllowNewRepositories,
       enable1mContext: this.enable1mContext,
       persistSession: this.persistSession,
       additionalDirectories: this.additionalDirectories,

@@ -1,0 +1,86 @@
+/**
+ * SDK 0.3.346 — `Settings.sandbox.allowNewRepositories` (macOS: sandboxed
+ * commands may clone/create git repositories in the working directory).
+ *
+ * Claudius turns the sandbox on per workspace (Workspace form → Advanced →
+ * "Sandbox shell commands", forwarded as `Options.sandbox`). The form now has
+ * a nested "Let sandboxed commands create git repositories" option, saved as
+ * `defaults.sandboxAllowNewRepositories` and forwarded as
+ * `Options.sandbox.allowNewRepositories: true`.
+ *
+ * Screenshot target: docs/sdk-updates/0.3.346/sandbox-new-repositories.png
+ */
+
+import { mkdirSync, promises as fs } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test, expect, type Route } from "../helpers/test";
+
+const SHOTS_DIR = resolve(process.cwd(), "docs/sdk-updates/0.3.346");
+mkdirSync(SHOTS_DIR, { recursive: true });
+
+test("WorkspaceForm offers 'Let sandboxed commands create git repositories' under Sandbox", async ({ page, baseURL }) => {
+  let posted: { defaults?: Record<string, unknown> } | null = null;
+  await page.route("**/api/workspaces", async (route: Route) => {
+    if (route.request().method() === "POST") {
+      try {
+        posted = (await route.request().postDataJSON()) as typeof posted;
+      } catch {
+        posted = null;
+      }
+    }
+    return route.fallback();
+  });
+
+  await page.goto("/");
+  const newWorkspaceBtn = page.locator('button[title="New workspace"]').first();
+  await expect(newWorkspaceBtn).toBeVisible({ timeout: 30_000 });
+  await newWorkspaceBtn.click();
+  const formNameLabel = page.getByText("Name", { exact: true });
+  await expect(formNameLabel).toBeVisible({ timeout: 10_000 });
+
+  const root = await fs.mkdtemp(join(tmpdir(), "claudius-e2e-sandbox-repos-"));
+  try {
+    const wsName = `E2E sandbox-repos ${Date.now()}`;
+    await page.getByRole("textbox", { name: "Name" }).fill(wsName);
+    await page.getByRole("textbox", { name: /root folder/i }).fill(root);
+    await page.getByRole("button", { name: "Advanced" }).click();
+
+    const sandbox = page.getByRole("checkbox", { name: /Sandbox shell commands/ });
+    const repos = page.getByTestId("workspace-sandbox-new-repos");
+    // Nested: only offered while the sandbox is on.
+    await expect(repos).toHaveCount(0);
+    await sandbox.check();
+    await expect(repos).toBeVisible();
+    await expect(repos).not.toBeChecked();
+    await expect(page.getByText("Let sandboxed commands create git repositories")).toBeVisible();
+
+    await repos.check();
+    await expect(page.getByText(/allows git clone \/ git init in the working directory/)).toBeVisible();
+    await repos.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: resolve(SHOTS_DIR, "sandbox-new-repositories.png"), fullPage: false });
+
+    // Turning the sandbox off clears the nested option.
+    await sandbox.uncheck();
+    await expect(repos).toHaveCount(0);
+    await sandbox.check();
+    await expect(repos).not.toBeChecked();
+    await repos.check();
+
+    await page.getByRole("button", { name: /^save$/i }).click();
+    await expect(formNameLabel).toBeHidden({ timeout: 10_000 });
+    expect(posted, "form should POST a body to /api/workspaces").toBeTruthy();
+    expect(posted!.defaults?.sandboxEnabled).toBe(true);
+    expect(posted!.defaults?.sandboxAllowNewRepositories).toBe(true);
+
+    const list = (await (await page.request.get(`${baseURL}/api/workspaces`)).json()) as {
+      workspaces: { id: string; name: string; defaults?: Record<string, unknown> }[];
+    };
+    const created = list.workspaces.find((w) => w.name === wsName);
+    expect(created?.defaults?.sandboxAllowNewRepositories).toBe(true);
+    if (created) await page.request.delete(`${baseURL}/api/workspaces/${created.id}`).catch(() => {});
+  } finally {
+    await fs.rm(root, { recursive: true, force: true }).catch(() => {});
+  }
+});

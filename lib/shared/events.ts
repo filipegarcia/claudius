@@ -1434,6 +1434,8 @@ export type CreateSessionRequest = {
    * `sandboxEnabled`; absent/false ⇒ the engine's default (hidden).
    */
   sandboxAllowSavedLogins?: boolean;
+  /** SDK 0.3.346 — `Options.sandbox.allowNewRepositories` (macOS; only with `sandboxEnabled`). */
+  sandboxAllowNewRepositories?: boolean;
   /** Enable the 1M-token context beta — SDK Options.betas (Sonnet 4/4.5). */
   enable1mContext?: boolean;
   /** Persist this session to disk — SDK Options.persistSession (false = ephemeral). */
