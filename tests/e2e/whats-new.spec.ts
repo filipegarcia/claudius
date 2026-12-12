@@ -71,6 +71,7 @@ test.describe("What's new", () => {
     await expect(releases.nth(0)).not.toContainText("Pin Linux jobs");
     await expect(releases.nth(0)).toContainText("+2 internal changes");
 
+    await expect(win.getByTestId("whats-new-all")).toHaveText("Full changelog");
     await win.getByTestId("whats-new-all").click();
     await expect(page).toHaveURL(/\/release-notes$/);
     await expect(win).toBeHidden();

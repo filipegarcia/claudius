@@ -12,6 +12,7 @@
  * of replacing it.
  */
 import type { ModelPickerSettings } from "./settings";
+import { curatedPickerOptions, normalizeModelPicker } from "@/lib/shared/model-picker-settings";
 
 /** Mirror of the SDK's `ModelInfo` shape — kept minimal, matches the routes' local type. */
 export type CuratedModelInfo = {
@@ -26,33 +27,79 @@ export type CuratedModelInfo = {
   supportsAutoMode?: boolean;
 };
 
+/** Subtitle for a curated row that sets no `description` of its own. */
+export const CURATED_MODEL_DESCRIPTION = "Curated model (modelPicker setting).";
+
 /**
  * Apply `modelPicker` curation to a model list.
  *
- *   - `mode: "replace"` — return ONLY the curated entries (in the order
- *     configured), each rendered as a minimal `ModelInfo` row.
- *   - `mode: "append"` (default/absent) — return the original list with
- *     curated entries appended, skipping any curated id already present
- *     (exact `value` match) so a curated row can't shadow a richer SDK
- *     entry for the same model.
+ * Reads the SDK's `{options, replaceBuiltInOptions}` shape (CC 2.1.345 —
+ * Claudius used to read only its own `{mode, entries}` shape, so a real
+ * `{options: [{model: "opusplan"}], replaceBuiltInOptions: true}` passed
+ * through untouched and the opusplan row never showed). The legacy shape is
+ * still honored via `normalizeModelPicker`.
  *
- * `undefined`/empty settings return `models` unchanged.
+ *   - `replaceBuiltInOptions: true` — the Default row (`value: "default"`,
+ *     the synthetic first row the engine and `/api/models`' static fallback
+ *     both list), if the input has one, followed by ONLY the curated
+ *     options in configured order. An option whose model already has a row
+ *     reuses that row (so a live session's SDK metadata — effort levels,
+ *     `resolvedModel` — survives), retitled by the option's label /
+ *     description when given.
+ *   - otherwise (append) — the original list with curated options
+ *     appended, skipping any curated model already present (exact `value`
+ *     match) so a curated row can't shadow a richer SDK entry.
+ *
+ * Unset settings (or append with no usable options) return `models`
+ * unchanged. Nothing here filters aliases, so `opusplan` / `best` rows are
+ * kept verbatim.
  */
 export function applyModelPickerCuration(
   models: CuratedModelInfo[],
   picker: ModelPickerSettings | undefined,
 ): CuratedModelInfo[] {
-  const entries = picker?.entries?.filter((e) => e.id && e.id.trim().length > 0) ?? [];
-  if (entries.length === 0) return models;
+  const normalized = normalizeModelPicker(picker);
+  const options = curatedPickerOptions(normalized);
 
-  const curated: CuratedModelInfo[] = entries.map((e) => ({
-    value: e.id,
-    displayName: e.label?.trim() || e.id,
-    description: "Curated model (modelPicker setting).",
-  }));
+  if (normalized.replaceBuiltInOptions) {
+    const byValue = new Map(models.map((m) => [m.value, m]));
+    const defaults = models.filter((m) => m.value === "default");
+    const seen = new Set(defaults.map((m) => m.value));
+    const curated: CuratedModelInfo[] = [];
+    for (const o of options) {
+      if (seen.has(o.model)) continue;
+      seen.add(o.model);
+      const label = o.label?.trim();
+      const description = o.description?.trim();
+      const existing = byValue.get(o.model);
+      curated.push(
+        existing
+          ? {
+              ...existing,
+              ...(label ? { displayName: label } : {}),
+              ...(description ? { description } : {}),
+            }
+          : {
+              value: o.model,
+              displayName: label || o.model,
+              description: description || CURATED_MODEL_DESCRIPTION,
+            },
+      );
+    }
+    return [...defaults, ...curated];
+  }
 
-  if (picker?.mode === "replace") return curated;
-
+  if (options.length === 0) return models;
   const existing = new Set(models.map((m) => m.value));
-  return [...models, ...curated.filter((c) => !existing.has(c.value))];
+  const appended: CuratedModelInfo[] = [];
+  for (const o of options) {
+    if (existing.has(o.model)) continue;
+    existing.add(o.model);
+    appended.push({
+      value: o.model,
+      displayName: o.label?.trim() || o.model,
+      description: o.description?.trim() || CURATED_MODEL_DESCRIPTION,
+    });
+  }
+  return [...models, ...appended];
 }

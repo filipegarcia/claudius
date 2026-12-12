@@ -528,11 +528,16 @@ function ServerRow({
               <span className="font-mono">{status.serverInfo.name}</span> v{status.serverInfo.version}
             </div>
           )}
-          <details>
+          {/* CC 2.1.346 — header / env values arrive as "[REDACTED]" from
+              GET /api/mcp, like `claude mcp get`. */}
+          <details data-testid="mcp-raw-config">
             <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-[var(--muted)]">
               Raw config
             </summary>
-            <pre className="mt-1 overflow-auto rounded bg-[var(--panel-2)] p-2 font-mono text-[11px] scroll-thin">
+            <pre
+              data-testid="mcp-raw-config-json"
+              className="mt-1 overflow-auto rounded bg-[var(--panel-2)] p-2 font-mono text-[11px] scroll-thin"
+            >
               {JSON.stringify(server.config, null, 2)}
             </pre>
           </details>

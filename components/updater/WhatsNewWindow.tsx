@@ -30,7 +30,7 @@ import { CLAUDIUS_VERSION, CLAUDIUS_VERSION_DISPLAY } from "@/lib/shared/version
  * if NOTHING user-facing changed it doesn't open at all.
  *
  * It's also one click away at any time (the rail's version label, Help → What's
- * New, the /release-notes page), listing the most recent releases.
+ * New, the changelog page), listing the most recent releases.
  *
  * Auto-open is production-only: a `next dev` checkout's version moves every
  * time new release tags are fetched, and a popup per `git pull` is noise.
@@ -38,7 +38,7 @@ import { CLAUDIUS_VERSION, CLAUDIUS_VERSION_DISPLAY } from "@/lib/shared/version
  * lib/shared/release-notes.ts.
  */
 
-/** How many releases the manually opened window lists before "All release notes". */
+/** How many releases the manually opened window lists before "Full changelog". */
 const RECENT_LIMIT = 8;
 
 type View = {
@@ -185,7 +185,7 @@ export function WhatsNewWindow() {
             data-testid="whats-new-all"
             className="text-xs text-[var(--accent)] hover:underline"
           >
-            All release notes
+            Full changelog
           </Link>
           <button
             onClick={close}

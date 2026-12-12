@@ -118,6 +118,14 @@ describe("resultRunNote", () => {
     expect(runNoteText(RUN_AUTO_MODE_UNCHECKED)).toBe("Auto mode couldn't check an action, so it was refused");
   });
 
+  test("SDK 0.3.346 'nobody_to_ask' (needed a person's approval outside auto mode) is named too", () => {
+    const r = {
+      ...UNCHECKED_RESULT,
+      permission_denials: [{ ...UNCHECKED_RESULT.permission_denials[0], auto_mode_unchecked: "nobody_to_ask" }],
+    };
+    expect(resultRunNote(r)).toBe(RUN_AUTO_MODE_UNCHECKED);
+  });
+
   test("an ordinary denial with is_error falls back to the result's error text, capped", () => {
     const denied = { tool_name: "Bash", tool_use_id: "t", tool_input: {} };
     expect(resultRunNote({ subtype: "success", is_error: true, result: " API Error: 529 ", permission_denials: [denied] })).toBe(

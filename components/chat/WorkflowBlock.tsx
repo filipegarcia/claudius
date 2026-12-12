@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  RotateCcw,
   Workflow as WorkflowIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -15,6 +16,9 @@ import { parseWorkflowMeta } from "@/lib/shared/workflow-meta";
 import { JsonBlock } from "@/components/chat/JsonBlock";
 import { useFileLink } from "@/lib/client/file-link-context";
 import { useWorkflowSizeGuideline } from "@/lib/client/useWorkflowSizeGuideline";
+import { useInjectComposerDraft } from "@/lib/client/composer-draft-context";
+import { canResumeWorkflow, resumeWorkflowDraft } from "@/lib/client/open-task";
+import { parseWorkflowLaunch } from "@/lib/shared/workflow-launch";
 
 type Props = {
   toolUseId: string;
@@ -112,9 +116,13 @@ export function WorkflowBlock({ toolUseId, input, result, task, defaultOpen }: P
   // The Workflow tool returns WorkflowOutput JSON; surface the readable bits.
   const resultData = useMemo(() => safeJsonObject(result?.content), [result?.content]);
 
+  // The ack's run id / script / transcript dir — read from the JSON form or
+  // the real text form ("Run ID: …", "Script file: …").
+  const launch = useMemo(() => parseWorkflowLaunch(result?.content), [result?.content]);
+
   const resultSummary = str(resultData?.summary) ?? task?.summary;
-  const transcriptDir = str(resultData?.transcriptDir);
-  const runId = str(resultData?.runId);
+  const transcriptDir = launch.transcriptDir;
+  const runId = launch.runId;
   const errorText =
     str(resultData?.error) ?? task?.error ?? (result?.isError ? result.content : undefined);
 
@@ -123,6 +131,12 @@ export function WorkflowBlock({ toolUseId, input, result, task, defaultOpen }: P
   // While running, the task's rolling AI summary is the live "what's happening".
   const liveSummary = status === "running" ? task?.summary : undefined;
 
+  // CC 2.1.345 — resume a failed/stopped run (CC: `p` in /workflows). Prefills
+  // the composer with a resumeFromRunId request (never sends); finished agents
+  // replay from cache. Hidden outside a chat (no composer) and on remote runs.
+  const injectDraft = useInjectComposerDraft();
+  const resumable = canResumeWorkflow({ status, runId, taskType: task?.taskType });
+
   return (
     <div
       data-testid="workflow-block"
@@ -130,61 +144,77 @@ export function WorkflowBlock({ toolUseId, input, result, task, defaultOpen }: P
       data-open={open ? "1" : "0"}
       className="my-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/5"
     >
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--panel-2)]/40"
-      >
-        {open ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
-        )}
-        <WorkflowIcon className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-        <span className="shrink-0 text-[var(--muted)]">Workflow</span>
-        <span className="min-w-0 shrink truncate whitespace-nowrap rounded-md border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent)]">
-          {name}
-        </span>
-        {meta.phases.length > 0 && (
-          <span className="hidden shrink-0 text-[10px] text-[var(--muted)] sm:inline">
-            {meta.phases.length} {meta.phases.length === 1 ? "phase" : "phases"}
+      <div className="flex min-w-0 items-center">
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--panel-2)]/40"
+        >
+          {open ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+          )}
+          <WorkflowIcon className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+          <span className="shrink-0 text-[var(--muted)]">Workflow</span>
+          <span className="min-w-0 shrink truncate whitespace-nowrap rounded-md border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent)]">
+            {name}
           </span>
-        )}
-        {/* CC 2.1.219 (H14) — the effective size guideline on a live run; the
-            title points at where to change it (Settings → Model & behavior). */}
-        {!terminal && (
-          <span
-            data-testid="workflow-size"
-            title="Dynamic-workflow size guideline — change it in Settings → Model & behavior"
-            className="hidden shrink-0 rounded border border-[var(--border)] px-1 text-[9px] uppercase tracking-wide text-[var(--muted)] sm:inline"
-          >
-            size: {sizeGuideline}
-          </span>
-        )}
-        <span className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium capitalize",
-              STATUS_CHIP[status] ?? STATUS_CHIP.pending,
-            )}
-          >
-            {status === "running" && (
-              <span className={cn("inline-block h-1.5 w-1.5 rounded-full bg-current", disconnected ? "opacity-40" : "animate-pulse")} />
-            )}
-            {status === "completed" && <CheckCircle2 className="h-3 w-3" />}
-            {(status === "failed" || status === "killed") && <AlertCircle className="h-3 w-3" />}
-            {/* CC 2.1.271 — paused (usage limit); a static dot, not the running pulse. */}
-            {status === "paused" && (
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-current" />
-            )}
-            {streaming ? "preparing" : status}
-          </span>
-          {stats.length > 0 && (
-            <span className="hidden tabular-nums text-[10px] text-[var(--muted)] sm:inline">
-              {stats.join(" · ")}
+          {meta.phases.length > 0 && (
+            <span className="hidden shrink-0 text-[10px] text-[var(--muted)] sm:inline">
+              {meta.phases.length} {meta.phases.length === 1 ? "phase" : "phases"}
             </span>
           )}
-        </span>
-      </button>
+          {/* CC 2.1.219 (H14) — the effective size guideline on a live run; the
+              title points at where to change it (Settings → Model & behavior). */}
+          {!terminal && (
+            <span
+              data-testid="workflow-size"
+              title="Dynamic-workflow size guideline — change it in Settings → Model & behavior"
+              className="hidden shrink-0 rounded border border-[var(--border)] px-1 text-[9px] uppercase tracking-wide text-[var(--muted)] sm:inline"
+            >
+              size: {sizeGuideline}
+            </span>
+          )}
+          <span className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium capitalize",
+                STATUS_CHIP[status] ?? STATUS_CHIP.pending,
+              )}
+            >
+              {status === "running" && (
+                <span className={cn("inline-block h-1.5 w-1.5 rounded-full bg-current", disconnected ? "opacity-40" : "animate-pulse")} />
+              )}
+              {status === "completed" && <CheckCircle2 className="h-3 w-3" />}
+              {(status === "failed" || status === "killed") && <AlertCircle className="h-3 w-3" />}
+              {/* CC 2.1.271 — paused (usage limit); a static dot, not the running pulse. */}
+              {status === "paused" && (
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-current" />
+              )}
+              {streaming ? "preparing" : status}
+            </span>
+            {stats.length > 0 && (
+              <span className="hidden tabular-nums text-[10px] text-[var(--muted)] sm:inline">
+                {stats.join(" · ")}
+              </span>
+            )}
+          </span>
+        </button>
+        {injectDraft && resumable && runId && (
+          <button
+            type="button"
+            data-testid="workflow-resume"
+            aria-label={`Resume workflow run ${runId}`}
+            onClick={() => injectDraft(resumeWorkflowDraft({ runId, scriptPath: launch.scriptPath }))}
+            title="Ask Claude to resume this run — agents that already finished replay from cache"
+            className="mr-2 inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Resume
+          </button>
+        )}
+      </div>
 
       {open && (
         <div className="space-y-2 border-t border-[var(--accent)]/20 px-3 py-2">

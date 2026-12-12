@@ -69,3 +69,35 @@ export function markWakeupsStopped<
   }
   return next ?? prev;
 }
+
+/**
+ * In-place twin of `markWakeupsStopped` for the server's `scheduledLoops`
+ * Map: flag every live wake-up armed at or before `stopAt` as `cancelled`.
+ * Crons and already-cancelled entries are left alone. Returns how many
+ * entries it flipped.
+ */
+export function cancelLiveWakeups(
+  loops: Iterable<{ kind: "cron" | "wakeup"; cancelled?: boolean; startedAt: number }>,
+  stopAt: number,
+): number {
+  let n = 0;
+  for (const v of loops) {
+    if (v.kind !== "wakeup" || v.cancelled || v.startedAt > stopAt) continue;
+    v.cancelled = true;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * CC 2.1.346 — "Fixed Stop not ending a /loop that sets its own pace". A user
+ * Stop now sends the SDK's `@internal` `cancelLoopWakeups` interrupt option,
+ * and a CLI that honours it reports `cancelled_loop_wakeups` (a count) on the
+ * interrupt receipt. Returns that count, or 0 when it's absent (older CLI, an
+ * internal interrupt that didn't ask, no receipt) or not a positive number.
+ */
+export function readCancelledLoopWakeups(receipt: unknown): number {
+  if (typeof receipt !== "object" || receipt === null) return 0;
+  const n = (receipt as { cancelled_loop_wakeups?: unknown }).cancelled_loop_wakeups;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
