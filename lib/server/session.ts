@@ -32,6 +32,7 @@ import {
   type PreToolUseHookInput,
   type Query,
   type SDKControlGetUsageResponse,
+  type SDKControlInterruptResponse,
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -162,7 +163,11 @@ import {
   readEndedLoopWakeup,
   type SessionLoop,
 } from "@/lib/shared/session-loops";
-import { isScheduleWakeupStop } from "@/lib/shared/stop-self-paced-loop";
+import {
+  cancelLiveWakeups,
+  isScheduleWakeupStop,
+  readCancelledLoopWakeups,
+} from "@/lib/shared/stop-self-paced-loop";
 import { isSyntheticApiMessage, matchesUsageLimitPrefix } from "@/lib/shared/rate-limit-prefixes";
 import {
   findModelInfo,
@@ -5584,9 +5589,21 @@ export class Session {
    * queue — most relevant to the `sendInput` "mid-turn user inject" path
    * (`wasMidTurn`), which pushes a second message onto the SDK's own
    * input queue while a turn is in flight.
+   *
+   * CC 2.1.346 — "Fixed Stop not ending a /loop that sets its own pace".
+   * `opts.userStop` is set ONLY by the Stop button's route: that interrupt
+   * also cancels pending self-paced `/loop` wake-ups (`ScheduleWakeup`), so
+   * the loop doesn't re-arm itself after the user stopped it. Any internal
+   * interrupt must leave it unset — it would otherwise end the user's loop.
+   * Cron loops are untouched either way. `cancelledLoopWakeups` is the
+   * count the CLI reports (0 on older CLIs and internal interrupts).
    */
-  async interrupt(): Promise<{ stillQueued: string[] }> {
-    if (!this.query) return { stillQueued: [] };
+  async interrupt(
+    opts: { userStop?: boolean } = {},
+  ): Promise<{ stillQueued: string[]; cancelledLoopWakeups: number }> {
+    if (!this.query) return { stillQueued: [], cancelledLoopWakeups: 0 };
+    // Taken before any await: only wake-ups armed up to the Stop are ended.
+    const stopAt = Date.now();
     // CC 2.1.316 parity — "Self-hosted runner: Fixed a message sent while
     // Claude was working being answered after a Stop, once the session's
     // process had been replaced". Stop leaves queued messages in place and
@@ -5607,8 +5624,27 @@ export class Session {
         // best-effort — worst case is the pre-2.1.316 behaviour
       }
     }
-    const receipt = await this.query.interrupt().catch(() => undefined);
-    return { stillQueued: receipt?.still_queued ?? [] };
+    // `cancelLoopWakeups` is an `@internal` field of the SDK's interrupt
+    // options (sent as `cancel_loop_wakeups`; the receipt then carries a
+    // numeric `cancelled_loop_wakeups`) — the public d.ts declares
+    // `interrupt()` with no params. Cast the object, not a detached method:
+    // `interrupt` needs its `this`.
+    const query = this.query as unknown as {
+      interrupt(o?: { cancelLoopWakeups?: boolean }): Promise<
+        (SDKControlInterruptResponse & { cancelled_loop_wakeups?: number }) | undefined
+      >;
+    };
+    const receipt = await (opts.userStop ? query.interrupt({ cancelLoopWakeups: true }) : query.interrupt()).catch(
+      () => undefined,
+    );
+    const cancelledLoopWakeups = opts.userStop ? readCancelledLoopWakeups(receipt) : 0;
+    if (cancelledLoopWakeups > 0) {
+      // Same marking as a `ScheduleWakeup { stop: true }`; the event lets every
+      // tab's rail (which only reduces SDK frames) flip its chip too.
+      cancelLiveWakeups(this.scheduledLoops.values(), stopAt);
+      this.broadcast({ type: "loop_wakeups_cancelled", at: stopAt, count: cancelledLoopWakeups });
+    }
+    return { stillQueued: receipt?.still_queued ?? [], cancelledLoopWakeups };
   }
 
   /**
@@ -6093,9 +6129,7 @@ export class Session {
           if (isScheduleWakeupStop(tu.input)) {
             if (this.appliedWakeupStops.has(tu.id)) continue;
             this.appliedWakeupStops.add(tu.id);
-            for (const v of this.scheduledLoops.values()) {
-              if (v.kind === "wakeup" && !v.cancelled && v.startedAt <= observedAt) v.cancelled = true;
-            }
+            cancelLiveWakeups(this.scheduledLoops.values(), observedAt);
             continue;
           }
           const inp = tu.input as {
@@ -6177,9 +6211,7 @@ export class Session {
             !this.appliedWakeupStops.has(tr.tool_use_id)
           ) {
             this.appliedWakeupStops.add(tr.tool_use_id);
-            for (const v of this.scheduledLoops.values()) {
-              if (v.kind === "wakeup" && !v.cancelled && v.startedAt <= observedAt) v.cancelled = true;
-            }
+            cancelLiveWakeups(this.scheduledLoops.values(), observedAt);
           }
           continue;
         }

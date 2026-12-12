@@ -2524,6 +2524,13 @@ export function useSession(opts?: {
         else setPendingElicitations((prev) => dropPrompt(prev, ev.requestId));
         return;
       }
+      if (ev.type === "loop_wakeups_cancelled") {
+        // CC 2.1.346 — a user Stop ended the self-paced `/loop`'s pending
+        // wake-up. Same marking as a `ScheduleWakeup { stop: true }`; the
+        // `at` bound keeps a replay from ending a newer wake-up.
+        setScheduledLoops((prev) => markWakeupsStopped(prev, ev.at));
+        return;
+      }
       if (ev.type === "feedback_survey") {
         setFeedbackSurvey(ev);
         return;

@@ -1349,7 +1349,23 @@ export type ServerEvent =
   | QueueUpdatedEvent
   | PlanUsageEvent
   | PlanUsageUnavailableEvent
-  | HolderChangedEvent;
+  | HolderChangedEvent
+  | LoopWakeupsCancelledEvent;
+
+/**
+ * CC 2.1.346 — "Fixed Stop not ending a /loop that sets its own pace". The
+ * user's Stop cancelled `count` pending self-paced `/loop` wake-ups
+ * (`ScheduleWakeup`) inside the engine. Nothing in the SDK message stream
+ * says so, so the client's loop reducer gets this instead and marks every
+ * wake-up armed at or before `at` as cancelled (crons are untouched).
+ * Buffered: a reload / second tab replays it after the wake-up's tool_use,
+ * and the `at` bound keeps it from ending a newer wake-up.
+ */
+export type LoopWakeupsCancelledEvent = {
+  type: "loop_wakeups_cancelled";
+  at: number;
+  count: number;
+};
 
 /**
  * One-shot notification that the SERVER auto-cleared the to-do snapshot —
