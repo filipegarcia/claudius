@@ -48,6 +48,7 @@ import { useShowMessageTimestamps } from "@/lib/client/useShowMessageTimestamps"
 import { MessageTimestampsProvider } from "@/lib/client/message-timestamps-context";
 import { ClockOptionsProvider } from "@/lib/client/clock-options-context";
 import { StreamDisconnectedProvider } from "@/lib/client/stream-status-context";
+import { ComposerDraftProvider } from "@/lib/client/composer-draft-context";
 import { TranscriptFindProvider } from "@/lib/client/transcript-find-context";
 import { useReducedMotionSetting } from "@/lib/client/useReducedMotionSetting";
 import { HelpOverlay } from "@/components/overlays/HelpOverlay";
@@ -531,6 +532,12 @@ export default function ChatSurface({
     } | undefined
   >(undefined);
   const draftTokenRef = useRef(0);
+  // CC 2.1.345 — transcript cards (the Workflow card's Resume) prefill this
+  // pane's composer through ComposerDraftProvider; PromptInput focuses it.
+  const injectComposerDraft = useCallback((text: string) => {
+    draftTokenRef.current += 1;
+    setDraftInjection({ token: draftTokenRef.current, text });
+  }, []);
   const limits = useLimits(session.cwd);
   // Auto mode escape hatch (Claude Code TUI parity, 2.1.207's
   // `disableAutoMode` setting). Hides "Auto" from the ModeSelector dropdown
@@ -3778,6 +3785,7 @@ export default function ChatSurface({
     <ClockOptionsProvider value={clockOptions}>
     <MessageTimestampsProvider value={showMessageTimestamps}>
     <StreamDisconnectedProvider value={session.streamStatus === "reconnecting"}>
+    <ComposerDraftProvider value={injectComposerDraft}>
     <div className={isSplitPane ? "flex h-full w-full min-w-0" : "flex h-full"}>
       <div role="status" aria-live="polite" className="sr-only" data-testid="chat-live-announcer">
         {liveAnnouncement}
@@ -3893,6 +3901,7 @@ export default function ChatSurface({
 
       {!splitOpen && paneOverlays}
     </div>
+    </ComposerDraftProvider>
     </StreamDisconnectedProvider>
     </MessageTimestampsProvider>
     </ClockOptionsProvider>

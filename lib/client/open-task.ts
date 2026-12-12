@@ -21,6 +21,36 @@ export function messageSubagentDraft(taskId: string): string {
 }
 
 /**
+ * CC 2.1.345 — "Added a way to resume workflows that failed or that you
+ * stopped: press p in /workflows. Agents that had finished don't run again."
+ * The composer text the Workflow card's Resume drops in: the model re-invokes
+ * Workflow with `resumeFromRunId` (same session only), and agent() calls that
+ * finished in the prior run replay from its cache. `scriptPath` (the persisted
+ * script) is passed when the launch ack named it.
+ */
+export function resumeWorkflowDraft({ runId, scriptPath }: { runId: string; scriptPath?: string }): string {
+  const fields = [`resumeFromRunId: ${JSON.stringify(runId)}`];
+  if (scriptPath) fields.push(`scriptPath: ${JSON.stringify(scriptPath)}`);
+  return `Resume workflow run ${runId} with the Workflow tool (${fields.join(", ")}); agents that already finished replay from cache.`;
+}
+
+/** Ended runs CC's `p` resumes. Not `paused`: a usage-limit pause auto-resumes. */
+const WORKFLOW_RESUMABLE = new Set<string>(["failed", "stopped", "killed"]);
+
+/**
+ * Whether a Workflow card offers Resume: the run ended without completing and
+ * the launch ack named a local run id. A remote launch (`remote_agent`) has no
+ * run id — its CCR session is the resume handle — so it never qualifies.
+ */
+export function canResumeWorkflow(w: {
+  status: string;
+  runId?: string;
+  taskType?: TaskInfo["taskType"];
+}): boolean {
+  return !!w.runId && w.taskType !== "remote_agent" && WORKFLOW_RESUMABLE.has(w.status);
+}
+
+/**
  * Which "Message" affordance a task row gets, if any.
  *
  * - `"finished"` — a subagent in "Earlier in this session" (CC 2.1.319):
