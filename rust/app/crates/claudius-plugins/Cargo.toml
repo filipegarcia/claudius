@@ -14,7 +14,11 @@ claudius-agent.workspace = true
 # `localeCompare` (the rows' order) and the load errors' type
 # (`claudius_core::plugins::PluginLoadError`).
 claudius-core.workspace = true
+# The options form's checkbox: a pressable with its role, name and state.
+claudius-a11y.workspace = true
 claudius-gpui-theme.workspace = true
+# The options form's enum `<select>`.
+claudius-select.workspace = true
 claudius-theme.workspace = true
 # The live `PluginsData`: the page's requests through a `Transport`.
 claudius-transport.workspace = true

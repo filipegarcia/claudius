@@ -14,13 +14,24 @@
 //!   intro and hints, the user-settings line, the load-errors hint) are
 //!   plain text in the line's font: GPUI wraps one text run per element;
 //! - a row's description is cut at two lines (`line-clamp-2`) by GPUI's
-//!   own line clamp.
+//!   own line clamp;
+//! - the options form (U13p1): a boolean option's checkbox is the drawn
+//!   one, as a `claudius-a11y` pressable named by the option's label (the
+//!   TS box has no name); an enum option's `<select>` is a
+//!   `claudius-select`; the number field is a plain field whose text is
+//!   read as a `type="number"` input's value when it loses focus. A press
+//!   anywhere outside a focused option field blurs it, as in the browser
+//!   (GPUI keeps the focus on a press over something that takes none), so
+//!   the edit is sent as the TS's `onBlur` sends it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_select::{self as select, Answer, Ids, Look, PageSelect, Spec};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -28,12 +39,14 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
+    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Subscription, Window,
+    div, px,
 };
 
 use crate::data::PluginsData;
-use crate::page::{After, Out, PluginsPage};
+use crate::options::{self, Control};
+use crate::page::{After, OptionsForm, Out, PluginsPage};
 use crate::types::{self, AvailablePlugin, Row, Scope};
 
 /// What the screen asks its host for.
@@ -70,6 +83,24 @@ struct Inputs {
     _subscriptions: Vec<Subscription>,
 }
 
+/// An option of an options form: the row's id and the option's name.
+type OptionKey = (String, String);
+
+/// A number or text option's field, made when its form mounts
+/// ([`crate::page::Form::key`]) with the value of that moment
+/// (`defaultValue`), and never set again.
+struct OptionInput {
+    form: u64,
+    state: Entity<InputState>,
+    _blur: Subscription,
+}
+
+/// An enum option's select.
+struct OptionSelect {
+    form: u64,
+    select: Option<PageSelect>,
+}
+
 /// See the module docs.
 pub struct PluginsScreen {
     data: Arc<dyn PluginsData>,
@@ -77,7 +108,32 @@ pub struct PluginsScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
+    option_inputs: BTreeMap<OptionKey, OptionInput>,
+    option_selects: BTreeMap<OptionKey, OptionSelect>,
+    /// The enum select whose list is open.
+    select_open: Option<OptionKey>,
 }
+
+/// The selector of an option's control: the TS's `plugin-option-<name>`
+/// and the row's id.
+pub fn option_selector(plugin_id: &str, name: &str) -> String {
+    format!("plugin-option-{name}-{plugin_id}")
+}
+
+/// The enum select's look: `w-40 px-1.5 py-1 text-[11px]` (page.tsx:986).
+const OPTION_SELECT: Look = Look {
+    mono: false,
+    pad_x: 6.,
+    pad_y: 4.,
+    height: None,
+    list_min_width: 160.,
+    list_max_height: 280.,
+    priority: 1,
+    text_size: 11.,
+    on_panel: false,
+    focus_accent: false,
+    fit: false,
+};
 
 impl EventEmitter<PluginsEvent> for PluginsScreen {}
 
@@ -89,7 +145,17 @@ impl PluginsScreen {
             mounted: None,
             generation: 0,
             inputs: None,
+            option_inputs: BTreeMap::new(),
+            option_selects: BTreeMap::new(),
+            select_open: None,
         }
+    }
+
+    /// The options forms' fields and selects go with their page.
+    fn drop_options(&mut self) {
+        self.option_inputs.clear();
+        self.option_selects.clear();
+        self.select_open = None;
     }
 
     /// The route's active cwd (`None` off the page, or while the
@@ -104,6 +170,7 @@ impl PluginsScreen {
             None => {
                 if self.mounted.take().is_some() {
                     self.inputs = None;
+                    self.drop_options();
                     cx.notify();
                 }
             }
@@ -118,6 +185,7 @@ impl PluginsScreen {
                     generation: self.generation,
                 });
                 self.inputs = None;
+                self.drop_options();
                 self.run(outs, cx);
                 cx.notify();
             }
@@ -205,6 +273,26 @@ impl PluginsScreen {
                         let reply = fut.await;
                         this.update(cx, |this, cx| {
                             back(this, generation, cx, |p| p.toggle_settled(reply))
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                Out::SetOption {
+                    scope,
+                    cwd,
+                    plugin_id,
+                    name,
+                    value,
+                    form,
+                } => {
+                    let fut = data.set_option(scope, &cwd, &plugin_id, &name, value.as_ref());
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| {
+                                p.option_settled(&plugin_id, form, reply)
+                            })
                         })
                         .ok();
                     })
@@ -355,6 +443,341 @@ impl PluginsScreen {
             }
         }
     }
+}
+
+impl PluginsScreen {
+    /// The options forms' fields and selects, for the forms the page has
+    /// mounted now: a field is made with its form (`defaultValue`) and
+    /// dropped with it; a select follows the page's value.
+    fn ensure_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // (key, form, first text, the "(default)" placeholder)
+        let mut fields: Vec<(OptionKey, u64, String, bool)> = Vec::new();
+        // (key, form, the options' text, the selected one, the label)
+        let mut selects: Vec<(OptionKey, u64, Vec<String>, usize, String)> = Vec::new();
+        if let Some(p) = self.page() {
+            for id in &p.open {
+                let Some(form) = p.options_form(id) else {
+                    continue;
+                };
+                for row in form.rows {
+                    let key = (id.clone(), row.name);
+                    match row.control {
+                        Control::Number { text } => fields.push((key, form.key, text, false)),
+                        Control::Text { text } => fields.push((key, form.key, text, true)),
+                        Control::Select { labels, selected } => {
+                            selects.push((key, form.key, labels, selected, row.label))
+                        }
+                        Control::Sensitive | Control::Checkbox { .. } => {}
+                    }
+                }
+            }
+        }
+        self.option_inputs.retain(|k, v| {
+            fields
+                .iter()
+                .any(|(key, form, ..)| key == k && *form == v.form)
+        });
+        for (key, form, text, placeholder) in fields {
+            if self.option_inputs.contains_key(&key) {
+                continue;
+            }
+            let state = cx.new(|cx| {
+                let s = InputState::new(window, cx).default_value(text);
+                if placeholder {
+                    s.placeholder(options::DEFAULT_LABEL)
+                } else {
+                    s
+                }
+            });
+            let (id, name) = key.clone();
+            // `onBlur`: the field's text, changed or not.
+            let blur = cx.subscribe(
+                &state,
+                move |this: &mut Self, input, ev: &InputEvent, cx| {
+                    if matches!(ev, InputEvent::Blur) {
+                        let text = input.read(cx).value().to_string();
+                        this.act(|p| p.blur_option(&id, &name, &text), cx);
+                    }
+                },
+            );
+            self.option_inputs.insert(
+                key,
+                OptionInput {
+                    form,
+                    state,
+                    _blur: blur,
+                },
+            );
+        }
+        self.option_selects.retain(|k, v| {
+            selects
+                .iter()
+                .any(|(key, form, ..)| key == k && *form == v.form)
+        });
+        if self
+            .select_open
+            .as_ref()
+            .is_some_and(|k| !self.option_selects.contains_key(k))
+        {
+            self.select_open = None;
+        }
+        for (key, form, labels, selected, label) in selects {
+            // The options' selectors are by value: `""` for "(default)".
+            let keys: Vec<String> = std::iter::once(String::new())
+                .chain(labels.iter().skip(1).cloned())
+                .collect();
+            let spec = Spec::new(
+                Ids::new(option_selector(&key.0, &key.1)),
+                labels,
+                Some(selected),
+            )
+            .keys(keys)
+            .label(label)
+            .look(OPTION_SELECT)
+            .open(self.select_open.as_ref() == Some(&key));
+            let slot = self
+                .option_selects
+                .entry(key)
+                .or_insert(OptionSelect { form, select: None });
+            select::sync(&mut slot.select, Some(spec), cx);
+        }
+    }
+
+    /// An enum option's select answered: its list opened or closed, or an
+    /// option picked (the `<select>`'s `onChange`). Enter on the closed
+    /// select would submit its form; it has none.
+    pub fn option_select_answer(
+        &mut self,
+        key: (String, String),
+        answer: Answer,
+        cx: &mut Context<Self>,
+    ) {
+        match answer {
+            Answer::Open => self.select_open = Some(key),
+            Answer::Close | Answer::Submit => {
+                if self.select_open.as_ref() == Some(&key) {
+                    self.select_open = None;
+                }
+            }
+            Answer::Pick(i) => {
+                if self.select_open.as_ref() == Some(&key) {
+                    self.select_open = None;
+                }
+                self.act(|p| p.pick_option(&key.0, &key.1, i), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A number or text option's field text as drawn (`None` when its form
+    /// isn't on screen).
+    pub fn option_text(&self, plugin_id: &str, name: &str, cx: &App) -> Option<String> {
+        let key = (plugin_id.to_owned(), name.to_owned());
+        let input = self.option_inputs.get(&key)?;
+        Some(input.state.read(cx).value().to_string())
+    }
+
+    /// Types `text` into a number or text option's field (nothing is sent
+    /// before the field loses focus).
+    pub fn fill_option(
+        &mut self,
+        plugin_id: &str,
+        name: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_options(window, cx);
+        let key = (plugin_id.to_owned(), name.to_owned());
+        if let Some(input) = self.option_inputs.get(&key) {
+            let text = text.to_owned();
+            input
+                .state
+                .update(cx, |s, cx| s.set_value(text, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// An enum option's select (`None` when its form isn't on screen).
+    pub fn option_select(&self, plugin_id: &str, name: &str) -> Option<&PageSelect> {
+        let key = (plugin_id.to_owned(), name.to_owned());
+        self.option_selects.get(&key)?.select.as_ref()
+    }
+
+    /// `PluginOptionsForm` (page.tsx:911).
+    fn options_form(&self, id: &str, form: OptionsForm, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let muted = h(c.muted);
+        let mut list = div().flex().flex_col().gap(px(8.));
+        for row in &form.rows {
+            let key: OptionKey = (id.to_owned(), row.name.clone());
+            let selector = option_selector(id, &row.name);
+            let label = div()
+                .min_w_0()
+                .child(
+                    tag(format!("plugin-option-label-{}-{id}", row.name))
+                        .font_family(fonts::MONO)
+                        .text_size(px(11.))
+                        .child(row.label.clone()),
+                )
+                .when_some(row.description.clone(), |d, text| {
+                    d.child(
+                        tag(format!("plugin-option-description-{}-{id}", row.name))
+                            .text_size(px(10.))
+                            .text_color(muted)
+                            .child(text),
+                    )
+                });
+            let control = match &row.control {
+                Control::Sensitive => tag(format!("plugin-option-sensitive-{}-{id}", row.name))
+                    .flex_none()
+                    .rounded(px(4.))
+                    .bg(a(step("amber-500"), 15.))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .text_size(px(9.))
+                    .text_color(h(step("amber-400")))
+                    .child(tracked(
+                        options::SENSITIVE_BADGE.to_uppercase(),
+                        TRACKING_WIDE,
+                    ))
+                    .into_any_element(),
+                Control::Checkbox { checked } => {
+                    let mark = checkbox(*checked, c);
+                    hit(selector)
+                        .pressable(Role::CheckBox, row.label.clone(), c.accent)
+                        .toggle(*checked)
+                        .flex_none()
+                        .rounded(px(3.))
+                        .cursor_pointer()
+                        .child(mark)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.act(|p| p.toggle_option(&key.0, &key.1), cx)
+                        }))
+                        .a11y()
+                        .into_any_element()
+                }
+                Control::Select { .. } => {
+                    let drawn = self
+                        .option_selects
+                        .get(&key)
+                        .and_then(|s| s.select.as_ref())
+                        .map(|s| {
+                            s.render(self.theme, cx, move |this: &mut Self, answer, _, cx| {
+                                this.option_select_answer(key.clone(), answer, cx)
+                            })
+                        });
+                    tag(format!("plugin-option-select-{}-{id}", row.name))
+                        .flex_none()
+                        .w(px(160.))
+                        .children(drawn)
+                        .into_any_element()
+                }
+                Control::Number { .. } | Control::Text { .. } => {
+                    let input = self.option_inputs.get(&key).map(|i| i.state.clone());
+                    option_field(&selector, input, c, cx)
+                }
+            };
+            list = list.child(
+                tag(format!("plugin-option-row-{}-{id}", row.name))
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(label)
+                    .child(control),
+            );
+        }
+        tag(format!("plugin-options-{id}"))
+            .mt(px(8.))
+            .border_t_1()
+            .border_color(h(c.border))
+            .pt(px(8.))
+            .child(
+                div()
+                    .mb(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_color(muted)
+                    .child(icon("Settings2", 12., muted))
+                    .child(options::OPTIONS_HEADING)
+                    .child(
+                        tag(format!("plugin-options-scope-{id}"))
+                            .font_family(fonts::MONO)
+                            .text_size(px(10.))
+                            .child(form.scope_tag.clone()),
+                    ),
+            )
+            .when_some(form.error.clone(), |d, e| {
+                d.child(
+                    tag(format!("plugin-option-error-{id}"))
+                        .mb(px(8.))
+                        .flex()
+                        .items_start()
+                        .gap(px(6.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(a(step("amber-500"), 30.))
+                        .bg(a(step("amber-500"), 10.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .text_size(px(11.))
+                        .text_color(h(step("amber-100")))
+                        .child(div().flex_none().mt(px(1.)).child(icon(
+                            "AlertTriangle",
+                            14.,
+                            h(step("amber-400")),
+                        )))
+                        .child(div().min_w_0().flex_1().child(e)),
+                )
+            })
+            .child(list)
+    }
+}
+
+/// A number or text option's field (`w-40 rounded-md border
+/// bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px]`, page.tsx:1005).
+/// A press outside it while it has the focus blurs it (see the module
+/// docs). GPUI draws a frame, and tells the field of its blur, before it
+/// handles the next event, so the edit is sent before the release of that
+/// press can unmount the form (a scope tab, the row's header).
+fn option_field(
+    selector: &str,
+    input: Option<Entity<InputState>>,
+    c: &Colors,
+    cx: &mut Context<PluginsScreen>,
+) -> AnyElement {
+    let focus = input.as_ref().map(|i| i.read(cx).focus_handle(cx));
+    tag(selector)
+        .flex()
+        .flex_none()
+        .items_center()
+        .w(px(160.))
+        .h(px(26.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(h(c.panel_2))
+        // No padding of its own: the input's is 10 px (the TS's `px-2`: 8).
+        .font_family(fonts::MONO)
+        .when_some(focus, |d, focus| {
+            d.on_mouse_down_out(move |_, window, cx| {
+                if focus.is_focused(window) {
+                    window.blur(cx);
+                }
+            })
+        })
+        .when_some(input, |d, s| {
+            d.child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&s)
+                        .appearance(false)
+                        .h(px(20.))
+                        .text_size(px(11.)),
+                ),
+            )
+        })
+        .into_any_element()
 }
 
 fn set_field(p: &mut PluginsPage, field: Field, text: &str) {
@@ -583,6 +1006,7 @@ fn key(s: &str) -> String {
 impl Render for PluginsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.ensure_options(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("plugins-screen")
@@ -1675,6 +2099,9 @@ impl PluginsScreen {
                         )
                     },
                 )
+                .when_some(p.options_form(&row.id), |d, form| {
+                    d.child(self.options_form(&row.id, form, c, cx))
+                })
         });
         tag(format!("plugin-row-{k}"))
             .rounded(px(8.))

@@ -4,11 +4,15 @@
 //! `describeManagedLock`, plugin-trust.test.ts and
 //! plugin-install-refresh.test.ts), the merged rows, the catalog, the
 //! requests and how their answers are read, and the page model's flows,
-//! each named after the TS rule it pins.
+//! each named after the TS rule it pins. The options form (U13p1):
+//! plugin-config.test.ts's `readPluginOptions` and `currentOptionValue`,
+//! each option type's control and what an edit sends, the `plugin-config`
+//! request, and the form's flows (the error, the remounts).
 
 use claudius_core::plugins::{PluginLoadError, PluginManagedLock};
 use claudius_plugins::data::{self, Reply, request};
-use claudius_plugins::page::{After, Origin, Out, PluginsPage, Status};
+use claudius_plugins::options::{self, ConfigOption, Control, OptionKind};
+use claudius_plugins::page::{After, Form, OptionRow, Origin, Out, PluginsPage, Status};
 use claudius_plugins::types::{
     self, AvailablePlugin, EnabledState, InstalledPlugin, Listing, Row, Scope, ScopeView,
     SessionRow, VersionListNote,
@@ -1228,4 +1232,734 @@ fn the_banner_and_headings_read_as_the_page() {
     assert_eq!(Scope::ALL.map(Scope::label), ["User", "Project", "Local"]);
     assert_eq!(Scope::parse("local"), Some(Scope::Local));
     assert_eq!(Scope::parse("managed"), None);
+}
+
+// ---- the options form (U13p1): plugin-config.ts and PluginOptionsForm ----------------
+
+const OPTBOT: &str = "optbot@test-mkt";
+
+fn opt(v: Value) -> ConfigOption {
+    ConfigOption::from_json(&v).expect("an option")
+}
+
+fn values(v: Value) -> serde_json::Map<String, Value> {
+    v.as_object().cloned().unwrap()
+}
+
+/// The page over a live `optbot` with these options, the scopes'
+/// `pluginConfigs` as given, its row open.
+fn with_options(user_config: Value, configs: [Value; 3]) -> PluginsPage {
+    let mut scopes = three(json!({ OPTBOT: true }), json!({}), json!({}));
+    for (s, c) in scopes.iter_mut().zip(configs) {
+        s.plugin_configs = c;
+    }
+    let mut p = loaded(
+        Listing {
+            scopes,
+            installed: vec![InstalledPlugin {
+                user_config: user_config.as_array().cloned().unwrap(),
+                ..inst("optbot", Some(OPTBOT))
+            }],
+            ..Default::default()
+        },
+        Vec::new(),
+    );
+    p.toggle_open(OPTBOT);
+    p
+}
+
+fn all_kinds() -> Value {
+    json!([
+        {"name": "flag", "type": "boolean", "default": true},
+        {"name": "mode", "type": "enum", "title": "Mode", "default": "b", "options": ["a", "b", ""]},
+        {"name": "count", "type": "number", "default": 5},
+        {"name": "label", "type": "string", "description": "A label."},
+        {"name": "token", "type": "string", "title": "API token", "default": "hunter2", "sensitive": true}
+    ])
+}
+
+fn set_option(name: &str, value: Option<Value>, scope: Scope, form: u64) -> Out {
+    Out::SetOption {
+        scope,
+        cwd: CWD.into(),
+        plugin_id: OPTBOT.into(),
+        name: name.into(),
+        value,
+        form,
+    }
+}
+
+#[test]
+fn a_user_config_entry_reads_as_the_form_reads_it() {
+    let o = opt(
+        json!({"name": "track", "type": "enum", "title": "Track", "description": "Which one.",
+                   "default": "auto", "options": ["auto", "transform"], "sensitive": false}),
+    );
+    assert_eq!(
+        o,
+        ConfigOption {
+            name: "track".into(),
+            kind: OptionKind::Enum,
+            title: Some("Track".into()),
+            description: Some("Which one.".into()),
+            default: Some(json!("auto")),
+            options: vec!["auto".into(), "transform".into()],
+            sensitive: false,
+        }
+    );
+    assert_eq!(o.label(), "Track");
+    assert_eq!(o.description(), Some("Which one."));
+    // `o.title ?? o.name`, `o.description &&`.
+    let bare = opt(json!({"name": "xray", "type": "boolean", "description": ""}));
+    assert_eq!(bare.label(), "xray");
+    assert_eq!(bare.description(), None);
+    assert_eq!(bare.default, None);
+    assert_eq!(bare.kind, OptionKind::Boolean);
+    // The form's `else`: `string`, `array`, anything.
+    for t in ["string", "array", "weird"] {
+        assert_eq!(
+            opt(json!({"name": "n", "type": t})).kind,
+            OptionKind::Text,
+            "{t}"
+        );
+    }
+    assert_eq!(opt(json!({"name": "n"})).kind, OptionKind::Text);
+    assert_eq!(
+        opt(json!({"name": "n", "type": "number"})).kind,
+        OptionKind::Number
+    );
+    // `if (o.sensitive)`.
+    assert!(opt(json!({"name": "n", "sensitive": true})).sensitive);
+    assert!(!opt(json!({"name": "n", "sensitive": null})).sensitive);
+    // No name, no row.
+    assert_eq!(ConfigOption::from_json(&json!({"type": "string"})), None);
+    assert_eq!(
+        options::parse_options(&[json!({"name": "a"}), json!("x"), json!({"name": "b"})])
+            .iter()
+            .map(|o| o.name.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+}
+
+// plugin-config.test.ts: "readPluginOptions (G3)".
+#[test]
+fn read_plugin_options_is_the_plugins_options_map_or_empty() {
+    let pc = json!({"foo@mp": {"options": {"a": 1, "b": "x"}, "mcpServers": {"s": {"k": "v"}}}});
+    assert_eq!(
+        options::read_plugin_options(&pc, "foo@mp"),
+        values(json!({"a": 1, "b": "x"}))
+    );
+    assert!(options::read_plugin_options(&json!({}), "foo@mp").is_empty());
+    assert!(options::read_plugin_options(&Value::Null, "foo@mp").is_empty());
+    assert!(options::read_plugin_options(&pc, "bar@mp").is_empty());
+    assert!(
+        options::read_plugin_options(&json!({"foo@mp": {"options": [1]}}), "foo@mp").is_empty()
+    );
+    assert!(options::read_plugin_options(&json!({"foo@mp": "x"}), "foo@mp").is_empty());
+}
+
+// plugin-config.test.ts: "currentOptionValue (CC 2.1.295 parity)".
+#[test]
+fn current_option_value_is_the_own_key_then_the_default() {
+    let ctor = opt(json!({"name": "constructor", "default": true}));
+    assert_eq!(
+        options::current_option_value(&values(json!({})), &ctor),
+        Some(&json!(true))
+    );
+    assert_eq!(
+        options::current_option_value(&values(json!({"constructor": false})), &ctor),
+        Some(&json!(false))
+    );
+    let to_string = opt(json!({"name": "toString", "default": "x"}));
+    assert_eq!(
+        options::current_option_value(&values(json!({})), &to_string),
+        Some(&json!("x"))
+    );
+    for name in ["valueOf", "hasOwnProperty", "__proto__", "isPrototypeOf"] {
+        assert_eq!(
+            options::current_option_value(&values(json!({})), &opt(json!({ "name": name }))),
+            None,
+            "{name}"
+        );
+    }
+    let track = opt(json!({"name": "track", "default": "auto"}));
+    assert_eq!(
+        options::current_option_value(&values(json!({"track": "transform"})), &track),
+        Some(&json!("transform"))
+    );
+    assert_eq!(
+        options::current_option_value(&values(json!({})), &track),
+        Some(&json!("auto"))
+    );
+    // The round trip through `setPluginOption` and `readPluginOptions`.
+    let set =
+        claudius_core::plugins::set_plugin_option(None, OPTBOT, "constructor", Some(&json!(false)))
+            .map(Value::Object)
+            .unwrap();
+    assert_eq!(
+        options::current_option_value(&options::read_plugin_options(&set, OPTBOT), &ctor),
+        Some(&json!(false))
+    );
+    let cleared =
+        claudius_core::plugins::set_plugin_option(Some(&set), OPTBOT, "constructor", None);
+    assert_eq!(cleared, None);
+    assert_eq!(
+        options::current_option_value(&options::read_plugin_options(&Value::Null, OPTBOT), &ctor),
+        Some(&json!(true))
+    );
+}
+
+#[test]
+fn each_option_type_draws_its_control_with_the_value_or_the_default() {
+    let none = values(json!({}));
+    // A checkbox: `val === true`.
+    let flag = opt(json!({"name": "flag", "type": "boolean", "default": true}));
+    assert_eq!(
+        options::control(&flag, &none),
+        Control::Checkbox { checked: true }
+    );
+    assert_eq!(
+        options::control(&flag, &values(json!({"flag": false}))),
+        Control::Checkbox { checked: false }
+    );
+    assert_eq!(
+        options::control(&flag, &values(json!({"flag": "true"}))),
+        Control::Checkbox { checked: false }
+    );
+    assert_eq!(
+        options::control(&opt(json!({"name": "flag", "type": "boolean"})), &none),
+        Control::Checkbox { checked: false }
+    );
+    // A select: "(default)" first; a string value's option, else the first.
+    let mode = opt(json!({"name": "mode", "type": "enum", "default": "b", "options": ["a", "b"]}));
+    let labels: Vec<String> = vec!["(default)".into(), "a".into(), "b".into()];
+    assert_eq!(
+        options::control(&mode, &none),
+        Control::Select {
+            labels: labels.clone(),
+            selected: 2
+        }
+    );
+    assert_eq!(
+        options::control(&mode, &values(json!({"mode": "a"}))),
+        Control::Select {
+            labels: labels.clone(),
+            selected: 1
+        }
+    );
+    for other in [json!("zzz"), json!(7), json!(null)] {
+        assert_eq!(
+            options::control(&mode, &values(json!({ "mode": other }))),
+            Control::Select {
+                labels: labels.clone(),
+                selected: 0
+            }
+        );
+    }
+    // A number field: a number as JS prints it, else empty.
+    let count = opt(json!({"name": "count", "type": "number", "default": 5}));
+    assert_eq!(
+        options::control(&count, &none),
+        Control::Number { text: "5".into() }
+    );
+    assert_eq!(
+        options::control(&count, &values(json!({"count": 1.5}))),
+        Control::Number { text: "1.5".into() }
+    );
+    assert_eq!(
+        options::control(&count, &values(json!({"count": 1e21}))),
+        Control::Number {
+            text: "1e+21".into()
+        }
+    );
+    // `String(n)`, not Rust's or serde's print.
+    assert_eq!(
+        options::control(&count, &values(json!({"count": 0.000001}))),
+        Control::Number {
+            text: "0.000001".into()
+        }
+    );
+    assert_eq!(
+        options::control(&count, &values(json!({"count": 5.0}))),
+        Control::Number { text: "5".into() }
+    );
+    assert_eq!(
+        options::control(&count, &values(json!({"count": "5"}))),
+        Control::Number {
+            text: String::new()
+        }
+    );
+    // A text field: a string, else empty (an array option too).
+    let label = opt(json!({"name": "label", "type": "string", "default": "abc"}));
+    assert_eq!(
+        options::control(&label, &none),
+        Control::Text { text: "abc".into() }
+    );
+    assert_eq!(
+        options::control(&label, &values(json!({"label": "typed"}))),
+        Control::Text {
+            text: "typed".into()
+        }
+    );
+    assert_eq!(
+        options::control(&label, &values(json!({"label": 3}))),
+        Control::Text {
+            text: String::new()
+        }
+    );
+    let list = opt(json!({"name": "list", "type": "array", "default": ["a", "b"]}));
+    assert_eq!(
+        options::control(&list, &none),
+        Control::Text {
+            text: String::new()
+        }
+    );
+    // A sensitive option of any type: the badge, no value.
+    for t in ["string", "boolean", "enum", "number"] {
+        let o = opt(json!({"name": "token", "type": t, "default": "hunter2", "sensitive": true}));
+        assert_eq!(
+            options::control(&o, &values(json!({"token": "sk-live-123"}))),
+            Control::Sensitive,
+            "{t}"
+        );
+    }
+    assert_eq!(options::OPTIONS_HEADING, "Options");
+    assert_eq!(options::SENSITIVE_BADGE, "sensitive \u{2014} set via CLI");
+    assert_eq!(options::DEFAULT_LABEL, "(default)");
+    assert_eq!(
+        options::OPTION_ERROR_FALLBACK,
+        "Failed to update plugin option."
+    );
+    assert_eq!(options::scope_tag(Scope::Local), "(local)");
+}
+
+#[test]
+fn an_edit_sends_the_controls_value_or_a_clear() {
+    // The checkbox: the other state.
+    assert_eq!(options::checkbox_value(true), json!(false));
+    assert_eq!(options::checkbox_value(false), json!(true));
+    // The select: `e.target.value || undefined`.
+    let mode = opt(json!({"name": "mode", "type": "enum", "options": ["a", "", "b"]}));
+    assert_eq!(options::select_values(&mode), ["", "a", "", "b"]);
+    assert_eq!(options::select_value(&mode, 0), None);
+    assert_eq!(options::select_value(&mode, 1), Some(json!("a")));
+    assert_eq!(options::select_value(&mode, 2), None);
+    assert_eq!(options::select_value(&mode, 3), Some(json!("b")));
+    assert_eq!(options::select_value(&mode, 4), None);
+    // The text field: the text as typed (untrimmed), or a clear.
+    assert_eq!(options::text_value(""), None);
+    assert_eq!(options::text_value(" a b "), Some(json!(" a b ")));
+    assert_eq!(options::text_value("0"), Some(json!("0")));
+    // The number field: `Number(value)`, where the value of a
+    // `type="number"` input is "" unless it is a valid floating-point
+    // number.
+    for (text, want) in [
+        ("42", json!(42)),
+        ("-7", json!(-7)),
+        ("0", json!(0)),
+        ("-0", json!(0)),
+        ("007", json!(7)),
+        ("1.5", json!(1.5)),
+        (".5", json!(0.5)),
+        ("-.5", json!(-0.5)),
+        ("1e3", json!(1000)),
+        ("1E+2", json!(100)),
+        ("25e-1", json!(2.5)),
+    ] {
+        assert_eq!(options::number_value(text), Some(want), "{text}");
+    }
+    for text in [
+        "", " ", "abc", "1.", "+1", " 1", "1 ", "1e", "e3", "1e+", "--1", "1.2.3", "0x10", "1,5",
+        "Infinity", "NaN", "1e999", ".", "-",
+    ] {
+        assert_eq!(options::number_value(text), None, "{text:?}");
+    }
+    // The HTML Standard's valid floating-point number, on its own.
+    for text in [
+        "0", "-0", "12", "1.5", ".5", "-.5", "1e3", "1E+2", "25e-1", "1e999",
+    ] {
+        assert!(options::is_valid_float(text), "{text}");
+    }
+    for text in [
+        "", "-", ".", "1.", "+1", "1e", "1e+", "1e-", "e3", "1e1.5", "1.2.3", " 1", "1 ", "0x10",
+        "Infinity", "NaN", "1,5", "--1",
+    ] {
+        assert!(!options::is_valid_float(text), "{text:?}");
+    }
+    assert_eq!(
+        claudius_agent::js::stringify(&options::number_value("42").unwrap()),
+        "42"
+    );
+}
+
+#[test]
+fn the_plugin_config_request_is_the_hooks() {
+    let r = request::plugin_config(
+        Scope::Project,
+        CWD,
+        OPTBOT,
+        "constructor",
+        Some(&json!(false)),
+    );
+    assert_eq!(r.method, "POST");
+    assert_eq!(r.url, "/api/plugins");
+    assert_eq!(
+        r.headers,
+        vec![("Content-Type".to_owned(), "application/json".to_owned())]
+    );
+    assert_eq!(
+        String::from_utf8(r.body.clone().unwrap().to_vec()).unwrap(),
+        r#"{"kind":"plugin-config","scope":"project","cwd":"/w/proj","pluginId":"optbot@test-mkt","name":"constructor","value":false}"#
+    );
+    // `value: undefined` is left out by `JSON.stringify`.
+    let clear = request::plugin_config(Scope::User, "", OPTBOT, "mode", None);
+    assert_eq!(
+        String::from_utf8(clear.body.clone().unwrap().to_vec()).unwrap(),
+        r#"{"kind":"plugin-config","scope":"user","cwd":"","pluginId":"optbot@test-mkt","name":"mode"}"#
+    );
+    let n = request::plugin_config(Scope::Local, CWD, OPTBOT, "count", Some(&json!(1000)));
+    assert!(
+        String::from_utf8(n.body.unwrap().to_vec())
+            .unwrap()
+            .ends_with(r#""name":"count","value":1000}"#)
+    );
+}
+
+#[test]
+fn the_form_shows_for_an_open_row_with_options_in_the_active_scope() {
+    let mut p = with_options(
+        all_kinds(),
+        [
+            json!({ OPTBOT: {"options": {"flag": false, "label": "mine", "token": "sk-live-123"}} }),
+            json!({ OPTBOT: {"options": {"mode": "a"}} }),
+            json!({}),
+        ],
+    );
+    let form = p.options_form(OPTBOT).expect("the form");
+    assert_eq!(form.scope_tag, "(user)");
+    assert_eq!(form.error, None);
+    assert_eq!(
+        form.rows,
+        vec![
+            OptionRow {
+                name: "flag".into(),
+                label: "flag".into(),
+                description: None,
+                control: Control::Checkbox { checked: false },
+            },
+            OptionRow {
+                name: "mode".into(),
+                label: "Mode".into(),
+                description: None,
+                control: Control::Select {
+                    labels: vec!["(default)".into(), "a".into(), "b".into(), "".into()],
+                    selected: 2,
+                },
+            },
+            OptionRow {
+                name: "count".into(),
+                label: "count".into(),
+                description: None,
+                control: Control::Number { text: "5".into() },
+            },
+            OptionRow {
+                name: "label".into(),
+                label: "label".into(),
+                description: Some("A label.".into()),
+                control: Control::Text {
+                    text: "mine".into()
+                },
+            },
+            OptionRow {
+                name: "token".into(),
+                label: "API token".into(),
+                description: None,
+                control: Control::Sensitive,
+            },
+        ]
+    );
+    // The Project tab reads the project file's values.
+    p.set_scope(Scope::Project);
+    let form = p.options_form(OPTBOT).unwrap();
+    assert_eq!(form.scope_tag, "(project)");
+    assert_eq!(form.rows[0].control, Control::Checkbox { checked: true });
+    assert_eq!(
+        form.rows[1].control,
+        Control::Select {
+            labels: vec!["(default)".into(), "a".into(), "b".into(), "".into()],
+            selected: 1,
+        }
+    );
+    assert_eq!(
+        form.rows[3].control,
+        Control::Text {
+            text: String::new()
+        }
+    );
+    // A closed row has no form; nor a plugin without `userConfig`, nor one
+    // with an empty one.
+    p.toggle_open(OPTBOT);
+    assert_eq!(p.options_form(OPTBOT), None);
+    assert_eq!(p.form(OPTBOT), None);
+    // Two installed entries of one id: the later one's options, as the
+    // row shows the later one.
+    let mut twice = with_options(all_kinds(), [json!({}), json!({}), json!({})]);
+    let mut l = p_listing(&twice);
+    l.installed.push(InstalledPlugin {
+        user_config: vec![json!({"name": "only", "type": "boolean"})],
+        ..inst("optbot", Some(OPTBOT))
+    });
+    twice.list_settled(Ok(l), After::Nothing);
+    let names: Vec<String> = twice
+        .options_form(OPTBOT)
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(names, ["only"]);
+    let mut bare = with_options(json!([]), [json!({}), json!({}), json!({})]);
+    assert_eq!(bare.options_form(OPTBOT), None);
+    assert!(bare.toggle_option(OPTBOT, "flag").is_empty());
+    assert_eq!(bare.options_form("nobody@m"), None);
+}
+
+#[test]
+fn a_checkbox_edit_posts_the_other_state_rereads_and_reads_it_back() {
+    let mut p = with_options(all_kinds(), [json!({}), json!({}), json!({})]);
+    let form = p.form(OPTBOT).unwrap().key;
+    // Unset: the default (true), so the click sends false.
+    assert_eq!(
+        p.toggle_option(OPTBOT, "flag"),
+        vec![set_option("flag", Some(json!(false)), Scope::User, form)]
+    );
+    // Ok: the list is read again, and nothing else changes before it lands.
+    let outs = p.option_settled(OPTBOT, form, Reply::Ok);
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::OptionSaved {
+                plugin_id: OPTBOT.into(),
+                form
+            },
+        }]
+    );
+    assert!(p.loading);
+    let mut listing = p_listing(&p);
+    listing.scopes[0].plugin_configs = json!({ OPTBOT: {"options": {"flag": false}} });
+    p.list_settled(
+        Ok(listing),
+        After::OptionSaved {
+            plugin_id: OPTBOT.into(),
+            form,
+        },
+    );
+    assert_eq!(
+        p.options_form(OPTBOT).unwrap().rows[0].control,
+        Control::Checkbox { checked: false }
+    );
+    // The same form: no remount for a re-read.
+    assert_eq!(p.form(OPTBOT).unwrap().key, form);
+    // And back.
+    assert_eq!(
+        p.toggle_option(OPTBOT, "flag"),
+        vec![set_option("flag", Some(json!(true)), Scope::User, form)]
+    );
+    // Not a checkbox, not an option, a sensitive one: nothing.
+    assert!(p.toggle_option(OPTBOT, "count").is_empty());
+    assert!(p.toggle_option(OPTBOT, "nope").is_empty());
+    assert!(p.toggle_option(OPTBOT, "token").is_empty());
+    assert!(p.toggle_option("nobody@m", "flag").is_empty());
+}
+
+#[test]
+fn a_refused_option_edit_shows_in_its_form_until_an_edit_succeeds() {
+    let mut p = with_options(all_kinds(), [json!({}), json!({}), json!({})]);
+    let form = p.form(OPTBOT).unwrap().key;
+    let blocked = "/p/user.json doesn't load (x) \u{2014} fix it before Claudius can change plugins there. The file was not changed.";
+    assert!(
+        p.option_settled(OPTBOT, form, Reply::Failed(blocked.into()))
+            .is_empty()
+    );
+    assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some(blocked));
+    assert_eq!(
+        p.options_form(OPTBOT).unwrap().error.as_deref(),
+        Some(blocked)
+    );
+    // It isn't the toggle's error.
+    assert_eq!(p.toggle_error, None);
+    // The value shown is still the file's.
+    assert_eq!(
+        p.options_form(OPTBOT).unwrap().rows[0].control,
+        Control::Checkbox { checked: true }
+    );
+    // A rejected fetch changes nothing.
+    assert!(
+        p.option_settled(OPTBOT, form, Reply::Rejected("Failed to fetch".into()))
+            .is_empty()
+    );
+    assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some(blocked));
+    // A plain re-read keeps it.
+    let l = p_listing(&p);
+    p.list_settled(Ok(l), After::Nothing);
+    assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some(blocked));
+    // The next ok edit clears it, once its re-read landed.
+    let outs = p.option_settled(OPTBOT, form, Reply::Ok);
+    assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some(blocked));
+    let Out::List { after, .. } = outs[0].clone() else {
+        panic!("{outs:?}")
+    };
+    let l = p_listing(&p);
+    p.list_settled(Ok(l), after);
+    assert_eq!(p.form(OPTBOT).unwrap().error, None);
+}
+
+#[test]
+fn the_form_remounts_per_scope_and_with_its_row() {
+    let mut p = with_options(all_kinds(), [json!({}), json!({}), json!({})]);
+    let first = p.form(OPTBOT).unwrap().key;
+    p.option_settled(OPTBOT, first, Reply::Failed("refused".into()));
+    // The same tab again: no remount, the error stays.
+    p.set_scope(Scope::User);
+    assert_eq!(
+        p.form(OPTBOT),
+        Some(&Form {
+            key: first,
+            error: Some("refused".into())
+        })
+    );
+    // Another scope: a new form without the error (`key={scope}`).
+    p.set_scope(Scope::Project);
+    let second = p.form(OPTBOT).unwrap().key;
+    assert_ne!(second, first);
+    assert_eq!(p.form(OPTBOT).unwrap().error, None);
+    // An answer to the unmounted form's edit doesn't reach the new one.
+    assert!(
+        p.option_settled(OPTBOT, first, Reply::Failed("late".into()))
+            .is_empty()
+    );
+    assert_eq!(p.form(OPTBOT).unwrap().error, None);
+    // Its ok still re-reads, and that re-read leaves the new form's error.
+    p.option_settled(OPTBOT, second, Reply::Failed("refused again".into()));
+    let outs = p.option_settled(OPTBOT, first, Reply::Ok);
+    let Out::List { after, .. } = outs[0].clone() else {
+        panic!("{outs:?}")
+    };
+    let l = p_listing(&p);
+    p.list_settled(Ok(l), after);
+    assert_eq!(
+        p.form(OPTBOT).unwrap().error.as_deref(),
+        Some("refused again")
+    );
+    // An edit goes to the scope shown, under the mounted form.
+    assert_eq!(
+        p.toggle_option(OPTBOT, "flag"),
+        vec![set_option(
+            "flag",
+            Some(json!(false)),
+            Scope::Project,
+            second
+        )]
+    );
+    // Closing and opening the row: a new form again, the error gone.
+    p.toggle_open(OPTBOT);
+    p.toggle_open(OPTBOT);
+    let third = p.form(OPTBOT).unwrap().key;
+    assert!(third != second && third != first);
+    assert_eq!(p.form(OPTBOT).unwrap().error, None);
+    // The plugin's options leave the list (the session ended): the form
+    // unmounts, and comes back new.
+    p.option_settled(OPTBOT, third, Reply::Failed("refused".into()));
+    let full = p_listing(&p);
+    let mut without = full.clone();
+    without.installed.clear();
+    p.list_settled(Ok(without), After::Nothing);
+    assert_eq!(p.form(OPTBOT), None);
+    p.list_settled(Ok(full), After::Nothing);
+    let fourth = p.form(OPTBOT).unwrap();
+    assert_ne!(fourth.key, third);
+    assert_eq!(fourth.error, None);
+}
+
+#[test]
+fn a_select_pick_sends_the_choice_and_default_clears_it() {
+    let mut p = with_options(
+        all_kinds(),
+        [
+            json!({ OPTBOT: {"options": {"mode": "a"}} }),
+            json!({}),
+            json!({}),
+        ],
+    );
+    let form = p.form(OPTBOT).unwrap().key;
+    // "(default)", "a" (shown), "b", "".
+    assert_eq!(
+        p.pick_option(OPTBOT, "mode", 2),
+        vec![set_option("mode", Some(json!("b")), Scope::User, form)]
+    );
+    assert_eq!(
+        p.pick_option(OPTBOT, "mode", 0),
+        vec![set_option("mode", None, Scope::User, form)]
+    );
+    // An empty choice clears too (`e.target.value || undefined`).
+    assert_eq!(
+        p.pick_option(OPTBOT, "mode", 3),
+        vec![set_option("mode", None, Scope::User, form)]
+    );
+    // The one shown, or none: no change event.
+    assert!(p.pick_option(OPTBOT, "mode", 1).is_empty());
+    assert!(p.pick_option(OPTBOT, "mode", 4).is_empty());
+    assert!(p.pick_option(OPTBOT, "flag", 1).is_empty());
+}
+
+#[test]
+fn a_field_sends_on_blur_changed_or_not() {
+    let mut p = with_options(all_kinds(), [json!({}), json!({}), json!({})]);
+    let form = p.form(OPTBOT).unwrap().key;
+    // The text field: the text, or a clear when empty.
+    assert_eq!(
+        p.blur_option(OPTBOT, "label", "hello world"),
+        vec![set_option(
+            "label",
+            Some(json!("hello world")),
+            Scope::User,
+            form
+        )]
+    );
+    assert_eq!(
+        p.blur_option(OPTBOT, "label", ""),
+        vec![set_option("label", None, Scope::User, form)]
+    );
+    // The number field: the number; its default's text unchanged sends
+    // the default as a value; text that is no number clears.
+    assert_eq!(
+        p.blur_option(OPTBOT, "count", "12"),
+        vec![set_option("count", Some(json!(12)), Scope::User, form)]
+    );
+    assert_eq!(
+        p.blur_option(OPTBOT, "count", "5"),
+        vec![set_option("count", Some(json!(5)), Scope::User, form)]
+    );
+    assert_eq!(
+        p.blur_option(OPTBOT, "count", "12abc"),
+        vec![set_option("count", None, Scope::User, form)]
+    );
+    assert_eq!(
+        p.blur_option(OPTBOT, "count", ""),
+        vec![set_option("count", None, Scope::User, form)]
+    );
+    // A number typed into the text field stays text.
+    assert_eq!(
+        p.blur_option(OPTBOT, "label", "12"),
+        vec![set_option("label", Some(json!("12")), Scope::User, form)]
+    );
+    // Not a field, a sensitive option, a closed row: nothing.
+    assert!(p.blur_option(OPTBOT, "flag", "x").is_empty());
+    assert!(p.blur_option(OPTBOT, "mode", "x").is_empty());
+    assert!(p.blur_option(OPTBOT, "token", "sk-live-123").is_empty());
+    p.toggle_open(OPTBOT);
+    assert!(p.blur_option(OPTBOT, "label", "x").is_empty());
 }

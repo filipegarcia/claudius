@@ -5,7 +5,10 @@
 //! refused one, Reload, the install form (the ref lint, the sent line, the
 //! cleared fields, the timed re-reads), the catalog (search, chips,
 //! "Sending…", installed), the details, the settings-invalid banner, the
-//! empty / loading / error states, the links, and an unmount.
+//! empty / loading / error states, the links, and an unmount. The options
+//! form (U13p1): the two specs (`plugin-option-constructor`, test 3 of
+//! `plugin-settings-invalid`), the enum select, the fields' blur, a
+//! sensitive option, and the demo's form.
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -13,18 +16,24 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use claudius_a11y::probe::{self, Snapshot};
+use claudius_a11y::{Role, Toggled};
 use claudius_gpui_theme::ThemeName;
 use claudius_plugins::PluginsData;
 use claudius_plugins::data::Reply;
-use claudius_plugins::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixturePluginsData, Gate};
-use claudius_plugins::page::PluginsPage;
-use claudius_plugins::types::{self, Scope};
-use claudius_plugins::view::{Field, PluginsEvent, PluginsScreen};
+use claudius_plugins::fixture::{
+    Call, DEMO_CWD, DEMO_SESSION, FixturePluginsData, Gate, installed,
+};
+use claudius_plugins::options::Control;
+use claudius_plugins::page::{Out, PluginsPage};
+use claudius_plugins::types::{self, InstalledPlugin, Scope, SessionRow};
+use claudius_plugins::view::{Field, PluginsEvent, PluginsScreen, option_selector};
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
+use serde_json::{Value, json};
 
 const FRONTEND: &str = "frontend-design@claude-plugins-official";
 const COMMIT: &str = "commit-commands@claude-plugins-official";
@@ -726,4 +735,537 @@ fn enter_in_the_install_fields_submits_and_in_the_search_doesnt() {
     ui.cx.simulate_keystrokes("enter");
     ui.settle();
     assert!(ui.data.calls().is_empty());
+}
+
+// ---- the options form (U13p1) ---------------------------------------------------------
+
+const OPTBOT: &str = "optbot@test-mkt";
+const BLOCKED: &str = "/Users/demo/src/claudius/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 87 (line 5 column 1)) \u{2014} fix it before Claudius can change plugins there. The file was not changed.";
+
+/// A live session whose `optbot` declares these options, on in the user
+/// scope (the specs' mocked backend).
+fn optbot(user_config: Value) -> FixturePluginsData {
+    let f = FixturePluginsData::empty();
+    f.set_sessions(Some(vec![SessionRow {
+        id: Some(DEMO_SESSION.into()),
+        cwd: Some(DEMO_CWD.into()),
+    }]));
+    f.set_installed(vec![InstalledPlugin {
+        version: Some("1.0.0".into()),
+        description: Some(
+            "Declares options whose names collide with Object.prototype keys.".into(),
+        ),
+        user_config: user_config.as_array().cloned().unwrap(),
+        ..installed("optbot", "test-mkt")
+    }]);
+    f.edit_scope(Scope::User, |s| {
+        s.enabled_plugins.insert(OPTBOT.into(), Value::Bool(true));
+    });
+    f
+}
+
+fn set_option(scope: Scope, name: &str, value: Option<Value>) -> Call {
+    Call::SetOption {
+        scope,
+        cwd: DEMO_CWD.into(),
+        plugin_id: OPTBOT.into(),
+        name: name.into(),
+        value,
+    }
+}
+
+impl Ui {
+    /// An active window, as the app's: focus and blur reach the fields.
+    fn activate(&mut self) {
+        self.cx.update(|window, _| window.activate_window());
+        self.settle();
+    }
+
+    /// The option edits sent so far.
+    fn edits(&self) -> Vec<Call> {
+        self.data
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, Call::SetOption { .. }))
+            .collect()
+    }
+
+    /// The accessibility node of a drawn control.
+    fn node(&mut self, id: &str) -> Option<Snapshot> {
+        self.cx.update(|window, _| probe::find(window, id))
+    }
+
+    fn option_text(&mut self, name: &str) -> Option<String> {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| screen.read(cx).option_text(OPTBOT, name, cx))
+    }
+
+    /// Clicks into a field and types over what it holds.
+    fn type_into(&mut self, selector: &str, text: &str) {
+        self.click(selector);
+        self.cx.simulate_keystrokes("cmd-a backspace");
+        if !text.is_empty() {
+            self.cx.simulate_input(text);
+        }
+        self.settle();
+    }
+
+    /// Runs `f` on the page, as a click's handler would.
+    fn act(&mut self, f: impl FnOnce(&mut PluginsPage) -> Vec<Out>) {
+        let screen = self.screen.clone();
+        self.cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.act(f, cx)));
+        self.settle();
+    }
+
+    /// The centre of a drawn element.
+    fn at(&mut self, selector: &str) -> gpui::Point<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center()
+    }
+
+    /// The select's trigger text and whether its list is open.
+    fn select(&mut self, name: &str) -> (String, bool) {
+        let screen = self.screen.clone();
+        self.cx.read(|cx| {
+            let s = screen
+                .read(cx)
+                .option_select(OPTBOT, name)
+                .expect("a select");
+            (s.spec().text().to_string(), s.spec().open)
+        })
+    }
+}
+
+// cc-parity-2.1.295-plugin-option-constructor.spec.ts.
+#[test]
+fn options_named_constructor_and_prototype_read_their_defaults_and_save_edits() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(
+        &mut app,
+        optbot(json!([
+            {"name": "constructor", "type": "boolean", "title": "constructor",
+             "description": "Boolean option, defaults to true.", "default": true},
+            {"name": "prototype", "type": "string", "title": "prototype",
+             "description": "String option, defaults to \"abc\".", "default": "abc"}
+        ])),
+    );
+    let ctor = option_selector(OPTBOT, "constructor");
+    let proto = option_selector(OPTBOT, "prototype");
+    // The TS's `plugin-option-<name>`, then the row's id.
+    assert_eq!(ctor, "plugin-option-constructor-optbot@test-mkt");
+    // A closed row has no form.
+    assert!(!ui.drawn(&format!("plugin-options-{OPTBOT}")));
+    assert!(!ui.drawn(&ctor));
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    for k in [
+        format!("plugin-options-{OPTBOT}"),
+        format!("plugin-options-scope-{OPTBOT}"),
+        ctor.clone(),
+        proto.clone(),
+        format!("plugin-option-label-constructor-{OPTBOT}"),
+        format!("plugin-option-description-constructor-{OPTBOT}"),
+        format!("plugin-option-label-prototype-{OPTBOT}"),
+    ] {
+        assert!(ui.drawn(&k), "{k}");
+    }
+    assert!(!ui.drawn(&format!("plugin-option-error-{OPTBOT}")));
+    // Unset: the manifest defaults.
+    let node = ui.node(&ctor).expect("the checkbox's node");
+    assert_eq!(node.role(), Some(Role::CheckBox));
+    assert_eq!(node.name(), Some("constructor"));
+    assert_eq!(node.toggled(), Some(Toggled::True));
+    assert!(node.focusable() && node.clickable());
+    assert_eq!(ui.option_text("prototype").as_deref(), Some("abc"));
+    ui.page(|p| {
+        let form = p.options_form(OPTBOT).unwrap();
+        assert_eq!(form.scope_tag, "(user)");
+        assert_eq!(form.rows[0].label, "constructor");
+        assert_eq!(
+            form.rows[0].description.as_deref(),
+            Some("Boolean option, defaults to true.")
+        );
+    });
+
+    // Unchecking it posts `false`, and the re-read form reads it back.
+    ui.data.clear_calls();
+    ui.click(&ctor);
+    assert_eq!(
+        ui.data.calls(),
+        vec![
+            set_option(Scope::User, "constructor", Some(json!(false))),
+            Call::List {
+                cwd: DEMO_CWD.into(),
+                session_id: Some(DEMO_SESSION.into())
+            },
+        ]
+    );
+    assert_eq!(
+        ui.data.scopes()[0].plugin_configs,
+        json!({ OPTBOT: {"options": {"constructor": false}} })
+    );
+    assert_eq!(ui.node(&ctor).unwrap().toggled(), Some(Toggled::False));
+    assert!(!ui.drawn(&format!("plugin-option-error-{OPTBOT}")));
+
+    // And back.
+    ui.click(&ctor);
+    assert_eq!(
+        ui.edits(),
+        vec![
+            set_option(Scope::User, "constructor", Some(json!(false))),
+            set_option(Scope::User, "constructor", Some(json!(true))),
+        ]
+    );
+    assert_eq!(ui.node(&ctor).unwrap().toggled(), Some(Toggled::True));
+    // The untouched field kept its default all along.
+    assert_eq!(ui.option_text("prototype").as_deref(), Some("abc"));
+    // Closing the row takes the form away.
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    assert!(!ui.drawn(&ctor));
+    assert_eq!(ui.option_text("prototype"), None);
+}
+
+// cc-parity-2.1.295-plugin-settings-invalid.spec.ts, test 3.
+#[test]
+fn a_refused_option_write_shows_in_the_options_panel() {
+    probe::enable();
+    let mut app = app();
+    let data = optbot(json!([
+        {"name": "verbose", "type": "boolean", "title": "verbose", "default": false}
+    ]));
+    data.edit_scope(Scope::User, |s| s.enabled_plugins.clear());
+    data.edit_scope(Scope::Project, |s| {
+        s.parse_error = Some(
+            "Expected double-quoted property name in JSON at position 87 (line 5 column 1)".into(),
+        );
+    });
+    data.set_option_reply(Some(Reply::Failed(BLOCKED.into())));
+    let mut ui = open(&mut app, data);
+    ui.click("plugin-scope-tab-project");
+    assert!(ui.drawn("plugin-settings-invalid"));
+    assert!(
+        types::settings_invalid_body("x").contains("changing plugin options"),
+        "the banner names option edits"
+    );
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    let opt = option_selector(OPTBOT, "verbose");
+    assert!(ui.drawn(&opt));
+    assert_eq!(ui.node(&opt).unwrap().toggled(), Some(Toggled::False));
+    ui.data.clear_calls();
+    ui.click(&opt);
+
+    let err = format!("plugin-option-error-{OPTBOT}");
+    assert!(ui.drawn(&err));
+    let shown = ui.page(|p| p.options_form(OPTBOT).unwrap().error.unwrap());
+    assert_eq!(shown, BLOCKED);
+    assert!(shown.contains("The file was not changed."));
+    // Not checked, one POST, and no re-read after a refusal.
+    assert_eq!(ui.node(&opt).unwrap().toggled(), Some(Toggled::False));
+    assert_eq!(
+        ui.data.calls(),
+        vec![set_option(Scope::Project, "verbose", Some(json!(true)))]
+    );
+    // It is the form's error, not the list's.
+    assert!(!ui.drawn("plugin-toggle-error"));
+
+    // The form is remounted per scope: the error doesn't follow to the
+    // User tab, nor come back with the Project tab.
+    ui.click("plugin-scope-tab-user");
+    assert!(ui.drawn(&opt));
+    assert!(!ui.drawn(&err));
+    ui.click("plugin-scope-tab-project");
+    assert!(!ui.drawn(&err));
+}
+
+fn all_kinds() -> Value {
+    json!([
+        {"name": "mode", "type": "enum", "title": "Mode", "default": "fast", "options": ["fast", "safe"]},
+        {"name": "count", "type": "number", "title": "Count", "default": 5},
+        {"name": "label", "type": "string", "description": "A label."},
+        {"name": "token", "type": "string", "title": "API token", "default": "hunter2", "sensitive": true}
+    ])
+}
+
+#[test]
+fn the_enum_select_shows_the_value_and_a_pick_saves_it() {
+    let mut app = app();
+    let mut ui = open(&mut app, optbot(all_kinds()));
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    let mode = option_selector(OPTBOT, "mode");
+    assert!(ui.drawn(&mode));
+    // Unset: the default's option.
+    assert_eq!(ui.select("mode"), ("fast".into(), false));
+    assert!(!ui.drawn(&format!("{mode}-list")));
+    ui.data.clear_calls();
+
+    // The list: "(default)" and the choices, by value.
+    ui.click(&mode);
+    assert!(ui.select("mode").1);
+    for k in ["", "fast", "safe"] {
+        assert!(ui.drawn(&format!("{mode}-option-{k}")), "{k}");
+    }
+    ui.click(&format!("{mode}-option-safe"));
+    assert_eq!(
+        ui.edits(),
+        vec![set_option(Scope::User, "mode", Some(json!("safe")))]
+    );
+    assert_eq!(ui.select("mode"), ("safe".into(), false));
+    assert!(!ui.drawn(&format!("{mode}-list")));
+
+    // "(default)" clears the option: the manifest default shows again.
+    ui.click(&mode);
+    ui.click(&format!("{mode}-option-"));
+    assert_eq!(ui.edits()[1..], [set_option(Scope::User, "mode", None)]);
+    assert_eq!(ui.data.scopes()[0].plugin_configs, json!({}));
+    assert_eq!(ui.select("mode"), ("fast".into(), false));
+
+    // The option already shown: the list closes, nothing is sent.
+    ui.click(&mode);
+    ui.click(&format!("{mode}-option-fast"));
+    assert_eq!(ui.edits().len(), 2);
+    assert!(!ui.select("mode").1);
+
+    // A value that is no choice shows "(default)" (the first option).
+    ui.data.edit_scope(Scope::User, |s| {
+        s.plugin_configs = json!({ OPTBOT: {"options": {"mode": "gone"}} });
+    });
+    ui.click("plugins-refresh");
+    assert_eq!(ui.select("mode"), ("(default)".into(), false));
+
+    // An open list closes with a scope switch (a new form), by a press
+    // on the tab (a press outside the list) or without one.
+    ui.click(&mode);
+    assert!(ui.select("mode").1);
+    ui.click("plugin-scope-tab-project");
+    assert_eq!(ui.select("mode"), ("fast".into(), false));
+    ui.click(&mode);
+    assert!(ui.select("mode").1);
+    ui.act(|p| p.set_scope(Scope::User));
+    assert_eq!(ui.select("mode"), ("(default)".into(), false));
+    assert!(!ui.drawn(&format!("{mode}-list")));
+    // And with its row: opened again, the select is closed.
+    ui.click(&mode);
+    assert!(ui.select("mode").1);
+    ui.act(|p| {
+        p.toggle_open(OPTBOT);
+        Vec::new()
+    });
+    assert!(!ui.drawn(&mode));
+    ui.act(|p| {
+        p.toggle_open(OPTBOT);
+        Vec::new()
+    });
+    assert!(!ui.select("mode").1);
+    assert!(!ui.drawn(&format!("{mode}-list")));
+}
+
+#[test]
+fn the_fields_take_their_value_once_and_send_on_blur() {
+    let mut app = app();
+    let data = optbot(all_kinds());
+    data.edit_scope(Scope::Project, |s| {
+        s.plugin_configs = json!({ OPTBOT: {"options": {"label": "project's", "count": 9}} });
+    });
+    let mut ui = open(&mut app, data);
+    ui.activate();
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    let count = option_selector(OPTBOT, "count");
+    let label = option_selector(OPTBOT, "label");
+    assert!(ui.drawn(&count) && ui.drawn(&label));
+    assert_eq!(ui.option_text("count").as_deref(), Some("5"));
+    assert_eq!(ui.option_text("label").as_deref(), Some(""));
+    ui.data.clear_calls();
+
+    // Typing sends nothing; leaving the field (a press elsewhere) does.
+    ui.type_into(&label, "hello world");
+    assert_eq!(ui.option_text("label").as_deref(), Some("hello world"));
+    assert_eq!(ui.edits(), vec![]);
+    ui.click("plugins-installed-heading");
+    assert_eq!(
+        ui.edits(),
+        vec![set_option(Scope::User, "label", Some(json!("hello world")))]
+    );
+    assert_eq!(
+        ui.data.scopes()[0].plugin_configs,
+        json!({ OPTBOT: {"options": {"label": "hello world"}} })
+    );
+    // A second press elsewhere, the field no longer focused: nothing more.
+    ui.click("plugins-installed-heading");
+    assert_eq!(ui.edits().len(), 1);
+
+    // A press elsewhere only blurs an option field: the install field
+    // keeps its focus, as before.
+    ui.click("plugin-install-input");
+    ui.click("plugins-installed-heading");
+    ui.cx.simulate_input("z");
+    ui.settle();
+    assert_eq!(ui.text(Field::Ref).as_deref(), Some("z"));
+    assert_eq!(ui.edits().len(), 1);
+
+    // The number field sends a number.
+    ui.type_into(&count, "42");
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    assert_eq!(
+        ui.edits()[1..],
+        [set_option(Scope::User, "count", Some(json!(42)))]
+    );
+    // Focus and blur with nothing typed still sends what the field holds.
+    ui.click(&count);
+    ui.click("plugins-installed-heading");
+    assert_eq!(
+        ui.edits()[2..],
+        [set_option(Scope::User, "count", Some(json!(42)))]
+    );
+    // Moving from one field to the other blurs the first.
+    ui.type_into(&count, "7");
+    ui.click(&label);
+    assert_eq!(
+        ui.edits()[3..],
+        [set_option(Scope::User, "count", Some(json!(7)))]
+    );
+    // Emptied, or no number: the option is cleared; the field keeps what
+    // was typed.
+    ui.type_into(&label, "");
+    ui.click("plugins-installed-heading");
+    assert_eq!(ui.edits()[4..], [set_option(Scope::User, "label", None)]);
+    ui.type_into(&count, "12abc");
+    ui.click("plugins-installed-heading");
+    assert_eq!(ui.edits()[5..], [set_option(Scope::User, "count", None)]);
+    assert_eq!(ui.option_text("count").as_deref(), Some("12abc"));
+    assert_eq!(ui.data.scopes()[0].plugin_configs, json!({}));
+
+    // A refused write: the error shows, the typed text stays.
+    ui.data
+        .set_option_reply(Some(Reply::Failed("refused".into())));
+    ui.type_into(&label, "kept");
+    ui.click("plugins-installed-heading");
+    assert!(ui.drawn(&format!("plugin-option-error-{OPTBOT}")));
+    assert_eq!(ui.option_text("label").as_deref(), Some("kept"));
+    ui.data.set_option_reply(None);
+
+    // A press on a scope tab with a field focused: the field blurs on the
+    // press (its edit goes to the scope it was typed in), the tab switches
+    // on the release.
+    ui.type_into(&count, "8");
+    let before = ui.edits().len();
+    let tab = ui.at("plugin-scope-tab-project");
+    ui.cx
+        .simulate_mouse_down(tab, MouseButton::Left, Modifiers::none());
+    ui.settle();
+    assert_eq!(
+        ui.edits()[before..],
+        [set_option(Scope::User, "count", Some(json!(8)))]
+    );
+    assert_eq!(ui.page(|p| p.scope), Scope::User);
+    ui.cx
+        .simulate_mouse_up(tab, MouseButton::Left, Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.page(|p| p.scope), Scope::Project);
+    ui.click("plugin-scope-tab-user");
+    // A tap (press and release with no frame between): the same, the edit
+    // isn't lost with the form.
+    ui.type_into(&label, "tapped");
+    let before = ui.edits().len();
+    ui.click("plugin-scope-tab-project");
+    assert_eq!(
+        ui.edits()[before..],
+        [set_option(Scope::User, "label", Some(json!("tapped")))]
+    );
+    assert_eq!(ui.page(|p| p.scope), Scope::Project);
+    ui.click("plugin-scope-tab-user");
+    // And on the row's header: sent, then the row closes.
+    ui.type_into(&label, "closing");
+    let before = ui.edits().len();
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    assert_eq!(
+        ui.edits()[before..],
+        [set_option(Scope::User, "label", Some(json!("closing")))]
+    );
+    assert!(!ui.drawn(&label));
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    assert_eq!(ui.option_text("label").as_deref(), Some("closing"));
+
+    // Another scope: new fields with that scope's values, the error gone.
+    ui.click("plugin-scope-tab-project");
+    assert!(!ui.drawn(&format!("plugin-option-error-{OPTBOT}")));
+    assert_eq!(ui.option_text("label").as_deref(), Some("project's"));
+    assert_eq!(ui.option_text("count").as_deref(), Some("9"));
+    // And an edit there writes that scope.
+    let before = ui.edits().len();
+    ui.type_into(&count, "10");
+    ui.click("plugins-installed-heading");
+    assert_eq!(
+        ui.edits()[before..],
+        [set_option(Scope::Project, "count", Some(json!(10)))]
+    );
+    // A re-read doesn't touch a field (`defaultValue`).
+    ui.data.edit_scope(Scope::Project, |s| {
+        s.plugin_configs = json!({ OPTBOT: {"options": {"label": "changed on disk"}} });
+    });
+    ui.click("plugins-refresh");
+    assert_eq!(ui.option_text("label").as_deref(), Some("project's"));
+}
+
+#[test]
+fn a_sensitive_option_shows_the_badge_and_never_its_value() {
+    let mut app = app();
+    let data = optbot(all_kinds());
+    data.edit_scope(Scope::User, |s| {
+        s.plugin_configs = json!({ OPTBOT: {"options": {"token": "sk-live-123"}} });
+    });
+    let mut ui = open(&mut app, data);
+    ui.activate();
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    assert!(ui.drawn(&format!("plugin-option-sensitive-token-{OPTBOT}")));
+    assert!(ui.drawn(&format!("plugin-option-label-token-{OPTBOT}")));
+    // No control, no field holding the stored value or the default.
+    assert!(!ui.drawn(&option_selector(OPTBOT, "token")));
+    assert_eq!(ui.option_text("token"), None);
+    ui.page(|p| {
+        let form = p.options_form(OPTBOT).unwrap();
+        let token = form.rows.iter().find(|r| r.name == "token").unwrap();
+        assert_eq!(token.label, "API token");
+        assert_eq!(token.control, Control::Sensitive);
+        let shown = format!("{form:?}");
+        assert!(!shown.contains("sk-live-123") && !shown.contains("hunter2"));
+    });
+    // The other options aren't badged.
+    assert!(!ui.drawn(&format!("plugin-option-sensitive-label-{OPTBOT}")));
+    // Nothing is sent for it.
+    ui.data.clear_calls();
+    ui.click(&format!("plugin-option-sensitive-token-{OPTBOT}"));
+    assert_eq!(ui.edits(), vec![]);
+}
+
+#[test]
+fn the_demo_linter_shows_every_kind_of_option() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePluginsData::demo());
+    ui.click(&format!("plugin-row-head-{LINTER}"));
+    for k in [
+        format!("plugin-options-{LINTER}"),
+        option_selector(LINTER, "severity"),
+        option_selector(LINTER, "fix"),
+        option_selector(LINTER, "maxWarnings"),
+        option_selector(LINTER, "configPath"),
+        format!("plugin-option-sensitive-apiToken-{LINTER}"),
+    ] {
+        assert!(ui.drawn(&k), "{k}");
+    }
+    // The checkbox is named by the option's title, and shows the value
+    // the user scope holds.
+    let fix = ui.node(&option_selector(LINTER, "fix")).unwrap();
+    assert_eq!(fix.name(), Some("Fix on commit"));
+    assert_eq!(fix.toggled(), Some(Toggled::True));
+    // The rows without options have no form.
+    ui.click(&format!("plugin-row-head-{FRONTEND}"));
+    assert!(ui.drawn(&format!("plugin-details-{FRONTEND}")));
+    assert!(!ui.drawn(&format!("plugin-options-{FRONTEND}")));
 }

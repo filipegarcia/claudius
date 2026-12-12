@@ -8,6 +8,7 @@
 //! | [`PluginsData::list`] | `GET /api/plugins?cwd=&sessionId=` (usePlugins.ts:53) | [`Listing`], or `HTTP <status>` / the error's message |
 //! | [`PluginsData::available`] | `GET /api/plugins/available` (usePlugins.ts:81) | the catalog, or the error (the page shows `[]`) |
 //! | [`PluginsData::toggle`] | `POST /api/plugins {kind: "toggle", scope, cwd, pluginId, enabled}` (usePlugins.ts:107) | [`Reply`] |
+//! | [`PluginsData::set_option`] | `POST /api/plugins {kind: "plugin-config", scope, cwd, pluginId, name, value?}` (usePlugins.ts:170) | [`Reply`] |
 //! | [`PluginsData::reload`] | `POST /api/plugins/reload?sessionId=` (usePlugins.ts:190) | `res.ok`, or the rejection |
 //! | [`PluginsData::install`] | `POST /api/sessions/<id>/input {text}` (usePlugins.ts:213) | [`Reply`] |
 //!
@@ -54,6 +55,16 @@ pub trait PluginsData: Send + Sync + 'static {
         cwd: &str,
         plugin_id: &str,
         enabled: bool,
+    ) -> BoxFuture<'static, Reply>;
+    /// One option's value in a scope's `pluginConfigs` (`None` clears
+    /// it).
+    fn set_option(
+        &self,
+        scope: Scope,
+        cwd: &str,
+        plugin_id: &str,
+        name: &str,
+        value: Option<&Value>,
     ) -> BoxFuture<'static, Reply>;
     fn reload(&self, session_id: &str) -> BoxFuture<'static, Result<bool, String>>;
     fn install(&self, session_id: &str, text: &str) -> BoxFuture<'static, Reply>;
@@ -137,6 +148,28 @@ pub mod request {
         body.insert("cwd".into(), cwd.into());
         body.insert("pluginId".into(), plugin_id.into());
         body.insert("enabled".into(), enabled.into());
+        post_json("/api/plugins".into(), body)
+    }
+
+    /// `POST /api/plugins`, `JSON.stringify({ kind: "plugin-config", scope,
+    /// cwd, pluginId, name, value })` (usePlugins.ts:170): an `undefined`
+    /// value (a clear) leaves the key out.
+    pub fn plugin_config(
+        scope: Scope,
+        cwd: &str,
+        plugin_id: &str,
+        name: &str,
+        value: Option<&Value>,
+    ) -> Request {
+        let mut body = Map::new();
+        body.insert("kind".into(), "plugin-config".into());
+        body.insert("scope".into(), scope.as_str().into());
+        body.insert("cwd".into(), cwd.into());
+        body.insert("pluginId".into(), plugin_id.into());
+        body.insert("name".into(), name.into());
+        if let Some(v) = value {
+            body.insert("value".into(), v.clone());
+        }
         post_json("/api/plugins".into(), body)
     }
 
@@ -282,6 +315,17 @@ impl PluginsData for TransportPluginsData {
         enabled: bool,
     ) -> BoxFuture<'static, Reply> {
         self.reply(request::toggle(scope, cwd, plugin_id, enabled))
+    }
+
+    fn set_option(
+        &self,
+        scope: Scope,
+        cwd: &str,
+        plugin_id: &str,
+        name: &str,
+        value: Option<&Value>,
+    ) -> BoxFuture<'static, Reply> {
+        self.reply(request::plugin_config(scope, cwd, plugin_id, name, value))
     }
 
     fn reload(&self, session_id: &str) -> BoxFuture<'static, Result<bool, String>> {

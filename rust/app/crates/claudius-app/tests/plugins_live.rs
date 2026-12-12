@@ -8,6 +8,8 @@
 //! here" writes the active scope's `enabledPlugins` on disk, the broken
 //! file's 422 reaches the page and leaves the file alone, Reload asks the
 //! CLI again, and Install sends `/plugin install <ref>` into the session.
+//! An option edit (U13p1) writes the scope's `pluginConfigs` on disk, a
+//! clear prunes it, and the broken file's 422 reaches the caller.
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -279,5 +281,56 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
         claudius_plugins::data::Reply::Failed(_) => {}
         other => panic!("{other:?}"),
     }
+
+    // ── an option edit (U13p1): the route writes the scope's
+    // `pluginConfigs`, keeps the rest of the file, prunes on a clear, and
+    // refuses the file that doesn't load. (The fake CLI lists no installed
+    // plugins, so the form itself is drawn over the fixture, in
+    // claudius-plugins' view tests.)
+    use claudius_plugins::data::Reply;
+    let cwd = ws.root_path.as_str();
+    let set = |scope, name: &str, value: Option<Value>| {
+        rt.block_on(plugins.set_option(scope, cwd, "optbot@test-mkt", name, value.as_ref()))
+    };
+    assert_eq!(
+        set(Scope::User, "constructor", Some(json!(false))),
+        Reply::Ok
+    );
+    assert_eq!(set(Scope::User, "count", Some(json!(42))), Reply::Ok);
+    let user = read_json(&user_settings);
+    assert_eq!(
+        user["pluginConfigs"],
+        json!({"optbot@test-mkt": {"options": {"constructor": false, "count": 42}}})
+    );
+    assert_eq!(user["enabledPlugins"]["x@m"], json!(true), "the rest kept");
+    // The page reads it back with the list.
+    let listing = rt.block_on(plugins.list(cwd, None)).unwrap();
+    assert_eq!(
+        claudius_plugins::options::read_plugin_options(
+            &listing.scopes[0].plugin_configs,
+            "optbot@test-mkt"
+        ),
+        json!({"constructor": false, "count": 42})
+            .as_object()
+            .cloned()
+            .unwrap()
+    );
+    // A clear (no `value`) drops the option, then the emptied containers.
+    assert_eq!(set(Scope::User, "constructor", None), Reply::Ok);
+    assert_eq!(
+        read_json(&user_settings)["pluginConfigs"],
+        json!({"optbot@test-mkt": {"options": {"count": 42}}})
+    );
+    assert_eq!(set(Scope::User, "count", None), Reply::Ok);
+    assert!(read_json(&user_settings).get("pluginConfigs").is_none());
+    // The local file doesn't load: the 422 names it, and it is left alone.
+    match set(Scope::Local, "constructor", Some(json!(false))) {
+        Reply::Failed(e) => {
+            assert!(e.contains("settings.local.json"), "{e}");
+            assert!(e.ends_with("The file was not changed."), "{e}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(std::fs::read_to_string(&local_settings).unwrap(), "{");
     w.shutdown();
 }

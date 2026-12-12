@@ -27,16 +27,27 @@
 //!   Install sends its `name@marketplace` and shows "Sending…" until the
 //!   answer, whatever it is (page.tsx:619-631);
 //! - the catalog filters by category chip and by the search over name,
-//!   display name, description, category and marketplace (page.tsx:489).
+//!   display name, description, category and marketplace (page.tsx:489);
+//! - an open row of a plugin that declares `userConfig` shows the options
+//!   form (U13p1, page.tsx:886-896 and :911-1029; the rules are
+//!   [`crate::options`]'s). Each edit POSTs one `plugin-config` change to
+//!   the active scope: a checkbox on its click, the enum select on a pick,
+//!   a text or number field when it loses focus (changed or not). Ok
+//!   re-reads the list, then clears the form's error; a refusal (the
+//!   CC 2.1.295 422) shows above the options. The form is remounted per
+//!   scope (`key={scope}`) and with its row, which drops the error and
+//!   gives the fields their values again ([`Form::key`]).
 //!
 //! A fetch that rejects (no answer at all) is uncaught in the TS: the
 //! page stays as it was ("Sending…" included).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use claudius_core::plugins::PluginLoadError;
+use serde_json::{Map, Value};
 
 use crate::data::Reply;
+use crate::options::{self, ConfigOption, Control};
 use crate::types::{
     self, AvailablePlugin, InstalledPlugin, Listing, Row, Scope, ScopeView, SessionRow,
 };
@@ -56,6 +67,44 @@ pub enum After {
     Nothing,
     /// A toggle that answered ok: its `setToggleError(null)`.
     Toggled,
+    /// An option edit that answered ok: the form's `setError(null)`, when
+    /// that form is still the mounted one.
+    OptionSaved {
+        plugin_id: String,
+        form: u64,
+    },
+}
+
+/// One mounted `PluginOptionsForm`: an open row's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Form {
+    /// The mount: a new one for each time React mounts the form (the row
+    /// opens, the scope changes, the plugin's options come back). The view
+    /// makes the form's fields anew for a new key, and an answer to an
+    /// older mount's edit doesn't touch this one's error.
+    pub key: u64,
+    /// The last refused edit (page.tsx:927).
+    pub error: Option<String>,
+}
+
+/// One option of a form, as drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OptionRow {
+    pub name: String,
+    /// `o.title ?? o.name`.
+    pub label: String,
+    pub description: Option<String>,
+    pub control: Control,
+}
+
+/// A row's options form, as drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OptionsForm {
+    pub key: u64,
+    /// `(user)`: the scope the edits write.
+    pub scope_tag: String,
+    pub error: Option<String>,
+    pub rows: Vec<OptionRow>,
 }
 
 /// What the page asks its host to do.
@@ -89,6 +138,16 @@ pub enum Out {
         session_id: String,
         text: String,
         origin: Origin,
+    },
+    /// The option edit's POST (`None`: a clear), answered through
+    /// [`PluginsPage::option_settled`] with the same `form`.
+    SetOption {
+        scope: Scope,
+        cwd: String,
+        plugin_id: String,
+        name: String,
+        value: Option<Value>,
+        form: u64,
     },
     /// Run [`PluginsPage::refresh_with`] with these after `ms`
     /// milliseconds (the install's `setTimeout`s).
@@ -143,6 +202,10 @@ pub struct PluginsPage {
     pub installing: Option<String>,
     /// The expanded rows (`PluginRow`'s `open`, by row id).
     pub open: BTreeSet<String>,
+    /// The open rows' options forms (`PluginOptionsForm`'s state, by row
+    /// id).
+    forms: BTreeMap<String, Form>,
+    next_form: u64,
 }
 
 impl PluginsPage {
@@ -172,6 +235,8 @@ impl PluginsPage {
             category: None,
             installing: None,
             open: BTreeSet::new(),
+            forms: BTreeMap::new(),
+            next_form: 0,
         };
         let mut outs = vec![Out::Sessions];
         outs.extend(page.refresh());
@@ -236,8 +301,26 @@ impl PluginsPage {
             Err(e) => self.error = Some(e),
         }
         self.loading = false;
-        if after == After::Toggled {
-            self.toggle_error = None;
+        // A form whose plugin lost its options (or left the list) unmounts.
+        let gone: Vec<String> = self
+            .forms
+            .keys()
+            .filter(|id| !self.has_options(id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.mount_form(&id);
+        }
+        match after {
+            After::Nothing => {}
+            After::Toggled => self.toggle_error = None,
+            After::OptionSaved { plugin_id, form } => {
+                if let Some(f) = self.forms.get_mut(&plugin_id)
+                    && f.key == form
+                {
+                    f.error = None;
+                }
+            }
         }
         self.reconcile_toggle_error();
         Vec::new()
@@ -371,10 +454,171 @@ impl PluginsPage {
         types::version_list_note(&row.version_list_in, &row.enabled_in, self.scope)
     }
 
+    // ---- the options form ---------------------------------------------------------
+
+    /// A new mount of a row's form: no error, fields to make anew.
+    fn mount_form(&mut self, id: &str) {
+        self.next_form += 1;
+        self.forms.insert(
+            id.to_owned(),
+            Form {
+                key: self.next_form,
+                error: None,
+            },
+        );
+    }
+
+    /// `installed?.userConfig && installed.userConfig.length > 0`
+    /// (page.tsx:886) for the row of this id.
+    fn has_options(&self, id: &str) -> bool {
+        !self.user_config(id).is_empty()
+    }
+
+    /// The `userConfig` of the row's installed plugin (as `merged` picks
+    /// it: the last installed entry of that id).
+    fn user_config(&self, id: &str) -> &[Value] {
+        self.installed
+            .iter()
+            .rev()
+            .find(|i| i.id() == id)
+            .map_or(&[], |i| i.user_config.as_slice())
+    }
+
+    /// `readPluginOptions(active?.pluginConfigs, row.id)` (page.tsx:257).
+    pub fn option_values(&self, id: &str) -> Map<String, Value> {
+        self.active()
+            .map(|s| options::read_plugin_options(&s.plugin_configs, id))
+            .unwrap_or_default()
+    }
+
+    /// A row's mounted form (its error and mount).
+    pub fn form(&self, id: &str) -> Option<&Form> {
+        self.forms.get(id).filter(|_| self.has_options(id))
+    }
+
+    /// The options form of a row (page.tsx:886-896): `None` for a closed
+    /// row or a plugin without `userConfig`.
+    pub fn options_form(&self, id: &str) -> Option<OptionsForm> {
+        let form = self.form(id)?;
+        let values = self.option_values(id);
+        Some(OptionsForm {
+            key: form.key,
+            scope_tag: options::scope_tag(self.scope),
+            error: form.error.clone(),
+            rows: options::parse_options(self.user_config(id))
+                .iter()
+                .map(|o| OptionRow {
+                    name: o.name.clone(),
+                    label: o.label().to_owned(),
+                    description: o.description().map(str::to_owned),
+                    control: options::control(o, &values),
+                })
+                .collect(),
+        })
+    }
+
+    /// The option `name` of a row's plugin and what it draws.
+    fn option(&self, id: &str, name: &str) -> Option<(ConfigOption, Control)> {
+        let o = options::parse_options(self.user_config(id))
+            .into_iter()
+            .find(|o| o.name == name)?;
+        let control = options::control(&o, &self.option_values(id));
+        Some((o, control))
+    }
+
+    /// `setOption(name, value)` (page.tsx:928) into
+    /// `plugins.setPluginOption(scope, row.id, name, value)`.
+    fn send_option(&mut self, id: &str, name: &str, value: Option<Value>) -> Vec<Out> {
+        let Some(form) = self.form(id).map(|f| f.key) else {
+            return Vec::new();
+        };
+        vec![Out::SetOption {
+            scope: self.scope,
+            cwd: self.cwd.clone(),
+            plugin_id: id.to_owned(),
+            name: name.to_owned(),
+            value,
+            form,
+        }]
+    }
+
+    /// A boolean option's checkbox (page.tsx:976): the other state.
+    pub fn toggle_option(&mut self, id: &str, name: &str) -> Vec<Out> {
+        match self.option(id, name) {
+            Some((_, Control::Checkbox { checked })) => {
+                self.send_option(id, name, Some(options::checkbox_value(checked)))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// An enum option's select (page.tsx:985): the option at `index` of
+    /// "(default)" and the choices; the one already shown changes nothing.
+    pub fn pick_option(&mut self, id: &str, name: &str, index: usize) -> Vec<Out> {
+        match self.option(id, name) {
+            Some((o, Control::Select { labels, selected }))
+                if index != selected && index < labels.len() =>
+            {
+                self.send_option(id, name, options::select_value(&o, index))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A number or text option's field lost focus with `text` in it
+    /// (page.tsx:1002, :1014): sent whether or not it changed.
+    pub fn blur_option(&mut self, id: &str, name: &str, text: &str) -> Vec<Out> {
+        match self.option(id, name) {
+            Some((_, Control::Number { .. })) => {
+                self.send_option(id, name, options::number_value(text))
+            }
+            Some((_, Control::Text { .. })) => {
+                self.send_option(id, name, options::text_value(text))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// An option edit answered (usePlugins.ts:175-180, page.tsx:929-930):
+    /// ok re-reads, then clears the form's error; a refusal is the form's
+    /// error, when the form that sent it is still mounted.
+    pub fn option_settled(&mut self, plugin_id: &str, form: u64, reply: Reply) -> Vec<Out> {
+        match reply {
+            Reply::Ok => {
+                let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
+                self.refresh_with(
+                    cwd,
+                    sid,
+                    After::OptionSaved {
+                        plugin_id: plugin_id.to_owned(),
+                        form,
+                    },
+                )
+            }
+            Reply::Failed(e) => {
+                if let Some(f) = self.forms.get_mut(plugin_id)
+                    && f.key == form
+                {
+                    f.error = Some(e);
+                }
+                Vec::new()
+            }
+            Reply::Rejected(_) => Vec::new(),
+        }
+    }
+
     // ---- actions ------------------------------------------------------------------
 
     /// A scope tab (page.tsx:169): the scope, the toggle error cleared.
+    /// Another scope remounts every options form (`key={scope}`,
+    /// page.tsx:890).
     pub fn set_scope(&mut self, scope: Scope) -> Vec<Out> {
+        if self.scope != scope {
+            let ids: Vec<String> = self.forms.keys().cloned().collect();
+            for id in ids {
+                self.mount_form(&id);
+            }
+        }
         self.scope = scope;
         self.toggle_error = None;
         self.reconcile_toggle_error();
@@ -439,10 +683,14 @@ impl PluginsPage {
         }
     }
 
-    /// A row's header click: open / close its details.
+    /// A row's header click: open / close its details (and mount / unmount
+    /// its options form).
     pub fn toggle_open(&mut self, id: &str) {
-        if !self.open.remove(id) {
+        if self.open.remove(id) {
+            self.forms.remove(id);
+        } else {
             self.open.insert(id.to_owned());
+            self.mount_form(id);
         }
     }
 

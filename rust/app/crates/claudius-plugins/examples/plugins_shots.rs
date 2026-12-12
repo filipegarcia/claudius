@@ -4,8 +4,9 @@
 //! whole page: the demo (load errors, the installed list with a version
 //! list, a configured-but-not-installed row, two rows open), the Project
 //! tab, a refused toggle, a settings file that doesn't load, a sent
-//! install, a ref lint, the catalog filtered, no session, and the empty,
-//! loading and error states.
+//! install, a ref lint, the catalog filtered, no session, the empty,
+//! loading and error states, and the options form (U13p1): every kind of
+//! option, the enum select open, and a refused edit.
 //!
 //! `cargo run -p claudius-plugins --example plugins_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-plugins-<scene>.png` at 2x. macOS only.
@@ -32,6 +33,7 @@ mod shots {
     use claudius_plugins::page::{Out, PluginsPage};
     use claudius_plugins::types::Scope;
     use claudius_plugins::view::{Field, PluginsScreen};
+    use claudius_select::Answer;
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
         WindowBounds, WindowOptions, px, size,
@@ -65,6 +67,16 @@ mod shots {
         })
     }
 
+    const LINTER: &str = "linter@acme-tools";
+
+    /// The linter's row open: its options form (U13p1).
+    fn open_linter() -> Step {
+        page(|p| {
+            p.toggle_open(LINTER);
+            Vec::new()
+        })
+    }
+
     fn scenes() -> Vec<Scene> {
         vec![
             Scene {
@@ -72,6 +84,49 @@ mod shots {
                 data: FixturePluginsData::demo,
                 height: 2300.,
                 steps: vec![open_rows()],
+            },
+            Scene {
+                name: "options",
+                data: FixturePluginsData::demo,
+                height: 2400.,
+                steps: vec![
+                    open_linter(),
+                    step(|s, w, cx| {
+                        s.fill_option(LINTER, "configPath", ".lint/strict.json", w, cx)
+                    }),
+                ],
+            },
+            Scene {
+                name: "options-select-open",
+                data: FixturePluginsData::demo,
+                height: 2400.,
+                steps: vec![
+                    open_linter(),
+                    step(|s, _, cx| {
+                        s.option_select_answer((LINTER.into(), "severity".into()), Answer::Open, cx)
+                    }),
+                ],
+            },
+            Scene {
+                name: "options-refused",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.edit_scope(Scope::Project, |s| {
+                        s.parse_error = Some(
+                            "Expected double-quoted property name in JSON at position 87 (line 5 column 1)".into(),
+                        );
+                    });
+                    f.set_option_reply(Some(Reply::Failed(
+                        "/Users/demo/src/claudius/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 87 (line 5 column 1)) \u{2014} fix it before Claudius can change plugins there. The file was not changed.".into(),
+                    )));
+                    f
+                },
+                height: 2500.,
+                steps: vec![
+                    page(|p| p.set_scope(Scope::Project)),
+                    open_linter(),
+                    page(|p| p.toggle_option(LINTER, "fix")),
+                ],
             },
             Scene {
                 name: "project",

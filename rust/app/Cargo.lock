@@ -1670,9 +1670,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-gpui-theme",
+ "claudius-select",
  "claudius-theme",
  "claudius-transport",
  "futures",

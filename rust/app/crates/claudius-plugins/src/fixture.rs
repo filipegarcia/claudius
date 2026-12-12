@@ -1,7 +1,8 @@
 //! [`FixturePluginsData`]: the page's data from memory, for the tests and
 //! the screenshots. It keeps each scope's settings, the live installed
 //! list, the catalog, the sessions and every call; a toggle writes the
-//! scope's `enabledPlugins` as the route does. Reads and writes can be
+//! scope's `enabledPlugins` as the route does, and an option edit its
+//! `pluginConfigs` (`setPluginOption`). Reads and writes can be
 //! made to fail, and the list and install answers held back (to see
 //! "loading…" and "Sending…").
 
@@ -37,6 +38,14 @@ pub enum Call {
         plugin_id: String,
         enabled: bool,
     },
+    SetOption {
+        scope: Scope,
+        cwd: String,
+        plugin_id: String,
+        name: String,
+        /// `None`: a clear (no `value` key).
+        value: Option<Value>,
+    },
     Reload {
         session_id: String,
     },
@@ -64,6 +73,7 @@ struct State {
     list_error: Option<String>,
     available_error: Option<String>,
     toggle_reply: Option<Reply>,
+    option_reply: Option<Reply>,
     install_reply: Option<Reply>,
     reload_ok: bool,
     held: Vec<(Gate, oneshot::Sender<()>)>,
@@ -102,6 +112,25 @@ pub fn installed(name: &str, marketplace: &str) -> InstalledPlugin {
     }
 }
 
+/// The demo linter's `userConfig`, as the route lists it
+/// (`parseUserConfig`): one option of each kind, and a sensitive one.
+pub fn demo_options() -> Vec<Value> {
+    vec![
+        json!({"name": "severity", "type": "enum", "title": "Severity",
+               "description": "What a finding fails the commit with.",
+               "default": "warning", "options": ["error", "warning", "off"], "sensitive": false}),
+        json!({"name": "fix", "type": "boolean", "title": "Fix on commit",
+               "description": "Apply the safe fixes before committing.",
+               "default": false, "sensitive": false}),
+        json!({"name": "maxWarnings", "type": "number", "title": "Max warnings",
+               "default": 20, "sensitive": false}),
+        json!({"name": "configPath", "type": "string",
+               "description": "A config file other than the workspace's.", "sensitive": false}),
+        json!({"name": "apiToken", "type": "string", "title": "API token",
+               "description": "The hosted rule set's token.", "sensitive": true}),
+    ]
+}
+
 /// A catalog entry.
 pub fn entry(marketplace: &str, name: &str, category: Option<&str>) -> AvailablePlugin {
     AvailablePlugin {
@@ -130,6 +159,7 @@ impl FixturePluginsData {
                 list_error: None,
                 available_error: None,
                 toggle_reply: None,
+                option_reply: None,
                 install_reply: None,
                 reload_ok: true,
                 held: Vec::new(),
@@ -140,10 +170,10 @@ impl FixturePluginsData {
     }
 
     /// A live session on the demo workspace; four installed plugins (a
-    /// version, a description, a local one whose source isn't a
-    /// marketplace ref), one turned on but not installed, one whose user
-    /// entry is a version list; a catalog of eight in four categories; and
-    /// two load errors, one held by managed settings.
+    /// version, a description, one with options, a local one whose source
+    /// isn't a marketplace ref), one turned on but not installed, one
+    /// whose user entry is a version list; a catalog of eight in four
+    /// categories; and two load errors, one held by managed settings.
     pub fn demo() -> Self {
         let f = Self::empty();
         f.set_sessions(Some(vec![
@@ -172,6 +202,7 @@ impl FixturePluginsData {
                 },
                 InstalledPlugin {
                     description: Some("Lints the workspace before each commit.".into()),
+                    user_config: demo_options(),
                     ..installed("linter", "acme-tools")
                 },
                 InstalledPlugin {
@@ -190,6 +221,10 @@ impl FixturePluginsData {
                 .insert("linter@acme-tools".into(), json!(["1.2.0"]));
             user.enabled_plugins
                 .insert("commit-commands@claude-plugins-official".into(), json!(false));
+            // The linter's options set so far, in the user scope.
+            user.plugin_configs = json!({
+                "linter@acme-tools": {"options": {"severity": "error", "fix": true}}
+            });
             let project = &mut s.scopes[1];
             project.enabled_plugins.insert(
                 "commit-commands@claude-plugins-official".into(),
@@ -323,6 +358,11 @@ impl FixturePluginsData {
     /// Makes every toggle answer this (`None`: write and answer ok).
     pub fn set_toggle_reply(&self, reply: Option<Reply>) {
         self.with(|s| s.toggle_reply = reply);
+    }
+
+    /// Makes every option edit answer this (`None`: write and answer ok).
+    pub fn set_option_reply(&self, reply: Option<Reply>) {
+        self.with(|s| s.option_reply = reply);
     }
 
     /// Makes every install answer this (`None`: ok).
@@ -470,6 +510,41 @@ impl PluginsData for FixturePluginsData {
                 } else {
                     v.enabled_plugins.shift_remove(plugin_id);
                 }
+            }
+            Reply::Ok
+        });
+        async move { reply }.boxed()
+    }
+
+    fn set_option(
+        &self,
+        scope: Scope,
+        cwd: &str,
+        plugin_id: &str,
+        name: &str,
+        value: Option<&Value>,
+    ) -> BoxFuture<'static, Reply> {
+        let reply = self.with(|s| {
+            s.calls.push(Call::SetOption {
+                scope,
+                cwd: cwd.to_owned(),
+                plugin_id: plugin_id.to_owned(),
+                name: name.to_owned(),
+                value: value.cloned(),
+            });
+            if let Some(r) = &s.option_reply {
+                return r.clone();
+            }
+            if let Some(v) = s.scopes.iter_mut().find(|v| v.scope == scope) {
+                // `setPluginOptionValue`: an emptied map drops the key, which
+                // the listing reads back as `{}`.
+                v.plugin_configs = claudius_core::plugins::set_plugin_option(
+                    Some(&v.plugin_configs),
+                    plugin_id,
+                    name,
+                    value,
+                )
+                .map_or_else(|| json!({}), Value::Object);
             }
             Reply::Ok
         });

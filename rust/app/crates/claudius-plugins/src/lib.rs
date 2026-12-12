@@ -8,10 +8,11 @@
 //! marketplaces (search, category chips, Install), the plugin load errors
 //! (with the managed-settings lock), and the installed list with each
 //! row's "enabled here" toggle, badges, version-list note and details.
-//! The options form (U13p1) and the Marketplaces section (U13p2) are
-//! follow-ups.
+//! An open row of a plugin with `userConfig` shows its options form
+//! (U13p1). The Marketplaces section (U13p2) is a follow-up.
 //!
 //! - [`types`]: the JSON as the page reads it, the labels and the rules.
+//! - [`options`]: the options form's rules (`plugin-config.ts`).
 //! - [`page`]: the page as a model ([`page::PluginsPage`]).
 //! - [`data`]: the requests ([`PluginsData`], [`TransportPluginsData`]).
 //! - [`fixture`]: the data from memory.
@@ -19,6 +20,7 @@
 
 pub mod data;
 pub mod fixture;
+pub mod options;
 pub mod page;
 pub mod types;
 pub mod view;
