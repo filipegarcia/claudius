@@ -223,6 +223,8 @@ pub struct Shell {
     pub(crate) skills: crate::skills::SkillsSlot,
     /// The Cost page (U14a), once [`Shell::set_cost_data`] gave it data.
     pub(crate) cost: crate::cost::CostSlot,
+    /// The native updater (U19f), once [`Shell::set_updater`] gave it one.
+    pub(crate) updater: crate::updater::UpdaterSlot,
     /// The Plugins page (U13p), once [`Shell::set_plugins_data`] gave it data.
     pub(crate) plugins: crate::plugins::PluginsSlot,
     /// The Git file page (U31), while `/<ws>/git/file` shows it.
@@ -460,6 +462,7 @@ impl Shell {
             mcp: Default::default(),
             skills: Default::default(),
             cost: Default::default(),
+            updater: Default::default(),
             plugins: Default::default(),
             git_file: Default::default(),
             os_notifications: Default::default(),
@@ -1807,6 +1810,7 @@ impl Render for Shell {
         crate::mcp::sync(self, cx);
         crate::skills::sync(self, cx);
         crate::cost::sync(self, cx);
+        crate::updater::sync(self, cx);
         crate::plugins::sync(self, cx);
         crate::git_file::sync(self, cx);
         crate::community::sync(self, cx);

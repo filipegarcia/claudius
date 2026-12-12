@@ -85,6 +85,9 @@ claudius-server.workspace = true
 claudius-status.workspace = true
 claudius-theme.workspace = true
 claudius-transport.workspace = true
+# The native self-updater (U19f): the Updater entity and Settings'
+# "Self-update" card.
+claudius-updater.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
 # The native `localStorage` keeps keys in insertion order, as the browser.
@@ -104,6 +107,8 @@ bytes = "1"
 # debug_selector, waits; the shell's view tests run on it.
 claudius-ui-driver = { path = "../claudius-ui-driver" }
 http = "1"
+# The updater's statuses in its shell test (U19f).
+claudius-self-update.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }
 # `TestAppContext`, `VisualTestContext::debug_bounds` and the headless

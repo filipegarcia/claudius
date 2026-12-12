@@ -9,7 +9,8 @@
 //! imports through the import's dialog (`backup_view`). The header's
 //! Refresh, "Raw JSON" ⇄ "Form" and Save are `raw_view` (U29a); "Other"'s
 //! rows, their × and the add-key row are `other_view` (U29b). The page's
-//! `<select>`s are `claudius-select`'s (`select_view`, U37a).
+//! `<select>`s are `claudius-select`'s (`select_view`, U37a). "Self-update"
+//! is claudius-updater's card over the app's updater (U19f).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -357,6 +358,10 @@ pub struct SettingsScreen {
     /// whose list is open.
     selects: std::cell::RefCell<select_view::Selects>,
     select_open: Option<(Scope, String)>,
+    /// U19f: "Self-update", claudius-updater's card (`ElectronUpdaterSettings`)
+    /// over the app's updater once the shell gives it one, and the
+    /// subscription that passes its "Open updater" on.
+    updater_card: (Entity<claudius_updater::UpdaterCard>, Subscription),
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -410,6 +415,7 @@ impl SettingsScreen {
             advisor_probe: 0,
             selects: Default::default(),
             select_open: None,
+            updater_card: updater_card(cx),
         };
         screen.reload(cx);
         screen
@@ -615,10 +621,30 @@ impl SettingsScreen {
 
     /// The page follows the shell's theme (pushed on every shell sync).
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
+        self.updater_card
+            .0
+            .update(cx, |card, cx| card.set_theme(theme, cx));
         if self.theme != theme {
             self.theme = theme;
             cx.notify();
         }
+    }
+
+    /// U19f: the app's updater, which "Self-update" shows and drives (a
+    /// no-op when it already does).
+    pub fn set_updater(
+        &mut self,
+        updater: Entity<claudius_updater::Updater>,
+        cx: &mut Context<Self>,
+    ) {
+        self.updater_card
+            .0
+            .update(cx, |card, cx| card.set_updater(updater, cx));
+    }
+
+    /// U19f: the "Self-update" card.
+    pub fn updater_card(&self) -> &Entity<claudius_updater::UpdaterCard> {
+        &self.updater_card.0
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -1389,7 +1415,7 @@ impl Render for SettingsScreen {
             page = page.child(self.link_target_section(&c, cx));
         }
         if vis.updater {
-            page = page.child(self.updater_section(&c));
+            page = page.child(self.updater_section());
         }
         if vis.shortcuts {
             page = page.child(self.shortcuts_section(&c, cx));
@@ -1791,35 +1817,10 @@ impl SettingsScreen {
             .child(add_row)
     }
 
-    /// The React page's "Self-update" (the desktop variant): the install-wide
-    /// updater. Its check and restart controls wait on U19 (the native updater).
-    fn updater_section(&self, c: &Colors) -> Div {
-        card_plain(c)
-            .child(section_title(
-                "Self-update",
-                Some("Desktop app — you choose when to download a new version and when to restart into it."),
-                c,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .id("updater-check")
-                            .px(px(12.))
-                            .py(px(6.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(c.border)
-                            .bg(c.panel_2)
-                            .text_size(px(12.))
-                            .text_color(c.muted)
-                            .child("Check for updates (not yet ported: U19)"),
-                    ),
-            )
+    /// The React page's "Self-update" (`UpdaterSettingsSection`'s desktop
+    /// variant, `ElectronUpdaterSettings`): claudius-updater's card (U19f).
+    fn updater_section(&self) -> Div {
+        div().child(self.updater_card.0.clone())
     }
 
     /// The React page's "File permissions (macOS)" (`FilePermissionsSection`):
@@ -2831,6 +2832,21 @@ impl SettingsScreen {
 fn hex(value: &str) -> gpui_kit::Hsla {
     let n = u32::from_str_radix(value.trim_start_matches('#'), 16).unwrap_or(0);
     gpui_kit::rgb((n << 8) | 0xff).into()
+}
+
+/// U19f: the "Self-update" card, its "Open updater" passed on as the
+/// page's own link (`SettingsEvent::Navigate`).
+fn updater_card(
+    cx: &mut Context<SettingsScreen>,
+) -> (Entity<claudius_updater::UpdaterCard>, Subscription) {
+    let card = cx.new(|_| claudius_updater::UpdaterCard::new(ThemeName::Dark));
+    let sub = cx.subscribe(
+        &card,
+        |_, _, ev: &claudius_updater::CardEvent, cx| match ev {
+            claudius_updater::CardEvent::Navigate(url) => cx.emit(SettingsEvent::Navigate(url)),
+        },
+    );
+    (card, sub)
 }
 
 /// The screen's constructor for the shell, which keeps it as an entity.

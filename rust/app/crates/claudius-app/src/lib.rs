@@ -62,6 +62,7 @@ pub mod tabs;
 pub mod targets;
 pub mod transcripts;
 mod ui;
+mod updater;
 mod usage;
 mod workspace_page;
 mod workspaces;

@@ -3,7 +3,11 @@
 //! By default over the engine in this process (`engine.rs`: the server's
 //! routes in-process, no sockets). `CLAUDIUS_CLAUDE_BIN` names the CLI to
 //! spawn; `CLAUDIUS_APP_SCHEDULER=1` runs scheduled jobs here too. The
-//! updater never runs in the app.
+//! git updater never runs in the app. The native self-updater (U19f) arms
+//! only when the app runs from a `.app` bundle and
+//! `CLAUDIUS_UPDATER_DISABLED` isn't `1`; it checks the release feed once
+//! at launch, and Settings → "Self-update" downloads, installs and
+//! restarts.
 //!
 //! `CLAUDIUS_APP_REMOTE=http://host:port` talks to a running `claudius`
 //! server instead (unauthenticated, see below). `CLAUDIUS_APP_FIXTURE=<path>`
@@ -122,6 +126,7 @@ use claudius_workspace_page::fixture::FixtureWorkspacePageData;
 use claudius_workspace_page::{TransportWorkspacePageData, WorkspacePageData};
 use claudius_workspaces_ui::fixture::FixtureWorkspacesData;
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
+use gpui_kit::AppContext as _;
 
 fn main() -> anyhow::Result<()> {
     let mut backend: Option<Arc<Backend>> = None;
@@ -301,6 +306,14 @@ fn main() -> anyhow::Result<()> {
                 )),
                 None => Arc::new(FixtureCostData::demo()),
             };
+            // The native self-updater (U19f): unarmed (`idle`, no feed
+            // request) outside a `.app` bundle or with
+            // CLAUDIUS_UPDATER_DISABLED=1.
+            let updater = cx.new(|_| {
+                claudius_updater::Updater::new(
+                    Arc::new(claudius_updater::NativeOps::from_process()),
+                )
+            });
             // The Plugins page (U13p): the engine's `/api/plugins` routes and
             // the live session's `/plugin install`, or the demo over the
             // fixture.
@@ -494,6 +507,7 @@ fn main() -> anyhow::Result<()> {
                     s.set_mcp_data(mcp, cx);
                     s.set_skills_data(skills, cx);
                     s.set_cost_data(cost, cx);
+                    s.set_updater(updater, cx);
                     s.set_plugins_data(plugins, cx);
                     s.set_os_delivery(os_delivery, cx);
                     // The community notifications (U16c), over the same data:

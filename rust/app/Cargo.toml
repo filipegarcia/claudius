@@ -34,6 +34,7 @@ members = [
     "crates/claudius-schedule",
     "crates/claudius-select",
     "crates/claudius-self-update",
+    "crates/claudius-updater",
     "crates/claudius-release-notes",
     "crates/claudius-settings",
     "crates/claudius-skills",
@@ -76,6 +77,10 @@ claudius-dialog = { path = "crates/claudius-dialog" }
 claudius-file-permissions = { path = "crates/claudius-file-permissions" }
 # The pages' in-window <select> (U37).
 claudius-select = { path = "crates/claudius-select" }
+# The native updater (U19b-U19e): the feed check, the stage, the swap.
+claudius-self-update = { path = "crates/claudius-self-update" }
+# The updater in the UI (U19f): the Updater entity and the Settings card.
+claudius-updater = { path = "crates/claudius-updater" }
 # The right-click menu (U18c).
 claudius-context-menu = { path = "crates/claudius-context-menu" }
 # The Doctor page (U14d): the /api/doctor checks, Re-run and the per-check Fix.

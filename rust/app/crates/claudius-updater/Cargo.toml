@@ -1,0 +1,35 @@
+[package]
+name = "claudius-updater"
+description = "The native app's self-updater in the UI (U19f): the Updater entity (lib/client/useElectronUpdater.ts over electron/ipc/updater.ts's IPC handlers: armed only from a .app bundle and never with CLAUDIUS_UPDATER_DISABLED=1, one check on the first window, check / download / apply / the App Management link, the quit after the swap starts) over claudius-self-update, and the Settings page's desktop \"Self-update\" card (components/updater/UpdaterSettingsSection.tsx's ElectronUpdaterSettings)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The card's buttons as pressables (U22c): a role, a name, a tab stop.
+claudius-a11y.workspace = true
+# `paths::home_dir()` (the marker directory) and `community::package_version()`.
+claudius-core.workspace = true
+claudius-gpui-theme.workspace = true
+# The updater's halves (U19b-U19e): the status, the feed check, the stage,
+# the apply and the markers.
+claudius-self-update.workspace = true
+claudius-theme.workspace = true
+futures = "0.3"
+gpui-kit.workspace = true
+# The real updater's runtime (reqwest and `exec_file` need one), built only
+# once it is armed.
+tokio.workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+# `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
+gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+# The screenshot example's PNGs.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# CoreText (real glyph widths) and the offscreen Metal renderer.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }
