@@ -42,6 +42,9 @@ pub const ALIASES: &[(&str, &str)] = &[
     // selectors (claudius-composer/src/view.rs `queue_strip`).
     ("queue-item", "queue-item-{n}"),
     ("queue-item-edit", "queue-edit-{n}"),
+    // The Permissions page's Recent Denials rows (app/permissions/page.tsx)
+    // are claudius-permissions/src/view.rs's per-index selectors.
+    ("recent-denial-entry", "recent-denial-entry-{n}"),
     // ChatSurface.tsx's `session.createError` banner (:2416) is the empty
     // chat's `chat-create-error` (claudius-app/src/screens.rs). Its other
     // `session-error`, the chat's error list (:2832), isn't built (U26).
