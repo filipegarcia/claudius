@@ -249,11 +249,14 @@ const ANTHROPIC_WEB_SUBDOMAINS: ReadonlySet<string> = new Set([
  * - `"website"` — an Anthropic website page (claude.com, claude.ai,
  *   anthropic.com, or their www./docs./code./support./help. subdomains),
  *   e.g. `https://claude.com/plugins`. It serves HTML, never a catalog.
- * - `"official-repo"` — the official marketplace's GitHub *web* page
- *   (`https://github.com/anthropics/claude-plugins-official[/…]`), which is a
- *   git repo, not a `marketplace.json` URL.
+ * - `"official-repo"` — the official marketplace's GitHub *HTML* pages: the
+ *   repo root (`https://github.com/anthropics/claude-plugins-official[.git][/]`)
+ *   and its `/tree/…` / `/blob/…` views (unless `?raw=true`). Those serve
+ *   HTML, not a `marketplace.json`.
  * - `null` — anything else, including raw catalog URLs such as
- *   `https://raw.githubusercontent.com/anthropics/claude-plugins-official/…`.
+ *   `https://raw.githubusercontent.com/anthropics/claude-plugins-official/…`,
+ *   `https://github.com/anthropics/claude-plugins-official/raw/…`, or a
+ *   `/blob/…?raw=true` link (GitHub redirects those to the raw file).
  *
  * Parsed with `URL` (not a regex) so `https://claude.com@evil.example/` is
  * judged by its real host and look-alikes (`notclaude.com`,
@@ -276,12 +279,20 @@ export function anthropicWebUrlKind(url: string): "website" | "official-repo" | 
     }
   }
   if (host === "github.com" || host === "www.github.com") {
-    const [owner, repo] = parsed.pathname.split("/").filter(Boolean);
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const [owner, repo, view] = segments;
     if (
       owner?.toLowerCase() === "anthropics" &&
       repo?.toLowerCase().replace(/\.git$/, "") === "claude-plugins-official"
     ) {
-      return "official-repo";
+      // Only the repo's HTML pages are refused: the root and `/tree/…` or
+      // `/blob/…` views. `/raw/…` and `?raw=true` redirect to the raw file,
+      // so they are working marketplace.json URLs.
+      if (segments.length === 2) return "official-repo";
+      const v = view.toLowerCase();
+      if ((v === "tree" || v === "blob") && parsed.searchParams.get("raw") !== "true") {
+        return "official-repo";
+      }
     }
   }
   return null;

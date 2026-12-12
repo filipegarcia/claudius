@@ -1280,8 +1280,12 @@ function ExtraList({
   // CC 2.1.346 — a URL source pointing at an Anthropic website (e.g.
   // https://claude.com/plugins) is refused, naming the official marketplace
   // to add instead; renders through the same warning line and disables Add.
+  // An http(s) URL pasted into the GitHub field gets the same check.
   const refLint =
-    kind === "github" ? lintMarketplaceRef(ref, { allowWildcard: false }) : lintMarketplaceUrl(ref);
+    kind === "github"
+      ? (/^https?:\/\//i.test(ref.trim()) ? lintMarketplaceUrl(ref) : null) ??
+        lintMarketplaceRef(ref, { allowWildcard: false })
+      : lintMarketplaceUrl(ref);
   const draftSource: MarketplaceSource =
     kind === "github" ? { source: "github", repo: ref.trim() } : { source: "url", url: ref.trim() };
   // CC 2.1.295 parity — refuse a name no plugin can be installed under

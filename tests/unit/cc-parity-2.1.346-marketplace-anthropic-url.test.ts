@@ -38,6 +38,7 @@ describe("anthropicWebUrlKind (CC 2.1.346)", () => {
     "https://github.com/anthropics/claude-plugins-official.git",
     "https://github.com/Anthropics/Claude-Plugins-Official/tree/main",
     "https://github.com/anthropics/claude-plugins-official/blob/main/.claude-plugin/marketplace.json",
+    "https://github.com/anthropics/claude-plugins-official/blob/main/.claude-plugin/marketplace.json?raw=false",
     "https://www.github.com/anthropics/claude-plugins-official",
   ])("%s is the official repo's GitHub web page", (url) => {
     expect(anthropicWebUrlKind(url)).toBe("official-repo");
@@ -51,6 +52,9 @@ describe("anthropicWebUrlKind (CC 2.1.346)", () => {
     "https://notclaude.com/marketplace.json",
     "https://claude.com.evil.io/marketplace.json",
     "https://claude.com@evil.example/marketplace.json",
+    // The official repo's raw views redirect to the raw marketplace.json.
+    "https://github.com/anthropics/claude-plugins-official/raw/main/.claude-plugin/marketplace.json",
+    "https://github.com/anthropics/claude-plugins-official/blob/main/.claude-plugin/marketplace.json?raw=true",
     // Other GitHub repos.
     "https://github.com/anthropics/other-repo",
     "https://github.com/someone/claude-plugins-official",
@@ -108,6 +112,12 @@ describe("validateAddSource / addExtraMarketplace (CC 2.1.346)", () => {
       validateAddSource({
         source: "url",
         url: "https://raw.githubusercontent.com/anthropics/claude-plugins-official/main/.claude-plugin/marketplace.json",
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateAddSource({
+        source: "url",
+        url: "https://github.com/anthropics/claude-plugins-official/raw/main/.claude-plugin/marketplace.json",
       }).ok,
     ).toBe(true);
     expect(validateAddSource({ source: "url", url: "https://example.com/marketplace.json" }).ok).toBe(true);
