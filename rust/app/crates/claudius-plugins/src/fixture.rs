@@ -2,7 +2,9 @@
 //! the screenshots. It keeps each scope's settings, the live installed
 //! list, the catalog, the sessions and every call; a toggle writes the
 //! scope's `enabledPlugins` as the route does, and an option edit its
-//! `pluginConfigs` (`setPluginOption`). Reads and writes can be
+//! `pluginConfigs` (`setPluginOption`); a marketplace change edits the
+//! scope's redacted views as the route's read would show them after the
+//! write, with the route's refusals. Reads and writes can be
 //! made to fail, and the list and install answers held back (to see
 //! "loading…" and "Sending…").
 
@@ -14,6 +16,7 @@ use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
 
 use crate::data::{PluginsData, Reply};
+use crate::marketplaces::{Op, Policy};
 use crate::types::{AvailablePlugin, InstalledPlugin, Listing, Scope, ScopeView, SessionRow};
 
 /// The demo workspace's root.
@@ -46,6 +49,11 @@ pub enum Call {
         /// `None`: a clear (no `value` key).
         value: Option<Value>,
     },
+    Marketplace {
+        scope: Scope,
+        cwd: String,
+        op: Op,
+    },
     Reload {
         session_id: String,
     },
@@ -74,6 +82,7 @@ struct State {
     available_error: Option<String>,
     toggle_reply: Option<Reply>,
     option_reply: Option<Reply>,
+    market_reply: Option<Reply>,
     install_reply: Option<Reply>,
     reload_ok: bool,
     held: Vec<(Gate, oneshot::Sender<()>)>,
@@ -131,6 +140,75 @@ pub fn demo_options() -> Vec<Value> {
     ]
 }
 
+/// A redacted source view, as `redactSource` lists it.
+pub fn source_view(kind: &str, label: &str) -> Value {
+    json!({"kind": kind, "label": label, "headerKeys": [], "hasHeadersHelper": false})
+}
+
+/// A named (extra) view.
+pub fn extra_view(name: &str, kind: &str, label: &str) -> Value {
+    json!({"name": name, "kind": kind, "label": label, "headerKeys": [], "hasHeadersHelper": false})
+}
+
+/// A legacy string entry of `extraKnownMarketplaces`, as
+/// `readExtraMarketplaces` lists it.
+pub fn legacy_extra_view(label: &str) -> Value {
+    json!({"name": label, "kind": "legacy", "label": label, "headerKeys": [],
+           "hasHeadersHelper": false, "legacy": true})
+}
+
+/// What the route does with a marketplace change, on the scope's views:
+/// the views its next read lists, and its refusals (the 400's `error`).
+fn apply_market(v: &mut ScopeView, op: &Op) -> Reply {
+    use claudius_core::plugins as core;
+    match op {
+        Op::AddExtra { name, source } => {
+            // `addExtraMarketplace`'s checks, over what is stored: the
+            // legacy array, or an object with these names.
+            let raw = if v.legacy_extra {
+                json!([])
+            } else {
+                Value::Object(
+                    v.extra_known_marketplaces
+                        .iter()
+                        .filter_map(|e| e.get("name")?.as_str())
+                        .map(|n| (n.to_owned(), json!({})))
+                        .collect(),
+                )
+            };
+            match core::add_extra_entry(Some(&raw), name, source) {
+                Err(e) => Reply::Failed(e),
+                Ok(_) => {
+                    let mut view = serde_json::Map::new();
+                    view.insert("name".into(), claudius_agent::js::trim(name).into());
+                    view.extend(core::redact_source(Some(source)));
+                    v.extra_known_marketplaces.push(Value::Object(view));
+                    Reply::Ok
+                }
+            }
+        }
+        Op::RemoveExtra { name } => {
+            v.extra_known_marketplaces
+                .retain(|e| e.get("name").and_then(Value::as_str) != Some(name));
+            // An emptied container drops the key: no legacy array is left.
+            if v.extra_known_marketplaces.is_empty() {
+                v.legacy_extra = false;
+            }
+            Reply::Ok
+        }
+        Op::RemovePolicy { list, index } => {
+            let views = match list {
+                Policy::Strict => &mut v.strict_known_marketplaces,
+                Policy::Blocked => &mut v.blocked_marketplaces,
+            };
+            if *index < views.len() {
+                views.remove(*index);
+            }
+            Reply::Ok
+        }
+    }
+}
+
 /// A catalog entry.
 pub fn entry(marketplace: &str, name: &str, category: Option<&str>) -> AvailablePlugin {
     AvailablePlugin {
@@ -160,6 +238,7 @@ impl FixturePluginsData {
                 available_error: None,
                 toggle_reply: None,
                 option_reply: None,
+                market_reply: None,
                 install_reply: None,
                 reload_ok: true,
                 held: Vec::new(),
@@ -225,6 +304,22 @@ impl FixturePluginsData {
             user.plugin_configs = json!({
                 "linter@acme-tools": {"options": {"severity": "error", "fix": true}}
             });
+            // The user's marketplaces: two named ones (one with auth
+            // headers and a helper), an allowed host and two blocked
+            // sources, one of them a legacy string.
+            user.extra_known_marketplaces = vec![
+                extra_view("acme-tools", "github", "acme/claude-plugins"),
+                json!({"name": "corp-internal", "kind": "url",
+                       "label": "https://plugins.corp.example/marketplace.json",
+                       "headerKeys": ["Authorization", "X-Team"], "hasHeadersHelper": true}),
+            ];
+            user.strict_known_marketplaces =
+                vec![source_view("hostPattern", "*.corp.example")];
+            user.blocked_marketplaces = vec![
+                source_view("github", "shady/*"),
+                json!({"kind": "legacy", "label": "old-mirror", "headerKeys": [],
+                       "hasHeadersHelper": false, "legacy": true}),
+            ];
             let project = &mut s.scopes[1];
             project.enabled_plugins.insert(
                 "commit-commands@claude-plugins-official".into(),
@@ -363,6 +458,12 @@ impl FixturePluginsData {
     /// Makes every option edit answer this (`None`: write and answer ok).
     pub fn set_option_reply(&self, reply: Option<Reply>) {
         self.with(|s| s.option_reply = reply);
+    }
+
+    /// Makes every marketplace change answer this (`None`: apply it and
+    /// answer as the route does).
+    pub fn set_market_reply(&self, reply: Option<Reply>) {
+        self.with(|s| s.market_reply = reply);
     }
 
     /// Makes every install answer this (`None`: ok).
@@ -547,6 +648,24 @@ impl PluginsData for FixturePluginsData {
                 .map_or_else(|| json!({}), Value::Object);
             }
             Reply::Ok
+        });
+        async move { reply }.boxed()
+    }
+
+    fn marketplace(&self, scope: Scope, cwd: &str, op: &Op) -> BoxFuture<'static, Reply> {
+        let reply = self.with(|s| {
+            s.calls.push(Call::Marketplace {
+                scope,
+                cwd: cwd.to_owned(),
+                op: op.clone(),
+            });
+            if let Some(r) = &s.market_reply {
+                return r.clone();
+            }
+            match s.scopes.iter_mut().find(|v| v.scope == scope) {
+                Some(v) => apply_market(v, op),
+                None => Reply::Ok,
+            }
         });
         async move { reply }.boxed()
     }

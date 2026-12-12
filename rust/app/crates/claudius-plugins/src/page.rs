@@ -36,7 +36,20 @@
 //!   re-reads the list, then clears the form's error; a refusal (the
 //!   CC 2.1.295 422) shows above the options. The form is remounted per
 //!   scope (`key={scope}`) and with its row, which drops the error and
-//!   gives the fields their values again ([`Form::key`]).
+//!   gives the fields their values again ([`Form::key`]);
+//! - the Marketplaces section (U13p2, page.tsx:265-276 and :1031-1315; the
+//!   rules are [`crate::marketplaces`]'s) is mounted while the active
+//!   scope is listed. It shows that scope's extra, allowed and blocked
+//!   sources; its add form's name, kind and source, and its three error
+//!   lines, are the section's own state, so they stay across a scope
+//!   switch. Add POSTs `add-extra` with the name as typed and the source
+//!   over the trimmed text, when the name and source are filled and
+//!   neither lint speaks (the button's `disabled` and the form's submit
+//!   guard); ok re-reads the list and then clears both fields, a refusal
+//!   shows under the form. A row's Remove POSTs `remove-extra` /
+//!   `remove-policy` for the active scope; ok re-reads, a refusal shows
+//!   under the extra list or under that policy list. Each of those clears
+//!   its own error line first.
 //!
 //! A fetch that rejects (no answer at all) is uncaught in the TS: the
 //! page stays as it was ("Sending…" included).
@@ -47,6 +60,7 @@ use claudius_core::plugins::PluginLoadError;
 use serde_json::{Map, Value};
 
 use crate::data::Reply;
+use crate::marketplaces::{self, ExtraView, Kind, Op, Policy, SourceView, Target};
 use crate::options::{self, ConfigOption, Control};
 use crate::types::{
     self, AvailablePlugin, InstalledPlugin, Listing, Row, Scope, ScopeView, SessionRow,
@@ -73,6 +87,33 @@ pub enum After {
         plugin_id: String,
         form: u64,
     },
+    /// An add that answered ok: `setName("")` and `setRef("")`
+    /// (page.tsx:1148-1149), when that section is still the mounted one.
+    MarketAdded {
+        mount: u64,
+    },
+}
+
+/// The Marketplaces section's own state (`ExtraList`'s and the two
+/// `PolicyList`s' `useState`s).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Markets {
+    /// The mount: a new one each time the section mounts (the active scope
+    /// is listed again). An answer to an older mount's request doesn't
+    /// touch this one.
+    pub mount: u64,
+    /// The add form's name, as typed.
+    pub name: String,
+    /// The add form's `<select>`.
+    pub kind: Kind,
+    /// The add form's source, as typed.
+    pub reference: String,
+    /// `ExtraList`'s error: the last refused add or remove.
+    pub error: Option<String>,
+    /// The allowed list's error.
+    pub strict_error: Option<String>,
+    /// The blocked list's error.
+    pub blocked_error: Option<String>,
 }
 
 /// One mounted `PluginOptionsForm`: an open row's.
@@ -149,6 +190,14 @@ pub enum Out {
         value: Option<Value>,
         form: u64,
     },
+    /// A marketplace change's POST, answered through
+    /// [`PluginsPage::marketplace_settled`] with the same target and mount.
+    Marketplace {
+        scope: Scope,
+        cwd: String,
+        op: Op,
+        mount: u64,
+    },
     /// Run [`PluginsPage::refresh_with`] with these after `ms`
     /// milliseconds (the install's `setTimeout`s).
     RefreshLater {
@@ -206,6 +255,10 @@ pub struct PluginsPage {
     /// id).
     forms: BTreeMap<String, Form>,
     next_form: u64,
+    /// The Marketplaces section (`None` while the active scope isn't
+    /// listed: page.tsx:265).
+    markets: Option<Markets>,
+    next_market: u64,
 }
 
 impl PluginsPage {
@@ -237,6 +290,8 @@ impl PluginsPage {
             open: BTreeSet::new(),
             forms: BTreeMap::new(),
             next_form: 0,
+            markets: None,
+            next_market: 0,
         };
         let mut outs = vec![Out::Sessions];
         outs.extend(page.refresh());
@@ -321,8 +376,17 @@ impl PluginsPage {
                     f.error = None;
                 }
             }
+            After::MarketAdded { mount } => {
+                if let Some(m) = self.markets.as_mut()
+                    && m.mount == mount
+                {
+                    m.name.clear();
+                    m.reference.clear();
+                }
+            }
         }
         self.reconcile_toggle_error();
+        self.reconcile_markets();
         Vec::new()
     }
 
@@ -607,6 +671,205 @@ impl PluginsPage {
         }
     }
 
+    // ---- the Marketplaces section -------------------------------------------------
+
+    /// `{active && <MarketplacesSection … />}` (page.tsx:265): the section
+    /// mounts with the active scope's row and unmounts without it, which
+    /// drops what was typed and its errors.
+    fn reconcile_markets(&mut self) {
+        match (self.active().is_some(), self.markets.is_some()) {
+            (true, false) => {
+                self.next_market += 1;
+                self.markets = Some(Markets {
+                    mount: self.next_market,
+                    ..Markets::default()
+                });
+            }
+            (false, true) => self.markets = None,
+            _ => {}
+        }
+    }
+
+    /// The mounted section's state.
+    pub fn markets(&self) -> Option<&Markets> {
+        self.markets.as_ref()
+    }
+
+    /// The active scope's `extraKnownMarketplaces` views (page.tsx:268).
+    pub fn extra_marketplaces(&self) -> Vec<ExtraView> {
+        self.active()
+            .map(|s| {
+                s.extra_known_marketplaces
+                    .iter()
+                    .map(ExtraView::from_json)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The active scope's allowed or blocked views (page.tsx:269-270).
+    pub fn policy_marketplaces(&self, list: Policy) -> Vec<SourceView> {
+        self.active()
+            .map(|s| {
+                let views = match list {
+                    Policy::Strict => &s.strict_known_marketplaces,
+                    Policy::Blocked => &s.blocked_marketplaces,
+                };
+                views.iter().map(SourceView::from_json).collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `active.legacyExtra` (page.tsx:271): the legacy line stands for the
+    /// add form.
+    pub fn legacy_extra(&self) -> bool {
+        self.active().is_some_and(|s| s.legacy_extra)
+    }
+
+    /// `nameLint` (page.tsx:1142), over the source being typed.
+    pub fn market_name_lint(&self) -> Option<String> {
+        let m = self.markets.as_ref()?;
+        marketplaces::name_lint(&m.name, m.kind, &m.reference)
+    }
+
+    /// The line under the form (page.tsx:1242): the last refusal, else the
+    /// ref lint.
+    pub fn market_ref_warning(&self) -> Option<String> {
+        let m = self.markets.as_ref()?;
+        marketplaces::ref_warning(m.error.as_deref(), m.kind, &m.reference)
+    }
+
+    /// The add button's `disabled` (page.tsx:1224), negated.
+    pub fn can_add_market(&self) -> bool {
+        self.markets
+            .as_ref()
+            .is_some_and(|m| marketplaces::can_add(&m.name, m.kind, &m.reference))
+    }
+
+    /// Whether the add-marketplace note shows (page.tsx:1255).
+    pub fn market_trust_note(&self) -> bool {
+        self.markets
+            .as_ref()
+            .is_some_and(|m| marketplaces::shows_trust_note(self.legacy_extra(), &m.reference))
+    }
+
+    /// A policy list's error (page.tsx:1304).
+    pub fn policy_error(&self, list: Policy) -> Option<&str> {
+        let m = self.markets.as_ref()?;
+        match list {
+            Policy::Strict => m.strict_error.as_deref(),
+            Policy::Blocked => m.blocked_error.as_deref(),
+        }
+    }
+
+    pub fn set_market_name(&mut self, text: &str) {
+        if let Some(m) = self.markets.as_mut() {
+            m.name = text.to_owned();
+        }
+    }
+
+    pub fn set_market_ref(&mut self, text: &str) {
+        if let Some(m) = self.markets.as_mut() {
+            m.reference = text.to_owned();
+        }
+    }
+
+    /// The `<select>`'s `onChange` (page.tsx:1209): the option at `index`.
+    pub fn pick_market_kind(&mut self, index: usize) {
+        if let (Some(m), Some(kind)) = (self.markets.as_mut(), Kind::ALL.get(index)) {
+            m.kind = *kind;
+        }
+    }
+
+    /// A marketplace POST for the active scope (usePlugins.ts:128-134).
+    fn send_market(&self, op: Op, mount: u64) -> Vec<Out> {
+        vec![Out::Marketplace {
+            scope: self.scope,
+            cwd: self.cwd.clone(),
+            op,
+            mount,
+        }]
+    }
+
+    /// The add form's submit (page.tsx:1192-1196, :1144-1146): nothing
+    /// while the button is disabled (Enter doesn't get past it) or while
+    /// the legacy line stands for the form; else the error cleared and
+    /// `add-extra` with the name as typed.
+    pub fn submit_marketplace(&mut self) -> Vec<Out> {
+        if self.legacy_extra() || !self.can_add_market() {
+            return Vec::new();
+        }
+        let Some(m) = self.markets.as_mut() else {
+            return Vec::new();
+        };
+        m.error = None;
+        let op = Op::AddExtra {
+            name: m.name.clone(),
+            source: marketplaces::draft_source(m.kind, &m.reference),
+        };
+        let mount = m.mount;
+        self.send_market(op, mount)
+    }
+
+    /// An extra row's Remove (page.tsx:1169-1176): the error cleared,
+    /// `remove-extra` by the row's name.
+    pub fn remove_extra_marketplace(&mut self, name: &str) -> Vec<Out> {
+        let Some(m) = self.markets.as_mut() else {
+            return Vec::new();
+        };
+        m.error = None;
+        let mount = m.mount;
+        self.send_market(
+            Op::RemoveExtra {
+                name: name.to_owned(),
+            },
+            mount,
+        )
+    }
+
+    /// A policy row's Remove (page.tsx:1289-1294): that list's error
+    /// cleared, `remove-policy` by the row's index.
+    pub fn remove_policy_marketplace(&mut self, list: Policy, index: usize) -> Vec<Out> {
+        let Some(m) = self.markets.as_mut() else {
+            return Vec::new();
+        };
+        match list {
+            Policy::Strict => m.strict_error = None,
+            Policy::Blocked => m.blocked_error = None,
+        }
+        let mount = m.mount;
+        self.send_market(Op::RemovePolicy { list, index }, mount)
+    }
+
+    /// A marketplace change answered (usePlugins.ts:135-140): ok re-reads
+    /// (and an add then clears its fields); a refusal is the error of the
+    /// component that sent it, when it is still the mounted one.
+    pub fn marketplace_settled(&mut self, target: Target, mount: u64, reply: Reply) -> Vec<Out> {
+        match reply {
+            Reply::Ok => {
+                let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
+                let after = match target {
+                    Target::Add => After::MarketAdded { mount },
+                    Target::RemoveExtra | Target::Policy(_) => After::Nothing,
+                };
+                self.refresh_with(cwd, sid, after)
+            }
+            Reply::Failed(e) => {
+                if let Some(m) = self.markets.as_mut()
+                    && m.mount == mount
+                {
+                    match target {
+                        Target::Add | Target::RemoveExtra => m.error = Some(e),
+                        Target::Policy(Policy::Strict) => m.strict_error = Some(e),
+                        Target::Policy(Policy::Blocked) => m.blocked_error = Some(e),
+                    }
+                }
+                Vec::new()
+            }
+            Reply::Rejected(_) => Vec::new(),
+        }
+    }
+
     // ---- actions ------------------------------------------------------------------
 
     /// A scope tab (page.tsx:169): the scope, the toggle error cleared.
@@ -622,6 +885,7 @@ impl PluginsPage {
         self.scope = scope;
         self.toggle_error = None;
         self.reconcile_toggle_error();
+        self.reconcile_markets();
         Vec::new()
     }
 

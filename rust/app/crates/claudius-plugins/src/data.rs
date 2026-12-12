@@ -9,6 +9,7 @@
 //! | [`PluginsData::available`] | `GET /api/plugins/available` (usePlugins.ts:81) | the catalog, or the error (the page shows `[]`) |
 //! | [`PluginsData::toggle`] | `POST /api/plugins {kind: "toggle", scope, cwd, pluginId, enabled}` (usePlugins.ts:107) | [`Reply`] |
 //! | [`PluginsData::set_option`] | `POST /api/plugins {kind: "plugin-config", scope, cwd, pluginId, name, value?}` (usePlugins.ts:170) | [`Reply`] |
+//! | [`PluginsData::marketplace`] | `POST /api/plugins {kind: "marketplaces", cwd, scope, op, …}` (usePlugins.ts:130) | [`Reply`] |
 //! | [`PluginsData::reload`] | `POST /api/plugins/reload?sessionId=` (usePlugins.ts:190) | `res.ok`, or the rejection |
 //! | [`PluginsData::install`] | `POST /api/sessions/<id>/input {text}` (usePlugins.ts:213) | [`Reply`] |
 //!
@@ -23,6 +24,7 @@ use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Map, Value};
 
+use crate::marketplaces::Op;
 use crate::types::{
     AvailablePlugin, Listing, Scope, SessionRow, available_from_json, listing_from_json,
     sessions_from_json,
@@ -66,6 +68,9 @@ pub trait PluginsData: Send + Sync + 'static {
         name: &str,
         value: Option<&Value>,
     ) -> BoxFuture<'static, Reply>;
+    /// One structural change to a scope's marketplaces (add-extra,
+    /// remove-extra, remove-policy).
+    fn marketplace(&self, scope: Scope, cwd: &str, op: &Op) -> BoxFuture<'static, Reply>;
     fn reload(&self, session_id: &str) -> BoxFuture<'static, Result<bool, String>>;
     fn install(&self, session_id: &str, text: &str) -> BoxFuture<'static, Reply>;
 }
@@ -169,6 +174,32 @@ pub mod request {
         body.insert("name".into(), name.into());
         if let Some(v) = value {
             body.insert("value".into(), v.clone());
+        }
+        post_json("/api/plugins".into(), body)
+    }
+
+    /// `POST /api/plugins`, `JSON.stringify({ kind: "marketplaces", cwd,
+    /// ...body })` (usePlugins.ts:133) with the body of each op
+    /// (:147, :151, :156): `{scope, op, name, source}`, `{scope, op, name}`
+    /// or `{scope, op, list, index}`.
+    pub fn marketplaces(scope: Scope, cwd: &str, op: &Op) -> Request {
+        let mut body = Map::new();
+        body.insert("kind".into(), "marketplaces".into());
+        body.insert("cwd".into(), cwd.into());
+        body.insert("scope".into(), scope.as_str().into());
+        body.insert("op".into(), op.as_str().into());
+        match op {
+            Op::AddExtra { name, source } => {
+                body.insert("name".into(), name.as_str().into());
+                body.insert("source".into(), source.clone());
+            }
+            Op::RemoveExtra { name } => {
+                body.insert("name".into(), name.as_str().into());
+            }
+            Op::RemovePolicy { list, index } => {
+                body.insert("list".into(), list.as_str().into());
+                body.insert("index".into(), (*index).into());
+            }
         }
         post_json("/api/plugins".into(), body)
     }
@@ -326,6 +357,10 @@ impl PluginsData for TransportPluginsData {
         value: Option<&Value>,
     ) -> BoxFuture<'static, Reply> {
         self.reply(request::plugin_config(scope, cwd, plugin_id, name, value))
+    }
+
+    fn marketplace(&self, scope: Scope, cwd: &str, op: &Op) -> BoxFuture<'static, Reply> {
+        self.reply(request::marketplaces(scope, cwd, op))
     }
 
     fn reload(&self, session_id: &str) -> BoxFuture<'static, Result<bool, String>> {

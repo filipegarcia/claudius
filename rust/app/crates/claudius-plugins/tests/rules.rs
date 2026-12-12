@@ -7,12 +7,17 @@
 //! each named after the TS rule it pins. The options form (U13p1):
 //! plugin-config.test.ts's `readPluginOptions` and `currentOptionValue`,
 //! each option type's control and what an edit sends, the `plugin-config`
-//! request, and the form's flows (the error, the remounts).
+//! request, and the form's flows (the error, the remounts). The
+//! Marketplaces section (U13p2): `lintMarketplaceRef`, the name lint over
+//! the specs' inputs, the add form's guards, the redacted source rows, the
+//! `marketplaces` requests, and the section's flows (mount, add, the three
+//! error lines, a stale answer).
 
 use claudius_core::plugins::{PluginLoadError, PluginManagedLock};
 use claudius_plugins::data::{self, Reply, request};
+use claudius_plugins::marketplaces::{self, ExtraView, Kind, Op, Policy, SourceView, Target};
 use claudius_plugins::options::{self, ConfigOption, Control, OptionKind};
-use claudius_plugins::page::{After, Form, OptionRow, Origin, Out, PluginsPage, Status};
+use claudius_plugins::page::{After, Form, Markets, OptionRow, Origin, Out, PluginsPage, Status};
 use claudius_plugins::types::{
     self, AvailablePlugin, EnabledState, InstalledPlugin, Listing, Row, Scope, ScopeView,
     SessionRow, VersionListNote,
@@ -1962,4 +1967,689 @@ fn a_field_sends_on_blur_changed_or_not() {
     assert!(p.blur_option(OPTBOT, "token", "sk-live-123").is_empty());
     p.toggle_open(OPTBOT);
     assert!(p.blur_option(OPTBOT, "label", "x").is_empty());
+}
+
+// ---- the Marketplaces section (U13p2) ------------------------------------------------
+
+fn body(r: &claudius_transport::Request) -> String {
+    String::from_utf8(r.body.clone().unwrap().to_vec()).unwrap()
+}
+
+fn view(kind: &str, label: &str) -> Value {
+    json!({"kind": kind, "label": label, "headerKeys": [], "hasHeadersHelper": false})
+}
+
+fn named(name: &str, kind: &str, label: &str) -> Value {
+    json!({"name": name, "kind": kind, "label": label, "headerKeys": [], "hasHeadersHelper": false})
+}
+
+/// A page whose user scope lists one extra marketplace, one allowed and
+/// two blocked sources; the project scope lists a legacy extra array.
+fn with_markets() -> PluginsPage {
+    let mut scopes = three(json!({}), json!({}), json!({}));
+    scopes[0].extra_known_marketplaces = vec![named("acme-tools", "github", "acme/claude-plugins")];
+    scopes[0].strict_known_marketplaces = vec![view("hostPattern", "*.corp.example")];
+    scopes[0].blocked_marketplaces = vec![
+        view("github", "shady/*"),
+        view("url", "https://x.example/m.json"),
+    ];
+    scopes[1].extra_known_marketplaces = vec![json!({
+        "name": "o/r", "kind": "legacy", "label": "o/r", "headerKeys": [],
+        "hasHeadersHelper": false, "legacy": true
+    })];
+    scopes[1].legacy_extra = true;
+    loaded(
+        Listing {
+            scopes,
+            ..Default::default()
+        },
+        Vec::new(),
+    )
+}
+
+fn market(scope: Scope, op: Op, mount: u64) -> Out {
+    Out::Marketplace {
+        scope,
+        cwd: CWD.into(),
+        op,
+        mount,
+    }
+}
+
+const WILDCARD: &str = "The \u{201c}owner/*\u{201d} wildcard only matches inside blocked/strict policy lists \u{2014} here it's taken literally and fails to clone. Name a single owner/repo instead.";
+
+// plugin-ref-lint.ts:101-118.
+#[test]
+fn lint_marketplace_ref_refuses_spaces_and_the_wildcard_outside_policy_lists() {
+    for ok in [
+        "",
+        "   ",
+        "owner/repo",
+        " owner/repo ",
+        "https://x.example/m.json",
+        "./local",
+        "owner/*x",
+        "*",
+    ] {
+        assert_eq!(
+            marketplaces::lint_marketplace_ref(ok, false),
+            None,
+            "{ok:?}"
+        );
+    }
+    for spaced in ["owner /repo", "a b", "a\tb", "a\u{a0}b", "owner/* x"] {
+        assert_eq!(
+            marketplaces::lint_marketplace_ref(spaced, false).as_deref(),
+            Some("A marketplace reference can't contain spaces."),
+            "{spaced:?}"
+        );
+        // Whitespace is refused in a policy list too.
+        assert_eq!(
+            marketplaces::lint_marketplace_ref(spaced, true).as_deref(),
+            Some("A marketplace reference can't contain spaces."),
+        );
+    }
+    for wild in ["owner/*", "  owner/*  ", "/*", "a/b/*"] {
+        assert_eq!(
+            marketplaces::lint_marketplace_ref(wild, false).as_deref(),
+            Some(WILDCARD),
+            "{wild:?}"
+        );
+        assert_eq!(marketplaces::lint_marketplace_ref(wild, true), None);
+    }
+}
+
+// page.tsx:1136-1138.
+#[test]
+fn the_draft_source_is_the_kinds_object_over_the_trimmed_text() {
+    assert_eq!(
+        js_text(&marketplaces::draft_source(
+            Kind::Github,
+            "  acme/claude-plugins "
+        )),
+        r#"{"source":"github","repo":"acme/claude-plugins"}"#
+    );
+    assert_eq!(
+        js_text(&marketplaces::draft_source(
+            Kind::Url,
+            " https://x.example/m.json\n"
+        )),
+        r#"{"source":"url","url":"https://x.example/m.json"}"#
+    );
+    assert_eq!(
+        js_text(&marketplaces::draft_source(Kind::Github, "")),
+        r#"{"source":"github","repo":""}"#
+    );
+    // Only a github ref is linted.
+    assert_eq!(
+        marketplaces::ref_lint(Kind::Github, "o/*").as_deref(),
+        Some(WILDCARD)
+    );
+    assert_eq!(marketplaces::ref_lint(Kind::Url, "o/*"), None);
+    assert_eq!(marketplaces::ref_lint(Kind::Url, "a b"), None);
+    assert_eq!(Kind::ALL.map(Kind::as_str), ["github", "url"]);
+    assert_eq!(Kind::default(), Kind::Github);
+    assert_eq!(Kind::Github.placeholder(), "owner/repo");
+    assert_eq!(Kind::Url.placeholder(), "https://\u{2026}/marketplace.json");
+    assert_eq!([Kind::Github.index(), Kind::Url.index()], [0, 1]);
+}
+
+fn js_text(v: &Value) -> String {
+    claudius_agent::js::stringify(v)
+}
+
+// The specs' inputs: cc-parity-2.1.295-marketplace-name,
+// cc-parity-2.1.296-marketplace-reserved-name, test 2 of
+// cc-parity-2.1.323-plugins.
+#[test]
+fn the_name_lint_gives_the_specs_messages_over_the_source_being_typed() {
+    let lint = |name: &str, r: &str| marketplaces::name_lint(name, Kind::Github, r);
+    // 2.1.295: a reserved Anthropic name, but for an anthropics/ repo.
+    assert_eq!(
+        lint("claude-plugins-official", "someone/repo").as_deref(),
+        Some(
+            "\u{201c}claude-plugins-official\u{201d} is reserved for Anthropic's official marketplace."
+        )
+    );
+    assert_eq!(
+        lint(
+            "claude-plugins-official",
+            "anthropics/claude-plugins-official"
+        ),
+        None
+    );
+    assert_eq!(
+        lint(
+            "claude-plugins-official",
+            "  anthropics/claude-plugins-official "
+        ),
+        None
+    );
+    // The same repo text as a URL source isn't a github source.
+    assert!(
+        marketplaces::name_lint(
+            "claude-plugins-official",
+            Kind::Url,
+            "anthropics/claude-plugins-official"
+        )
+        .is_some()
+    );
+    // 2.1.295: a name no ref can carry.
+    assert_eq!(
+        lint("my market", "someone/repo").as_deref(),
+        Some(
+            "\u{201c}my market\u{201d} can't be used as a marketplace name \u{2014} plugins are installed as <plugin>@<marketplace>, so use letters, digits, \u{201c}.\u{201d}, \u{201c}-\u{201d}, or \u{201c}_\u{201d} (starting with a letter or digit)."
+        )
+    );
+    assert_eq!(lint("my-market", "someone/repo"), None);
+    assert_eq!(lint("", "someone/repo"), None);
+    // 2.1.296: Object.prototype's own keys, exactly.
+    assert_eq!(
+        lint("constructor", "someone/repo").as_deref(),
+        Some(
+            "\u{201c}constructor\u{201d} is reserved by Claude Code and can't be used as a marketplace name \u{2014} use another name."
+        )
+    );
+    assert_eq!(
+        lint("toString", "someone/repo").as_deref(),
+        Some(
+            "\u{201c}toString\u{201d} is reserved by Claude Code and can't be used as a marketplace name \u{2014} use another name."
+        )
+    );
+    assert_eq!(lint("Constructor", "someone/repo"), None);
+    // 2.1.323: the install-routing names are accepted again; the built-in
+    // sources stay reserved.
+    for name in ["gh", "pip", "npm"] {
+        assert_eq!(lint(name, "acme/npm-plugins"), None, "{name}");
+    }
+    assert_eq!(
+        lint("builtin", "acme/npm-plugins").as_deref(),
+        Some("\u{201c}builtin\u{201d} is reserved for built-in plugins \u{2014} use another name.")
+    );
+}
+
+// page.tsx:1194, :1224, :1242-1248, :1255.
+#[test]
+fn add_is_on_with_a_name_a_source_and_no_lint() {
+    use marketplaces::can_add;
+    assert!(can_add("my-market", Kind::Github, "someone/repo"));
+    assert!(can_add(" my-market ", Kind::Url, "not even a url"));
+    assert!(!can_add("", Kind::Github, "someone/repo"));
+    assert!(!can_add("  ", Kind::Github, "someone/repo"));
+    assert!(!can_add("my-market", Kind::Github, ""));
+    assert!(!can_add("my-market", Kind::Github, " \t"));
+    assert!(!can_add("my-market", Kind::Github, "someone/*"));
+    assert!(can_add("my-market", Kind::Url, "someone/*"));
+    assert!(!can_add("my market", Kind::Github, "someone/repo"));
+    assert!(!can_add(
+        "constructor",
+        Kind::Url,
+        "https://x.example/m.json"
+    ));
+    // The refusal wins over the ref lint in the one line.
+    assert_eq!(
+        marketplaces::ref_warning(Some("refused"), Kind::Github, "o/*").as_deref(),
+        Some("refused")
+    );
+    assert_eq!(
+        marketplaces::ref_warning(None, Kind::Github, "o/*").as_deref(),
+        Some(WILDCARD)
+    );
+    assert_eq!(marketplaces::ref_warning(None, Kind::Github, "o/r"), None);
+    assert_eq!(marketplaces::ref_warning(None, Kind::Url, "o/*"), None);
+    // The note: once a source is typed, and not under the legacy line.
+    assert!(marketplaces::shows_trust_note(false, "acme/claude-plugins"));
+    assert!(!marketplaces::shows_trust_note(false, ""));
+    assert!(!marketplaces::shows_trust_note(false, "  "));
+    assert!(!marketplaces::shows_trust_note(true, "acme/claude-plugins"));
+}
+
+// page.tsx:1091-1117 over marketplace-settings.ts's views.
+#[test]
+fn a_source_row_reads_the_redacted_view() {
+    let v = SourceView::from_json(&json!({
+        "kind": "url", "label": "https://plugins.corp.example/marketplace.json",
+        "headerKeys": ["Authorization", "X-Team"], "hasHeadersHelper": true
+    }));
+    assert_eq!(v.kind, "url");
+    assert_eq!(
+        v.shown_label(),
+        "https://plugins.corp.example/marketplace.json"
+    );
+    assert_eq!(v.headers_mark().as_deref(), Some("\u{1f511} 2"));
+    assert_eq!(
+        v.headers_title(),
+        "Auth headers: Authorization, X-Team (values hidden)"
+    );
+    assert!(v.has_headers_helper && !v.legacy);
+    // One header is already a mark.
+    let one = SourceView::from_json(&json!({
+        "kind": "github", "label": "o/r", "headerKeys": ["Authorization"], "hasHeadersHelper": false
+    }));
+    assert_eq!(one.headers_mark().as_deref(), Some("\u{1f511} 1"));
+    assert_eq!(
+        one.headers_title(),
+        "Auth headers: Authorization (values hidden)"
+    );
+    let plain = SourceView::from_json(&view("github", ""));
+    assert_eq!(plain.shown_label(), "(empty)");
+    assert_eq!(plain.headers_mark(), None);
+    assert!(!plain.has_headers_helper && !plain.legacy);
+    let legacy = ExtraView::from_json(&json!({
+        "name": "o/r", "kind": "legacy", "label": "o/r", "headerKeys": [],
+        "hasHeadersHelper": false, "legacy": true
+    }));
+    assert_eq!(legacy.name, "o/r");
+    assert!(legacy.source.legacy);
+    assert_eq!(legacy.source.kind, "legacy");
+    // A row the route wouldn't send still draws.
+    assert_eq!(SourceView::from_json(&json!({})), SourceView::default());
+    assert_eq!(marketplaces::EMPTY_LABEL, "(empty)");
+    assert_eq!(marketplaces::NONE, "None.");
+    assert_eq!(marketplaces::HEADING, "Marketplaces");
+    assert_eq!(marketplaces::EXTRA_TITLE, "Extra known marketplaces");
+    assert_eq!(
+        Policy::Strict.title(),
+        "Allowed sources (strictKnownMarketplaces)"
+    );
+    assert_eq!(
+        Policy::Blocked.title(),
+        "Blocked sources (blockedMarketplaces)"
+    );
+    assert_eq!(
+        marketplaces::LEGACY_LINE,
+        "Legacy string entries present \u{2014} remove them above before adding named marketplaces."
+    );
+    assert_eq!(
+        marketplaces::POLICY_NOTE,
+        "The allowed/blocked lists are enterprise policy \u{2014} honored only from managed settings. Shown here read-only; remove clears a stale or legacy entry."
+    );
+    assert_eq!(
+        marketplaces::INTRO,
+        "Pre-register named marketplaces so plugin@name refs resolve. Rich source fields (auth headers, npm registries, monorepo paths) are preserved but edited in settings.json directly."
+    );
+    assert_eq!(marketplaces::HELPER_TITLE, "headersHelper command (hidden)");
+    assert_eq!(
+        (marketplaces::ADD_TITLE, marketplaces::REMOVE_TITLE),
+        ("Add", "Remove")
+    );
+}
+
+// usePlugins.ts:128-158.
+#[test]
+fn the_marketplace_requests_are_the_hooks() {
+    let add = request::marketplaces(
+        Scope::User,
+        CWD,
+        &Op::AddExtra {
+            name: " npm ".into(),
+            source: marketplaces::draft_source(Kind::Github, "acme/npm-plugins"),
+        },
+    );
+    assert_eq!(add.method, "POST");
+    assert_eq!(add.url, "/api/plugins");
+    assert_eq!(
+        add.headers,
+        vec![("Content-Type".to_owned(), "application/json".to_owned())]
+    );
+    // `{ kind, cwd, ...body }`: the cwd before the scope, the name as typed.
+    assert_eq!(
+        body(&add),
+        r#"{"kind":"marketplaces","cwd":"/w/proj","scope":"user","op":"add-extra","name":" npm ","source":{"source":"github","repo":"acme/npm-plugins"}}"#
+    );
+    let url = request::marketplaces(
+        Scope::Local,
+        "",
+        &Op::AddExtra {
+            name: "m".into(),
+            source: marketplaces::draft_source(Kind::Url, "https://x.example/m.json"),
+        },
+    );
+    assert_eq!(
+        body(&url),
+        r#"{"kind":"marketplaces","cwd":"","scope":"local","op":"add-extra","name":"m","source":{"source":"url","url":"https://x.example/m.json"}}"#
+    );
+    let remove = request::marketplaces(
+        Scope::Project,
+        CWD,
+        &Op::RemoveExtra {
+            name: "acme-tools".into(),
+        },
+    );
+    assert_eq!(
+        body(&remove),
+        r#"{"kind":"marketplaces","cwd":"/w/proj","scope":"project","op":"remove-extra","name":"acme-tools"}"#
+    );
+    let strict = request::marketplaces(
+        Scope::User,
+        CWD,
+        &Op::RemovePolicy {
+            list: Policy::Strict,
+            index: 0,
+        },
+    );
+    assert_eq!(
+        body(&strict),
+        r#"{"kind":"marketplaces","cwd":"/w/proj","scope":"user","op":"remove-policy","list":"strict","index":0}"#
+    );
+    let blocked = request::marketplaces(
+        Scope::User,
+        CWD,
+        &Op::RemovePolicy {
+            list: Policy::Blocked,
+            index: 12,
+        },
+    );
+    assert!(body(&blocked).ends_with(r#""op":"remove-policy","list":"blocked","index":12}"#));
+}
+
+// page.tsx:265-276.
+#[test]
+fn the_section_mounts_with_the_active_scope_and_shows_its_lists() {
+    let (mut p, _) = PluginsPage::mount(CWD);
+    // No scopes yet: no section, and nothing to type into.
+    assert_eq!(p.markets(), None);
+    p.set_market_name("x");
+    assert_eq!(p.markets(), None);
+    assert!(!p.can_add_market() && !p.market_trust_note());
+    assert!(p.submit_marketplace().is_empty());
+    assert!(p.remove_extra_marketplace("x").is_empty());
+    assert!(p.remove_policy_marketplace(Policy::Strict, 0).is_empty());
+
+    let mut p = with_markets();
+    let m = p.markets().unwrap().clone();
+    assert_eq!(
+        m,
+        Markets {
+            mount: 1,
+            ..Default::default()
+        }
+    );
+    let extra = p.extra_marketplaces();
+    assert_eq!(extra.len(), 1);
+    assert_eq!(
+        (extra[0].name.as_str(), extra[0].source.shown_label()),
+        ("acme-tools", "acme/claude-plugins")
+    );
+    assert_eq!(p.policy_marketplaces(Policy::Strict).len(), 1);
+    assert_eq!(p.policy_marketplaces(Policy::Strict)[0].kind, "hostPattern");
+    let blocked: Vec<String> = p
+        .policy_marketplaces(Policy::Blocked)
+        .into_iter()
+        .map(|v| v.label)
+        .collect();
+    assert_eq!(blocked, ["shady/*", "https://x.example/m.json"]);
+    assert!(!p.legacy_extra());
+    // The project scope's lists; the section's own state stays.
+    p.set_market_name("my-market");
+    p.set_market_ref("o/r");
+    p.pick_market_kind(1);
+    p.set_scope(Scope::Project);
+    assert!(p.legacy_extra());
+    assert_eq!(p.extra_marketplaces()[0].name, "o/r");
+    assert!(p.policy_marketplaces(Policy::Strict).is_empty());
+    assert!(p.policy_marketplaces(Policy::Blocked).is_empty());
+    let m = p.markets().unwrap();
+    assert_eq!(
+        (m.mount, m.name.as_str(), m.reference.as_str(), m.kind),
+        (1, "my-market", "o/r", Kind::Url)
+    );
+    // Under the legacy line: no note, and no add past it.
+    assert!(!p.market_trust_note());
+    assert!(p.can_add_market());
+    assert!(p.submit_marketplace().is_empty());
+    // A listing without the active scope unmounts the section; the next one
+    // mounts a fresh one.
+    let mut l = p_listing(&p);
+    let project = l.scopes.remove(1);
+    p.list_settled(Ok(l.clone()), After::Nothing);
+    assert_eq!(p.markets(), None);
+    l.scopes.insert(1, project);
+    p.list_settled(Ok(l), After::Nothing);
+    assert_eq!(
+        p.markets(),
+        Some(&Markets {
+            mount: 2,
+            ..Default::default()
+        })
+    );
+    // An option outside the select's two changes nothing.
+    p.pick_market_kind(2);
+    assert_eq!(p.markets().unwrap().kind, Kind::Github);
+}
+
+// page.tsx:1144-1153, :1192-1196; usePlugins.ts:135-137.
+#[test]
+fn add_posts_the_name_as_typed_rereads_and_then_clears_the_fields() {
+    let mut p = with_markets();
+    p.set_market_ref("  acme/npm-plugins ");
+    assert!(p.market_trust_note());
+    // No name yet: Enter doesn't get past the disabled button.
+    assert!(!p.can_add_market());
+    assert!(p.submit_marketplace().is_empty());
+    p.set_market_name(" npm ");
+    assert_eq!(p.market_name_lint(), None);
+    assert!(p.can_add_market());
+    p.set_scope(Scope::Local);
+    let outs = p.submit_marketplace();
+    assert_eq!(
+        outs,
+        vec![market(
+            Scope::Local,
+            Op::AddExtra {
+                name: " npm ".into(),
+                source: json!({"source": "github", "repo": "acme/npm-plugins"}),
+            },
+            1
+        )]
+    );
+    // Nothing clears before the answer and its re-read.
+    assert_eq!(p.markets().unwrap().name, " npm ");
+    let outs = p.marketplace_settled(Target::Add, 1, Reply::Ok);
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::MarketAdded { mount: 1 }
+        }]
+    );
+    assert!(p.loading);
+    assert_eq!(p.markets().unwrap().reference, "  acme/npm-plugins ");
+    let l = p_listing(&p);
+    p.list_settled(Ok(l), After::MarketAdded { mount: 1 });
+    let m = p.markets().unwrap();
+    assert_eq!(
+        (m.name.as_str(), m.reference.as_str(), m.error.clone()),
+        ("", "", None)
+    );
+    assert!(!p.market_trust_note() && !p.can_add_market());
+    // A lint holds the submit back.
+    p.set_market_name("my market");
+    p.set_market_ref("someone/repo");
+    assert!(p.market_name_lint().is_some());
+    assert!(p.submit_marketplace().is_empty());
+    p.set_market_name("my-market");
+    p.set_market_ref("someone/*");
+    assert_eq!(p.market_ref_warning().as_deref(), Some(WILDCARD));
+    assert!(p.submit_marketplace().is_empty());
+    // A URL source isn't linted here (the server validates it).
+    p.pick_market_kind(1);
+    assert_eq!(p.market_ref_warning(), None);
+    assert_eq!(
+        p.submit_marketplace(),
+        vec![market(
+            Scope::Local,
+            Op::AddExtra {
+                name: "my-market".into(),
+                source: json!({"source": "url", "url": "someone/*"}),
+            },
+            1
+        )]
+    );
+}
+
+// page.tsx:1145, :1151, :1172-1175.
+#[test]
+fn a_refused_add_or_remove_shows_under_the_form_until_the_next_try() {
+    let mut p = with_markets();
+    p.set_market_name("acme-tools");
+    p.set_market_ref("acme/other");
+    assert_eq!(p.submit_marketplace().len(), 1);
+    let dup = "A marketplace named \"acme-tools\" already exists \u{2014} remove it first.";
+    assert!(
+        p.marketplace_settled(Target::Add, 1, Reply::Failed(dup.into()))
+            .is_empty()
+    );
+    let m = p.markets().unwrap().clone();
+    assert_eq!(m.error.as_deref(), Some(dup));
+    // The fields stay; the policy lists' errors are their own.
+    assert_eq!(
+        (m.name.as_str(), m.reference.as_str()),
+        ("acme-tools", "acme/other")
+    );
+    assert_eq!((m.strict_error, m.blocked_error), (None, None));
+    assert_eq!(p.market_ref_warning().as_deref(), Some(dup));
+    // It wins over a ref lint typed since.
+    p.set_market_ref("acme/*");
+    assert_eq!(p.market_ref_warning().as_deref(), Some(dup));
+    // It stays across a scope switch and a re-read.
+    p.set_scope(Scope::Local);
+    let l = p_listing(&p);
+    p.list_settled(Ok(l), After::Nothing);
+    assert_eq!(p.markets().unwrap().error.as_deref(), Some(dup));
+    p.set_scope(Scope::User);
+    // A rejected fetch changes nothing.
+    assert!(
+        p.marketplace_settled(Target::Add, 1, Reply::Rejected("Failed to fetch".into()))
+            .is_empty()
+    );
+    assert_eq!(p.markets().unwrap().error.as_deref(), Some(dup));
+    // A remove clears it first, and its own refusal shows in the same line.
+    assert_eq!(
+        p.remove_extra_marketplace("acme-tools"),
+        vec![market(
+            Scope::User,
+            Op::RemoveExtra {
+                name: "acme-tools".into()
+            },
+            1
+        )]
+    );
+    assert_eq!(p.markets().unwrap().error, None);
+    assert_eq!(p.market_ref_warning().as_deref(), Some(WILDCARD));
+    p.marketplace_settled(Target::RemoveExtra, 1, Reply::Failed("HTTP 500".into()));
+    assert_eq!(p.markets().unwrap().error.as_deref(), Some("HTTP 500"));
+    // An ok remove re-reads and leaves the fields alone.
+    let outs = p.marketplace_settled(Target::RemoveExtra, 1, Reply::Ok);
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::Nothing
+        }]
+    );
+    let l = p_listing(&p);
+    p.list_settled(Ok(l), After::Nothing);
+    assert_eq!(p.markets().unwrap().name, "acme-tools");
+    assert_eq!(p.markets().unwrap().error.as_deref(), Some("HTTP 500"));
+    // The next submit clears it.
+    p.set_market_ref("acme/other");
+    assert_eq!(p.submit_marketplace().len(), 1);
+    assert_eq!(p.markets().unwrap().error, None);
+    // An answer to a section that has since remounted is dropped.
+    let mut l = p_listing(&p);
+    let user = l.scopes.remove(0);
+    p.list_settled(Ok(l.clone()), After::Nothing);
+    l.scopes.insert(0, user);
+    p.list_settled(Ok(l.clone()), After::Nothing);
+    assert_eq!(p.markets().unwrap().mount, 2);
+    p.set_market_name("typed-since");
+    p.marketplace_settled(Target::Add, 1, Reply::Failed("stale".into()));
+    assert_eq!(p.markets().unwrap().error, None);
+    p.list_settled(Ok(l), After::MarketAdded { mount: 1 });
+    assert_eq!(p.markets().unwrap().name, "typed-since");
+}
+
+// page.tsx:1265-1314.
+#[test]
+fn a_policy_remove_posts_the_index_and_each_list_keeps_its_own_error() {
+    let mut p = with_markets();
+    assert_eq!(
+        p.remove_policy_marketplace(Policy::Blocked, 1),
+        vec![market(
+            Scope::User,
+            Op::RemovePolicy {
+                list: Policy::Blocked,
+                index: 1
+            },
+            1
+        )]
+    );
+    p.marketplace_settled(
+        Target::Policy(Policy::Blocked),
+        1,
+        Reply::Failed("blocked refused".into()),
+    );
+    assert_eq!(p.policy_error(Policy::Blocked), Some("blocked refused"));
+    assert_eq!(p.policy_error(Policy::Strict), None);
+    assert_eq!(p.markets().unwrap().error, None);
+    assert_eq!(p.market_ref_warning(), None);
+    assert_eq!(
+        p.remove_policy_marketplace(Policy::Strict, 0),
+        vec![market(
+            Scope::User,
+            Op::RemovePolicy {
+                list: Policy::Strict,
+                index: 0
+            },
+            1
+        )]
+    );
+    // The other list's error stays.
+    assert_eq!(p.policy_error(Policy::Blocked), Some("blocked refused"));
+    p.marketplace_settled(
+        Target::Policy(Policy::Strict),
+        1,
+        Reply::Failed("strict refused".into()),
+    );
+    assert_eq!(p.policy_error(Policy::Strict), Some("strict refused"));
+    assert_eq!(p.policy_error(Policy::Blocked), Some("blocked refused"));
+    // A list's next remove clears its own line only; ok re-reads.
+    p.remove_policy_marketplace(Policy::Blocked, 0);
+    assert_eq!(p.policy_error(Policy::Blocked), None);
+    assert_eq!(p.policy_error(Policy::Strict), Some("strict refused"));
+    assert_eq!(
+        p.marketplace_settled(Target::Policy(Policy::Blocked), 1, Reply::Ok),
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::Nothing
+        }]
+    );
+    // An extra remove doesn't touch them.
+    p.remove_extra_marketplace("acme-tools");
+    assert_eq!(p.policy_error(Policy::Strict), Some("strict refused"));
+    // The op names its target.
+    assert_eq!(
+        Op::RemovePolicy {
+            list: Policy::Strict,
+            index: 3
+        }
+        .target(),
+        Target::Policy(Policy::Strict)
+    );
+    assert_eq!(
+        Op::RemoveExtra { name: "x".into() }.target(),
+        Target::RemoveExtra
+    );
+    assert_eq!(
+        Op::AddExtra {
+            name: "x".into(),
+            source: json!({})
+        }
+        .target(),
+        Target::Add
+    );
 }

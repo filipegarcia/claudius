@@ -9,10 +9,15 @@
 //! (with the managed-settings lock), and the installed list with each
 //! row's "enabled here" toggle, badges, version-list note and details.
 //! An open row of a plugin with `userConfig` shows its options form
-//! (U13p1). The Marketplaces section (U13p2) is a follow-up.
+//! (U13p1). The Marketplaces section (U13p2) closes the page: the active
+//! scope's extra, allowed and blocked sources, each row's Remove, and the
+//! add form (name, github / url, source) with its two lints and the
+//! engine's add-marketplace note.
 //!
 //! - [`types`]: the JSON as the page reads it, the labels and the rules.
 //! - [`options`]: the options form's rules (`plugin-config.ts`).
+//! - [`marketplaces`]: the Marketplaces section's rules
+//!   (`lintMarketplaceRef`, the redacted source views, the add form).
 //! - [`page`]: the page as a model ([`page::PluginsPage`]).
 //! - [`data`]: the requests ([`PluginsData`], [`TransportPluginsData`]).
 //! - [`fixture`]: the data from memory.
@@ -20,6 +25,7 @@
 
 pub mod data;
 pub mod fixture;
+pub mod marketplaces;
 pub mod options;
 pub mod page;
 pub mod types;

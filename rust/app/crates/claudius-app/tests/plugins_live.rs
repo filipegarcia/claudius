@@ -10,6 +10,9 @@
 //! CLI again, and Install sends `/plugin install <ref>` into the session.
 //! An option edit (U13p1) writes the scope's `pluginConfigs` on disk, a
 //! clear prunes it, and the broken file's 422 reaches the caller.
+//! The Marketplaces section (U13p2): Add and Remove write the scope's
+//! `extraKnownMarketplaces` / `blockedMarketplaces` on disk, the route's
+//! refusals reach the form, and the broken file is left alone.
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -331,6 +334,133 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
         }
         other => panic!("{other:?}"),
     }
+    assert_eq!(std::fs::read_to_string(&local_settings).unwrap(), "{");
+
+    // ── the Marketplaces section (U13p2): the add form writes the user
+    // scope's `extraKnownMarketplaces` on disk and keeps the rest
+    use claudius_plugins::marketplaces::{Op, Policy};
+    let fill = |cx: &mut VisualTestContext, field: Field, text: &str| {
+        cx.update(|window, cx| screen.update(cx, |s, cx| s.fill(field, text, window, cx)));
+        settle(cx);
+    };
+    click(cx, "plugin-scope-tab-user");
+    assert!(cx.debug_bounds("plugin-marketplaces").is_some());
+    fill(cx, Field::MarketName, "acme-two");
+    fill(cx, Field::MarketRef, " acme/claude-plugins ");
+    click(cx, "marketplace-add-button");
+    wait_for("the marketplace in the user file", LIMIT, || {
+        (read_json(&user_settings)["extraKnownMarketplaces"]
+            == json!({"acme-two": {"source": {"source": "github", "repo": "acme/claude-plugins"}}}))
+        .then_some(())
+    });
+    assert_eq!(
+        read_json(&user_settings)["enabledPlugins"]["x@m"],
+        json!(true),
+        "the rest kept"
+    );
+    // The re-read lists it, and then the fields clear.
+    wait(cx, &shell, "the added row", |_, p| {
+        let p = p?;
+        let extra = p.extra_marketplaces();
+        (extra.len() == 1
+            && extra[0].name == "acme-two"
+            && extra[0].source.kind == "github"
+            && extra[0].source.label == "acme/claude-plugins"
+            && p.markets()?.name.is_empty()
+            && p.markets()?.reference.is_empty())
+        .then_some(())
+    });
+    assert!(cx.debug_bounds("marketplace-extra-0").is_some());
+    // The same name again: the route's 400 shows under the form.
+    fill(cx, Field::MarketName, "acme-two");
+    fill(cx, Field::MarketRef, "acme/other");
+    click(cx, "marketplace-add-button");
+    let e = wait(cx, &shell, "the duplicate's refusal", |_, p| {
+        p?.markets()?.error.clone()
+    });
+    assert_eq!(
+        e,
+        "A marketplace named \"acme-two\" already exists \u{2014} remove it first."
+    );
+    assert!(cx.debug_bounds("marketplace-ref-warning").is_some());
+    // The server refuses what the page's lint refuses, in the same words.
+    let reserved = Op::AddExtra {
+        name: "constructor".into(),
+        source: json!({"source": "github", "repo": "someone/repo"}),
+    };
+    assert_eq!(
+        rt.block_on(plugins.marketplace(Scope::User, cwd, &reserved)),
+        Reply::Failed(
+            claudius_plugins::marketplaces::name_lint(
+                "constructor",
+                claudius_plugins::marketplaces::Kind::Github,
+                "someone/repo"
+            )
+            .unwrap()
+        )
+    );
+    let wild = Op::AddExtra {
+        name: "wild".into(),
+        source: json!({"source": "github", "repo": "someone/*"}),
+    };
+    assert_eq!(
+        rt.block_on(plugins.marketplace(Scope::User, cwd, &wild)),
+        Reply::Failed("GitHub source needs an owner/repo (no wildcard).".into())
+    );
+    // Remove: the emptied key leaves the file.
+    click(cx, "marketplace-remove-0");
+    wait_for("the marketplace gone from the user file", LIMIT, || {
+        read_json(&user_settings)
+            .get("extraKnownMarketplaces")
+            .is_none()
+            .then_some(())
+    });
+    wait(cx, &shell, "the row gone", |_, p| {
+        p?.extra_marketplaces().is_empty().then_some(())
+    });
+
+    // ── a policy list: the row at an index, the others kept
+    let mut project = read_json(&project_settings);
+    project["blockedMarketplaces"] = json!([
+        {"source": "github", "repo": "shady/*"},
+        {"source": "url", "url": "https://x.example/m.json", "headers": {"Authorization": "Bearer t0p"}}
+    ]);
+    write(&project_settings, &project.to_string());
+    click(cx, "plugin-scope-tab-project");
+    click(cx, "plugins-refresh");
+    wait(cx, &shell, "the blocked list", |_, p| {
+        let blocked = p?.policy_marketplaces(Policy::Blocked);
+        (blocked.len() == 2
+            && blocked[0].label == "shady/*"
+            // The header's name reaches the page; its value doesn't.
+            && blocked[1].header_keys == ["Authorization"])
+        .then_some(())
+    });
+    click(cx, "marketplace-policy-remove-blocked-0");
+    wait_for("the first blocked source gone", LIMIT, || {
+        (read_json(&project_settings)["blockedMarketplaces"]
+            == json!([{"source": "url", "url": "https://x.example/m.json",
+                       "headers": {"Authorization": "Bearer t0p"}}]))
+        .then_some(())
+    });
+    assert_eq!(
+        read_json(&project_settings)["model"],
+        "opus",
+        "the rest kept"
+    );
+
+    // ── the local file doesn't load: the add is refused, the file left alone
+    click(cx, "plugin-scope-tab-local");
+    fill(cx, Field::MarketName, "mine");
+    fill(cx, Field::MarketRef, "acme/mine");
+    click(cx, "marketplace-add-button");
+    let e = wait(cx, &shell, "the 422 under the form", |_, p| {
+        p?.markets()?
+            .error
+            .clone()
+            .filter(|e| e.contains("settings.local.json"))
+    });
+    assert!(e.ends_with("The file was not changed."), "{e}");
     assert_eq!(std::fs::read_to_string(&local_settings).unwrap(), "{");
     w.shutdown();
 }

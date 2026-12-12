@@ -6,7 +6,10 @@
 //! tab, a refused toggle, a settings file that doesn't load, a sent
 //! install, a ref lint, the catalog filtered, no session, the empty,
 //! loading and error states, and the options form (U13p1): every kind of
-//! option, the enum select open, and a refused edit.
+//! option, the enum select open, and a refused edit; and the Marketplaces
+//! section (U13p2): the lists with a name lint and the trust note, the
+//! kind select open, a refused add with a ref lint, and the legacy line
+//! with a refused policy remove.
 //!
 //! `cargo run -p claudius-plugins --example plugins_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-plugins-<scene>.png` at 2x. macOS only.
@@ -29,7 +32,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_plugins::PluginsData;
     use claudius_plugins::data::Reply;
-    use claudius_plugins::fixture::{DEMO_CWD, FixturePluginsData, Gate};
+    use claudius_plugins::fixture::{DEMO_CWD, FixturePluginsData, Gate, legacy_extra_view};
+    use claudius_plugins::marketplaces::Policy;
     use claudius_plugins::page::{Out, PluginsPage};
     use claudius_plugins::types::Scope;
     use claudius_plugins::view::{Field, PluginsScreen};
@@ -82,13 +86,13 @@ mod shots {
             Scene {
                 name: "demo",
                 data: FixturePluginsData::demo,
-                height: 2300.,
+                height: 2800.,
                 steps: vec![open_rows()],
             },
             Scene {
                 name: "options",
                 data: FixturePluginsData::demo,
-                height: 2400.,
+                height: 2900.,
                 steps: vec![
                     open_linter(),
                     step(|s, w, cx| {
@@ -99,7 +103,7 @@ mod shots {
             Scene {
                 name: "options-select-open",
                 data: FixturePluginsData::demo,
-                height: 2400.,
+                height: 2900.,
                 steps: vec![
                     open_linter(),
                     step(|s, _, cx| {
@@ -121,7 +125,7 @@ mod shots {
                     )));
                     f
                 },
-                height: 2500.,
+                height: 2800.,
                 steps: vec![
                     page(|p| p.set_scope(Scope::Project)),
                     open_linter(),
@@ -129,9 +133,73 @@ mod shots {
                 ],
             },
             Scene {
+                name: "marketplaces",
+                data: FixturePluginsData::demo,
+                height: 2600.,
+                steps: vec![
+                    step(|s, w, cx| s.fill(Field::MarketRef, "someone/repo", w, cx)),
+                    step(|s, w, cx| s.fill(Field::MarketName, "claude-plugins-official", w, cx)),
+                ],
+            },
+            Scene {
+                name: "marketplaces-select-open",
+                data: FixturePluginsData::demo,
+                height: 2600.,
+                steps: vec![
+                    step(|s, w, cx| s.fill(Field::MarketName, "my-market", w, cx)),
+                    step(|s, _, cx| s.market_select_answer(Answer::Open, cx)),
+                ],
+            },
+            Scene {
+                name: "marketplaces-refused",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.set_market_reply(Some(Reply::Failed(
+                        "A marketplace named \"acme-tools\" already exists \u{2014} remove it first.".into(),
+                    )));
+                    f
+                },
+                height: 2600.,
+                steps: vec![
+                    step(|s, _, cx| s.market_select_answer(Answer::Pick(1), cx)),
+                    step(|s, w, cx| s.fill(Field::MarketName, "acme-tools", w, cx)),
+                    step(|s, w, cx| {
+                        s.fill(Field::MarketRef, "https://acme.dev/marketplace.json", w, cx)
+                    }),
+                    page(PluginsPage::submit_marketplace),
+                ],
+            },
+            Scene {
+                name: "marketplaces-legacy",
+                data: || {
+                    let f = FixturePluginsData::demo();
+                    f.edit_scope(Scope::Project, |s| {
+                        s.extra_known_marketplaces = vec![
+                            legacy_extra_view("acme/claude-plugins"),
+                            legacy_extra_view("https://old.example/marketplace.json"),
+                        ];
+                        s.legacy_extra = true;
+                        s.strict_known_marketplaces = vec![serde_json::json!({
+                            "kind": "legacy", "label": "true", "headerKeys": [],
+                            "hasHeadersHelper": false, "legacy": true
+                        })];
+                        s.parse_error = None;
+                    });
+                    f.set_market_reply(Some(Reply::Failed(
+                        "/Users/demo/src/claudius/.claude/settings.json doesn't load (Expected double-quoted property name in JSON at position 87 (line 5 column 1)) \u{2014} fix it before Claudius can change plugins there. The file was not changed.".into(),
+                    )));
+                    f
+                },
+                height: 2500.,
+                steps: vec![
+                    page(|p| p.set_scope(Scope::Project)),
+                    page(|p| p.remove_policy_marketplace(Policy::Strict, 0)),
+                ],
+            },
+            Scene {
                 name: "project",
                 data: FixturePluginsData::demo,
-                height: 2200.,
+                height: 2500.,
                 steps: vec![page(|p| p.set_scope(Scope::Project))],
             },
             Scene {

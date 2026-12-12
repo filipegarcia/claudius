@@ -22,7 +22,13 @@
 //!   read as a `type="number"` input's value when it loses focus. A press
 //!   anywhere outside a focused option field blurs it, as in the browser
 //!   (GPUI keeps the focus on a press over something that takes none), so
-//!   the edit is sent as the TS's `onBlur` sends it.
+//!   the edit is sent as the TS's `onBlur` sends it;
+//! - the Marketplaces section (U13p2): the add form's github / url
+//!   `<select>` is a `claudius-select`; Remove and Add are `claudius-a11y`
+//!   pressables named by their `title`s; the rows' selectors carry the
+//!   row's index (`marketplace-extra-0`, `marketplace-policy-blocked-1`),
+//!   and each policy list's error its list
+//!   (`marketplace-policy-error-strict`).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -45,6 +51,7 @@ use gpui_kit::{
 };
 
 use crate::data::PluginsData;
+use crate::marketplaces::{self, Kind, Policy, SourceView};
 use crate::options::{self, Control};
 use crate::page::{After, OptionsForm, Out, PluginsPage};
 use crate::types::{self, AvailablePlugin, Row, Scope};
@@ -67,6 +74,10 @@ pub enum Field {
     Source,
     /// The catalog search.
     Search,
+    /// The marketplace add form's name.
+    MarketName,
+    /// The marketplace add form's source.
+    MarketRef,
 }
 
 struct Mounted {
@@ -80,7 +91,23 @@ struct Inputs {
     reference: Entity<InputState>,
     source: Entity<InputState>,
     search: Entity<InputState>,
+    market_name: Entity<InputState>,
+    market_ref: Entity<InputState>,
+    /// The kind whose placeholder the source field shows.
+    market_kind: Kind,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Inputs {
+    fn of(&self, field: Field) -> &Entity<InputState> {
+        match field {
+            Field::Ref => &self.reference,
+            Field::Source => &self.source,
+            Field::Search => &self.search,
+            Field::MarketName => &self.market_name,
+            Field::MarketRef => &self.market_ref,
+        }
+    }
 }
 
 /// An option of an options form: the row's id and the option's name.
@@ -112,7 +139,29 @@ pub struct PluginsScreen {
     option_selects: BTreeMap<OptionKey, OptionSelect>,
     /// The enum select whose list is open.
     select_open: Option<OptionKey>,
+    /// The marketplace add form's github / url select.
+    market_select: Option<PageSelect>,
+    market_select_open: bool,
 }
+
+/// The marketplace add form's `<select>`.
+pub const MARKET_KIND_SELECT: &str = "marketplace-kind";
+
+/// Its look: `px-1.5 py-1 text-xs`, as wide as its options
+/// (page.tsx:1210), as tall as the fields beside it.
+const MARKET_SELECT: Look = Look {
+    mono: false,
+    pad_x: 6.,
+    pad_y: 4.,
+    height: Some(26.),
+    list_min_width: 72.,
+    list_max_height: 280.,
+    priority: 1,
+    text_size: 12.,
+    on_panel: false,
+    focus_accent: false,
+    fit: true,
+};
 
 /// The selector of an option's control: the TS's `plugin-option-<name>`
 /// and the row's id.
@@ -148,14 +197,19 @@ impl PluginsScreen {
             option_inputs: BTreeMap::new(),
             option_selects: BTreeMap::new(),
             select_open: None,
+            market_select: None,
+            market_select_open: false,
         }
     }
 
-    /// The options forms' fields and selects go with their page.
+    /// The options forms' fields and selects go with their page (and the
+    /// marketplace form's select).
     fn drop_options(&mut self) {
         self.option_inputs.clear();
         self.option_selects.clear();
         self.select_open = None;
+        self.market_select = None;
+        self.market_select_open = false;
     }
 
     /// The route's active cwd (`None` off the page, or while the
@@ -298,6 +352,25 @@ impl PluginsScreen {
                     })
                     .detach();
                 }
+                Out::Marketplace {
+                    scope,
+                    cwd,
+                    op,
+                    mount,
+                } => {
+                    let fut = data.marketplace(scope, &cwd, &op);
+                    let target = op.target();
+                    cx.spawn(async move |this, cx| {
+                        let reply = fut.await;
+                        this.update(cx, |this, cx| {
+                            back(this, generation, cx, |p| {
+                                p.marketplace_settled(target, mount, reply)
+                            })
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
                 Out::Reload { session_id } => {
                     let fut = data.reload(&session_id);
                     cx.spawn(async move |this, cx| {
@@ -352,13 +425,9 @@ impl PluginsScreen {
     pub fn fill(&mut self, field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_inputs(window, cx);
         if let Some(i) = &self.inputs {
-            let input = match field {
-                Field::Ref => &i.reference,
-                Field::Source => &i.source,
-                Field::Search => &i.search,
-            };
             let text = text.to_owned();
-            input.update(cx, |s, cx| s.set_value(text, window, cx));
+            i.of(field)
+                .update(cx, |s, cx| s.set_value(text, window, cx));
         }
         let text = text.to_owned();
         self.act(
@@ -373,12 +442,19 @@ impl PluginsScreen {
     /// A field's text as drawn (`None` before the first frame).
     pub fn text(&self, field: Field, cx: &App) -> Option<String> {
         let i = self.inputs.as_ref()?;
-        let input = match field {
-            Field::Ref => &i.reference,
-            Field::Source => &i.source,
-            Field::Search => &i.search,
-        };
-        Some(input.read(cx).value().to_string())
+        Some(i.of(field).read(cx).value().to_string())
+    }
+
+    /// A field's placeholder as drawn (`None` before the first frame).
+    pub fn placeholder(&self, field: Field, cx: &App) -> Option<String> {
+        let i = self.inputs.as_ref()?;
+        Some(
+            i.of(field)
+                .read(cx)
+                .presentation()
+                .placeholder()
+                .to_string(),
+        )
     }
 
     /// The text fields, made on the first frame of a mount; a field the
@@ -388,10 +464,13 @@ impl PluginsScreen {
             self.inputs = None;
             return;
         };
+        let markets = p.markets().cloned().unwrap_or_default();
         let want = [
             p.draft.clone(),
             p.marketplace_source.clone(),
             p.query.clone(),
+            markets.name,
+            markets.reference,
         ];
         if self.inputs.is_none() {
             let line = |placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
@@ -400,11 +479,15 @@ impl PluginsScreen {
             let reference = line(types::INSTALL_PLACEHOLDER, window, cx);
             let source = line(types::SOURCE_PLACEHOLDER, window, cx);
             let search = line(types::SEARCH_PLACEHOLDER, window, cx);
+            let market_name = line(marketplaces::NAME_PLACEHOLDER, window, cx);
+            let market_ref = line(markets.kind.placeholder(), window, cx);
             let mut subs = Vec::new();
             for (input, field) in [
                 (&reference, Field::Ref),
                 (&source, Field::Source),
                 (&search, Field::Search),
+                (&market_name, Field::MarketName),
+                (&market_ref, Field::MarketRef),
             ] {
                 subs.push(cx.subscribe(
                     input,
@@ -419,10 +502,14 @@ impl PluginsScreen {
                                 cx,
                             );
                         }
-                        // Enter in the install form submits it.
-                        InputEvent::PressEnter { .. } if field != Field::Search => {
-                            this.act(PluginsPage::submit_install, cx);
-                        }
+                        // Enter in a form's field submits that form.
+                        InputEvent::PressEnter { .. } => match field {
+                            Field::Ref | Field::Source => this.act(PluginsPage::submit_install, cx),
+                            Field::MarketName | Field::MarketRef => {
+                                this.act(PluginsPage::submit_marketplace, cx)
+                            }
+                            Field::Search => {}
+                        },
                         _ => {}
                     },
                 ));
@@ -431,17 +518,88 @@ impl PluginsScreen {
                 reference,
                 source,
                 search,
+                market_name,
+                market_ref,
+                market_kind: markets.kind,
                 _subscriptions: subs,
             });
         }
-        let Some(i) = &self.inputs else {
+        let Some(i) = &mut self.inputs else {
             return;
         };
-        for (input, want) in [&i.reference, &i.source, &i.search].into_iter().zip(want) {
+        // The source field's placeholder follows the select (page.tsx:1218).
+        if i.market_kind != markets.kind {
+            i.market_kind = markets.kind;
+            i.market_ref.update(cx, |s, cx| {
+                s.set_placeholder(markets.kind.placeholder(), window, cx)
+            });
+        }
+        let inputs = [
+            &i.reference,
+            &i.source,
+            &i.search,
+            &i.market_name,
+            &i.market_ref,
+        ];
+        for (input, want) in inputs.into_iter().zip(want) {
             if input.read(cx).value().as_ref() != want.as_str() {
                 input.update(cx, |s, cx| s.set_value(want, window, cx));
             }
         }
+    }
+
+    /// The marketplace add form's select, while the form shows (the
+    /// section mounted, no legacy entries).
+    fn ensure_market_select(&mut self, cx: &mut Context<Self>) {
+        let kind = self
+            .page()
+            .filter(|p| !p.legacy_extra())
+            .and_then(|p| p.markets().map(|m| m.kind));
+        if kind.is_none() {
+            self.market_select_open = false;
+        }
+        let spec = kind.map(|kind| {
+            Spec::new(
+                Ids::new(MARKET_KIND_SELECT),
+                Kind::ALL.map(Kind::as_str),
+                Some(kind.index()),
+            )
+            .label("Marketplace source kind")
+            .look(MARKET_SELECT)
+            .open(self.market_select_open)
+        });
+        select::sync(&mut self.market_select, spec, cx);
+    }
+
+    /// The marketplace add form's select answered: its list opened or
+    /// closed, a kind picked (`onChange`), or Enter on the closed select
+    /// (the form's submit).
+    pub fn market_select_answer(&mut self, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => self.market_select_open = true,
+            Answer::Close => self.market_select_open = false,
+            Answer::Pick(i) => {
+                self.market_select_open = false;
+                self.act(
+                    |p| {
+                        p.pick_market_kind(i);
+                        Vec::new()
+                    },
+                    cx,
+                );
+            }
+            Answer::Submit => {
+                self.market_select_open = false;
+                self.act(PluginsPage::submit_marketplace, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The marketplace add form's select (`None` when the form isn't on
+    /// screen).
+    pub fn market_select(&self) -> Option<&PageSelect> {
+        self.market_select.as_ref()
     }
 }
 
@@ -785,6 +943,8 @@ fn set_field(p: &mut PluginsPage, field: Field, text: &str) {
         Field::Ref => p.set_draft(text),
         Field::Source => p.set_marketplace_source(text),
         Field::Search => p.set_query(text),
+        Field::MarketName => p.set_market_name(text),
+        Field::MarketRef => p.set_market_ref(text),
     }
 }
 
@@ -1007,6 +1167,7 @@ impl Render for PluginsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
         self.ensure_options(window, cx);
+        self.ensure_market_select(cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("plugins-screen")
@@ -1046,7 +1207,8 @@ impl Render for PluginsScreen {
             .child(self.install_section(p, &c, cx))
             .child(self.available_section(p, &rows, &c, cx))
             .children(load_errors(p, &c))
-            .child(self.installed_section(p, &rows, &c, cx));
+            .child(self.installed_section(p, &rows, &c, cx))
+            .children(self.marketplaces_section(p, &c, cx));
         let body = div()
             .id("plugins-body")
             .flex_1()
@@ -2111,5 +2273,321 @@ impl PluginsScreen {
             .child(head)
             .children(note_el)
             .children(details)
+    }
+}
+
+// ---- the Marketplaces section (U13p2) -------------------------------------------
+
+/// A section's small title (`text-[10px] uppercase tracking-wide`).
+fn small_title(text: &str, c: &Colors) -> Div {
+    div()
+        .mb(px(4.))
+        .text_size(px(10.))
+        .text_color(h(c.muted))
+        .child(tracked(text.to_uppercase(), TRACKING_WIDE))
+}
+
+/// A small badge of a source row (`rounded px-1 text-[9px] uppercase`).
+fn source_badge(selector: String, text: &str, bg: Hsla, fg: Hsla) -> Div {
+    tag(selector)
+        .flex_none()
+        .rounded(px(4.))
+        .bg(bg)
+        .px(px(4.))
+        .text_size(px(9.))
+        .text_color(fg)
+        .child(tracked(text.to_uppercase(), TRACKING_WIDE))
+}
+
+/// `SourceRow` (page.tsx:1091): the label, the kind, and the legacy,
+/// headers and helper marks. `row` is the row's selector.
+fn source_row(row: &str, view: &SourceView, c: &Colors) -> Div {
+    let muted = h(c.muted);
+    div()
+        .flex()
+        .min_w_0()
+        .flex_1()
+        .items_center()
+        .gap(px(6.))
+        .child(
+            tag(format!("{row}-label"))
+                .min_w_0()
+                .truncate()
+                .font_family(fonts::MONO)
+                .text_size(px(11.))
+                .child(view.shown_label().to_owned()),
+        )
+        .child(source_badge(
+            format!("{row}-kind"),
+            &view.kind,
+            h(c.panel),
+            muted,
+        ))
+        .when(view.legacy, |d| {
+            d.child(source_badge(
+                format!("{row}-legacy"),
+                marketplaces::LEGACY_BADGE,
+                a(step("amber-500"), 15.),
+                h(step("amber-400")),
+            ))
+        })
+        .when_some(view.headers_mark(), |d, mark| {
+            d.child(
+                hit(format!("{row}-headers"))
+                    .flex_none()
+                    .text_size(px(9.))
+                    .text_color(muted)
+                    .tooltip(tooltip(view.headers_title()))
+                    .child(mark),
+            )
+        })
+        .when(view.has_headers_helper, |d| {
+            d.child(
+                hit(format!("{row}-helper"))
+                    .flex_none()
+                    .text_size(px(9.))
+                    .text_color(muted)
+                    .tooltip(tooltip(marketplaces::HELPER_TITLE))
+                    .child(marketplaces::HELPER_MARK),
+            )
+        })
+}
+
+/// A list row's frame (`rounded-md border bg-[var(--panel-2)]/40 px-2
+/// py-1`).
+fn market_row(selector: String, c: &Colors) -> Div {
+    tag(selector)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(h(c.border))
+        .bg(a(c.panel_2, 40.))
+        .px(px(8.))
+        .py(px(4.))
+}
+
+/// A row's Remove (`rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)]
+/// hover:text-red-400`, the X at 12 px), before its role and its click
+/// (the call site makes it the pressable, where the ratchet reads it).
+fn remove_button(selector: String, c: &Colors) -> Stateful<Div> {
+    let panel = h(c.panel);
+    let red = h(step("red-400"));
+    let mark = match icons::icon("X") {
+        // No colour of its own: the button's, so the hover's red reaches it.
+        Some(i) => Icon::new(i).size(px(12.)).into_any_element(),
+        None => div().size(px(12.)).into_any_element(),
+    };
+    hit(selector)
+        .flex_none()
+        .rounded(px(4.))
+        .p(px(2.))
+        .text_color(h(c.muted))
+        .cursor_pointer()
+        .hover(move |d| d.bg(panel).text_color(red))
+        .tooltip(tooltip(marketplaces::REMOVE_TITLE))
+        .child(mark)
+}
+
+/// A 10 px amber line under the lists (`mt-1`).
+fn market_warning(selector: impl Into<String>, text: String) -> Div {
+    amber_line(&selector.into(), text, 10.).mt(px(4.))
+}
+
+impl PluginsScreen {
+    /// `MarketplacesSection` (page.tsx:1031): nothing while the active
+    /// scope isn't listed.
+    fn marketplaces_section(
+        &self,
+        p: &PluginsPage,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        p.markets()?;
+        let muted = h(c.muted);
+        Some(
+            tag("plugin-marketplaces")
+                .rounded(px(8.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(a(c.panel, 40.))
+                .p(px(16.))
+                .child(
+                    div()
+                        .mb(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(icon("ShieldCheck", 16., h(c.accent)))
+                        .child(marketplaces::HEADING),
+                )
+                .child(
+                    div()
+                        .mb(px(12.))
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .child(marketplaces::INTRO),
+                )
+                .child(self.extra_list(p, c, cx))
+                .child(self.policy_list(p, Policy::Strict, c, cx))
+                .child(self.policy_list(p, Policy::Blocked, c, cx))
+                .child(
+                    tag("marketplace-policy-note")
+                        .mt(px(8.))
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .child(marketplaces::POLICY_NOTE),
+                ),
+        )
+    }
+
+    /// `ExtraList` (page.tsx:1121): the named rows, then the add form or
+    /// the legacy line, the two lint lines and the trust note.
+    fn extra_list(&self, p: &PluginsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let mut list = div().flex().flex_col().gap(px(4.));
+        for (i, m) in p.extra_marketplaces().into_iter().enumerate() {
+            let row = format!("marketplace-extra-{i}");
+            let name = m.name.clone();
+            list = list.child(
+                market_row(row.clone(), c)
+                    .child(
+                        tag(format!("{row}-name"))
+                            .flex_none()
+                            .font_family(fonts::MONO)
+                            .text_size(px(11.))
+                            .text_color(h(c.accent))
+                            .child(m.name.clone()),
+                    )
+                    .child(source_row(&row, &m.source, c))
+                    .child(
+                        remove_button(format!("marketplace-remove-{i}"), c)
+                            .pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let name = name.clone();
+                                this.act(move |p| p.remove_extra_marketplace(&name), cx)
+                            }))
+                            .a11y(),
+                    ),
+            );
+        }
+        let form = if p.legacy_extra() {
+            market_warning("marketplace-legacy", marketplaces::LEGACY_LINE.into())
+        } else {
+            self.market_form(p, c, cx)
+        };
+        div()
+            .mt(px(12.))
+            .child(small_title(marketplaces::EXTRA_TITLE, c))
+            .child(list)
+            .child(form)
+            .when_some(p.market_name_lint(), |d, w| {
+                d.child(market_warning("marketplace-name-warning", w))
+            })
+            .when_some(p.market_ref_warning(), |d, w| {
+                d.child(market_warning("marketplace-ref-warning", w))
+            })
+            .when(p.market_trust_note(), |d| {
+                d.child(
+                    trust_note(
+                        "marketplace-trust-note",
+                        types::MARKETPLACE_TRUST_NOTE,
+                        false,
+                        true,
+                        c,
+                    )
+                    .mt(px(4.)),
+                )
+            })
+    }
+
+    /// The add form (page.tsx:1191-1231): the name, the github / url
+    /// select, the source and Add.
+    fn market_form(&self, p: &PluginsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let can = p.can_add_market();
+        let (name, reference) = match &self.inputs {
+            Some(i) => (Some(&i.market_name), Some(&i.market_ref)),
+            None => (None, None),
+        };
+        let select = self.market_select.as_ref().map(|s| {
+            s.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+                this.market_select_answer(answer, cx)
+            })
+        });
+        div()
+            .mt(px(4.))
+            .flex()
+            .flex_wrap()
+            .gap(px(4.))
+            .child(
+                field_box("marketplace-name-input", name, c)
+                    .flex_none()
+                    .w(px(112.)),
+            )
+            .child(div().flex_none().children(select))
+            .child(
+                field_box("marketplace-source-input", reference, c)
+                    .flex_1()
+                    .min_w_0(),
+            )
+            .child(
+                accent_button("marketplace-add-button", can, c)
+                    .pressable(Role::Button, marketplaces::ADD_TITLE, c.accent)
+                    .justify_center()
+                    .size(px(26.))
+                    .tooltip(tooltip(marketplaces::ADD_TITLE))
+                    .child(icon("Plus", 12., h(step("white"))))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.act(PluginsPage::submit_marketplace, cx)),
+                    )
+                    .a11y_disabled(!can),
+            )
+    }
+
+    /// `PolicyList` (page.tsx:1265): the rows or "None.", and the list's
+    /// error.
+    fn policy_list(
+        &self,
+        p: &PluginsPage,
+        list: Policy,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let entries = p.policy_marketplaces(list);
+        let key = list.as_str();
+        let body = if entries.is_empty() {
+            tag(format!("marketplace-policy-{key}-none"))
+                .text_size(px(10.))
+                .italic()
+                .text_color(h(c.muted))
+                .child(marketplaces::NONE)
+        } else {
+            let mut rows = div().flex().flex_col().gap(px(4.));
+            for (i, e) in entries.iter().enumerate() {
+                let row = format!("marketplace-policy-{key}-{i}");
+                rows = rows.child(
+                    market_row(row.clone(), c)
+                        .child(source_row(&row, e, c))
+                        .child(
+                            remove_button(format!("marketplace-policy-remove-{key}-{i}"), c)
+                                .pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.act(move |p| p.remove_policy_marketplace(list, i), cx)
+                                }))
+                                .a11y(),
+                        ),
+                );
+            }
+            rows
+        };
+        tag(format!("marketplace-policy-{key}"))
+            .mt(px(12.))
+            .child(small_title(list.title(), c))
+            .child(body)
+            .when_some(p.policy_error(list).map(str::to_owned), |d, e| {
+                d.child(market_warning(format!("marketplace-policy-error-{key}"), e))
+            })
     }
 }

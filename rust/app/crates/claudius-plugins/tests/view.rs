@@ -8,7 +8,10 @@
 //! empty / loading / error states, the links, and an unmount. The options
 //! form (U13p1): the two specs (`plugin-option-constructor`, test 3 of
 //! `plugin-settings-invalid`), the enum select, the fields' blur, a
-//! sensitive option, and the demo's form.
+//! sensitive option, and the demo's form. The Marketplaces section
+//! (U13p2): the four specs' marketplace tests, the lists and their Remove,
+//! the three error lines, the kind select and Enter, the legacy line, and
+//! the fields clearing after the re-read.
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -22,12 +25,16 @@ use claudius_gpui_theme::ThemeName;
 use claudius_plugins::PluginsData;
 use claudius_plugins::data::Reply;
 use claudius_plugins::fixture::{
-    Call, DEMO_CWD, DEMO_SESSION, FixturePluginsData, Gate, installed,
+    Call, DEMO_CWD, DEMO_SESSION, FixturePluginsData, Gate, extra_view, installed,
+    legacy_extra_view,
 };
+use claudius_plugins::marketplaces::{Kind, Op, Policy};
 use claudius_plugins::options::Control;
 use claudius_plugins::page::{Out, PluginsPage};
 use claudius_plugins::types::{self, InstalledPlugin, Scope, SessionRow};
-use claudius_plugins::view::{Field, PluginsEvent, PluginsScreen, option_selector};
+use claudius_plugins::view::{
+    Field, MARKET_KIND_SELECT, PluginsEvent, PluginsScreen, option_selector,
+};
 use gpui::{
     AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, TestDispatcher,
     VisualTestContext, WindowOptions, px, size,
@@ -71,7 +78,7 @@ fn open(app: &mut TestAppContext, data: FixturePluginsData) -> Ui {
         .unwrap();
     let mut cx = VisualTestContext::from_window(handle, app);
     // Tall enough for the whole demo page.
-    cx.simulate_resize(size(px(1280.), px(2600.)));
+    cx.simulate_resize(size(px(1280.), px(3200.)));
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
     cx.update(|_, cx| {
@@ -1268,4 +1275,607 @@ fn the_demo_linter_shows_every_kind_of_option() {
     ui.click(&format!("plugin-row-head-{FRONTEND}"));
     assert!(ui.drawn(&format!("plugin-details-{FRONTEND}")));
     assert!(!ui.drawn(&format!("plugin-options-{FRONTEND}")));
+}
+
+// ---- the Marketplaces section (U13p2) ------------------------------------------------
+
+/// The marketplace specs' mocked backend: no session, nothing installed,
+/// an empty catalog, and one extra marketplace in the user scope.
+fn market_backend() -> FixturePluginsData {
+    let f = FixturePluginsData::empty();
+    f.edit_scope(Scope::User, |s| {
+        s.extra_known_marketplaces =
+            vec![extra_view("acme-tools", "github", "acme/claude-plugins")];
+    });
+    f
+}
+
+fn market_op(scope: Scope, op: Op) -> Call {
+    Call::Marketplace {
+        scope,
+        cwd: DEMO_CWD.into(),
+        op,
+    }
+}
+
+impl Ui {
+    /// The marketplace changes sent so far (the specs' `posts`).
+    fn posts(&self) -> Vec<Call> {
+        self.data
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, Call::Marketplace { .. }))
+            .collect()
+    }
+
+    /// The Add button: drawn, named, and whether it is enabled.
+    fn add_enabled(&mut self) -> bool {
+        let node = self.node("marketplace-add-button").expect("the Add button");
+        assert_eq!(node.role(), Some(Role::Button));
+        assert_eq!(node.name(), Some("Add"));
+        let enabled = self.page(|p| p.can_add_market());
+        assert_eq!(node.disabled(), !enabled, "the node follows the model");
+        enabled
+    }
+
+    /// The name warning as drawn: its text, or `None` when it isn't.
+    fn name_warning(&mut self) -> Option<String> {
+        let text = self.page(|p| p.market_name_lint());
+        assert_eq!(self.drawn("marketplace-name-warning"), text.is_some());
+        text
+    }
+
+    /// The kind select's trigger text and whether its list is open.
+    fn kind_select(&mut self) -> (String, bool) {
+        let screen = self.screen.clone();
+        self.cx.read(|cx| {
+            let s = screen.read(cx).market_select().expect("the kind select");
+            (s.spec().text().to_string(), s.spec().open)
+        })
+    }
+}
+
+// cc-parity-2.1.295-marketplace-name.spec.ts.
+#[test]
+fn marketplace_add_refuses_a_name_no_plugin_can_be_installed_under() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    for k in [
+        "marketplace-name-input",
+        "marketplace-source-input",
+        "marketplace-add-button",
+        MARKET_KIND_SELECT,
+    ] {
+        assert!(ui.drawn(k), "{k}");
+    }
+    assert!(!ui.add_enabled());
+
+    // A reserved Anthropic name from a repo outside anthropics/: refused.
+    ui.fill(Field::MarketRef, "someone/repo");
+    ui.fill(Field::MarketName, "claude-plugins-official");
+    assert!(
+        ui.name_warning()
+            .unwrap()
+            .contains("reserved for Anthropic's official marketplace")
+    );
+    assert!(!ui.add_enabled());
+
+    // But allowed from the anthropics org.
+    ui.fill(Field::MarketRef, "anthropics/claude-plugins-official");
+    assert_eq!(ui.name_warning(), None);
+    assert!(ui.add_enabled());
+
+    // A name with a space can't be the `@<marketplace>` half of a ref.
+    ui.fill(Field::MarketRef, "someone/repo");
+    ui.fill(Field::MarketName, "my market");
+    let w = ui.name_warning().unwrap();
+    assert!(w.contains("\u{201c}my market\u{201d} can't be used as a marketplace name"));
+    assert!(w.contains("<plugin>@<marketplace>"));
+    assert!(!ui.add_enabled());
+    // Enter doesn't get past the disabled button, nor does a click.
+    ui.click("marketplace-name-input");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    ui.click("marketplace-add-button");
+    assert!(ui.posts().is_empty());
+
+    // A valid name clears the warning and turns Add on again.
+    ui.fill(Field::MarketName, "my-market");
+    assert_eq!(ui.name_warning(), None);
+    assert!(ui.add_enabled());
+    assert!(ui.posts().is_empty());
+}
+
+// cc-parity-2.1.296-marketplace-reserved-name.spec.ts.
+#[test]
+fn marketplace_add_refuses_a_name_claude_code_reserves() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    ui.fill(Field::MarketRef, "someone/repo");
+    ui.fill(Field::MarketName, "constructor");
+    assert!(
+        ui.name_warning()
+            .unwrap()
+            .contains("\u{201c}constructor\u{201d} is reserved by Claude Code")
+    );
+    assert!(!ui.add_enabled());
+    ui.click("marketplace-name-input");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert!(ui.posts().is_empty());
+
+    // Other Object.prototype keys too.
+    ui.fill(Field::MarketName, "toString");
+    assert!(
+        ui.name_warning()
+            .unwrap()
+            .contains("\u{201c}toString\u{201d} is reserved by Claude Code")
+    );
+    assert!(!ui.add_enabled());
+
+    // The check is exact and case-sensitive.
+    ui.fill(Field::MarketName, "Constructor");
+    assert_eq!(ui.name_warning(), None);
+    assert!(ui.add_enabled());
+    assert!(ui.posts().is_empty());
+}
+
+// cc-parity-2.1.323-plugins.spec.ts, test 2.
+#[test]
+fn marketplace_add_accepts_npm_and_gh_names_again() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    ui.fill(Field::MarketRef, "acme/npm-plugins");
+    for name in ["gh", "pip", "npm"] {
+        ui.fill(Field::MarketName, name);
+        assert_eq!(ui.name_warning(), None, "{name}");
+        assert!(ui.add_enabled(), "{name}");
+    }
+    // The built-in source names are still reserved.
+    ui.fill(Field::MarketName, "builtin");
+    assert!(
+        ui.name_warning()
+            .unwrap()
+            .contains("reserved for built-in plugins")
+    );
+    ui.fill(Field::MarketName, "npm");
+    assert_eq!(ui.name_warning(), None);
+
+    assert!(!ui.drawn("marketplace-extra-1"));
+    ui.click("marketplace-add-button");
+    assert_eq!(
+        ui.posts(),
+        vec![market_op(
+            Scope::User,
+            Op::AddExtra {
+                name: "npm".into(),
+                source: json!({"source": "github", "repo": "acme/npm-plugins"}),
+            }
+        )]
+    );
+    // The list re-read shows it, and both fields are empty again.
+    assert!(ui.drawn("marketplace-extra-1"));
+    ui.page(|p| {
+        let extra = p.extra_marketplaces();
+        assert_eq!(extra[1].name, "npm");
+        assert_eq!(extra[1].source.shown_label(), "acme/npm-plugins");
+        assert_eq!(extra[1].source.kind, "github");
+    });
+    assert_eq!(ui.text(Field::MarketName).as_deref(), Some(""));
+    assert_eq!(ui.text(Field::MarketRef).as_deref(), Some(""));
+    assert!(!ui.add_enabled());
+    assert!(!ui.drawn("marketplace-ref-warning"));
+}
+
+// cc-parity-2.1.325-plugin-trust-warnings.spec.ts, test 2.
+#[test]
+fn the_marketplace_form_shows_the_add_marketplace_note_once_a_source_is_typed() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    assert!(!ui.drawn("marketplace-trust-note"));
+    ui.fill(Field::MarketName, "acme-tools");
+    assert!(!ui.drawn("marketplace-trust-note"), "a name isn't a source");
+    ui.fill(Field::MarketRef, "acme/claude-plugins");
+    assert!(ui.drawn("marketplace-trust-note"));
+    assert_eq!(
+        types::MARKETPLACE_TRUST_NOTE,
+        "Plugins from this marketplace can run code on your computer, with access to your files and shell. Only add marketplaces you trust."
+    );
+    // The note is advice, not a lint: Add stays on.
+    assert!(ui.add_enabled());
+    assert!(!ui.drawn("marketplace-name-warning"));
+    assert!(!ui.drawn("marketplace-ref-warning"));
+    ui.fill(Field::MarketRef, "");
+    assert!(!ui.drawn("marketplace-trust-note"));
+    ui.fill(Field::MarketRef, "acme/claude-plugins");
+    assert!(ui.drawn("marketplace-trust-note"));
+    // The install form's source field isn't this one (test 1 of the spec).
+    ui.fill(Field::MarketRef, "");
+    ui.fill(Field::Source, "acme/claude-plugins");
+    assert!(!ui.drawn("marketplace-trust-note"));
+}
+
+#[test]
+fn the_demo_lists_show_their_rows_and_remove_them() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePluginsData::demo());
+    for k in [
+        "plugin-marketplaces",
+        "marketplace-extra-0",
+        "marketplace-extra-0-name",
+        "marketplace-extra-0-label",
+        "marketplace-extra-0-kind",
+        "marketplace-remove-0",
+        "marketplace-extra-1",
+        "marketplace-extra-1-headers",
+        "marketplace-extra-1-helper",
+        "marketplace-remove-1",
+        "marketplace-policy-strict",
+        "marketplace-policy-strict-0",
+        "marketplace-policy-remove-strict-0",
+        "marketplace-policy-blocked-0",
+        "marketplace-policy-blocked-1",
+        "marketplace-policy-blocked-1-legacy",
+        "marketplace-policy-remove-blocked-1",
+        "marketplace-policy-note",
+        "marketplace-name-input",
+    ] {
+        assert!(ui.drawn(k), "{k}");
+    }
+    for k in [
+        "marketplace-extra-0-legacy",
+        "marketplace-extra-0-headers",
+        "marketplace-extra-0-helper",
+        "marketplace-extra-2",
+        "marketplace-policy-blocked-0-legacy",
+        "marketplace-policy-strict-none",
+        "marketplace-policy-blocked-none",
+        "marketplace-policy-error-strict",
+        "marketplace-policy-error-blocked",
+        "marketplace-legacy",
+        "marketplace-name-warning",
+        "marketplace-ref-warning",
+        "marketplace-trust-note",
+    ] {
+        assert!(!ui.drawn(k), "{k}");
+    }
+    // Remove is a named button.
+    for id in [
+        "marketplace-remove-0",
+        "marketplace-policy-remove-blocked-1",
+    ] {
+        let node = ui.node(id).unwrap();
+        assert_eq!(node.role(), Some(Role::Button), "{id}");
+        assert_eq!(node.name(), Some("Remove"), "{id}");
+        assert!(node.focusable(), "{id}");
+    }
+    ui.data.clear_calls();
+
+    // An extra row's Remove: by name, then the re-read.
+    ui.click("marketplace-remove-0");
+    assert_eq!(
+        ui.data.calls(),
+        vec![
+            market_op(
+                Scope::User,
+                Op::RemoveExtra {
+                    name: "acme-tools".into()
+                }
+            ),
+            Call::List {
+                cwd: DEMO_CWD.into(),
+                session_id: Some(DEMO_SESSION.into())
+            },
+        ]
+    );
+    assert!(!ui.drawn("marketplace-extra-1"));
+    ui.page(|p| assert_eq!(p.extra_marketplaces()[0].name, "corp-internal"));
+
+    // A policy row's Remove: by list and index.
+    ui.click("marketplace-policy-remove-blocked-0");
+    assert_eq!(
+        ui.posts()[1..],
+        [market_op(
+            Scope::User,
+            Op::RemovePolicy {
+                list: Policy::Blocked,
+                index: 0
+            }
+        )]
+    );
+    ui.page(|p| {
+        let blocked = p.policy_marketplaces(Policy::Blocked);
+        assert_eq!(blocked.len(), 1);
+        assert_eq!(blocked[0].label, "old-mirror");
+    });
+    assert!(!ui.drawn("marketplace-policy-blocked-1"));
+    ui.click("marketplace-policy-remove-strict-0");
+    assert!(ui.drawn("marketplace-policy-strict-none"));
+    assert!(!ui.drawn("marketplace-policy-strict-0"));
+    assert!(!ui.drawn("marketplace-policy-blocked-none"));
+
+    // The row that moved up is removed by its own name.
+    ui.click("marketplace-remove-0");
+    assert_eq!(
+        ui.posts()[3..],
+        [market_op(
+            Scope::User,
+            Op::RemoveExtra {
+                name: "corp-internal".into()
+            }
+        )]
+    );
+    assert!(!ui.drawn("marketplace-extra-0"));
+
+    // The other scopes list nothing: the lists are the active scope's.
+    ui.click("plugin-scope-tab-project");
+    assert!(ui.drawn("marketplace-policy-strict-none"));
+    assert!(ui.drawn("marketplace-policy-blocked-none"));
+    assert!(!ui.drawn("marketplace-policy-blocked-0"));
+    ui.click("marketplace-name-input");
+}
+
+#[test]
+fn a_refused_marketplace_change_shows_under_its_own_list() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    let mut ui = open(&mut app, data);
+    // The route's own refusal: the name is taken.
+    ui.fill(Field::MarketName, "acme-tools");
+    ui.fill(Field::MarketRef, "acme/other");
+    ui.click("marketplace-add-button");
+    assert!(ui.drawn("marketplace-ref-warning"));
+    ui.page(|p| {
+        assert_eq!(
+            p.market_ref_warning().as_deref(),
+            Some("A marketplace named \"acme-tools\" already exists \u{2014} remove it first.")
+        );
+        assert_eq!(p.extra_marketplaces().len(), 2);
+    });
+    // The fields keep what was typed.
+    assert_eq!(ui.text(Field::MarketName).as_deref(), Some("acme-tools"));
+    assert_eq!(ui.text(Field::MarketRef).as_deref(), Some("acme/other"));
+    // And the server's source check, for a URL the page doesn't lint.
+    ui.fill(Field::MarketName, "mine");
+    ui.click(MARKET_KIND_SELECT);
+    ui.click("marketplace-kind-option-url");
+    ui.click("marketplace-add-button");
+    ui.page(|p| {
+        assert_eq!(
+            p.market_ref_warning().as_deref(),
+            Some("URL source needs an http(s) marketplace.json URL.")
+        );
+    });
+
+    // A settings file that doesn't load: each list says so on its own.
+    ui.data
+        .set_market_reply(Some(Reply::Failed(BLOCKED.into())));
+    ui.click("marketplace-policy-remove-blocked-1");
+    // The second row sends its own index.
+    assert_eq!(
+        ui.posts().last(),
+        Some(&market_op(
+            Scope::User,
+            Op::RemovePolicy {
+                list: Policy::Blocked,
+                index: 1
+            }
+        ))
+    );
+    assert!(ui.drawn("marketplace-policy-error-blocked"));
+    assert!(!ui.drawn("marketplace-policy-error-strict"));
+    ui.page(|p| {
+        assert_eq!(p.policy_error(Policy::Blocked), Some(BLOCKED));
+        assert_eq!(p.policy_marketplaces(Policy::Blocked).len(), 2);
+    });
+    ui.click("marketplace-policy-remove-strict-0");
+    assert!(ui.drawn("marketplace-policy-error-strict"));
+    assert!(ui.drawn("marketplace-policy-error-blocked"));
+    ui.click("marketplace-remove-1");
+    ui.page(|p| assert_eq!(p.market_ref_warning().as_deref(), Some(BLOCKED)));
+    assert!(ui.drawn("marketplace-ref-warning"));
+    // A list's next remove that works clears its own line only.
+    ui.data.set_market_reply(None);
+    ui.click("marketplace-policy-remove-strict-0");
+    assert!(!ui.drawn("marketplace-policy-error-strict"));
+    assert!(ui.drawn("marketplace-policy-error-blocked"));
+    assert!(ui.drawn("marketplace-ref-warning"));
+    // The errors are the section's: they stay across a scope tab.
+    ui.click("plugin-scope-tab-local");
+    assert!(ui.drawn("marketplace-policy-error-blocked"));
+    assert!(ui.drawn("marketplace-ref-warning"));
+}
+
+#[test]
+fn the_kind_select_picks_the_source_and_enter_submits_the_form() {
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    ui.activate();
+    assert_eq!(ui.kind_select(), ("github".into(), false));
+    assert!(!ui.drawn("marketplace-kind-list"));
+    ui.fill(Field::MarketName, "mine");
+    ui.fill(Field::MarketRef, "acme/*");
+    // The wildcard is refused for a github source only.
+    assert!(ui.drawn("marketplace-ref-warning"));
+    ui.click(MARKET_KIND_SELECT);
+    assert!(ui.kind_select().1);
+    for k in ["github", "url"] {
+        assert!(ui.drawn(&format!("marketplace-kind-option-{k}")), "{k}");
+    }
+    ui.click("marketplace-kind-option-url");
+    assert_eq!(ui.kind_select(), ("url".into(), false));
+    assert!(!ui.drawn("marketplace-kind-list"));
+    assert!(!ui.drawn("marketplace-ref-warning"));
+    ui.page(|p| assert_eq!(p.markets().unwrap().kind, Kind::Url));
+    assert!(ui.posts().is_empty(), "a pick sends nothing");
+
+    // Enter in the source field submits; the URL goes as a url source.
+    ui.fill(Field::MarketRef, "https://acme.dev/marketplace.json");
+    ui.click("marketplace-source-input");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(
+        ui.posts(),
+        vec![market_op(
+            Scope::User,
+            Op::AddExtra {
+                name: "mine".into(),
+                source: json!({"source": "url", "url": "https://acme.dev/marketplace.json"}),
+            }
+        )]
+    );
+    ui.page(|p| {
+        let m = p.markets().unwrap();
+        // The fields clear; the select keeps its kind.
+        assert_eq!(
+            (m.name.as_str(), m.reference.as_str(), m.kind),
+            ("", "", Kind::Url)
+        );
+        assert_eq!(p.extra_marketplaces()[1].source.kind, "url");
+    });
+    // Enter in the name field, and on the closed select, submit too.
+    ui.fill(Field::MarketName, "second");
+    ui.fill(Field::MarketRef, "https://acme.dev/two.json");
+    ui.click("marketplace-name-input");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(ui.posts().len(), 2);
+    ui.fill(Field::MarketName, "third");
+    ui.fill(Field::MarketRef, "https://acme.dev/three.json");
+    ui.click(MARKET_KIND_SELECT);
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(!ui.kind_select().1);
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(ui.posts().len(), 3);
+    // The install form's Enter isn't this form's.
+    ui.fill(Field::MarketName, "fourth");
+    ui.fill(Field::MarketRef, "https://acme.dev/four.json");
+    ui.click("plugin-install-input");
+    ui.cx.simulate_keystrokes("enter");
+    ui.settle();
+    assert_eq!(ui.posts().len(), 3);
+}
+
+#[test]
+fn legacy_entries_stand_for_the_add_form_until_they_are_removed() {
+    let mut app = app();
+    let data = FixturePluginsData::empty();
+    data.edit_scope(Scope::User, |s| {
+        s.extra_known_marketplaces = vec![legacy_extra_view("acme/claude-plugins")];
+        s.legacy_extra = true;
+    });
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("marketplace-legacy"));
+    assert!(ui.drawn("marketplace-extra-0-legacy"));
+    for k in [
+        "marketplace-name-input",
+        "marketplace-source-input",
+        "marketplace-add-button",
+        MARKET_KIND_SELECT,
+    ] {
+        assert!(!ui.drawn(k), "{k}");
+    }
+    let screen = ui.screen.clone();
+    assert!(ui.cx.read(|cx| screen.read(cx).market_select().is_none()));
+    // The other scopes have the form; what is typed there stays, and under
+    // the legacy line the note doesn't show.
+    ui.click("plugin-scope-tab-project");
+    assert!(ui.drawn("marketplace-add-button"));
+    ui.fill(Field::MarketRef, "acme/claude-plugins");
+    assert!(ui.drawn("marketplace-trust-note"));
+    ui.click(MARKET_KIND_SELECT);
+    assert!(ui.kind_select().1);
+    ui.act(|p| p.set_scope(Scope::User));
+    assert!(!ui.drawn("marketplace-trust-note"));
+    assert!(!ui.drawn("marketplace-kind-list"));
+    // Removing the last legacy string brings the form back, its list closed.
+    ui.click("marketplace-remove-0");
+    assert_eq!(
+        ui.posts(),
+        vec![market_op(
+            Scope::User,
+            Op::RemoveExtra {
+                name: "acme/claude-plugins".into()
+            }
+        )]
+    );
+    assert!(!ui.drawn("marketplace-legacy"));
+    assert!(ui.drawn("marketplace-add-button"));
+    assert!(ui.drawn("marketplace-trust-note"));
+    assert_eq!(ui.kind_select(), ("github".into(), false));
+    assert_eq!(
+        ui.text(Field::MarketRef).as_deref(),
+        Some("acme/claude-plugins")
+    );
+}
+
+#[test]
+fn the_fields_clear_only_after_the_reread_and_the_placeholder_follows_the_kind() {
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    ui.fill(Field::MarketName, "mine");
+    ui.fill(Field::MarketRef, "acme/mine");
+    ui.data.hold(Gate::List);
+    ui.click("marketplace-add-button");
+    assert_eq!(ui.posts().len(), 1);
+    // The POST answered; its re-read hasn't.
+    assert_eq!(ui.text(Field::MarketName).as_deref(), Some("mine"));
+    assert!(ui.drawn("plugins-loading"));
+    ui.data.release(Gate::List);
+    ui.settle();
+    assert_eq!(ui.text(Field::MarketName).as_deref(), Some(""));
+    assert_eq!(ui.text(Field::MarketRef).as_deref(), Some(""));
+    assert!(ui.drawn("marketplace-extra-1"));
+
+    let screen = ui.screen.clone();
+    let placeholder = |ui: &mut Ui| {
+        ui.cx
+            .read(|cx| screen.read(cx).placeholder(Field::MarketRef, cx))
+    };
+    assert_eq!(placeholder(&mut ui).as_deref(), Some("owner/repo"));
+    ui.click(MARKET_KIND_SELECT);
+    ui.click("marketplace-kind-option-url");
+    assert_eq!(
+        placeholder(&mut ui).as_deref(),
+        Some("https://\u{2026}/marketplace.json")
+    );
+    assert_eq!(
+        ui.cx
+            .read(|cx| screen.read(cx).placeholder(Field::MarketName, cx))
+            .as_deref(),
+        Some("name")
+    );
+}
+
+// page.tsx:265: `{active && <MarketplacesSection … />}`.
+#[test]
+fn the_marketplaces_section_waits_for_the_active_scope() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("plugin-install"));
+    for k in [
+        "plugin-marketplaces",
+        "marketplace-name-input",
+        "marketplace-add-button",
+        MARKET_KIND_SELECT,
+    ] {
+        assert!(!ui.drawn(k), "{k}");
+    }
+    // Nothing to type into yet.
+    ui.fill(Field::MarketName, "early");
+    assert_eq!(ui.text(Field::MarketName).as_deref(), Some(""));
+    ui.data.release(Gate::List);
+    ui.settle();
+    assert!(ui.drawn("plugin-marketplaces"));
+    assert!(ui.drawn("marketplace-add-button"));
+    assert_eq!(ui.kind_select(), ("github".into(), false));
 }
