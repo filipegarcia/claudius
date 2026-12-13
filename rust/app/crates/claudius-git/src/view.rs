@@ -27,6 +27,9 @@
 //! (Escape cancels, Enter confirms, Tab cycles, the rename's default
 //! selected).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -37,10 +40,10 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{
-    Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input, InputEvent,
-    InputState, OverviewRulerDecoration, OverviewRulerDecorationCollection, OverviewRulerLane,
-    RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea,
-    TextareaState,
+    Editor, EditorState, GutterDecoration, GutterDecorationCollection, IndentInline, Input,
+    InputEvent, InputState, OutdentInline, OverviewRulerDecoration,
+    OverviewRulerDecorationCollection, OverviewRulerLane, RangeDecoration,
+    RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea, TextareaState,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -49,8 +52,8 @@ use gpui_kit::{
     ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels, Point,
     Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, Window, WindowBounds, WindowOptions, WindowVisibility, anchored, deferred,
-    div, point, px, size,
+    Subscription, Task, Window, WindowBounds, WindowOptions, WindowVisibility, anchored, canvas,
+    deferred, div, point, px, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -440,6 +443,14 @@ struct CodeView {
     _sub: Option<Subscription>,
 }
 
+/// The change rows as the last frame painted them: each one's top and
+/// bottom in the window, and the list's scroll offset they were painted at.
+#[derive(Default)]
+struct RowBounds {
+    offset: Pixels,
+    rows: HashMap<DiffSelection, (Pixels, Pixels)>,
+}
+
 pub struct GitScreen {
     data: Arc<dyn GitData>,
     mounted: Option<Mounted>,
@@ -458,6 +469,8 @@ pub struct GitScreen {
     /// The changes list's scroll: a control Tab focuses is scrolled into
     /// view (U22k2), as a browser does in the TS's `overflow-y-auto` list.
     changes_scroll: ScrollHandle,
+    /// Where the last frame painted each change row, for ↑ / ↓ (U22k2b).
+    row_bounds: Rc<RefCell<RowBounds>>,
     /// The entries count / open state the body was last scrolled for.
     console_scrolled: (usize, bool),
     menu_focus: Option<FocusHandle>,
@@ -586,6 +599,7 @@ impl GitScreen {
             console_placeholder: None,
             console_scroll: ScrollHandle::new(),
             changes_scroll: ScrollHandle::new(),
+            row_bounds: Rc::default(),
             console_scrolled: (0, false),
             menu_focus: None,
             menu_focused: false,
@@ -862,6 +876,37 @@ impl GitScreen {
         });
         self._subscriptions.push(sub);
         self.windows.push((handle, child));
+    }
+
+    /// ↑ / ↓ scroll the row they select into the changes list, by the
+    /// least that shows it (ChangesList.tsx:400, `scrollIntoView({ block:
+    /// "nearest" })`, which the TS also runs when the selection was already
+    /// at the list's end). Only the arrows call it: a click selects a row
+    /// without scrolling, and Tab's reveal is the toolkit's.
+    fn reveal_selected(&mut self) {
+        let Some(selected) = self.page().and_then(|p| p.selected.clone()) else {
+            return;
+        };
+        let painted = self.row_bounds.borrow();
+        // A row that isn't drawn (its group or folder is folded) has no
+        // bounds, and nothing scrolls.
+        let Some(&(top, bottom)) = painted.rows.get(&selected) else {
+            return;
+        };
+        let view = self.changes_scroll.bounds();
+        let offset = self.changes_scroll.offset();
+        // The row where it is drawn now, if the list scrolled since.
+        let moved = offset.y - painted.offset;
+        let to = changes::reveal_offset(
+            (f32::from(top + moved), f32::from(bottom + moved)),
+            (f32::from(view.top()), f32::from(view.bottom())),
+            f32::from(offset.y),
+            f32::from(self.changes_scroll.max_offset().y),
+        );
+        // `act` has asked for the next frame already.
+        if px(to) != offset.y {
+            self.changes_scroll.set_offset(point(offset.x, px(to)));
+        }
     }
 
     /// Runs a page step and carries out what it returns.
@@ -1770,6 +1815,8 @@ impl GitScreen {
     }
 
     fn changes(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+        // The rows drawn from here on record where they are painted.
+        self.row_bounds.borrow_mut().rows.clear();
         let Some(data) = &p.data else {
             return Self::empty("git-empty", "Loading…", c);
         };
@@ -2209,6 +2256,23 @@ impl GitScreen {
         // `<button>` there), `selected` when it is the open one. The arrows
         // walk the rows, so a row is no Tab stop; its checkbox and its
         // actions are.
+        // Where the row is painted, for ↑ / ↓ (`reveal_selected`): an
+        // absolute child the size of the row, which draws nothing.
+        let painted = self.row_bounds.clone();
+        let scroll = self.changes_scroll.clone();
+        let painted_row = selection.clone();
+        let bounds_of_row = canvas(
+            move |bounds, _, _| {
+                let mut painted = painted.borrow_mut();
+                painted.offset = scroll.offset().y;
+                painted
+                    .rows
+                    .insert(painted_row, (bounds.top(), bounds.bottom()));
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
         let row = div()
             .id(ElementId::Name(
                 format!("change-row-{}-{}", mode.as_str(), f.path).into(),
@@ -2241,6 +2305,7 @@ impl GitScreen {
             .hover(move |d| d.bg(panel_2))
             .when(is_sel, |d| d.bg(panel_2))
             .tooltip(tooltip(changes::row_title(f, mode, true)))
+            .child(bounds_of_row)
             .child(
                 // ChangesList.tsx:857-863: `aria-label`.
                 checkbox(
@@ -2419,6 +2484,18 @@ impl GitScreen {
         let area = div()
             .key_context(COMMIT_CONTEXT)
             .debug_selector(|| "commit-message".into())
+            // Tab and Shift-Tab leave a `<textarea>` in the browser;
+            // gpui-base's multi-line editor binds them to indent and
+            // outdent, which trapped the keyboard here (U22k7, as U22i's
+            // pages). The frame takes both actions first.
+            .capture_action(|_: &IndentInline, window, cx| {
+                window.focus_next(cx);
+                cx.stop_propagation();
+            })
+            .capture_action(|_: &OutdentInline, window, cx| {
+                window.focus_prev(cx);
+                cx.stop_propagation();
+            })
             .border_y_1()
             .border_color(h(c.border))
             .bg(h(c.background))
@@ -3099,9 +3176,11 @@ impl Render for GitScreen {
             .font_family(fonts::SANS)
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 this.act(|p| p.step(true), cx);
+                this.reveal_selected();
             }))
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| {
                 this.act(|p| p.step(false), cx);
+                this.reveal_selected();
             }))
             .on_action(cx.listener(|this, _: &DeleteSelected, _, cx| {
                 // Not while the row menu is open: a focused menu item isn't

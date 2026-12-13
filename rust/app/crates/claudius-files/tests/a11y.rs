@@ -5,8 +5,9 @@
 //! the tree's rows are tree items with their level and, for a folder,
 //! whether it is open; Tab walks the controls in the DOM's order and Enter
 //! or Space presses the focused one; a mouse press leaves the focus on the
-//! screen; a disabled control says so and Tab skips it. macOS (the CoreText
-//! text system).
+//! screen; a disabled control says so and Tab skips it. The context menu
+//! (U22k6): its layout, its items from the keyboard, and the reveal item
+//! while its request runs. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -14,11 +15,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use claudius_a11y::{Role, Toggled, probe};
+use claudius_files::data::{
+    ContentSearch, FileContent, FilesFuture, Listing, NewKind, SearchResult, WorkspaceRoot,
+};
 use claudius_files::fixture::FixtureFilesData;
 use claudius_files::model::{Dialog, Request};
 use claudius_files::view::RouteInfo;
-use claudius_files::{FilesEvent, FilesScreen};
+use claudius_files::{FilesData, FilesEvent, FilesScreen};
 use claudius_gpui_theme::ThemeName;
+use futures::channel::oneshot;
 use gpui::{
     AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
@@ -78,9 +83,20 @@ fn open(app: &mut TestAppContext, data: FixtureFilesData) -> Ui {
 
 /// The screen under gpui-kit's root view, which binds Tab and Shift-Tab.
 fn open_at(app: &mut TestAppContext, data: FixtureFilesData, route: RouteInfo) -> Ui {
-    probe::enable();
     let data = Arc::new(data);
-    let shared: Arc<dyn claudius_files::FilesData> = data.clone();
+    let shared: Arc<dyn FilesData> = data.clone();
+    open_over(app, data, shared, route)
+}
+
+/// The screen over `shared`, which answers from `data` (the fixture
+/// itself, or a wrapper around it).
+fn open_over(
+    app: &mut TestAppContext,
+    data: Arc<FixtureFilesData>,
+    shared: Arc<dyn FilesData>,
+    route: RouteInfo,
+) -> Ui {
+    probe::enable();
     let (handle, view) = app
         .update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -792,4 +808,320 @@ fn tab_scrolls_the_focused_row_into_the_tree() {
         ui.press("shift-tab");
     }
     assert_eq!(row(&mut ui, "data/").top(), area.top());
+}
+
+// ---- U22k6: the context menu ---------------------------------------------------
+
+/// The fixture, with the reveal request held until the test lets it go
+/// (the fixture's own answers at once).
+struct HeldReveal {
+    inner: Arc<FixtureFilesData>,
+    gate: Mutex<Option<oneshot::Receiver<()>>>,
+}
+
+impl FilesData for HeldReveal {
+    fn roots(&self, ws: &str) -> FilesFuture<Vec<WorkspaceRoot>> {
+        self.inner.roots(ws)
+    }
+    fn list(&self, ws: &str, root: Option<&str>, path: &str) -> FilesFuture<Listing> {
+        self.inner.list(ws, root, path)
+    }
+    fn search(&self, ws: &str, root: Option<&str>, q: &str) -> FilesFuture<SearchResult> {
+        self.inner.search(ws, root, q)
+    }
+    fn read(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<FileContent> {
+        self.inner.read(ws, root, rel)
+    }
+    fn save(&self, ws: &str, root: &str, rel: &str, text: &str) -> FilesFuture<()> {
+        self.inner.save(ws, root, rel, text)
+    }
+    fn delete(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<()> {
+        self.inner.delete(ws, root, rel)
+    }
+    fn rename(&self, ws: &str, root: &str, rel: &str, next: &str) -> FilesFuture<()> {
+        self.inner.rename(ws, root, rel, next)
+    }
+    fn create(&self, ws: &str, root: &str, path: &str, kind: NewKind) -> FilesFuture<()> {
+        self.inner.create(ws, root, path, kind)
+    }
+    fn content_search(
+        &self,
+        ws: &str,
+        root: &str,
+        folder: &str,
+        q: &str,
+        case_sensitive: bool,
+    ) -> FilesFuture<ContentSearch> {
+        self.inner
+            .content_search(ws, root, folder, q, case_sensitive)
+    }
+    fn reveal(&self, ws: &str, root: Option<&str>, rel: &str) -> FilesFuture<()> {
+        let answer = self.inner.reveal(ws, root, rel);
+        let gate = self.gate.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            answer.await
+        })
+    }
+    fn image(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<(Vec<u8>, String)> {
+        self.inner.image(ws, root, rel)
+    }
+}
+
+impl Ui {
+    fn reveals(&self) -> Vec<String> {
+        self.data
+            .requests()
+            .into_iter()
+            .filter_map(|r| match r {
+                Request::Reveal { rel, .. } => Some(rel),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn menu_busy(&mut self) -> Option<bool> {
+        self.page(|p| p.menu.as_ref().map(|m| m.busy))
+    }
+}
+
+/// FilePathContextMenu.tsx:94-112, :126 (`disabled={busy}`): while the
+/// reveal request runs the item keeps its role and name, is disabled, has
+/// no press and is no Tab stop; the menu stays until the answer, then
+/// closes (`finally { onClose() }`).
+#[test]
+fn the_reveal_item_is_disabled_while_its_request_runs() {
+    let mut app = app();
+    let data = Arc::new(demo());
+    let (release, gate) = oneshot::channel();
+    let held: Arc<dyn FilesData> = Arc::new(HeldReveal {
+        inner: data.clone(),
+        gate: Mutex::new(Some(gate)),
+    });
+    let mut ui = open_over(&mut app, data, held, route(true));
+    ui.click_with("files-row-README.md", MouseButton::Right);
+    assert_eq!(ui.menu_busy(), Some(false));
+    assert!(live(&ui.find("files-menu-reveal")));
+
+    ui.click("files-menu-reveal");
+    assert_eq!(ui.menu_busy(), Some(true), "the menu stays while it runs");
+    assert_eq!(ui.reveals(), ["README.md"]);
+    let busy = ui.find("files-menu-reveal");
+    assert_eq!(
+        says(&busy),
+        (
+            Some(Role::MenuItem),
+            Some(claudius_files::rules::reveal_label()),
+            None
+        )
+    );
+    assert!(off(&busy), "disabled, and without a press");
+    // A second click and the keyboard send nothing more: the item was the
+    // last Tab stop (see the next test) and is none now.
+    ui.click("files-menu-reveal");
+    assert_eq!(ui.reveals(), ["README.md"]);
+    assert!(ui.screen_focused());
+    ui.keys("shift-tab");
+    let in_menu = ui.cx.update(|window, _| {
+        let stack = window.context_stack();
+        stack.iter().any(|c| c.contains("FilesMenu"))
+    });
+    assert!(!in_menu, "Shift-Tab passed the disabled item");
+    ui.press("enter");
+    ui.press("space");
+    assert_eq!(ui.reveals(), ["README.md"]);
+    assert_eq!(ui.menu_busy(), Some(true));
+
+    // The answer closes the menu.
+    release.send(()).unwrap();
+    ui.settle();
+    assert_eq!(ui.menu_busy(), None);
+    assert!(ui.maybe("file-path-context-menu").is_none());
+    assert_eq!(ui.reveals(), ["README.md"]);
+}
+
+/// The menu's items are the page's last Tab stops (the menu is drawn over
+/// the page, after it): Shift-Tab from the screen reaches them, last
+/// first, and Enter or Space presses the focused one.
+#[test]
+fn the_keyboard_reaches_the_context_menu_s_items() {
+    // A folder: "Find in folder" is the last, Reveal the one before.
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.click_with("files-row-src/", MouseButton::Right);
+    assert!(ui.screen_focused(), "the right-click left the focus there");
+    ui.keys("shift-tab");
+    assert!(!ui.screen_focused());
+    ui.press("enter");
+    assert!(ui.page(|p| p.folder_find.is_some() && p.menu.is_none()));
+    assert!(ui.reveals().is_empty());
+    drop(ui);
+
+    let mut ui = open(&mut app, demo());
+    ui.click_with("files-row-src/", MouseButton::Right);
+    ui.keys("shift-tab");
+    ui.keys("shift-tab");
+    ui.press("space");
+    assert_eq!(ui.reveals(), ["src/"]);
+    assert!(ui.page(|p| p.menu.is_none() && p.folder_find.is_none()));
+    assert!(ui.screen_focused());
+    drop(ui);
+
+    // A file: Reveal is the only item, and the last stop.
+    let mut ui = open(&mut app, demo());
+    ui.click_with("files-row-notes.txt", MouseButton::Right);
+    ui.keys("shift-tab");
+    ui.press("enter");
+    assert_eq!(ui.reveals(), ["notes.txt"]);
+    // The item went away with the menu: the focus is back on the screen,
+    // whose keys go on working (in the TS the page listens on the
+    // document).
+    assert!(ui.page(|p| p.menu.is_none()));
+    assert!(ui.screen_focused());
+    ui.keys("cmd-shift-f");
+    assert!(ui.page(|p| p.folder_find.is_some()));
+    drop(ui);
+
+    // Escape on a focused item closes the menu, and the same holds.
+    let mut ui = open(&mut app, demo());
+    ui.click_with("files-row-src/", MouseButton::Right);
+    ui.keys("shift-tab");
+    assert!(!ui.screen_focused());
+    ui.keys("escape");
+    assert!(ui.page(|p| p.menu.is_none()));
+    assert!(ui.reveals().is_empty());
+    assert!(ui.screen_focused());
+    ui.keys("cmd-shift-f");
+    assert!(ui.page(|p| p.folder_find.is_some()));
+    drop(ui);
+
+    // Escape with the focus in the search field leaves it there.
+    let mut ui = open(&mut app, demo());
+    ui.click("files-search");
+    assert!(!ui.screen_focused());
+    ui.click_with("files-row-src/", MouseButton::Right);
+    ui.keys("escape");
+    assert!(ui.page(|p| p.menu.is_none()));
+    assert!(!ui.screen_focused(), "the field keeps the focus");
+    ui.typed("ma");
+    assert_eq!(ui.page(|p| p.query.clone()), "ma");
+    drop(ui);
+
+    // Tab from the item wraps to the page's first control, the Chat link.
+    let mut ui = open(&mut app, demo());
+    ui.click_with("files-row-notes.txt", MouseButton::Right);
+    ui.keys("shift-tab");
+    ui.keys("tab");
+    ui.press("enter");
+    assert_eq!(ui.events().last(), Some(&FilesEvent::OpenUrl("/".into())));
+}
+
+/// FilePathContextMenu.tsx:119-131: `w-56 … border … py-1 text-xs` around
+/// `flex w-full items-center gap-2 px-3 py-1.5` items, at the pointer
+/// (`clamp`, :164-170, keeps it 8 px inside the window).
+#[test]
+fn the_context_menu_is_laid_out_as_in_ts() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    let at = ui.cx.debug_bounds(sel("files-row-src/")).unwrap().center();
+    ui.click_with("files-row-src/", MouseButton::Right);
+    let menu = ui.find("file-path-context-menu").bounds.unwrap();
+    let reveal = ui.find("files-menu-reveal").bounds.unwrap();
+    let find = ui.find("files-menu-find").bounds.unwrap();
+    // At the pointer (`clamp` rounds it, :169), `w-56` wide.
+    let round =
+        |x: gpui::Pixels| px(claudius_files::rules::js_round(f64::from(f32::from(x))) as f32);
+    assert_eq!(menu.origin, gpui::point(round(at.x), round(at.y)));
+    assert_eq!(menu.size.width, px(224.));
+    // An item: `text-xs` (a 16 px line) in `py-1.5`, the panel's width
+    // inside its 1 px border.
+    for item in [reveal, find] {
+        assert_eq!(item.left(), menu.left() + px(1.));
+        assert_eq!(item.size.width, px(222.));
+        assert_eq!(item.size.height, px(28.));
+    }
+    // `py-1` inside the border, the items one under the other.
+    assert_eq!(reveal.top(), menu.top() + px(5.));
+    assert_eq!(find.top(), reveal.bottom());
+    assert_eq!(menu.bottom(), find.bottom() + px(5.));
+
+    // A file's menu has the one item (the TS's whole menu).
+    ui.click_with("files-row-notes.txt", MouseButton::Right);
+    let menu = ui.find("file-path-context-menu").bounds.unwrap();
+    assert_eq!(menu.size, size(px(224.), px(38.)));
+
+    // Near the window's corner it is kept 8 px inside by its own size, as
+    // the TS's second `clamp` does with the measured panel (:60-65).
+    let view = ui.view.clone();
+    ui.cx.update(|_, cx| {
+        view.update(cx, |s, cx| {
+            s.act(cx, |p| {
+                let tree = p.trees[0].id;
+                p.open_menu(tree, "notes.txt", false, 5000., 5000.);
+                Vec::new()
+            });
+            cx.notify();
+        })
+    });
+    ui.settle();
+    let menu = ui.find("file-path-context-menu").bounds.unwrap();
+    assert_eq!(menu.size, size(px(224.), px(38.)));
+    assert_eq!(
+        menu.origin,
+        gpui::point(px(1280. - 224. - 8.), px(820. - 38. - 8.))
+    );
+    // A folder's, two items high, and just inside the gutter: it moves by
+    // the few pixels it is over, on each axis.
+    let view = ui.view.clone();
+    ui.cx.update(|_, cx| {
+        view.update(cx, |s, cx| {
+            s.act(cx, |p| {
+                let tree = p.trees[0].id;
+                p.open_menu(tree, "src/", true, 1050., 750.);
+                Vec::new()
+            });
+            cx.notify();
+        })
+    });
+    ui.settle();
+    let menu = ui.find("file-path-context-menu").bounds.unwrap();
+    assert_eq!(menu.size, size(px(224.), px(66.)));
+    assert_eq!(
+        menu.origin,
+        gpui::point(px(1280. - 224. - 8.), px(820. - 66. - 8.))
+    );
+    // And at the window's start.
+    ui.cx.update(|_, cx| {
+        view.update(cx, |s, cx| {
+            s.act(cx, |p| {
+                let tree = p.trees[0].id;
+                p.open_menu(tree, "src/", true, 2., 3.);
+                Vec::new()
+            });
+            cx.notify();
+        })
+    });
+    ui.settle();
+    let menu = ui.find("file-path-context-menu").bounds.unwrap();
+    assert_eq!(menu.origin, gpui::point(px(8.), px(8.)));
+}
+
+/// A mouse press on an item never took the focus, so the menu's going
+/// leaves it where it was: here on the header's Chat link, not moved to
+/// the screen as after a press from the keyboard.
+#[test]
+fn a_mouse_press_on_an_item_leaves_the_focus_where_it_was() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.tabs(1);
+    assert!(!ui.screen_focused());
+    let before = ui.cx.update(|window, cx| window.focused(cx));
+    ui.click_with("files-row-notes.txt", MouseButton::Right);
+    ui.click("files-menu-reveal");
+    assert_eq!(ui.reveals(), ["notes.txt"]);
+    assert!(ui.page(|p| p.menu.is_none()));
+    assert!(!ui.screen_focused());
+    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
 }

@@ -456,6 +456,27 @@ pub fn step_selection(
     (idx != Some(next)).then(|| order[next].clone())
 }
 
+/// Where the list's scroll offset goes so the row the arrows selected
+/// shows (ChangesList.tsx:400, `scrollIntoView({ block: "nearest" })`):
+/// the least scroll that shows it, and `offset` itself when the row is
+/// already in view (or covers it). `row` and `view` are `(top, bottom)` as
+/// drawn at `offset`; an offset runs from `0` (the list's start) down to
+/// `-max` (its end).
+pub fn reveal_offset(row: (f32, f32), view: (f32, f32), offset: f32, max: f32) -> f32 {
+    let ((top, bottom), (view_top, view_bottom)) = (row, view);
+    let by = if top < view_top && bottom > view_bottom {
+        0.
+    } else if top < view_top {
+        view_top - top
+    } else if bottom > view_bottom {
+        // Its end to the view's end, but never its start past the view's.
+        (view_bottom - bottom).max(view_top - top)
+    } else {
+        0.
+    };
+    (offset + by).clamp(-max.max(0.), 0.)
+}
+
 /// A folder's tri-state checkbox (ChangesList.tsx:739): `Some(true)` all
 /// checked, `Some(false)` none, `None` some (indeterminate).
 pub fn dir_checked(node: &DirNode, is_checked: impl Fn(&str) -> bool) -> Option<bool> {

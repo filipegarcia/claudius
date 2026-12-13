@@ -431,6 +431,7 @@ impl CommunityScreen {
                     .when(!enabled, |d| d.opacity(0.5)),
                 "community-dm-composer",
             )
+            .map(super::tab_leaves)
             .child(
                 Textarea::new(&i.dm)
                     .appearance(false)
@@ -519,7 +520,7 @@ impl CommunityScreen {
             None => div().into_any_element(),
         };
         let body: AnyElement = match inputs {
-            Some(n) => field(div(), "community-new-dm-body")
+            Some(n) => super::tab_leaves(field(div(), "community-new-dm-body"))
                 .child(Textarea::new(&n.body).appearance(false).text_size(px(14.)))
                 .into_any_element(),
             None => div().into_any_element(),

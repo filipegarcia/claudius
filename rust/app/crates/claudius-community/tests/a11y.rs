@@ -894,3 +894,254 @@ fn a_click_in_the_message_list_does_not_scroll_it() {
         262.0.into()
     );
 }
+
+// ---- U22k7: every Tab stop of the admin panel ---------------------------------
+
+/// How many Tabs (or Shift-Tabs) bring the focus back to where the first
+/// one put it; 121 when it never comes back.
+fn lap(ui: &mut Ui, back: bool) -> usize {
+    let step = |ui: &mut Ui| {
+        if back {
+            ui.back_tabs(1)
+        } else {
+            ui.tabs(1)
+        }
+        ui.focused()
+    };
+    let first = step(ui);
+    (1..=120).find(|_| step(ui) == first).unwrap_or(121)
+}
+
+/// The Tab stops drawn: the enabled controls and the text fields.
+fn stops(ui: &mut Ui) -> usize {
+    ui.cx.update(|window, _| {
+        let controls = probe::all(window)
+            .iter()
+            .filter(|s| s.focusable() && !s.disabled())
+            .count();
+        controls + probe::fields(window).len()
+    })
+}
+
+fn admin_texts(ui: &mut Ui) -> Vec<String> {
+    let screen = ui.screen.clone();
+    ui.cx.read(|cx| {
+        Field::ALL
+            .iter()
+            .map(|f| screen.read(cx).admin_text(*f, cx).unwrap_or_default())
+            .collect()
+    })
+}
+
+/// A browser's Tab leaves a `<textarea>`. gpui-base's multi-line editor
+/// binds Tab and Shift-Tab to indent and outdent, which kept the keyboard
+/// in the DM box, the New DM body and the panel's announcement: every
+/// lap ends, both ways, and passes each stop once.
+#[test]
+fn tab_and_shift_tab_leave_the_multi_line_fields() {
+    type Scene = (&'static str, bool, &'static [&'static str], usize);
+    let scenes: [Scene; 4] = [
+        ("the chat", false, &[], 13),
+        ("a DM thread", false, &["community-dm-conv-grace"], 9),
+        ("the New DM card", false, &["community-dm-new"], 17),
+        ("the admin panel", true, &["community-admin-toggle"], 56),
+    ];
+    for (what, admin, clicks, expected) in scenes {
+        for back in [false, true] {
+            let app = &mut app();
+            let mut ui = linus(app, admin);
+            for id in clicks {
+                ui.click(id);
+            }
+            assert_eq!(stops(&mut ui), expected, "{what}");
+            assert_eq!(lap(&mut ui, back), expected, "{what}, back: {back}");
+        }
+    }
+
+    // The announcement keeps what was typed, and no indent.
+    let app = &mut app();
+    let mut ui = panel(app);
+    let body = Field::ALL
+        .iter()
+        .position(|f| *f == Field::AnnounceBody)
+        .unwrap();
+    let slug = Field::ALL.iter().position(|f| *f == Field::Slug).unwrap();
+    ui.back_tabs(22);
+    ui.cx.simulate_input("a");
+    // (past Send, which the text enabled)
+    ui.tabs(2);
+    ui.cx.simulate_input("b");
+    ui.settle();
+    let texts = admin_texts(&mut ui);
+    assert_eq!((texts[body].as_str(), texts[slug].as_str()), ("a", "b"));
+    ui.back_tabs(2);
+    ui.cx.simulate_input("c");
+    ui.back_tabs(1);
+    ui.cx.simulate_input("d");
+    ui.settle();
+    let texts = admin_texts(&mut ui);
+    assert_eq!(
+        (texts[body].as_str(), texts[slug].as_str()),
+        ("ac", "b"),
+        "Shift-Tab went on to the room select"
+    );
+}
+
+/// What a stop of the panel does.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// A text field: typing lands in it.
+    Types(Field),
+    /// Enter sends this request.
+    Sends(&'static str),
+    /// Enter opens the confirm that starts so.
+    Asks(&'static str),
+    /// Enter opens the DM with this member.
+    Dms(&'static str),
+    /// Space opens this select.
+    Opens(&'static str),
+    Purge,
+    /// One's own row: `onSelectNick` refuses one's own nickname.
+    OwnRow,
+    Close,
+}
+
+/// AdminPanel.tsx:348-810, top to bottom, with every gated button enabled
+/// (an announcement, a slug and a name, a ban value and a word typed).
+const PANEL: [Stop; 30] = [
+    Stop::Close,                                // :355
+    Stop::Types(Field::KillReason),             // :384
+    Stop::Asks("Disable the community"),        // :391
+    Stop::Opens("community-admin-room"),        // :434
+    Stop::Types(Field::AnnounceBody),           // :445
+    Stop::Sends("POST /messages "),             // :452
+    Stop::Types(Field::Slug),                   // :470
+    Stop::Types(Field::Name),                   // :484
+    Stop::Types(Field::Desc),                   // :490
+    Stop::Sends("POST /rooms "),                // :496
+    Stop::Asks("Hard-delete EVERY message"),    // :526
+    Stop::Types(Field::Keep),                   // :536
+    Stop::Asks("Trim #general"),                // :549
+    Stop::Sends("GET /rooms/general/members "), // :571
+    Stop::OwnRow,                               // :643, a row each
+    Stop::Dms("ada"),
+    Stop::Dms("mod-team"),
+    Stop::Dms("grace"),
+    Stop::Dms("lurker"),
+    Stop::Opens("community-admin-ban-kind"), // :665
+    Stop::Types(Field::BanValue),            // :673
+    Stop::Types(Field::BanReason),           // :680
+    Stop::Purge,                             // :687
+    Stop::Sends("POST /bans "),              // :696
+    Stop::Sends("DELETE /bans/1 "),          // :733, a ban each
+    Stop::Sends("DELETE /bans/2 "),
+    Stop::Types(Field::Word),                           // :756
+    Stop::Sends("POST /banned-words "),                 // :766
+    Stop::Sends("DELETE /banned-words/free%20crypto "), // :795, a word each
+    Stop::Sends("DELETE /banned-words/buy%20followers "),
+];
+
+/// Every Tab stop of the panel, in the TS's order. The panel is the last
+/// aside (CommunityChat.tsx:507), so its n-th stop from the end is the
+/// n-th Shift-Tab from the top; each stop is told by what it does.
+#[test]
+fn tab_walks_the_admin_panel_in_the_dom_s_order() {
+    walk_panel(0..10);
+}
+
+/// The same, in three tests that run side by side.
+#[test]
+fn tab_walks_the_admin_panel_s_middle() {
+    walk_panel(10..20);
+}
+
+#[test]
+fn tab_walks_the_admin_panel_s_end() {
+    walk_panel(20..PANEL.len());
+}
+
+fn walk_panel(part: std::ops::Range<usize>) {
+    for (i, stop) in PANEL.iter().enumerate().skip(part.start).take(part.len()) {
+        let app = &mut app();
+        let mut ui = panel(app);
+        let before = stops(&mut ui);
+        ui.typ(Field::AnnounceBody, "hi");
+        ui.typ(Field::Slug, "x");
+        ui.typ(Field::Name, "X");
+        ui.typ(Field::BanValue, "bob");
+        ui.typ(Field::Word, "spam");
+        // Send, Create channel, Add ban and Add (a word) are stops now.
+        assert_eq!(stops(&mut ui), before + 4);
+        ui.cx.update(|window, cx| window.blur(cx));
+        ui.settle();
+        let texts = admin_texts(&mut ui);
+        let sent = ui.data.admin_log().len();
+        let purge = ui.find("community-admin-ban-purge").toggled();
+        ui.back_tabs(PANEL.len() - i);
+
+        // (before any typing: a select takes letters as a type-ahead)
+        if let Stop::Opens(id) = stop {
+            assert_eq!(ui.find(id).expanded(), Some(false));
+            ui.keys("space");
+            assert_eq!(ui.find(id).expanded(), Some(true), "stop {i}");
+            continue;
+        }
+
+        // Typing lands in the focused field, and in no other.
+        ui.cx.simulate_input("q");
+        ui.settle();
+        let typed: Vec<Field> = Field::ALL
+            .iter()
+            .zip(texts.iter().zip(admin_texts(&mut ui)))
+            .filter(|(_, (was, is))| *was != is)
+            .map(|(f, _)| *f)
+            .collect();
+        if let Stop::Types(f) = stop {
+            assert_eq!(typed, [*f], "stop {i}");
+            continue;
+        }
+        assert_eq!(typed, [], "stop {i}: {stop:?}");
+
+        ui.press("enter");
+        let log = ui.data.admin_log();
+        let first = log.get(sent).map(String::as_str).unwrap_or_default();
+        let asked = ui
+            .page(|p| {
+                let dialog = p.chat.as_ref().and_then(|c| c.dialog.as_ref());
+                dialog.map(|d| d.message().to_string())
+            })
+            .unwrap_or_default();
+        let open = ui.drawn("community-admin-panel");
+        let did = (
+            first,
+            asked.as_str(),
+            ui.peer(),
+            open && ui.find("community-admin-ban-purge").toggled() != purge,
+            open,
+        );
+        let nothing = ("", "", None, false, true);
+        match stop {
+            Stop::Sends(request) => {
+                assert!(first.starts_with(request), "stop {i}: {first:?}");
+                assert_eq!(
+                    ("", "", None, false, true),
+                    ("", did.1, did.2, did.3, did.4)
+                );
+            }
+            Stop::Asks(question) => {
+                assert!(asked.starts_with(question), "stop {i}: {asked:?}");
+                assert_eq!(
+                    ("", "", None, false, true),
+                    (did.0, "", did.2, did.3, did.4)
+                );
+            }
+            Stop::Dms(nick) => {
+                assert_eq!(did, ("", "", Some((*nick).to_owned()), false, true));
+            }
+            Stop::Purge => assert_eq!(did, ("", "", None, true, true), "stop {i}"),
+            Stop::OwnRow => assert_eq!(did, nothing, "stop {i}"),
+            Stop::Close => assert_eq!(did, ("", "", None, false, false), "stop {i}"),
+            Stop::Types(_) | Stop::Opens(_) => unreachable!(),
+        }
+    }
+}

@@ -45,7 +45,9 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
+};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -2379,4 +2381,20 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
         }),
     )
     .into_any_element()
+}
+
+/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
+/// multi-line editor binds them to indent and outdent, which trapped the
+/// keyboard in the field (U22k7, as U22i's pages). The field's frame takes
+/// both actions first and moves the focus on.
+pub(crate) fn tab_leaves<E: gpui_kit::InteractiveElement>(frame: E) -> E {
+    frame
+        .capture_action(|_: &IndentInline, window, cx| {
+            window.focus_next(cx);
+            cx.stop_propagation();
+        })
+        .capture_action(|_: &OutdentInline, window, cx| {
+            window.focus_prev(cx);
+            cx.stop_propagation();
+        })
 }

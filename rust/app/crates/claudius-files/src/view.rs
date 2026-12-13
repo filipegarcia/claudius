@@ -33,10 +33,11 @@ use gpui_kit::component::input::{
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, KeyBinding,
-    MouseButton, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled,
-    Subscription, Window, anchored, deferred, div, img, point, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
+    FocusHandle, Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement,
+    KeyBinding, MouseButton, ParentElement as _, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, anchored, deferred, div, img,
+    point, px,
 };
 
 use claudius_dialog::{Ids, Look, PageDialog, Spec};
@@ -51,6 +52,12 @@ gpui_kit::actions!(files, [OpenFind, OpenFolderFind, Dismiss]);
 
 /// The screen's key context.
 pub const CONTEXT: &str = "FilesScreen";
+/// The context menu's, inside it: the focus is on one of its items.
+const MENU_CONTEXT: &str = "FilesMenu";
+/// The context menu's `w-56`, and an item's height: `text-xs` (a 16 px
+/// line) in `py-1.5` (FilePathContextMenu.tsx:119, :127).
+const MENU_WIDTH: f64 = 224.;
+const MENU_ITEM_HEIGHT: f64 = 28.;
 
 /// ⌘F / Ctrl+F find in file, ⌘⇧F / Ctrl+Shift+F find in folder, Escape
 /// closes the menu, the dialog or a find panel.
@@ -615,6 +622,17 @@ impl FilesScreen {
 
     fn on_dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.page.menu.is_some() {
+            // An item the keyboard focused goes away with the menu: the
+            // focus goes back to the screen, so its keys go on working (in
+            // the TS it falls to the body, and the page listens on the
+            // document).
+            if window
+                .context_stack()
+                .iter()
+                .any(|c| c.contains(MENU_CONTEXT))
+            {
+                window.focus(&self.focus, cx);
+            }
             self.page.close_menu();
         } else if self.page.dialog.is_some() {
             self.page.cancel_dialog();
@@ -625,8 +643,16 @@ impl FilesScreen {
         } else {
             return;
         }
-        let _ = window;
         cx.notify();
+    }
+
+    /// A menu item pressed from the keyboard has the focus and goes away
+    /// with the menu: the focus goes back to the screen (see
+    /// [`on_dismiss`](Self::on_dismiss)). A mouse press never took it.
+    fn leave_menu(&self, press: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(press, ClickEvent::Keyboard(_)) {
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// Types into the header's search box (tests, screenshots).
@@ -1917,11 +1943,16 @@ impl FilesScreen {
     fn menu(&self, c: &Colors, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let m = self.page.menu.as_ref()?;
         let vp = window.viewport_size();
+        // FilePathContextMenu.tsx:60-65: the TS clamps by its estimate for
+        // the first paint and again by the measured panel before it shows.
+        // The panel's size is known here: `w-56`, and a 1 px border and
+        // `py-1` around its 28 px items.
+        let items = if m.is_dir { 2. } else { 1. };
         let (left, top) = rules::clamp_menu(
             m.x,
             m.y,
-            rules::MENU_EST_WIDTH,
-            rules::MENU_EST_HEIGHT,
+            MENU_WIDTH,
+            10. + MENU_ITEM_HEIGHT * items,
             f64::from(f32::from(vp.width)),
             f64::from(f32::from(vp.height)),
         );
@@ -1953,7 +1984,8 @@ impl FilesScreen {
         )
         .when(busy, |d| d.opacity(0.5))
         .when(!busy, |d| {
-            d.on_click(cx.listener(|this, _, _, cx| {
+            d.on_click(cx.listener(|this, press, window, cx| {
+                this.leave_menu(press, window, cx);
                 let fx = this.page.reveal();
                 this.run(fx, cx);
             }))
@@ -1967,7 +1999,8 @@ impl FilesScreen {
                 "Find in folder".into(),
                 true,
             )
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(|this, press, window, cx| {
+                this.leave_menu(press, window, cx);
                 this.page.menu_find_in_folder();
                 cx.notify();
             }))
@@ -1979,13 +2012,16 @@ impl FilesScreen {
             // FilePathContextMenu.tsx:117-118.
             .role(Role::Menu)
             .aria_label(format!("Actions for {}", m.rel_path))
-            .w(px(224.))
+            .key_context(MENU_CONTEXT)
+            .w(px(MENU_WIDTH as f32))
             .rounded(px(6.))
             .border_1()
             .border_color(c.border)
             .bg(c.panel)
             .py(px(4.))
+            // `text-xs`: 12 px on a 16 px line (an item is 28 px high).
             .text_size(px(12.))
+            .line_height(px(16.))
             .shadow_lg()
             .occlude()
             .on_mouse_down_out(cx.listener(|this, ev: &gpui_kit::MouseDownEvent, _, cx| {

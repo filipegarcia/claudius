@@ -3,24 +3,26 @@
 //! description and state the React page gives it; the changes are options
 //! the arrows walk from the moment the page shows (ChangesList.tsx:403);
 //! Tab reaches the controls in the DOM's order and Enter or Space presses
-//! them; a mouse press leaves the focus on the page. macOS (the CoreText
-//! text system).
+//! them; a mouse press leaves the focus on the page. The arrows scroll the
+//! change they select into view (U22k2b), and a row's hidden actions show
+//! while the keyboard focuses them (U22k7). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};
 
 use claudius_a11y::{Role, Toggled, probe};
-use claudius_git::changes::DiffMode;
+use claudius_git::changes::{DiffMode, DiffSelection, nav_order, reveal_offset};
 use claudius_git::data::GitData;
 use claudius_git::fixture::{Call, FixtureGitData};
 use claudius_git::page::{GitPage, Scope};
-use claudius_git::view::{GitEvent, GitScreen};
+use claudius_git::view::{GitEvent, GitScreen, SelectNext};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
     AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, TestAppContext, TestDispatcher,
-    VisualTestContext, WindowOptions, px, size,
+    MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent,
+    TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -1142,4 +1144,361 @@ fn tab_scrolls_the_focused_control_into_the_changes_list() {
     assert!(list_top(&mut ui) > scrolled, "scrolled back up");
     ui.press("space");
     assert_eq!(ui.page(GitPage::all_checked), Some(true));
+}
+
+// ---- U22k2b: the arrows scroll the selected change into view ---------------
+
+/// The page in a short window, where the changes list (282 px of rows)
+/// has 179 px, and the list's area.
+fn short(app: &mut TestAppContext) -> (Ui, gpui::Bounds<gpui::Pixels>) {
+    let mut ui = open(app);
+    ui.cx.simulate_resize(size(px(1440.), px(420.)));
+    ui.settle();
+    let area = ui.find("changes-scroll").bounds.unwrap();
+    (ui, area)
+}
+
+impl Ui {
+    fn list_top(&mut self) -> gpui::Pixels {
+        self.cx.debug_bounds("changes-list").unwrap().top()
+    }
+
+    /// Where a change's row is drawn (also outside the list's area).
+    fn row_bounds(&mut self, s: &DiffSelection) -> gpui::Bounds<gpui::Pixels> {
+        self.cx
+            .debug_bounds(leak(&row(s.mode.as_str(), &s.path)))
+            .unwrap_or_else(|| panic!("{} isn't drawn", s.path))
+    }
+
+    /// The file rows in the order the arrows walk them.
+    fn order(&mut self) -> Vec<DiffSelection> {
+        self.page(|p| {
+            nav_order(
+                &p.groups(),
+                p.group_by_directory,
+                &p.collapsed_groups,
+                &p.collapsed_dirs,
+            )
+        })
+    }
+
+    /// The wheel over the changes list, `dy` px (negative: towards its end).
+    fn wheel(&mut self, dy: f32) {
+        let position = self.find("changes-scroll").bounds.unwrap().center();
+        self.cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            ..Default::default()
+        });
+        self.settle();
+    }
+}
+
+fn inside(row: gpui::Bounds<gpui::Pixels>, area: gpui::Bounds<gpui::Pixels>) -> bool {
+    row.top() >= area.top() && row.bottom() <= area.bottom()
+}
+
+/// ChangesList.tsx:400, `rowEl.scrollIntoView({ block: "nearest" })`: ↓ and
+/// ↑ scroll the row they select into the list by the least that shows it,
+/// and not at all when it is in view.
+#[test]
+fn the_arrows_scroll_the_selected_change_into_view() {
+    let mut app = app();
+    let (mut ui, area) = short(&mut app);
+    let order = ui.order();
+    assert!(order.len() >= 8, "{} rows", order.len());
+    assert_eq!(ui.list_top(), area.top(), "at its start on arrival");
+
+    // ↓ through every row.
+    let (mut stayed, mut moved) = (0, 0);
+    for next in &order {
+        let before = ui.row_bounds(next);
+        let top = ui.list_top();
+        ui.keys("down");
+        assert_eq!(ui.page(|p| p.selected.clone()).as_ref(), Some(next));
+        let after = ui.row_bounds(next);
+        if inside(before, area) {
+            assert_eq!(ui.list_top(), top, "{} was in view", next.path);
+            stayed += 1;
+        } else {
+            // Past the end: its end comes to the area's end, no further.
+            assert!(before.bottom() > area.bottom(), "{}", next.path);
+            assert_eq!(after.bottom(), area.bottom(), "{}", next.path);
+            assert_eq!(ui.list_top(), top - (before.bottom() - area.bottom()));
+            moved += 1;
+        }
+        assert!(inside(after, area), "{} shows", next.path);
+    }
+    assert!(stayed >= 3 && moved >= 3, "{stayed} stayed, {moved} moved");
+    let end = ui.list_top();
+    assert!(end < area.top());
+
+    // ↑ back to the first: a row above the area comes to its start.
+    let (mut stayed, mut moved) = (0, 0);
+    for next in order.iter().rev().skip(1) {
+        let before = ui.row_bounds(next);
+        let top = ui.list_top();
+        ui.keys("up");
+        assert_eq!(ui.page(|p| p.selected.clone()).as_ref(), Some(next));
+        let after = ui.row_bounds(next);
+        if inside(before, area) {
+            assert_eq!(ui.list_top(), top, "{} was in view", next.path);
+            stayed += 1;
+        } else {
+            assert!(before.top() < area.top(), "{}", next.path);
+            assert_eq!(after.top(), area.top(), "{}", next.path);
+            assert_eq!(ui.list_top(), top + (area.top() - before.top()));
+            moved += 1;
+        }
+    }
+    assert!(stayed >= 3 && moved >= 3, "{stayed} stayed, {moved} moved");
+    // The first row shows, but the list's own header above it stays
+    // scrolled out: "nearest" shows the row and no more.
+    assert!(ui.list_top() < area.top() && ui.list_top() > end);
+}
+
+/// The TS scrolls the row into view on every ↑ / ↓, also when the
+/// selection was already at the list's end and does not move
+/// (ChangesList.tsx:390-401).
+#[test]
+fn an_arrow_at_the_lists_end_shows_the_selected_row_again() {
+    let mut app = app();
+    let (mut ui, area) = short(&mut app);
+    let order = ui.order();
+    let last = order.last().unwrap().clone();
+    ui.keys("up");
+    assert_eq!(ui.page(|p| p.selected.clone()), Some(last.clone()));
+    assert_eq!(ui.row_bounds(&last).bottom(), area.bottom());
+    // The wheel takes the list back to its start: the row is out again.
+    ui.wheel(1000.);
+    assert_eq!(ui.list_top(), area.top());
+    assert!(!inside(ui.row_bounds(&last), area));
+    ui.keys("down");
+    assert_eq!(ui.page(|p| p.selected.clone()), Some(last.clone()));
+    assert_eq!(ui.row_bounds(&last).bottom(), area.bottom());
+    // And from the first row, ↑.
+    for _ in 1..order.len() {
+        ui.keys("up");
+    }
+    assert_eq!(ui.page(|p| p.selected.clone()), Some(order[0].clone()));
+    ui.wheel(-1000.);
+    assert!(!inside(ui.row_bounds(&order[0]), area));
+    ui.keys("up");
+    assert_eq!(ui.row_bounds(&order[0]).top(), area.top());
+}
+
+/// Only the arrows scroll: a click that selects a row leaves the list
+/// where it is, whether the row is whole or cut by the area's edge (a
+/// click in the TS focuses the row with no scroll); and the page's own
+/// wheel scroll is not undone by a later draw.
+#[test]
+fn a_click_on_a_row_scrolls_nothing() {
+    let mut app = app();
+    let (mut ui, area) = short(&mut app);
+    let order = ui.order();
+    // A row in view.
+    ui.click(&row(order[1].mode.as_str(), &order[1].path));
+    assert_eq!(ui.page(|p| p.selected.clone()), Some(order[1].clone()));
+    assert_eq!(ui.list_top(), area.top());
+    // The wheel moves the list until the area's end cuts a row with 4 px
+    // or more of it showing, and redraws leave the list there.
+    let mut cut = None;
+    for _ in 0..30 {
+        cut = order.iter().find(|s| {
+            let b = ui.row_bounds(s);
+            b.top() + px(4.) <= area.bottom() && b.bottom() > area.bottom()
+        });
+        if cut.is_some() {
+            break;
+        }
+        ui.wheel(-2.);
+    }
+    let cut = cut.expect("a row the area's end cuts").clone();
+    let top = ui.list_top();
+    ui.settle();
+    ui.click("git-refresh");
+    assert_eq!(ui.list_top(), top, "the page's own scroll stays");
+    // A click on the part that shows selects it and scrolls nothing.
+    let at = point(area.center().x, ui.row_bounds(&cut).top() + px(2.));
+    ui.cx.simulate_click(at, Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.page(|p| p.selected.clone()), Some(cut.clone()));
+    assert_eq!(ui.list_top(), top, "the click scrolled nothing");
+    assert!(!inside(ui.row_bounds(&cut), area));
+    // The next arrow then shows the row it selects from where the list is.
+    let i = order.iter().position(|s| *s == cut).unwrap();
+    let before = ui.row_bounds(&order[i + 1]);
+    assert!(before.bottom() > area.bottom());
+    ui.keys("down");
+    assert_eq!(ui.row_bounds(&order[i + 1]).bottom(), area.bottom());
+    assert_eq!(ui.list_top(), top - (before.bottom() - area.bottom()));
+}
+
+/// The arrows and Tab's reveal (U22k2) share the list: each scrolls by the
+/// least that shows its own target, from where the other left the list.
+#[test]
+fn the_arrows_and_tabs_reveal_share_the_list() {
+    let mut app = app();
+    let (mut ui, area) = short(&mut app);
+    let order = ui.order();
+    // ↑ from nothing selects the last row: the list is at its end.
+    ui.keys("up");
+    let end = ui.list_top();
+    assert!(end < area.top());
+    // Tab to "Select all changes" (the ninth stop), which the list's
+    // header holds: Tab's reveal brings the list back up to it.
+    for _ in 0..9 {
+        ui.press("tab");
+    }
+    assert!(ui.list_top() > end);
+    assert!(inside(ui.find("changes-select-all").bounds.unwrap(), area));
+    ui.press("space");
+    assert_eq!(ui.page(GitPage::all_checked), Some(true));
+    // The arrows still work from the focused control (the selection is
+    // not the focus) and scroll the list for the selected row again.
+    ui.keys("up");
+    let above = order[order.len() - 2].clone();
+    assert_eq!(ui.page(|p| p.selected.clone()), Some(above.clone()));
+    assert!(inside(ui.row_bounds(&above), area));
+    assert!(ui.list_top() < area.top());
+    ui.keys("down");
+    assert_eq!(ui.list_top(), end);
+}
+
+/// Two steps with no frame drawn between them (a key bound to several
+/// actions, a caller of the actions): the second reads the rows where the
+/// first one's scroll put them, not where the last frame painted them.
+#[test]
+fn two_steps_before_the_next_frame_scroll_as_two_keys() {
+    let mut app = app();
+    let (mut ui, area) = short(&mut app);
+    let order = ui.order();
+    // By the keys, a frame after each: where the list ends up on the
+    // second row past the fold.
+    let first_out = order
+        .iter()
+        .position(|s| !inside(ui.row_bounds(s), area))
+        .expect("a row past the fold");
+    for _ in 0..first_out + 2 {
+        ui.keys("down");
+    }
+    let by_keys = ui.list_top();
+    assert_eq!(
+        ui.page(|p| p.selected.clone()),
+        Some(order[first_out + 1].clone())
+    );
+    drop(ui);
+
+    let mut app = self::app();
+    let (mut ui, area) = short(&mut app);
+    for _ in 0..first_out {
+        ui.keys("down");
+    }
+    assert_eq!(ui.list_top(), area.top());
+    ui.cx.update(|window, cx| {
+        window.dispatch_action(Box::new(SelectNext), cx);
+        window.dispatch_action(Box::new(SelectNext), cx);
+    });
+    ui.settle();
+    assert_eq!(
+        ui.page(|p| p.selected.clone()),
+        Some(order[first_out + 1].clone())
+    );
+    assert_eq!(ui.list_top(), by_keys);
+    assert_eq!(ui.row_bounds(&order[first_out + 1]).bottom(), area.bottom());
+}
+
+/// A list that fits its area never scrolls.
+#[test]
+fn the_arrows_scroll_nothing_in_a_list_that_fits() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let area = ui.find("changes-scroll").bounds.unwrap();
+    let order = ui.order();
+    for _ in 0..order.len() + 1 {
+        ui.keys("down");
+        assert_eq!(ui.list_top(), area.top());
+    }
+    ui.keys("up");
+    assert_eq!(ui.list_top(), area.top());
+}
+
+/// `scrollIntoView({ block: "nearest" })` as an offset (0 at the list's
+/// start, `-max` at its end).
+#[test]
+fn reveal_offset_is_the_nearest_scroll() {
+    let view = (100., 200.);
+    // In view (also flush with either edge): the offset stays.
+    assert_eq!(reveal_offset((120., 140.), view, -30., 300.), -30.);
+    assert_eq!(reveal_offset((100., 120.), view, -30., 300.), -30.);
+    assert_eq!(reveal_offset((180., 200.), view, -30., 300.), -30.);
+    // Past the end: its end to the view's end.
+    assert_eq!(reveal_offset((190., 210.), view, -30., 300.), -40.);
+    assert_eq!(reveal_offset((300., 320.), view, 0., 300.), -120.);
+    // Before the start: its start to the view's start.
+    assert_eq!(reveal_offset((90., 110.), view, -30., 300.), -20.);
+    assert_eq!(reveal_offset((-50., -30.), view, -200., 300.), -50.);
+    // Taller than the view: its start wins when it runs past the end
+    // only; one that covers the view stays.
+    assert_eq!(reveal_offset((150., 300.), view, -30., 300.), -80.);
+    assert_eq!(reveal_offset((50., 300.), view, -30., 300.), -30.);
+    // Never past either end of the list.
+    assert_eq!(reveal_offset((90., 110.), view, -5., 300.), 0.);
+    assert_eq!(reveal_offset((190., 260.), view, -280., 300.), -300.);
+    // A list that fits has nowhere to go.
+    assert_eq!(reveal_offset((190., 260.), view, 0., 0.), 0.);
+    assert_eq!(reveal_offset((190., 260.), view, 0., -4.), 0.);
+}
+
+/// U22k7: a browser's Tab leaves the commit box's `<textarea>`
+/// (CommitBox.tsx:376). gpui-base's multi-line editor binds Tab and
+/// Shift-Tab to indent and outdent, which kept the keyboard in the box:
+/// the lap ends, both ways, and the message keeps no indent.
+#[test]
+fn tab_and_shift_tab_leave_the_commit_message() {
+    fn message(ui: &mut Ui) -> String {
+        let fields = ui.fields();
+        let (_, _, text) = fields
+            .iter()
+            .find(|(_, name, _)| name == "Commit message")
+            .expect("the commit box");
+        text.clone()
+    }
+    for key in ["tab", "shift-tab"] {
+        let app = &mut app();
+        let mut ui = open(app);
+        let step = |ui: &mut Ui| {
+            ui.cx.simulate_keystrokes(key);
+            ui.settle();
+            ui.focused()
+        };
+        let first = step(&mut ui);
+        let lap = (1..=120).find(|_| step(&mut ui) == first).unwrap_or(121);
+        // The demo's stops, each once (121: the focus never came back).
+        assert_eq!(lap, 50, "{key}");
+    }
+
+    let app = &mut app();
+    let mut ui = open(app);
+    let at = (1..=60)
+        .find(|_| {
+            ui.cx.simulate_keystrokes("tab");
+            ui.settle();
+            ui.type_text("x");
+            message(&mut ui) == "x"
+        })
+        .expect("Tab reaches the commit message");
+    assert!(at > 1);
+    ui.cx.simulate_keystrokes("tab");
+    ui.settle();
+    ui.type_text("y");
+    assert_eq!(message(&mut ui), "x", "Tab left the box");
+    ui.cx.simulate_keystrokes("shift-tab");
+    ui.settle();
+    ui.type_text("z");
+    assert_eq!(message(&mut ui), "xz", "and Shift-Tab came back");
+    ui.cx.simulate_keystrokes("shift-tab");
+    ui.settle();
+    ui.type_text("w");
+    assert_eq!(message(&mut ui), "xz", "Shift-Tab left it");
 }

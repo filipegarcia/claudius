@@ -338,6 +338,7 @@ impl CommunityScreen {
                 .when(f.mono(), |d| d.font_family(fonts::MONO)),
             f.id(),
         )
+        .when(f == Field::AnnounceBody, super::tab_leaves)
         .child(el)
     }
 
